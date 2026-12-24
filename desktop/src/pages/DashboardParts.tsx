@@ -218,7 +218,10 @@ export function stockDetail(a: StockAdviceInfo): string {
       return s;
     }
     case "vendor":
-      return L("Il mercante paga più della casa d'aste.", "A vendor pays more than the auction house.");
+      return (
+        L("Il mercante paga più della casa d'aste.", "A vendor pays more than the auction house.") +
+        (a.vendor_value !== null ? " " + Lf("In tutto {value}.", "{value} in all.", { value: Fmt.coins(a.vendor_value) }) : "")
+      );
     case "sell": {
       const days = a.days_to_sell !== null ? Fmt.days(a.days_to_sell) : "—";
       const text = Lf("Vendila all'asta: al ritmo a cui il mercato compra, con quelle già in vendita, se ne va in {days}.", "Sell it at auction: at the pace the market buys, with what is already listed, it goes in {days}.", { days });
@@ -229,6 +232,8 @@ export function stockDetail(a: StockAdviceInfo): string {
       if (a.days_to_sell !== null && a.days_to_sell > 14) {
         return Lf("Tienila: con quelle già in vendita servirebbero {days_to_sell} per venderla tutta.", "Keep it: with what is already listed, selling it all would take {days_to_sell}.", { days_to_sell: Fmt.days(a.days_to_sell) });
       }
+      // (No source tells its sales here: that nobody buys it is not known.)
+      if (a.sell_net !== null && !a.sales_known) return L("Tienila: quanto si venda qui non si sa ancora.", "Keep it: how much of it sells here is not known yet.");
       if (a.sell_net !== null) return L("Tienila: nessuno la sta comprando all'asta in questo momento.", "Keep it: nobody is buying it at auction right now.");
       return L("Tienila: nessun prezzo affidabile al momento.", "Keep it: no reliable price right now.");
   }

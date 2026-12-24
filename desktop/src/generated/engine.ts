@@ -1037,6 +1037,8 @@ export interface StockAdviceInfo {
   sell_net: number | null;
   vendor_value: number | null;
   days_to_sell: number | null;
+  /** Some source tells its sales a day at this house, be it none. */
+  sales_known: boolean;
   craft: CraftAdviceInfo | null;
   value: number;
   /** For a sale at auction: the length to list it for (2, 8 or 24), the hours it is expected to take, and `within_day`, `two_or_three` or `slow`. */
@@ -2083,6 +2085,9 @@ export interface PlanLineInfo {
   last_time: string | null;
   /** Essences split or combined in the bags, in words: a batch's bought as the other essence of their tier, or a sale from stock converted first. */
   essence_note: string | null;
+  /** A sale of goods another character holds, all or in part: who, in words ("Bram has them: log in with that character."), and the character when the plan's has none of them. */
+  held_text: string | null;
+  held_by: string | null;
   /** The action in a few words, for a simple card ("Craft 10", "Buy 12, at most 1g 20s each, and resell at auction", "Sell 5"); a purchase's most a unit may cost. */
   advice: string;
   buy_max: number | null;
@@ -2178,6 +2183,8 @@ export interface TodayPlanInfo {
   next: number | null;
   next_text: string | null;
   next_facts: string | null;
+  /** Why this line first; with no next move in a plan that has lines, why there is none. */
+  next_why: string | null;
   /** What the player asked never to be offered (`set_item_excluded`): out of the plan, listed to allow it again. */
   excluded: ExcludedItemInfo[];
   /** What 100g more, and an hour more, would be worth today (copper), when that limit binds; behind the "?". */

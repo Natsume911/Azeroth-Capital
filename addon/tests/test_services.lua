@@ -299,6 +299,69 @@ do
 		local r = S.Read(text)
 		check(not r.seller and #r.asks == 0 and not r.generic and S.Classify(r).kind == nil, "no request for an enchanter: " .. text)
 	end
+	-- Enchants whose name is no stat, asked for by it: found among those
+	-- known, whatever the client's language; the rank named, else all of
+	-- them; with the slot when the message names one.
+	local EFFECTS, added = AzerothCapitalDB.effects, {}
+	local function known(list)
+		local out = {}
+		for k, v in pairs(list) do
+			local id = 990000 + #added
+			added[#added + 1] = id
+			EFFECTS[id] = { name = v[1], prof = "Enchanting", r = {} }
+			mock.spellText[id] = v[2] or "Permanently enchant."
+			out[#out + 1], list[k] = S.Recipe(id), id
+		end
+		return out
+	end
+	local L = { life = { "Enchant Weapon - Lifestealing", "Permanently enchant a Melee Weapon to often steal life from the enemy and heal the wielder." },
+		chill = { "Enchant Weapon - Icy Chill" }, unholy = { "Enchant Weapon - Unholy Weapon" }, winter = { "Enchant Weapon - Winter's Might" },
+		beast1 = { "Enchant Weapon - Minor Beastslayer" }, beast2 = { "Enchant Weapon - Lesser Beastslayer" }, strike = { "Enchant Weapon - Superior Striking" },
+		heal = { "Enchant Weapon - Healing Power", "Permanently enchant a Melee Weapon to add up to 55 to healing spells." },
+		res = { "Enchant Cloak - Resistance" }, fire = { "Enchant Cloak - Fire Resistance" }, frost = { "Enchant Shield - Frost Resistance" },
+		speed = { "Enchant Boots - Minor Speed" }, fish = { "Enchant Gloves - Fishing" }, ride = { "Enchant Gloves - Riding Skill" },
+		off = { "Enchant Off-Hand - Superior Intellect" }, sp = { "Enchant Weapon - Spell Power", "Permanently enchant a Melee Weapon to add up to 30 damage to spells." } }
+	local mine = known(L)
+	local function answers(text, k)
+		local cls, out = S.Classify(S.Read(text), k or mine), {}
+		for _, r in ipairs(cls.rows) do out[#out + 1] = r.generic and "generic" or r.spell end
+		return table.concat(out, ","), cls
+	end
+	for text, want in pairs({ ["WTB lifestealing enchant"] = L.life, ["LF enchanter for life stealing"] = L.life, ["LF lifesteal on my sword"] = L.life,
+		["LF ench icy chill, have mats"] = L.chill, ["WTB unholy enchant on weapon"] = L.unholy, ["LF enchanter winter's might"] = L.winter,
+		["LF enchanter winters might 2h"] = L.winter, ["LF enchanter for lesser beastslayer"] = L.beast2, ["WTB minor beast slayer enchant"] = L.beast1,
+		["LF enchanter superior striking"] = L.strike, ["WTB resistance enchant on cloak"] = L.res, ["WTB fire res cloak enchant"] = L.fire,
+		["LF enchanter frost resistance shield"] = L.frost, ["WTB minor speed boots enchant"] = L.speed, ["LF enchanter speed on boots"] = L.speed,
+		["WTB fishing enchant"] = L.fish, ["LF enchanter for riding gloves"] = L.ride, ["LF enchanter intellect off-hand"] = L.off,
+		["LF enchanter 30 spell damage on weapon"] = L.sp, ["LF enchanter 55 healing on weapon"] = L.heal }) do
+		local got = answers(text)
+		check(got == tostring(want), "by its name: " .. text .. " (" .. got .. ")")
+	end
+	local got, cls = answers("LF enchanter for beastslayer")
+	check(got == tostring(L.beast2) and #cls.rows[1].alts == 2 and cls.kind == "specific", "no rank named: the highest, and the choice")
+	check(answers("LF enchanter for crusader and lifestealing", mine) == tostring(L.life), "two asked, one known: that one")
+	check(answers("Enchanter around? lifestealing pls") == tostring(L.life) and answers("lifestealing on 2h weapon?") == tostring(L.life), "asked as a question")
+	check(answers("LF enchanter for speed on cloak") == "generic", "another slot than the enchant's: the player reads it")
+	-- Not known, or not read: shown as it was written, never dropped.
+	got, cls = answers("WTB lifestealing enchant", {})
+	check(got == "generic" and cls.kind == "unread", "an enchant not known by that name: shown, counted as not read")
+	-- The same names in talk, groups, goods and adverts.
+	for _, text in ipairs({ "LFM Scholo, frost resistance needed", "need fire resistance gear for MC", "WTB fishing gloves", "any fishing trainer around?",
+		"LF boots of speed", "WTB sword with lifestealing", "need striking weapon", "that proc was icy chill", "LF riding trainer", "unholy strength is great",
+		"Lifestealing worth it on a rogue?", "WTB resistance potions", "LF mining bag", "WTS lifestealing enchant 5g", "Enchanter here, lifestealing, icy chill, pst" }) do
+		check(answers(text) == "", "no request: " .. text .. " (" .. answers(text) .. ")")
+	end
+	-- An Italian client names them its way; an English request is read too.
+	L = { life = { "Incanta Arma - Rubavita" }, winter = { "Incanta Arma - Vigore dell'Inverno" }, fire = { "Incanta Arma - Armardente" }, demon = { "Incanta Arma - Cacciatore di Demoni" },
+		strike = { "Incanta Arma - Aggressione Massima" }, spirit = { "Incanta Arma a Due Mani - Spirito Massimo" } }
+	mine = known(L)
+	for text, want in pairs({ ["cerco incantatore per rubavita"] = L.life, ["WTB lifestealing enchant"] = L.life, ["LF winter's might"] = L.winter, ["LF fiery on weapon"] = L.fire,
+		["cerco incantamento cacciatore di demoni"] = L.demon, ["LF enchanter superior striking"] = L.strike }) do
+		check(answers(text) == tostring(want), "an Italian client: " .. text .. " (" .. answers(text) .. ")")
+	end
+	check(S.Recipe(L.winter).stat == nil and S.Recipe(L.fire).stat == "fiery" and S.Recipe(L.spirit).rank == 5, "a name of its own is no stat, «massimo» is Superior")
+	for _, id in ipairs(added) do EFFECTS[id], mock.spellText[id] = nil, nil end
+	S.SpellText()
 	check(asked("crusader on my 2h?", "twohand", "crusader") and asked("LFM SM, and LF ench +7 agi boots", "boots", "agility", 7), "beside them, what is one")
 end
 

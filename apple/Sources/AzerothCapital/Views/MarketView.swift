@@ -279,6 +279,11 @@ struct ItemDetailView: View {
             if let a = advice { return StockAdviceView.short(a) }
             if let l = d.liquidity {
                 let sold = Self.soldWords(d)
+                // (Held with no advice: up for sale already, bound, in today's plan.)
+                let held = d.holdings.reduce(0) { $0 + $1.quantity }
+                if held > 0 {
+                    return Lf("Ne hai {n}. Liquidità {speed}, venduti: {sold}.", "You hold {n}. Liquidity {speed}, sold: {sold}.", ["n": "\(Fmt.int(held))", "speed": "\(Fmt.liquidity(l.grade))", "sold": "\(sold)"])
+                }
                 return Lf("Non ne hai. Liquidità {speed}, venduti: {sold}.", "You hold none. Liquidity {speed}, sold: {sold}.", ["speed": "\(Fmt.liquidity(l.grade))", "sold": "\(sold)"])
             }
             return nil
@@ -1106,8 +1111,14 @@ struct ItemDetailView: View {
                         Text(c.name).font(.acCallout.weight(.medium))
                         if c.known { Image(systemName: "checkmark.seal.fill").foregroundStyle(Color.profit).help(L("Ricetta nota", "Known recipe")) }
                         Spacer()
-                        Text(L("costo ", "cost ") + Fmt.coins(c.cost)).font(.acCaption).foregroundStyle(Color.muted)
-                        MoneyText(copper: c.profit, signed: true)
+                        // (A material with no price: neither its cost nor
+                        // its profit is known.)
+                        if c.complete {
+                            Text(L("costo ", "cost ") + Fmt.coins(c.cost)).font(.acCaption).foregroundStyle(Color.muted)
+                            MoneyText(copper: c.profit, signed: true)
+                        } else {
+                            Text(L("manca il prezzo di un reagente", "a reagent has no price")).font(.acCaption).foregroundStyle(Color.muted)
+                        }
                     }
                     Text(c.reagents.map { "\($0.quantity)× \($0.name)" }.joined(separator: ", ")).font(.acCaption).foregroundStyle(Color.muted)
                 }

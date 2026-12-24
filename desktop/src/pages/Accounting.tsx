@@ -319,7 +319,9 @@ function recordHelp(t: TrackRecordInfo): ComponentChildren {
       </p>,
     );
   }
-  if (t.sell_brier !== null) {
+  // (A score on a handful of lots says nothing: from fifty, as on the Mac.)
+  const scored = t.sell_brier !== null && t.sell_cases >= 50;
+  if (t.sell_brier !== null && scored) {
     const parts =
       t.sell_reliability !== null && t.sell_resolution !== null && t.sell_uncertainty !== null
         ? Lf(
@@ -338,7 +340,7 @@ function recordHelp(t: TrackRecordInfo): ComponentChildren {
       </p>,
     );
   }
-  if (t.sell_table.length > 0) {
+  if (scored && t.sell_table.length > 0) {
     out.push(
       <table key="table" class="ac-reliability">
         <thead>

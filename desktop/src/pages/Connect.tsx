@@ -29,7 +29,9 @@ export async function connectGame(): Promise<void> {
   let app = store.app;
   if (!app) return;
   if (!app.wow_folder) {
-    const found = await call<string | null>("app.detect_game_folder");
+    // (A folder chosen that is not there now is asked for again: the game
+    // found elsewhere may be another copy.)
+    const found = app.folder_away ? null : await call<string | null>("app.detect_game_folder");
     if (found === null && !(await call<boolean>("app.choose_game_folder"))) return;
     app = await call<AppState>("app.state");
     store.setApp(app);
@@ -126,6 +128,8 @@ export function ConnectCard(p: { data: Dashboard | undefined }) {
               ? undefined
               : app.wow_folder
                 ? L("Il gioco è stato trovato: «Collega» ci mette l'addon.", "The game was found: “Connect” puts the addon in it.")
+                : app.folder_away
+                ? L("La cartella del gioco non c'è più: collega il suo disco, o «Collega» te la chiede di nuovo.", "The game's folder is gone: connect its disk, or “Connect” asks you for it again.")
                 : L("«Collega» cerca il gioco e ci mette l'addon; se non lo trova, ti chiede la cartella _forever_.", "“Connect” looks for the game and puts the addon in it; if it does not find it, it asks you for the _forever_ folder.")
           }
         />

@@ -79,7 +79,7 @@ struct MenuBarView: View {
             if let l = TodayView.nextLine(t) {
                 move(t.nextText ?? TodayView.moveWhat(l), gold: TodayView.lineValue(l), place: TodayView.moveWhere(l))
             } else if !t.lines.isEmpty {
-                move(L("Oggi nessuna mossa senza dubbi", "No move without doubts today"))
+                move(TodayView.noMove(t))
             }
         }
     }

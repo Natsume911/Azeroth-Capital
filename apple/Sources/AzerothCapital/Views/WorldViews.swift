@@ -227,6 +227,7 @@ struct WhereToFindPanel: View {
 struct WhereToFarmPanel: View {
     @EnvironmentObject var model: AppModel
     @State private var data: FarmIndexDto?
+    @State private var failed = false
     @State private var characters: [CharacterSummary] = []
     @State private var characterId = ""
     @State private var open: String?
@@ -254,7 +255,7 @@ struct WhereToFarmPanel: View {
                 if !f.sessions.isEmpty { sessions(f) }
                 if f.hasCatalogue { Text(f.credit).font(.acCaption2).foregroundStyle(Color.muted) }
             } else {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 60)
+                ListGap(answered: false, failed: failed, needsPrices: false, line: true, retry: { await load() }) { EmptyView() }.frame(minHeight: 60)
             }
         }
         .task(id: "\(characterId)-\(model.revision)") { await load() }
@@ -418,7 +419,10 @@ struct WhereToFarmPanel: View {
         let market = model.market
         let id: String? = characterId.isEmpty ? nil : characterId
         characters = await model.quietCall { try $0.characters() } ?? []
-        data = await model.quietCall { try $0.farmIndex(market: market, characterId: id) }
+        // (What is on screen stays there when its next reading fails.)
+        let fetched = await model.quietCall { try $0.farmIndex(market: market, characterId: id) }
+        failed = fetched == nil
+        if let fetched { data = fetched }
     }
 }
 

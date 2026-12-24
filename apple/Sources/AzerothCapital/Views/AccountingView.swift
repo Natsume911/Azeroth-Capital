@@ -401,8 +401,9 @@ struct TrackRecordPanel: View {
             .font(.acCaption.weight(.semibold)).foregroundStyle(Color.muted)
             ForEach(Array(record.sellTable.enumerated()), id: \.offset) { _, row in
                 GridRow {
-                    Text(Fmt.ratio(row.said)).monospacedDigit()
-                    Text(Fmt.ratio(row.came)).monospacedDigit()
+                    // (No lot in this class: nothing said, nothing seen.)
+                    Text(row.cases > 0 ? Fmt.ratio(row.said) : "—").monospacedDigit()
+                    Text(row.cases > 0 ? Fmt.ratio(row.came) : "—").monospacedDigit()
                     Text(Fmt.int(row.cases)).monospacedDigit()
                 }
             }

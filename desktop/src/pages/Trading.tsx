@@ -211,7 +211,7 @@ function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
         skill !== null && skill >= d.skill ? (
           <span title={Lf("Serve Incantamento {skill}: un tuo personaggio ce l'ha.", "Needs Enchanting {skill}: one of your characters has it.", { skill: d.skill })}>{Fmt.int(d.skill)}</span>
         ) : (
-          <span class="caution" title={L("Nessun tuo personaggio arriva a questo livello di Incantamento.", "None of your characters reaches this Enchanting skill.")}>
+          <span class="caution" title={L("Nessun tuo personaggio di questa casa d'aste arriva a questo livello di Incantamento.", "None of your characters at this auction house reaches this Enchanting skill.")}>
             {Lf("serve {skill}", "needs {skill}", { skill: d.skill })}
           </span>
         ),
@@ -496,8 +496,8 @@ export function TradingPage() {
           <TriangleExclamationPoint size={14} style={{ flex: "none" }} />
           <span>
             {L(
-              "Nessun tuo personaggio ha Incantamento: ogni riga dice il livello che serve per disincantarla.",
-              "None of your characters has Enchanting: each row says the skill it takes to disenchant it.",
+              "Nessun tuo personaggio di questa casa d'aste ha Incantamento: ogni riga dice il livello che serve per disincantarla.",
+              "None of your characters at this auction house has Enchanting: each row says the skill it takes to disenchant it.",
             )}
           </span>
         </div>

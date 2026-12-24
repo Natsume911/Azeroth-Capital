@@ -1614,6 +1614,9 @@ pub struct StockAdviceInfo {
     pub sell_net: Option<i64>,
     pub vendor_value: Option<i64>,
     pub days_to_sell: Option<f64>,
+    /// Some source tells its sales a day at this house, be it none.
+    #[serde(default)]
+    pub sales_known: bool,
     pub craft: Option<CraftAdviceInfo>,
     pub value: i64,
     /// For a sale at auction: the length to list it for (2, 8 or 24), the
@@ -1655,6 +1658,7 @@ impl From<engine::StockAdvice> for StockAdviceInfo {
             sell_net: a.sell_net,
             vendor_value: a.vendor_value,
             days_to_sell: a.days_to_sell,
+            sales_known: a.sales_known,
             craft: a.craft.map(|c| CraftAdviceInfo {
                 spell_id: c.spell_id,
                 recipe: c.recipe,
@@ -4101,6 +4105,13 @@ pub struct PlanLineInfo {
     /// first.
     #[serde(default)]
     pub essence_note: Option<String>,
+    /// A sale of goods another character holds, all or in part: who, in
+    /// words ("Bram has them: log in with that character."), and the
+    /// character when the plan's has none of them.
+    #[serde(default)]
+    pub held_text: Option<String>,
+    #[serde(default)]
+    pub held_by: Option<String>,
     /// The action in a few words, for a simple card ("Craft 10", "Buy 12,
     /// at most 1g 20s each, and resell at auction", "Sell 5"); a
     /// purchase's most a unit may cost.
@@ -4274,6 +4285,10 @@ pub struct TodayPlanInfo {
     pub next_text: Option<String>,
     #[serde(default)]
     pub next_facts: Option<String>,
+    /// Why this line first; with no next move in a plan that has lines,
+    /// why there is none.
+    #[serde(default)]
+    pub next_why: Option<String>,
     /// What the player asked never to be offered (`set_item_excluded`):
     /// out of the plan, listed to allow it again.
     #[serde(default)]
@@ -4362,6 +4377,8 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
                     doubt_text: l.doubt_text,
                     last_time: l.last_time,
                     essence_note: l.essence_note,
+                    held_text: l.held_text,
+                    held_by: l.held_by,
                     advice: l.advice,
                     buy_max: l.buy_max,
                     sell_when: l.sell_when,
@@ -4382,6 +4399,7 @@ impl From<engine::TodayPlan> for TodayPlanInfo {
             next: p.next.map(|i| i as u32),
             next_text: p.next_text,
             next_facts: p.next_facts,
+            next_why: p.next_why,
             excluded: p.excluded.into_iter().map(|x| ExcludedItemInfo { item_id: x.item_id, name: x.name }).collect(),
             gold_worth: p.gold_worth,
             hour_worth: p.hour_worth,

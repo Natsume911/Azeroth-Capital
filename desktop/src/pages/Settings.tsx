@@ -41,7 +41,10 @@ function tabName(t: Tab): string {
 }
 
 /** Why a control is disabled, in place of its helper. */
-const NEEDS_FOLDER = () => L("Scegli prima la cartella del gioco.", "Choose the game folder first.");
+const NEEDS_FOLDER = () =>
+  store.app?.folder_away
+    ? L("La cartella del gioco non si trova: collega il suo disco, o sceglila di nuovo.", "The game's folder is not there: connect its disk, or choose it again.")
+    : L("Scegli prima la cartella del gioco.", "Choose the game folder first.");
 const NEEDS_KEYS = () => L("Salva prima le chiavi API.", "Save the API keys first.");
 const NOT_IN_DEMO = () => L("Non disponibile nella demo.", "Not available in the demo.");
 
@@ -147,9 +150,9 @@ function StatusStrip(p: { app: AppState; dashboard: Dashboard | undefined; diagn
   else prices = { tone: "ok", text: `${sourceShort(d.source)} · ${Fmt.age(d.snapshot_at)}` };
 
   const game: { tone: Tone; text: string } = !app.wow_folder
-    ? { tone: "err", text: L("Cartella non scelta", "No folder chosen") }
+    ? { tone: "err", text: app.folder_away ? L("Cartella non trovata", "Folder not found") : L("Cartella non scelta", "No folder chosen") }
     : app.last_game_sync === null
-      ? { tone: "warn", text: L("In attesa di /reload", "Waiting for /reload") }
+      ? { tone: "warn", text: app.game_restart_needed ? L("Riavvia WoW", "Restart WoW") : L("In attesa di /reload", "Waiting for /reload") }
       : { tone: "ok", text: Lf("Letto {age}", "Read {age}", { age: Fmt.age(app.last_game_sync) }) };
 
   const addon = addonState(app, p.diagnostics);
@@ -292,6 +295,8 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
   const install = app.addon_status === "current" ? { label: L("Reinstalla", "Reinstall"), primary: false } : outdated ? { label: L("Aggiorna", "Update"), primary: true } : { label: L("Installa", "Install"), primary: true };
   const addonHelper = !folder
     ? NEEDS_FOLDER()
+    : app.game_restart_needed
+    ? L("Addon aggiornato con file nuovi: chiudi e riapri WoW.", "Addon updated with new files: quit and restart WoW.")
     : app.addon_status === "current"
       ? L("Si aggiorna da solo con l'app.", "Updates itself with the app.")
       : app.addon_status === "world_missing"
@@ -320,10 +325,10 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
             "La cartella _forever_ dentro World of Warcraft. L'app ci installa l'addon, legge i salvataggi dell'addon e le mappe del gioco, senza cambiare nulla del gioco.",
             "The _forever_ folder inside World of Warcraft. The app installs the addon there and reads the addon's saves and the game's maps, without changing anything of the game.",
           )}
-          helper={folder ? <span class="set-path">{folder}</span> : undefined}
-          helperTitle={folder ?? undefined}
+          helper={folder ? <span class="set-path">{folder}</span> : app.folder_away ? NEEDS_FOLDER() : undefined}
+          helperTitle={folder ?? app.folder_away ?? undefined}
         >
-          {!folder && <StatusChip tone="err" text={L("Non scelta", "Not chosen")} />}
+          {!folder && <StatusChip tone="err" text={app.folder_away ? L("Non trovata", "Not found") : L("Non scelta", "Not chosen")} />}
           <button class="btn" onClick={() => void act(() => call("app.detect_game_folder"))} title={L("Cerca il gioco dove si installa di solito", "Look for the game where it is usually installed")}>
             {L("Trova", "Find")}
           </button>
@@ -338,7 +343,7 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
             {install.label}
           </button>
         </SettingRow>
-        <SettingRow label={L("Ultima lettura", "Last read")} helper={app.last_game_sync === null ? L("In gioco: logout o /reload.", "In game: log out or /reload.") : undefined}>
+        <SettingRow label={L("Ultima lettura", "Last read")} helper={app.last_game_sync !== null ? undefined : app.game_restart_needed ? L("Chiudi e riapri WoW, poi entra con un personaggio.", "Quit and restart WoW, then log in with a character.") : L("In gioco: logout o /reload.", "In game: log out or /reload.")}>
           {app.last_game_sync === null ? <StatusChip tone="off" text={L("Mai", "Never")} /> : <span class="set-value" title={Fmt.date(app.last_game_sync)}>{Fmt.age(app.last_game_sync)}</span>}
         </SettingRow>
         {folder && (

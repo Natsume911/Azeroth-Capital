@@ -25,11 +25,6 @@ function disenchantTitle(who: string | null, observed: number | null): string {
   return who ? Lf("Lo disincanta {who}: {basis}.", "{who} disenchants it: {basis}.", { who, basis }) : Lf("Da disincantare: {basis}.", "To disenchant: {basis}.", { basis });
 }
 
-/** Swift's `String.capitalized`: every word with a capital first letter. */
-function capitalized(s: string): string {
-  return s.toLowerCase().replace(/(^|[^\p{L}\p{N}])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
-}
-
 type CraftTab = "planner" | "stock" | "lab" | "path" | "recipes";
 
 /** Each tab's longer note, behind the "?" beside the tabs. */
@@ -310,7 +305,7 @@ function Lab(p: { characterId: string | null }) {
               {r.cooldown && <Chip text={L("ricarica", "cooldown")} color="var(--secondary)" title={L("Una creazione per tempo di ricarica.", "One craft per cooldown.")} />}
               {r.rare === true && <Chip text={L("rara", "rare")} color="var(--purpose-deal)" title={r.rarity_why} />}
             </span>
-            <span class="caption cr-ellipsis">{`${capitalized(r.craft.profession)} · ${r.craft.product_name}`}</span>
+            <span class="caption cr-ellipsis">{`${Fmt.profession(r.craft.profession)} · ${r.craft.product_name}`}</span>
           </div>
         );
       },
@@ -342,7 +337,7 @@ function Lab(p: { characterId: string | null }) {
           <Select
             value={profession}
             width={150}
-            options={[{ value: "", label: L("Tutte", "All") }, ...(v?.professions ?? []).map((x) => ({ value: x, label: capitalized(x) }))]}
+            options={[{ value: "", label: L("Tutte", "All") }, ...(v?.professions ?? []).map((x) => ({ value: x, label: Fmt.profession(x) }))]}
             onChange={setProfession}
           />
         </label>
@@ -383,7 +378,11 @@ function Lab(p: { characterId: string | null }) {
               <div class="empty">
                 <Spinner />
               </div>
-            ) : (v?.recipes.length ?? 0) > 0 ? (
+            ) : !v ? (
+              <NoRows of={view} sheet>
+                {null}
+              </NoRows>
+            ) : (v.recipes.length ?? 0) > 0 ? (
               <EmptyState art="lens" icon={FlaskConical} title={L("Nessuna ricetta con questi filtri", "No recipe with these filters")} message={L("Togli un filtro per vederne altre.", "Remove a filter to see more.")} />
             ) : (
               <EmptyState art="flask"
@@ -477,7 +476,7 @@ function CraftDetail(p: { craft: Craft }) {
   return (
     <div class="col cr-detail-body">
       <div class="cr-detail-title">{craft.name}</div>
-      <div class="caption">{`${capitalized(craft.profession)} · ${L("produce", "makes")} ${Fmt.number(craft.expected_yield, 1)}× ${craft.product_name}`}</div>
+      <div class="caption">{`${Fmt.profession(craft.profession)} · ${L("produce", "makes")} ${Fmt.number(craft.expected_yield, 1)}× ${craft.product_name}`}</div>
       <Panel title={L("Reagenti", "Reagents")} class="cr-inner">
         <div class="col cr-tight">
           {craft.reagents.map((r) => (
@@ -494,7 +493,7 @@ function CraftDetail(p: { craft: Craft }) {
         <div class="cr-divider" />
         <div class="row cr-kv strong">
           <span class="grow">{L("Costo totale", "Total cost")}</span>
-          <Coins copper={craft.cost} />
+          {craft.complete ? <Coins copper={craft.cost} /> : <span class="faint">{L("sconosciuto", "unknown")}</span>}
         </div>
       </Panel>
       <Panel title={L("Conti di una creazione", "Craft economics")} class="cr-inner">
@@ -529,8 +528,9 @@ function CraftDetail(p: { craft: Craft }) {
               </span>
             )}
           </span>
-          <Money copper={craft.profit} signed />
+          {craft.complete ? <Money copper={craft.profit} signed /> : <span class="faint">{L("sconosciuto", "unknown")}</span>}
         </div>
+        {!craft.complete && <div class="small faint">{L("Un reagente non ha un prezzo in questa casa d'aste né da un mercante: costo e profitto non si possono dire.", "A reagent has no price at this auction house nor from a merchant: the cost and the profit cannot be told.")}</div>}
         {craft.only_today && <div class="small faint">{L("Rende solo al prezzo di oggi.", "It pays only at today's price.")}</div>}
       </Panel>
       {craft.warnings.some((w) => w !== "estimated_prices") && <WarningChips codes={craft.warnings} />}
@@ -715,7 +715,7 @@ function Planner(p: { characterId: string | null }) {
                 </div>
               ))}
             </div>
-            {pl.shopping.length === 0 && <div class="muted">{L("Hai già tutto quello che serve.", "You already have everything.")}</div>}
+            {pl.shopping.length === 0 && <div class="muted">{pl.crafts.length === 0 ? L("Niente da comprare.", "Nothing to buy.") : L("Hai già tutto quello che serve.", "You already have everything.")}</div>}
           </Panel>
           <StockPanel plan={pl} />
         </>
@@ -887,8 +887,8 @@ function StockAdvice() {
       sort: byText((a) => a.name),
       render: (a) => {
         const holders = holdersText(a);
-        // The market value only in the tooltip: one figure per stack, its takings.
-        const worth = Lf("Valore di mercato: {value}", "Market value: {value}", { value: Fmt.coins(a.value) });
+        // What the advice is worth only in the tooltip: one figure per stack, its takings.
+        const worth = Lf("Valore del consiglio: {value}", "What this advice is worth: {value}", { value: Fmt.coins(a.value) });
         return (
           <div class="cr-material cr-ellipsis" title={[a.name, holders, worth].filter((x) => !!x).join("\n")}>
             {a.name}
@@ -934,7 +934,8 @@ function StockAdvice() {
       help: Fmt.GLOSSARY.taglio(),
       num: true,
       sort: byNum((a) => (a.action === "sell" && a.outcome ? Fmt.median(a.outcome, a.sell_net ?? 0) : a.sell_net)),
-      // A sale at auction with its band and bar; any other row what a sale would bring, a point in grey.
+      // A sale at auction with its band and bar; any other row what a sale
+      // would bring, a point in grey (what a merchant pays is in the advice).
       render: (a) =>
         a.action === "sell" && a.outcome ? (
           <OutcomeFigure o={a.outcome} fallback={a.sell_net ?? a.value} signed={false} scale={scale} />
@@ -1109,7 +1110,7 @@ function RecipesToBuy() {
             >
               <Illustration art="ledger" />
               <div class="e-title">{L("Nessuna ricetta da comprare", "No recipe to buy")}</div>
-              <div class="e-text">{L("Servono le professioni dei personaggi.", "Your characters' professions are needed.")}</div>
+              <div class="e-text">{L("Niente in vendita per le professioni dei tuoi personaggi, o le professioni non sono ancora state lette.", "Nothing on sale for your characters' professions, or their professions are not read yet.")}</div>
               <button class="btn" onClick={gameAction().run}>
                 {gameAction().title}
               </button>
@@ -1289,6 +1290,15 @@ function PathTo300(p: { characterId: string | null }) {
   // The profession picked here, else the link's (none when it has no path
   // here: the page says so), else the first.
   const v: LevelingViewInfo | undefined = list.find((x) => pick !== null && x.profession === pick) ?? (linked !== null ? list.find((x) => x.profession === linked) : list[0]);
+  // (What failed is said as such, never as a path that is not there.)
+  if (!paths.loading && paths.error !== null && paths.data === undefined)
+    return (
+      <div class="card" style={{ flex: 1, display: "flex" }}>
+        <NoRows of={paths} sheet>
+          {null}
+        </NoRows>
+      </div>
+    );
   if (!v) {
     const title = paths.loading ? L("Calcolo il percorso…", "Working out the path…") : linked !== null ? Lf("Nessun percorso per {profession}", "No path for {profession}", { profession: Fmt.profession(linked) }) : L("Nessun percorso da mostrare", "No path to show");
     return (

@@ -74,6 +74,9 @@ enum Start {
     /// they are being downloaded.
     enum Need {
         case prices, addon
+        /// The addon is in the game, older than the app's or without its
+        /// world catalogue.
+        case update
         /// The game's folder is not there: nothing to install, only to find.
         case folder
     }
@@ -83,8 +86,8 @@ enum Start {
         if d.quoteCount == 0 { return f.busy ? nil : .prices }
         if f.folderAway { return .folder }
         // `unknown`: not looked at yet, said only once it is known.
-        if !f.folder || ["missing", "outdated", "world_missing"].contains(f.addon) { return .addon }
-        return nil
+        if !f.folder || f.addon == "missing" { return .addon }
+        return ["outdated", "world_missing"].contains(f.addon) ? .update : nil
     }
 
     /// The region proposed the first time, from the computer's time zone: a

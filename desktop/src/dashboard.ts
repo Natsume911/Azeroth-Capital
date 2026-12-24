@@ -23,6 +23,7 @@ export function startFacts(data: Dashboard | undefined): StartFacts {
     busy: !!app?.busy,
     data,
     folder: !!app?.wow_folder,
+    folderAway: !!app?.folder_away,
     addon: app?.addon_status ?? "unknown",
     autoSync: app?.auto_sync ?? true,
   };

@@ -147,7 +147,11 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
   const refs = useLoad(() => engine.priceReferences(market(), id), [id], { quiet: true });
   const events = useLoad(() => engine.upcomingEvents(market()), [], { quiet: true });
   const lastTime = useLoad(() => engine.lastTimePath(market(), id), [id], { quiet: true });
+  // What is typed in the alerts' fields and not saved yet (another item, or
+  // alerts saved: the fields start again).
+  const [typed, setTyped] = useState<AlertPrices | null>(null);
   const d = detail.data;
+  useEffect(() => setTyped(null), [id, d?.alert_below, d?.alert_above]);
   if (!d) {
     return (
       <div class="mv-detail-loading">
@@ -164,7 +168,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
   const refRows = refs.data ?? [];
   return (
     <div class="mv-detail-body">
-      <Header d={d} onClose={p.onClose} />
+      <Header d={d} typed={typed ?? { below: d.alert_below, above: d.alert_above, bad: false }} onClose={p.onClose} />
       <Verdict d={d} />
       {d.quote && d.quote.min_buyout > 0 && d.holdings.length === 0 && <WantItem itemId={id} price={d.quote.min_buyout} />}
       {d.market_reset && <ResetNote r={d.market_reset} />}
@@ -182,7 +186,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       <WhereToFind key={`where-${id}`} itemId={id} />
       {d.holdings.length > 0 && <Holdings d={d} />}
       {/* (Alerts changed or removed: the fields start again from them.) */}
-      <Watch key={`watch-${d.alert_below}-${d.alert_above}`} d={d} />
+      <Watch key={`watch-${id}-${d.alert_below}-${d.alert_above}`} d={d} onTyped={setTyped} />
       {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null || d.price_level !== null) && <ForecastSummary f={forecast} d={d} event={event} />}
       <Stats d={d} />
     </div>
@@ -214,7 +218,11 @@ function Verdict(p: { d: ItemDetail }) {
   } else if (d.liquidity) {
     const speed = Fmt.liquidity(d.liquidity.grade);
     const sold = soldWords(d);
-    head = Lf("Non ne hai. Liquidità {speed}, venduti: {sold}.", "You hold none. Liquidity {speed}, sold: {sold}.", { speed, sold });
+    // (Held with no advice: up for sale already, bound, in today's plan.)
+    const held = d.holdings.reduce((n, h) => n + h.quantity, 0);
+    head = held
+      ? Lf("Ne hai {n}. Liquidità {speed}, venduti: {sold}.", "You hold {n}. Liquidity {speed}, sold: {sold}.", { n: Fmt.int(held), speed, sold })
+      : Lf("Non ne hai. Liquidità {speed}, venduti: {sold}.", "You hold none. Liquidity {speed}, sold: {sold}.", { speed, sold });
   }
   const supply = d.liquidity?.days_of_supply ?? null;
   if (!head && supply === null) return null;
@@ -231,16 +239,23 @@ function Verdict(p: { d: ItemDetail }) {
   );
 }
 
-/** Watch the item, or stop, keeping its alert prices. */
-function toggleWatch(d: ItemDetail) {
+/** The alert prices typed in the panel below, for its button and the header's star; `bad`: one cannot be read. */
+interface AlertPrices {
+  below: number | null;
+  above: number | null;
+  bad: boolean;
+}
+
+/** Watch the item with the alert prices typed, or stop. */
+function toggleWatch(d: ItemDetail, typed: AlertPrices) {
   void act(async () => {
     if (d.watched) await engine.unwatch(market(), d.item.id);
-    else await engine.watch(market(), d.item.id, d.alert_below, d.alert_above);
+    else await engine.watch(market(), d.item.id, typed.below, typed.above);
     await call("app.reload");
   });
 }
 
-function Header(p: { d: ItemDetail; onClose: () => void }) {
+function Header(p: { d: ItemDetail; typed: AlertPrices; onClose: () => void }) {
   const d = p.d;
   const url = d.source_url && /^https:\/\//.test(d.source_url) ? d.source_url : null;
   return (
@@ -259,7 +274,8 @@ function Header(p: { d: ItemDetail; onClose: () => void }) {
         title={d.watched ? L("Smetti di osservare", "Unwatch") : L("Osserva", "Watch")}
         aria-label={d.watched ? L("Smetti di osservare", "Unwatch") : L("Osserva", "Watch")}
         aria-pressed={d.watched}
-        onClick={() => toggleWatch(d)}
+        disabled={!d.watched && p.typed.bad}
+        onClick={() => toggleWatch(d, p.typed)}
       >
         <Star size={16} fill={d.watched ? "currentColor" : "none"} />
       </button>
@@ -811,7 +827,7 @@ function Stats(p: { d: ItemDetail }) {
   );
 }
 
-function Watch(p: { d: ItemDetail }) {
+function Watch(p: { d: ItemDetail; onTyped: (v: AlertPrices) => void }) {
   const d = p.d;
   // The latest values, kept here for the buttons.
   const prices = useRef({ below: d.alert_below, above: d.alert_above });
@@ -819,7 +835,9 @@ function Watch(p: { d: ItemDetail }) {
   const [refused, setRefused] = useState({ below: false, above: false });
   const set = (which: "below" | "above", v: number | null, bad: boolean) => {
     prices.current[which] = v;
-    setRefused((r) => ({ ...r, [which]: bad }));
+    const now = { ...refused, [which]: bad };
+    setRefused(now);
+    p.onTyped({ ...prices.current, bad: now.below || now.above });
   };
   return (
     <Panel title={L("Osservazione e avvisi", "Watch and alerts")}>
@@ -947,11 +965,18 @@ function Crafted(p: { d: ItemDetail }) {
                 </span>
               )}
               <div class="grow" />
-              <span class="caption num">
-                {L("costo ", "cost ")}
-                <Coins copper={c.cost} />
-              </span>
-              <Money copper={c.profit} signed />
+              {/* (A material with no price: neither its cost nor its profit is known.) */}
+              {c.complete ? (
+                <>
+                  <span class="caption num">
+                    {L("costo ", "cost ")}
+                    <Coins copper={c.cost} />
+                  </span>
+                  <Money copper={c.profit} signed />
+                </>
+              ) : (
+                <span class="caption">{L("manca il prezzo di un reagente", "a reagent has no price")}</span>
+              )}
             </div>
             <div class="caption">{c.reagents.map((r) => `${r.quantity}× ${r.name}`).join(", ")}</div>
           </div>

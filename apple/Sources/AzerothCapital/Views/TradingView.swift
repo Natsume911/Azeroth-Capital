@@ -72,8 +72,8 @@ struct TradingView: View {
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
             if tab == "disenchant", let d = data, !d.disenchantDeals.isEmpty, d.enchanting == nil {
-                Label(L("Nessun tuo personaggio ha Incantamento: ogni riga dice il livello che serve per disincantarla.",
-                        "None of your characters has Enchanting: each row says the skill it takes to disenchant it."),
+                Label(L("Nessun tuo personaggio di questa casa d'aste ha Incantamento: ogni riga dice il livello che serve per disincantarla.",
+                        "None of your characters at this auction house has Enchanting: each row says the skill it takes to disenchant it."),
                       systemImage: "exclamationmark.triangle")
                     .font(.acCaption).foregroundStyle(Color.caution).lineLimit(1)
                     .padding(.horizontal, 12).padding(.vertical, 6)
@@ -263,7 +263,7 @@ struct TradingView: View {
                                 .help(Lf("Serve Incantamento {skill}: un tuo personaggio ce l'ha.", "Needs Enchanting {skill}: one of your characters has it.", ["skill": "\(d.skill)"]))
                         } else {
                             Text(Lf("serve {skill}", "needs {skill}", ["skill": "\(d.skill)"])).foregroundStyle(Color.caution)
-                                .help(L("Nessun tuo personaggio arriva a questo livello di Incantamento.", "None of your characters reaches this Enchanting skill."))
+                                .help(L("Nessun tuo personaggio di questa casa d'aste arriva a questo livello di Incantamento.", "None of your characters at this auction house reaches this Enchanting skill."))
                         }
                     }.width(90)
                     TableColumn(L("Danno in tutto", "In all they give"), value: \.dealResultsSortKey) { d in

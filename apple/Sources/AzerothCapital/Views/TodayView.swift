@@ -514,6 +514,9 @@ struct TodayView: View {
             .font(.acCaption)
             .foregroundStyle(Color.muted)
             .help(l.reliabilityText)
+            if let held = l.heldText {
+                Text(held).font(.acCaption).foregroundStyle(Color.muted).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
             if openWhy.contains(l.key) { whyPanel(l) }
         }
         .padding(.horizontal, 12)
@@ -604,6 +607,16 @@ struct TodayView: View {
                              place: L("qui nell'app; poi in gioco attivalo in AddOns nella schermata dei personaggi", "here in the app; then enable it under AddOns on the character screen"),
                              buttonTitle: L("Installa", "Install"),
                              run: { Task { await model.connectGame() } })
+        // An old addon the app could not replace by itself is updated, not
+        // installed.
+        case .update:
+            return SetupMove(what: what,
+                             why: model.addonStatus == "outdated"
+                                 ? L("Quello nel gioco è più vecchio di quello dell'app.", "The one in the game is older than the app's.")
+                                 : L("Manca il catalogo del mondo: aggiorna l'addon.", "The world catalogue is missing: update the addon."),
+                             place: L("qui nell'app", "here in the app"),
+                             buttonTitle: L("Aggiorna", "Update"),
+                             run: { Task { await model.connectGame() } })
         case .folder:
             return SetupMove(what: what,
                              why: L("Non è più dov'era: finché manca, oro e borse restano quelli dell'ultima lettura.", "It is no longer where it was: until it is back, gold and bags stay those of the last read."),
@@ -618,6 +631,7 @@ struct TodayView: View {
         switch need {
         case .prices: return L("Scarica i prezzi del mercato", "Download the market prices")
         case .addon: return L("Installa l'addon", "Install the addon")
+        case .update: return L("Aggiorna l'addon", "Update the addon")
         case .folder: return L("Ritrova la cartella del gioco", "Find the game's folder")
         }
     }
@@ -627,6 +641,14 @@ struct TodayView: View {
     static func nextLine(_ t: TodayPlanInfo?) -> PlanLineInfo? {
         guard let t, let next = t.next, Int(next) < t.lines.count else { return nil }
         return t.lines[Int(next)]
+    }
+
+    /// What the next move says when no line is one: every line has a sign to
+    /// check, or the player skipped the others (`nextWhy` says which).
+    static func noMove(_ t: TodayPlanInfo) -> String {
+        t.lines.allSatisfy { !$0.doubt.isEmpty }
+            ? L("Oggi nessuna mossa senza dubbi", "No move without doubts today")
+            : L("Nessun'altra mossa per oggi", "No other move for today")
     }
 
     /// What a line of the plan adds to the day: its median, else its mean.
@@ -657,9 +679,10 @@ struct TodayView: View {
         let strip = L("casa d'aste, riga «Da comprare» sopra la ricerca (quantità già scritta)", "auction house, «To buy» row over the search (quantity written)")
         switch l.kind {
         case "craft", "cooldown":
-            return l.gold > 0
+            let place = l.gold > 0
                 ? strip + "; " + L("poi la finestra della professione, quantità già scritta", "then the profession window, quantity written")
                 : L("finestra della professione: la ricetta è segnata in oro, la quantità già scritta", "the profession window: the recipe is marked in gold, the quantity written")
+            return l.outlet == "disenchant" ? place + "; " + L("poi Disincanta dalle borse e metti all'asta polveri, essenze e frammenti", "then Disenchant from the bags and post the dust, essences and shards") : place
         case "flip": return strip + "; " + L("poi rimettili all'asta col prezzo già scritto", "then post them again, price written")
         case "resale": return L("il mercante (Commercio › Occasioni › Dal mercante all'asta); poi la casa d'aste, prezzo già scritto", "the merchant (Trade › Bargains › Merchant to auction); then the auction house, price written")
         case "disenchant": return strip + "; " + L("poi Disincanta dalle borse e metti all'asta polveri, essenze e frammenti", "then Disenchant from the bags and post the dust, essences and shards")
@@ -685,13 +708,17 @@ struct TodayView: View {
     @ViewBuilder
     private var nextMovePanel: some View {
         let setup = setupMove
-        // When every line carries a sign of doubt there is none: the card
-        // says so, and the plan below stays as it is.
+        // When every line carries a sign of doubt, or the player skipped the
+        // others, there is none: the card says which, and the plan below
+        // stays as it is.
         let lines = today?.lines ?? []
         let top = Self.nextLine(today)
         let what = today?.nextText ?? top.map(Self.moveWhat) ?? ""
         let none = setup == nil && top == nil && !lines.isEmpty
-        if setup != nil || top != nil || none {
+        // (With nothing left to do, what is never offered can still be
+        // allowed again.)
+        let onlyExcluded = setup == nil && top == nil && !none && !(today?.excluded.isEmpty ?? true)
+        if setup != nil || top != nil || none || onlyExcluded {
             Panel(title: L("Prossima mossa", "Next move"), help: GameHowTo.text, helpLabel: GameHowTo.title) {
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 5) {
@@ -701,10 +728,13 @@ struct TodayView: View {
                             (Text(L("Dove: ", "Where: ")).fontWeight(.semibold) + Text(m.place)).font(.acCaption).foregroundStyle(Color.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                             Button(m.buttonTitle) { m.run() }.buttonStyle(.borderedProminent)
-                        } else if none {
-                            Text(L("Oggi nessuna mossa senza dubbi", "No move without doubts today")).font(.acTitle3.weight(.semibold))
-                            Text(L("Ogni riga del piano ha un segnale da controllare (scritto sulla riga): guardale qui sotto prima di comprare.", "Every line of the plan has a sign to check (written on the line): look at them below before you buy."))
-                                .font(.acCallout).fixedSize(horizontal: false, vertical: true)
+                        } else if none, let t = today {
+                            Text(Self.noMove(t)).font(.acTitle3.weight(.semibold))
+                            if let why = t.nextWhy {
+                                Text(why).font(.acCallout).fixedSize(horizontal: false, vertical: true)
+                            }
+                        } else if onlyExcluded {
+                            Text(L("Nessuna mossa adesso", "No move right now")).font(.acTitle3.weight(.semibold))
                         } else if let l = top, let t = today {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Button { open(l) } label: {
@@ -714,10 +744,12 @@ struct TodayView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 RowTags(tags: [Self.purposeOf(l.kind)])
                             }
-                            let first = t.lines.count > 1
-                                ? L("Fra le righe senza dubbi, è quella che rende di più per minuto di gioco.", "Of the lines with no doubts, it brings the most gold for each minute of play.")
-                                : L("È l'unica riga del piano di oggi.", "It is the only line of today's plan.")
-                            Text(first).font(.acCallout).fixedSize(horizontal: false, vertical: true)
+                            if let why = t.nextWhy {
+                                Text(why).font(.acCallout).fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let held = l.heldText, l.heldBy == nil {
+                                Text(held).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                            }
                             if let facts = t.nextFacts {
                                 Text(facts).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                             }
@@ -813,7 +845,7 @@ struct TodayView: View {
                 Button(L("Apri il piano", "Open the plan")) { model.openProduction("planner") }.buttonStyle(GoldLink())
             )) {
                 VStack(alignment: .leading, spacing: 14) {
-                    step(1, L("Compra", "Buy"), Self.buyText(t.lines), L("Casa d'aste: riga «Da comprare» sopra la ricerca.", "Auction house: «To buy» row over the search."))
+                    step(1, L("Compra", "Buy"), Self.buyText(t.lines), Self.buyWhere(t.lines))
                     step(2, L("Crea", "Craft"), Self.craftText(t.lines), L("Finestra della professione: quantità già scritta.", "Profession window: quantity already written."))
                     step(3, L("Vendi", "Sell"), Self.sellText(t.lines), L("Casa d'aste: angolo d'oro nelle borse, clic destro.", "Auction house: gold corner in the bags, right-click."))
                 }
@@ -1148,6 +1180,14 @@ struct TodayView: View {
             .font(.acCaption)
             .foregroundStyle(Color.muted)
             .padding(.leading, 26)
+            // Who else holds what this line sells: one character cannot sell
+            // another's.
+            if let held = l.heldText {
+                Text(held).font(.acCaption).foregroundStyle(Color.faint)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 26)
+            }
             // Essences split or combined in the bags: what to do.
             if let note = l.essenceNote {
                 Text(note).font(.acCaption).foregroundStyle(Color.faint)
@@ -1295,25 +1335,40 @@ struct TodayView: View {
         return names.prefix(max).joined(separator: ", ") + Lf(" e altri {names}", " and {names} more", ["names": "\(rest)"])
     }
 
+    /// A craft of the plan, one with a cooldown (a transmute) too.
+    static func isCraft(_ l: PlanLineInfo) -> Bool { l.kind == "craft" || l.kind == "cooldown" }
+
     /// What today's plan buys: the materials of its crafts, the bargains and
     /// the trades between houses, and the gold it spends.
     static func buyText(_ lines: [PlanLineInfo]) -> String {
-        let buys = lines.filter { ($0.kind == "craft" && $0.gold > 0) || ["flip", "resale", "disenchant", "carry"].contains($0.kind) }
+        let buys = lines.filter { (isCraft($0) && $0.gold > 0) || ["flip", "resale", "disenchant", "carry"].contains($0.kind) }
         if buys.isEmpty {
-            return L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.")
+            return lines.contains(where: isCraft)
+                ? L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.")
+                : L("Niente da comprare oggi.", "Nothing to buy today.")
         }
         let names: [String] = buys.map { l in
             let n = "\(Fmt.int(l.quantity))× \(l.name)"
-            if l.kind == "craft" { return Lf("i materiali per {n}", "the materials for {n}", ["n": "\(n)"]) }
+            if isCraft(l) { return Lf("i materiali per {n}", "the materials for {n}", ["n": "\(n)"]) }
             return "\(n) (\(purposeOf(l.kind).text))"
         }
         let spend: Int64 = buys.reduce(0) { $0 + $1.gold }
         return listWords(names) + ". " + Lf("Spendi in tutto {spend}.", "You spend {spend} in all.", ["spend": "\(Fmt.coins(spend))"])
     }
 
+    /// Where in the game: what is resold from a merchant is bought from the
+    /// merchant, never on the auction house's «To buy» row.
+    static func buyWhere(_ lines: [PlanLineInfo]) -> String {
+        let strip = L("Casa d'aste: riga «Da comprare» sopra la ricerca.", "Auction house: «To buy» row over the search.")
+        let merchant = L("Dal mercante: Commercio › Occasioni › Dal mercante all'asta dice quale.", "From the merchant: Trade › Bargains › Merchant to auction says which.")
+        guard lines.contains(where: { $0.kind == "resale" }) else { return strip }
+        let atAuction = lines.contains { $0.kind != "resale" && $0.kind != "sell" && $0.gold > 0 }
+        return atAuction ? strip + " " + merchant : merchant
+    }
+
     /// What today's plan crafts.
     static func craftText(_ lines: [PlanLineInfo]) -> String {
-        let crafts = lines.filter { $0.kind == "craft" }
+        let crafts = lines.filter(isCraft)
         if crafts.isEmpty { return L("Nessuna creazione oggi.", "No crafts today.") }
         return listWords(crafts.map { "\(Fmt.int($0.quantity))× \($0.name)" }) + "."
     }
@@ -1324,9 +1379,12 @@ struct TodayView: View {
         let here = lines.filter { $0.kind != "carry" }
         let away = lines.filter { $0.kind == "carry" }
         let names: [String] = here.map { l in
-            if l.kind == "craft" { return Lf("{name} (dalle creazioni)", "{name} (from the crafts)", ["name": "\(l.name)"]) }
-            if l.kind == "disenchant" {
+            if isCraft(l), l.outlet != "disenchant" { return Lf("{name} (dalle creazioni)", "{name} (from the crafts)", ["name": "\(l.name)"]) }
+            if l.kind == "disenchant" || (isCraft(l) && l.outlet == "disenchant") {
                 return Lf("quello che danno {quantity}× {name} disincantati", "what {quantity}× {name} give disenchanted", ["quantity": "\(Fmt.int(l.quantity))", "name": "\(l.name)"])
+            }
+            if let who = l.heldBy {
+                return Lf("{quantity}× {name} (ce li ha {who})", "{quantity}× {name} ({who} has them)", ["quantity": "\(Fmt.int(l.quantity))", "name": "\(l.name)", "who": "\(who)"])
             }
             return "\(Fmt.int(l.quantity))× \(l.name)"
         }
@@ -1680,6 +1738,8 @@ struct GoalPanel: View {
     /// The goal with its odds (`goal`), once loaded.
     @State private var info: GoldGoalInfo?
     @State private var loaded = false
+    /// The engine could not say whether there is a profession's goal.
+    @State private var planFailed = false
     /// What the app said of the goals, day by day (`goal_log`).
     @State private var log: [GoalLogInfo] = []
     /// The record, for its one line under the panel (`track_record`).
@@ -1698,6 +1758,12 @@ struct GoalPanel: View {
                     form
                 } else if let p = plan {
                     GoalPlanBody(plan: p)
+                } else if !loaded && info == nil {
+                    // (Never "no goal" before the engine has said so.)
+                    ProgressView().controlSize(.small)
+                } else if planFailed && !hasGoal {
+                    EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."),
+                              action: (title: L("Riprova", "Try again"), run: { Task { await load() } }))
                 } else if !hasGoal {
                     // No goal: one line, and the link that opens the form.
                     HStack(spacing: 8) {
@@ -1722,7 +1788,9 @@ struct GoalPanel: View {
     /// The goal with its odds (it also keeps today's odds for the goal's
     /// memory), then the memory.
     private func load() async {
-        plan = await model.quietCall { try $0.goalPlan() } ?? nil
+        let fetched = await model.quietCall { try $0.goalPlan() }
+        plan = fetched ?? nil
+        planFailed = fetched == nil
         if hasGoal {
             // Another goal: its odds, not the last one's, once they are in.
             if info?.goal != goalCopper || info?.deadline != goalDeadline {

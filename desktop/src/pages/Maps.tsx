@@ -12,9 +12,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { CircleEllipsis, Hourglass, Leaf, Map as MapIcon, Send, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "../bridge";
 import { L, Lc, Lf } from "../i18n";
-import { act, store, useLoad, useStore } from "../store";
+import { act, store, useLoad, useStore, type Loaded } from "../store";
+import { NoRows } from "../components/NoRows";
 import { engine, type MapPointRecord, type Route } from "../generated/engine";
-import { EmptyState, HelpTip, Panel, Segmented, Select } from "../components/ui";
+import { EmptyLine, EmptyState, HelpTip, Panel, Segmented, Select } from "../components/ui";
 import { MAP_RATIO, MapBanner, NodeBadge, cachedMap, chooseGameFolder, gameFolderText, gameMap, useSize, type MapPicture } from "./MapsCommon";
 
 interface MapState {
@@ -27,6 +28,7 @@ export function MapsPage() {
   const { app } = useStore();
   const hasGameRoot = !!app?.wow_folder;
   const zones = useLoad(() => engine.zones(), [], { account: true });
+  const all = { title: L("Mostra tutto", "Show all"), run: () => setKind(null) };
   const [zone, setZone] = useState<string | null>(null);
   const [kind, setKind] = useState<string | null>(null);
   /** On the loop (default) or the whole zone. */
@@ -93,12 +95,20 @@ export function MapsPage() {
           )}
           {points.length === 0 && zone !== null && !route.loading && (
             <div class="maps-none">
-              <div>{L("Nessun nodo in questa zona per ora: raccogli con l'addon attivo e si segnano da soli.", "No nodes in this zone yet: gather with the addon on and they are noted by themselves.")}</div>
+              {route.error !== null ? (
+                <NoRows of={route} failed={L("Il percorso non si è caricato.", "The loop did not load.")}>
+                  {null}
+                </NoRows>
+              ) : kind !== null ? (
+                <EmptyLine text={noneOfKind(kind)} action={all} />
+              ) : (
+                <div>{L("Nessun nodo in questa zona per ora: raccogli con l'addon attivo e si segnano da soli.", "No nodes in this zone yet: gather with the addon on and they are noted by themselves.")}</div>
+              )}
             </div>
           )}
         </div>
       </div>
-      <SidePanel route={r} loading={route.loading} selected={selected} setSelected={setSelected} />
+      <SidePanel route={r} load={route} kind={kind} all={all} selected={selected} setSelected={setSelected} />
     </div>
   );
 }
@@ -307,10 +317,33 @@ function sendToAddon() {
   });
 }
 
-function SidePanel(p: { route: Route | null; loading: boolean; selected: number | null; setSelected: (i: number | null) => void }) {
+/** The zone may have nodes, none of the kind shown. */
+function noneOfKind(kind: string): string {
+  switch (kind) {
+    case "herb":
+      return L("Nessun'erba fra i nodi segnati in questa zona.", "No herbs among the nodes noted in this zone.");
+    case "ore":
+      return L("Nessun minerale fra i nodi segnati in questa zona.", "No ore among the nodes noted in this zone.");
+    case "fish":
+      return L("Nessun banco di pesca fra i nodi segnati in questa zona.", "No fishing pools among the nodes noted in this zone.");
+    default:
+      return L("Nessun punto segnato a mano in questa zona.", "No points marked by hand in this zone.");
+  }
+}
+
+function SidePanel(p: { route: Route | null; load: Loaded<Route | null>; kind: string | null; all: { title: string; run: () => void }; selected: number | null; setSelected: (i: number | null) => void }) {
+  const { app } = useStore();
   const r = p.route;
-  // A new zone's loop on its way: nothing rather than "no nodes" for a moment.
-  if (!r && p.loading) return <aside class="maps-side" />;
+  // A new zone's loop on its way, or one that did not load (the map says
+  // so): nothing rather than "no nodes".
+  if (!r && (p.load.loading || p.load.error !== null)) return <aside class="maps-side" />;
+  if (p.kind !== null && (!r || r.points.length === 0)) {
+    return (
+      <aside class="maps-side">
+        <EmptyState art="atlas" icon={Leaf} title={L("Nessun nodo di questo tipo", "No nodes of this kind")} message={noneOfKind(p.kind)} action={p.all} prominent={false} />
+      </aside>
+    );
+  }
   if (!r || r.points.length === 0) {
     return (
       <aside class="maps-side">
@@ -362,8 +395,12 @@ function SidePanel(p: { route: Route | null; loading: boolean; selected: number 
           <Send size={15} />
           {L("Manda il percorso all'addon", "Send the loop to the addon")}
         </button>
+        {/* (The game's loop goes through every node of each zone.) */}
+        {p.kind !== null && <div class="muted">{L("In gioco arriva il percorso con tutti i nodi della zona, non solo quelli mostrati qui.", "The game gets the loop with every node of the zone, not only the ones shown here.")}</div>}
         <div class="row muted" style={{ gap: "4px" }}>
-          {L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route.")}
+          {app?.game_restart_needed
+            ? L("Poi chiudi e riapri WoW, e in gioco scrivi /ac route.", "Then quit and restart WoW, and type /ac route in game.")
+            : L("Poi in gioco: /reload e /ac route.", "Then in game: /reload and /ac route.")}
           <HelpTip>
             {L(
               "Poi in gioco scrivi /reload e /ac route. Con TomTom vedi tutti i nodi e la freccia ti porta dal primo; senza TomTom compare il segnalino della mappa, e /ac route next passa al nodo dopo. Sulla mappa del mondo il percorso è già disegnato.",

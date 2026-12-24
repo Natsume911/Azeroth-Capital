@@ -30,7 +30,7 @@ export function Onboarding() {
   setLang(language);
   // The game where it is usually installed, looked for without asking.
   useEffect(() => {
-    if (app && !app.wow_folder) void call("app.detect_game_folder").catch(() => undefined);
+    if (app && !app.wow_folder && !app.folder_away) void call("app.detect_game_folder").catch(() => undefined);
   }, []);
 
   if (!app || !settings) return null;

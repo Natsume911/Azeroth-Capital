@@ -25,6 +25,8 @@ export interface AppState {
   settings: AppSettings | null;
   has_credentials: boolean;
   wow_folder: string | null;
+  /** The folder chosen, when it is not there now (its disk unplugged): never said to be a missing addon. */
+  folder_away: string | null;
   addon_status: string;
   addon_bundled: boolean;
   game_restart_needed: boolean;

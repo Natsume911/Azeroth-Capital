@@ -5,10 +5,10 @@
 // only: every purchase and every sale is the player's click in game.
 
 import "./VendorFlip.css";
-import { BadgeCheck, CircleSlash, ScanSearch, Store as StoreIcon, Timer, TrendingUp, TriangleExclamationPoint, Wallet } from "lucide-preact";
+import { BadgeCheck, CircleSlash, Info, ScanSearch, Store as StoreIcon, Timer, TrendingUp, TriangleExclamationPoint, Wallet } from "lucide-preact";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { store, useLoad } from "../store";
+import { market, store, useLoad } from "../store";
 import { engine, type FlipHeldDto, type FlipHistoryDto, type FlipLineDto, type VendorFlipDto } from "../generated/engine";
 import { Chip, Coins, EmptyLine, EmptyState, MetricTile, Money, Panel, Spinner, Table, TileGrid, byNum, byText, type Column, link } from "../components/ui";
 import { gameAction } from "./Connect";
@@ -179,6 +179,7 @@ export function VendorFlipPage() {
   }
   return (
     <div class="page vf-page">
+      <Elsewhere v={v} />
       {v.stale && <Stale v={v} />}
       <Tiles v={v} />
       <Opportunities v={v} />
@@ -197,6 +198,19 @@ function Stale(p: { v: VendorFlipDto }) {
       <span>
         {Lf("Ultima scansione {age}: dopo mezz'ora molte inserzioni possono essere già state comprate o ritirate. In gioco ogni riga si ricontrolla prima di comprarla; per una lista aggiornata apri la casa d'aste, poi sincronizza.", "Last scan {age}: after half an hour many listings may already be bought or cancelled. In game every row is checked again before you buy it; for a fresh list open the auction house, then sync.", { age: Fmt.age(p.v.scanned_at) })}
       </span>
+    </div>
+  );
+}
+
+/** A scan of another house than the one on screen: these auctions are bought there only. */
+function Elsewhere(p: { v: VendorFlipDto }) {
+  const at = p.v.market ? Fmt.marketFromPath(p.v.market) : null;
+  const m = market();
+  if (!at || (at.region === m.region && at.ruleset === m.ruleset && at.house === m.house)) return null;
+  return (
+    <div class="row small vf-warning">
+      <Info size={14} style={{ flex: "none" }} />
+      <span>{Lf("Scansione fatta su {market}, non sul mercato che stai guardando: queste aste si comprano solo lì.", "Scanned on {market}, not the market you are viewing: these auctions can only be bought there.", { market: Fmt.market(at) })}</span>
     </div>
   );
 }
@@ -376,7 +390,8 @@ function Opportunities(p: { v: VendorFlipDto }) {
       title: L("Piano", "Plan"),
       num: true,
       width: 74,
-      sort: byNum((o) => o.planned_profit),
+      // (By what it shows: the units.)
+      sort: byNum((o) => o.planned_units),
       render: (o) =>
         o.planned_units > 0 ? (
           <span

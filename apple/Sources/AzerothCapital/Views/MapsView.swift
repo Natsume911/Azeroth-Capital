@@ -18,6 +18,9 @@ struct MapsView: View {
     @State private var zone: String?
     @State private var kind: String?
     @State private var route: Route?
+    /// The loop being read, and the one that did not load.
+    @State private var routeLoading = false
+    @State private var routeFailed = false
     @State private var background: NSImage?
     /// The zone's real map, and what is missing when there is none.
     @State private var gameMap: NSImage?
@@ -40,7 +43,7 @@ struct MapsView: View {
             sidePanel.frame(minWidth: 260, idealWidth: 340)
         }
         .task(id: model.revision) {
-            zones = await model.call { try $0.zones() } ?? []
+            zones = await model.call { try $0.zones() } ?? zones
             if zone == nil { zone = zones.first }
             await loadRoute()
         }
@@ -111,8 +114,18 @@ struct MapsView: View {
                     .fixedSize()
                     .padding(16)
                 }
-                if (route?.points.isEmpty ?? true) && zone != nil {
-                    Text(L("Nessun nodo in questa zona per ora: raccogli con l'addon attivo e si segnano da soli.", "No nodes in this zone yet: gather with the addon on and they are noted by themselves."))
+                if (route?.points.isEmpty ?? true) && zone != nil && !routeLoading {
+                    VStack(spacing: 6) {
+                        if routeFailed {
+                            Text(L("Il percorso non si è caricato.", "The loop did not load."))
+                            Button(L("Riprova", "Try again")) { Task { @MainActor in await loadRoute() } }.buttonStyle(GoldLink())
+                        } else if let kind {
+                            Text(Self.noneOfKind(kind))
+                            Button(L("Mostra tutto", "Show all")) { self.kind = nil }.buttonStyle(GoldLink())
+                        } else {
+                            Text(L("Nessun nodo in questa zona per ora: raccogli con l'addon attivo e si segnano da soli.", "No nodes in this zone yet: gather with the addon on and they are noted by themselves."))
+                        }
+                    }
                         .font(.acCallout).foregroundStyle(Color.muted)
                         .padding(10)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
@@ -121,6 +134,16 @@ struct MapsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .card()
+        }
+    }
+
+    /// The zone may have nodes, none of the kind shown.
+    private static func noneOfKind(_ kind: String) -> String {
+        switch kind {
+        case "herb": return L("Nessun'erba fra i nodi segnati in questa zona.", "No herbs among the nodes noted in this zone.")
+        case "ore": return L("Nessun minerale fra i nodi segnati in questa zona.", "No ore among the nodes noted in this zone.")
+        case "fish": return L("Nessun banco di pesca fra i nodi segnati in questa zona.", "No fishing pools among the nodes noted in this zone.")
+        default: return L("Nessun punto segnato a mano in questa zona.", "No points marked by hand in this zone.")
         }
     }
 
@@ -207,6 +230,12 @@ struct MapsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
+                        // (The game's loop goes through every node of each
+                        // zone.)
+                        if kind != nil {
+                            Text(L("In gioco arriva il percorso con tutti i nodi della zona, non solo quelli mostrati qui.", "The game gets the loop with every node of the zone, not only the ones shown here."))
+                                .font(.acCallout).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                        }
                         HStack(spacing: 4) {
                             Text(model.gameRestartNeeded
                                  ? L("Poi chiudi e riapri WoW, e in gioco scrivi /ac route.", "Then quit and restart WoW, and type /ac route in game.")
@@ -218,6 +247,12 @@ struct MapsView: View {
                         Button(L("Copia i punti per TomTom (/way)", "Copy the points for TomTom (/way)")) { copy(r.wayCommands.joined(separator: "\n")) }
                             .buttonStyle(.link)
                     }
+                } else if routeLoading || routeFailed {
+                    // On its way, or it did not load (the map says so):
+                    // never "no nodes".
+                    EmptyView()
+                } else if let kind, zone != nil {
+                    EmptyState(icon: "leaf", art: .atlas, title: L("Nessun nodo di questo tipo", "No nodes of this kind"), message: Self.noneOfKind(kind))
                 } else {
                     EmptyState(icon: "leaf", art: .atlas, title: L("Nessun nodo", "No nodes"),
                                message: L("Raccogli con l'addon attivo, poi /reload.", "Gather with the addon on, then /reload."),
@@ -241,11 +276,14 @@ struct MapsView: View {
     // MARK: - Loading
 
     private func loadRoute() async {
-        guard let zone else { route = nil; return }
+        guard let zone else { route = nil; routeLoading = false; routeFailed = false; return }
         let k = kind
+        routeLoading = true
         let answer = await model.call { try $0.route(zone: zone, kind: k) }
         // Another zone chosen while this one was read: its own is coming.
         guard self.zone == zone, kind == k else { return }
+        routeLoading = false
+        routeFailed = answer == nil
         route = answer
         await loadGameMap()
     }

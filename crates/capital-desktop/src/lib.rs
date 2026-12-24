@@ -17,6 +17,7 @@
 pub mod api;
 pub mod app;
 mod generated;
+mod notices;
 pub mod shell;
 
 pub use api::ApiError;

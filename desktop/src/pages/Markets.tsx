@@ -9,6 +9,7 @@ import { ArrowLeftRight, Columns2, Package, Search, TriangleExclamationPoint, X 
 import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad, useStore } from "../store";
+import { NoRows } from "../components/NoRows";
 import { engine, type CrossCategory, type CrossHouse, type CrossHouseItem, type CrossItem, type CrossMarket, type CrossStock, type CrossTrade, type MarketRow } from "../generated/engine";
 import { BandFigure, Chip, Coins, EmptyState, HelpTip, ItemIcon, Money, OutcomeFigure, OutcomeWords, Panel, Select, Spinner, Table, Tabs, Toggle, byNum, byText, rangeScale, type Column } from "../components/ui";
 import { gameAction } from "./Connect";
@@ -109,7 +110,8 @@ export function MarketsPage() {
     else setItemId(id);
   };
 
-  const d = cross.error ? undefined : cross.data;
+  // (A comparison on screen stays there when its next reading fails.)
+  const d = cross.data;
   if (!d) {
     if (cross.loading && !cross.error) {
       return (
@@ -120,6 +122,14 @@ export function MarketsPage() {
         </div>
       );
     }
+    if (cross.error !== null)
+      return (
+        <div class="page fill">
+          <NoRows of={cross} sheet>
+            {null}
+          </NoRows>
+        </div>
+      );
     return (
       <div class="page fill">
         <EmptyState art="scale"
@@ -491,7 +501,7 @@ function Trades(p: { rows: CrossTrade[]; selected: string | null; onSelect: (id:
     },
     { key: "route", title: L("Percorso", "Route"), sort: byText(route), render: (o) => <span class="mk-nowrap">{route(o)}</span> },
     { key: "qty", title: L("Q.tà", "Qty"), num: true, sort: byNum((o) => o.quantity), render: (o) => Fmt.int(o.quantity) },
-    { key: "net", title: L("Profitto netto", "Net profit"), num: true, sort: byNum((o) => o.net_profit), render: (o) => <OutcomeFigure o={o.outcome} fallback={o.net_profit} loss scale={scale} /> },
+    { key: "net", title: L("Profitto netto", "Net profit"), num: true, sort: byNum((o) => Fmt.median(o.outcome, o.net_profit)), render: (o) => <OutcomeFigure o={o.outcome} fallback={o.net_profit} loss scale={scale} /> },
     { key: "capital", title: L("Capitale", "Capital"), num: true, sort: byNum((o) => o.capital), render: (o) => <Coins copper={o.capital} /> },
     { key: "roi", title: L("Resa", "Return"), num: true, sort: byNum((o) => o.roi), help: L("Profitto netto sul capitale impegnato.", "Net profit over the capital tied up."), render: (o) => Fmt.ratio(o.roi) },
     { key: "time", title: L("Tempo", "Time"), num: true, sort: byNum((o) => o.days_to_sell), help: L("Giorni stimati per vendere tutto al ritmo del mercato.", "Estimated days to sell it all at the market's pace."), render: (o) => Fmt.days(o.days_to_sell) },

@@ -19,6 +19,8 @@ export interface StartFacts {
   data: KnownData | undefined;
   /** The game's folder is known. */
   folder: boolean;
+  /** The folder chosen is not there now: its disk is unplugged, or the game moved. */
+  folderAway: boolean;
   /** `unknown`, `missing`, `outdated`, `world_missing` or `current`. */
   addon: string;
   /** The app reads the game's saves by itself. */
@@ -52,7 +54,7 @@ export function stage(f: StartFacts): Stage {
  * hand), `wait` (the rest is done in game: nothing to press here).
  */
 export function connectStep(f: StartFacts): "connect" | "read" | "wait" {
-  if (!f.folder || f.addon !== "current") return "connect";
+  if (!f.folder || f.folderAway || f.addon !== "current") return "connect";
   return f.autoSync ? "wait" : "read";
 }
 
@@ -85,13 +87,19 @@ export function answerFor<T>(where: string, last: { value: T; where: string } | 
 /**
  * The setup step a page may name as the next move of a player who has a
  * character: never while the answer is not in, never the prices while they
- * are being downloaded.
+ * are being downloaded. `update`: the addon is in the game, older than the
+ * app's or without its world catalogue; `folder`: the game's folder is not
+ * there, nothing to install, only to find.
  */
-export function setupNeed(f: StartFacts): "prices" | "addon" | null {
+export type SetupNeed = "prices" | "addon" | "update" | "folder";
+
+export function setupNeed(f: StartFacts): SetupNeed | null {
   if (stage(f) !== "ready" || f.demo || !f.data) return null;
   if (f.data.quote_count === 0) return f.busy ? null : "prices";
   // `unknown`: not looked at yet (or no folder), said only once it is known.
-  if (!f.folder || f.addon === "missing" || f.addon === "outdated" || f.addon === "world_missing") return "addon";
+  if (f.folderAway) return "folder";
+  if (!f.folder || f.addon === "missing") return "addon";
+  if (f.addon === "outdated" || f.addon === "world_missing") return "update";
   return null;
 }
 

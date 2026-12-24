@@ -6,8 +6,9 @@ import { ChartColumn, RotateCcwClock, Users } from "lucide-preact";
 import { L, Lf, isOne } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
+import { NoRows } from "../components/NoRows";
 import { engine, type DemandInfo, type DemandItemInfo, type LevelForecastInfo, type LevelPoint } from "../generated/engine";
-import { Coins, EmptyState, ItemName, MetricTile, Panel, Spinner, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
+import { Coins, EmptyState, ItemName, MetricTile, Panel, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 
 const pct = (share: number) => Fmt.ratio(share);
 /** Green up, red down, grey within `still` of zero. */
@@ -60,11 +61,11 @@ export function DemandPage() {
             "The forecast comes from real sales: at each refresh the app records how much the items of each level sell. After a day the distribution appears, after a week the trend.",
           )}
         />
-      ) : load.loading ? (
-        <div class="empty">
-          <Spinner />
-        </div>
-      ) : null}
+      ) : (
+        <NoRows of={load} sheet failed={L("Questa pagina non si è caricata.", "This page did not load.")}>
+          {null}
+        </NoRows>
+      )}
     </div>
   );
 }

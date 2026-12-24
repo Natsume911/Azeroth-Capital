@@ -13,8 +13,9 @@ import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, store, useLoad, useStore } from "../store";
+import { NoRows } from "../components/NoRows";
 import { engine, type AtlasInstanceDto, type AtlasMapDto, type AtlasPin, type AtlasViewDto, type AtlasZoneDto } from "../generated/engine";
-import { EmptyLine, HelpTip, Panel, Segmented, Spinner, link } from "../components/ui";
+import { EmptyLine, HelpTip, Panel, Segmented, link } from "../components/ui";
 import { MAP_RATIO, MapBanner, cachedMap, cachedThumb, chooseGameFolder, gameFolderText, gameMap, gameMapThumb, nodeColour, nodeSymbol, type MapPicture } from "./MapsCommon";
 import { WhereToFarm } from "./World";
 import "./Atlas.css";
@@ -78,9 +79,9 @@ export function AtlasPage() {
       ) : atlas.data ? (
         <Home atlas={atlas.data} hasGameRoot={hasGameRoot} open={open} />
       ) : (
-        <div class="empty" style={{ minHeight: "200px" }}>
-          {atlas.loading && <Spinner />}
-        </div>
+        <NoRows of={atlas} sheet failed={L("Questa pagina non si è caricata.", "This page did not load.")}>
+          {null}
+        </NoRows>
       )}
     </div>
   );
@@ -521,9 +522,9 @@ function ZoneDetail(p: { id: number; hasGameRoot: boolean; back: () => void }) {
           <Lists zone={z} />
         </>
       ) : (
-        <div class="empty" style={{ minHeight: "200px" }}>
-          {loaded.loading && <Spinner />}
-        </div>
+        <NoRows of={loaded} sheet failed={L("Questa pagina non si è caricata.", "This page did not load.")}>
+          {null}
+        </NoRows>
       )}
     </div>
   );

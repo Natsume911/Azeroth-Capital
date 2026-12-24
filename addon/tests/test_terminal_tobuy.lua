@@ -53,6 +53,22 @@ do
 	ns.SetLanguage("it")
 end
 
+-- «Nobody sells under your auctions»: the app's word, as old as its prices,
+-- and never against what the auction house shows.
+do
+	local app, seen, A = AzerothCapitalAppData, ns.NativeAuction.HasUndercut, ns.NativeAuction
+	AzerothCapitalAppData = nil
+	check(has(T.NoUndercutText(), "etichetta rossa dice chi vende sotto di te"), "without the app: where to look")
+	AzerothCapitalAppData = { prices = {}, priced = mock.now - 60, generated = mock.now }
+	A.HasUndercut = function() return false end
+	check(T.NoUndercutText() == "Nessuno vende sotto le tue aste.", "prices just read: " .. T.NoUndercutText())
+	AzerothCapitalAppData.priced = mock.now - 5 * 3600
+	check(T.NoUndercutText() == "Nessuno vendeva sotto le tue aste ai prezzi di 5 h fa.", "prices of hours ago: " .. T.NoUndercutText())
+	A.HasUndercut = function() return true end
+	check(has(T.NoUndercutText(), "Qualcuno vende sotto di te"), "the auction house says someone does: " .. T.NoUndercutText())
+	AzerothCapitalAppData, A.HasUndercut = app, seen
+end
+
 -- The other lists (Sell, the recipes, your auctions): how many are left out.
 do
 	local rows = {}

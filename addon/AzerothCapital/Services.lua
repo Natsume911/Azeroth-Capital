@@ -248,7 +248,7 @@ S.SLOTS = {
 	boots = { "boots", "boot", "feet", "stivali", "stivale", "stiefel", "schuhe", "bottes", "botas", "bota" },
 	bracer = { "bracer", "bracers", "wrist", "wrists", "bracciali", "bracciale", "polsi", "polso", "armschiene", "armschienen", "handgelenk",
 		"handgelenke", "brassards", "brassard", "bracelets", "bracelet", "poignets", "brazales", "brazal", "munequeras", "munecas" },
-	chest = { "chest", "petto", "torso", "pettorale", "brust", "torse", "plastron", "pecho", "peto" },
+	chest = { "chest", "petto", "torso", "pettorale", "brust", "torse", "plastron", "pecho", "peto", "pechera" },
 	cloak = { "cloak", "back", "cape", "mantello", "mantella", "umhang", "mantel", "rucken", "ruecken", "capa" },
 	gloves = { "gloves", "glove", "hands", "guanti", "guanto", "handschuhe", "handschuh", "hande", "haende", "gants", "gant", "guantes", "guante" },
 	weapon = { "weapon", "wep", "weap", "1h", "one hand", "arma", "armi", "waffe", "einhand", "einhandwaffe", "arme", "armes" },
@@ -272,12 +272,12 @@ S.STATS = {
 	mana = { "mana" },
 	defense = { "defense", "def", "difesa", "verteidigung", "defensa" },
 	crusader = { "crusader", "crociato", "kreuzfahrer", "croise", "cruzado" },
-	fiery = { "fiery", "infuocata", "infuocato", "feurig", "feurige", "flamboyante", "ignea" },
-	spellpower = { "spell power", "spellpower", "sp", "potere magico", "danno magico", "spell dmg", "zaubermacht", "zauberschaden", "zm",
+	fiery = { "fiery", "infuocata", "infuocato", "feurig", "feurige", "flamboyante", "ignea", "armardente" },
+	spellpower = { "spell power", "spellpower", "sp", "potere magico", "danno magico", "spell dmg", "spell damage", "spelldamage", "zaubermacht", "zauberschaden", "zm",
 		"puissance des sorts", "pds", "degats des sorts", "poder con hechizos", "poder de hechizos", "dano con hechizos" },
 	healing = { "healing", "healing power", "heal", "cure", "guarigione", "potere curativo", "heilung", "heilkraft", "soins", "soin",
 		"puissance des soins", "sanacion", "curacion", "poder de sanacion" },
-	deflection = { "deflection", "deflect", "deviazione", "ablenkung", "deviation", "desvio", "desviacion" },
+	deflection = { "deflection", "deflect", "deviazione", "ablenkung", "abwehr", "deviation", "desvio", "desviacion" },
 }
 -- A stat that names its slot too.
 local IMPLIED = { crusader = "weapon", fiery = "weapon" }
@@ -503,7 +503,7 @@ for _, w in ipairs({ "busco", "necesito", "alguien", "algun", "quien", "puede", 
 -- A recipe's rank in its name, where its description is not read yet:
 -- the game's order Minor < Lesser < (none) < Greater < Superior < Major.
 -- The Italian words are a guess, not read on the client.
-local RANKS = { minor = 1, minore = 1, lesser = 2, inferiore = 2, greater = 4, superiore = 4, superior = 5, eccellente = 5, major = 6, maggiore = 6 }
+local RANKS = { minor = 1, minore = 1, lesser = 2, inferiore = 2, greater = 4, superiore = 4, superior = 5, eccellente = 5, massimo = 5, massima = 5, massimi = 5, major = 6, maggiore = 6 }
 -- On a German, French or Spanish client the names say it in its words
 -- (a guess as well): kept beside the English and Italian ones, the
 -- client's own winning (Spanish «superior» is Greater there).
@@ -517,10 +517,11 @@ for w, r in pairs(CLIENT_RANKS[ns.ClientLanguage and ns.ClientLanguage() or "en"
 
 -- The words of a recipe's name that are not its rank: the slots', the
 -- stats' and enchanting's.
-local VOCAB = {}
+local VOCAB, VOCAB_SLOT = {}, {}
 for _, words in pairs(S.SLOTS) do
 	for _, w in ipairs(words) do
 		for part in w:gmatch("%S+") do VOCAB[part] = true end
+		if not w:find(" ", 1, true) then VOCAB_SLOT[w] = true end
 	end
 end
 for w in pairs(STAT_OF) do
@@ -709,11 +710,146 @@ function READ.Worn(s)
 	return false
 end
 
+-- The enchants whose name is no stat («Lifestealing», «Icy Chill»), as the
+-- game calls them in the other languages (Blizzard's item names, folded and
+-- without their rank) and as an English request does. A client in one of
+-- these languages reads the English request too.
+READ.NAMED = {
+	lifestealing = { "rubavita", "lebensdiebstahl", "vol de vie", "robo de vida" },
+	["icy chill"] = { "toccogelido", "eisiger hauch", "frisson glacial", "escalofrio gelido" },
+	unholy = { "unheilige", "impie", "profana" },
+	demonslaying = { "cacciatore di demoni", "damonentoten", "tueur de demon", "matanza de demonios" },
+	beastslayer = { "cacciatore di bestie", "wildtiertoter", "tueur de bete", "bestiacida" },
+	["elemental slayer"] = { "cacciatore di elementali", "elementartoter", "tueur d elementaire", "mataelementales" },
+	["winters might"] = { "vigore dell inverno", "wintermacht", "puissance de l hiver", "poderio del invierno" },
+	striking = { "aggressione", "schlagen", "frappe", "golpes" },
+	impact = { "impatto", "einschlag", "impacto" },
+	mining = { "estrazione", "bergbau", "minage", "mineria" },
+	["advanced mining"] = { "estrazione avanzata", "hochentwickelter bergbau", "minage avance", "mineria avanzada" },
+	herbalism = { "erbalismo", "krauterkunde", "herboristerie", "herboristeria" },
+	["advanced herbalism"] = { "erbalismo avanzato", "hochentwickelte krauterkunde", "herboristerie avancee", "herboristeria avanzada" },
+	fishing = { "pesca", "angeln", "peche" },
+	skinning = { "scuoiatura", "kurschnerei", "depecage", "desuello" },
+	["riding skill"] = { "competenza in equitazione", "reitfertigkeit", "equitation", "equitacion" },
+	resistance = { "resistenza", "widerstand", "resistencia" },
+	["shadow resistance"] = { "resistenza all ombra", "schattenwiderstand", "resistance aux tenebres", "resistencia a las sombras" },
+	["frost resistance"] = { "resistenza al gelo", "frostwiderstand", "resistance au givre", "resistencia a escarcha" },
+	block = { "blocken", "blocage", "bloqueo" },
+	protection = { "protezione", "schutz", "proteccion" },
+}
+READ.ENGLISH_NAME = {}
+for name, list in pairs(READ.NAMED) do
+	READ.ENGLISH_NAME[name] = name
+	for _, w in ipairs(list) do READ.ENGLISH_NAME[w] = name end
+end
+-- What players write for one of them.
+READ.ALSO = { ["life stealing"] = "lifestealing", ["life steal"] = "lifestealing", lifesteal = "lifestealing", ["demon slaying"] = "demonslaying",
+	demonslayer = "demonslaying", ["demon slayer"] = "demonslaying", ["beast slayer"] = "beastslayer", beastslaying = "beastslayer",
+	["beast slaying"] = "beastslayer", ["elemental slaying"] = "elemental slayer", ["fire res"] = "fire resistance", ["frost res"] = "frost resistance",
+	["nature res"] = "nature resistance", ["shadow res"] = "shadow resistance", ["all res"] = "resistance", ["all resist"] = "resistance",
+	["all resistance"] = "resistance", ["all resistances"] = "resistance", ["mount speed"] = "riding skill", riding = "riding skill",
+	offhand = "off hand", oh = "off hand" }
+-- Names that are common words too: without a word of enchanting they are no
+-- request («need recovery», «LF striking gear»).
+READ.PLAIN = { striking = true, impact = true, insight = true, recovery = true, revelation = true, dismantle = true }
+READ.WITH = { " with ", " of ", " con ", " mit ", " avec ", " di ", " de " }
+
+-- A recipe's name read as a name: what is left of its right part without
+-- the rank and the slot («Enchant Weapon - Lesser Beastslayer»:
+-- «beastslayer»), when it says no stat; with a slot the addon does not know
+-- («Off-Hand»), that slot's words too. Returns { own, en, place } or nil.
+function READ.Name(name, slot)
+	local right = name:match("%s%-%s(.+)$") or name:match("%((.-)%)%s*$") or name:match(":%s+(.+)$")
+	if not right then return nil end
+	local function bare(text)
+		local words = {}
+		for w in fold(text):gmatch("%S+") do
+			if not RANKS[w] and not VOCAB_SLOT[w] then words[#words + 1] = w end
+		end
+		return (table.concat(words, " "):gsub(" s ", "s "))
+	end
+	local own = bare(right)
+	if own == "" then return nil end
+	local en, stat = READ.ENGLISH_NAME[own], false
+	for _, e in ipairs(events(fold(right))) do stat = stat or e.kind == "stat" end
+	if en or not stat then return { own = own, en = en } end
+	if slot then return nil end
+	local place = bare(name:sub(1, #name - #right)):gsub("^%a+%s?", "", 1)
+	return place ~= "" and { own = own, place = place } or nil
+end
+
+-- The enchants known that a message asks for by their name (READ.Name),
+-- where it names an enchanter or enchanting, is a whisper, or asks for a
+-- weapon's by a name that is nothing else: a list of { recipe, alts }.
+function READ.ByName(read, known)
+	local out, s = {}, read.words
+	-- («Enchanter here, lifestealing, icy chill, pst» asks for nothing.)
+	if not s or read.other or not (read.customer or read.question or read.whisper or read.generic) then return out end
+	local open = read.generic or read.ench or read.whisper
+	if not open and read.group then return out end
+	s = s:gsub(" s ", "s ")
+	for short, name in pairs(READ.ALSO) do
+		if s:find(" " .. short .. " ", 1, true) and not s:find(" " .. name .. " ", 1, true) then s = s:gsub(" " .. short .. " ", " " .. name .. " ", 1) end
+	end
+	local close = s:gsub(" ", "")
+	local function said(name)
+		if not name then return false end
+		if not s:find(" " .. name .. " ", 1, true) and not (#name >= 10 and close:find((name:gsub(" ", "")), 1, true)) then return false end
+		if open then return true end
+		if #name < 6 or READ.PLAIN[name] then return false end
+		for _, w in ipairs(READ.WITH) do
+			if s:find(w .. name .. " ", 1, true) then return false end
+		end
+		return true
+	end
+	local groups, order = {}, {}
+	for _, r in ipairs(known) do
+		local n = r.named
+		local name = n and ((said(n.own) and n.own) or (said(n.en) and n.en)) or nil
+		if name and not open and r.slot ~= "weapon" then name = nil end
+		if name and n.place then
+			if not s:find(" " .. n.place .. " ", 1, true) then name = nil end
+		elseif name and r.slot and next(read.slots) and not read.slots[r.slot] and not (r.slot == "weapon" and read.slots.twohand)
+			and not (r.slot == "twohand" and read.slots.weapon) then
+			name = nil
+		end
+		if name then
+			local key = name .. "|" .. (n.place or r.slot or "")
+			if not groups[key] then
+				groups[key] = { name = name, list = {} }
+				order[#order + 1] = key
+			end
+			table.insert(groups[key].list, r)
+		end
+	end
+	for _, key in ipairs(order) do
+		local g, inside = groups[key], false
+		-- («Fire resistance» is not «resistance».)
+		for _, other in pairs(groups) do
+			if #other.name > #g.name and (" " .. other.name .. " "):find(" " .. g.name .. " ", 1, true) then inside = true end
+		end
+		if not inside then
+			local list, ranked = g.list, {}
+			for w in s:gmatch("%S+") do
+				for _, r in ipairs(list) do
+					if RANKS[w] and r.rank == RANKS[w] then ranked[#ranked + 1] = r end
+				end
+			end
+			if #ranked > 0 then list = ranked end
+			out[#out + 1] = list
+		end
+	end
+	return out
+end
+
 -- What a chat message asks, read alone: { seller, generic, ask, ench,
 -- lang ("it", "en", "de", "fr", "es" or nil), links = { { spell | item, name } }, asks = {
 -- { slot, stat, n } }, pairs (every slot and stat it names, asked or not:
 -- an advert's), hint (a slot, a stat or a number that made no ask),
--- question, whisper }. `whisper`: it was written to the player. The
+-- question, whisper, and for READ.ByName: words (the message folded), slots
+-- (those it names), looking (a customer beyond doubt), customer, group,
+-- other }.
+-- `whisper`: it was written to the player. The
 -- first MAX_READ bytes and MAX_LINKS links are read; a link's name is
 -- plain text.
 function S.Read(msg, whisper)
@@ -753,6 +889,10 @@ function S.Read(msg, whisper)
 	local asks, weak = pairsOf(ev)
 	out.pairs = asks
 	out.hint = #ev > 0 and #asks == 0
+	out.words, out.looking, out.customer, out.slots = s, who.looking, who.looking or who.customer, {}
+	for _, e in ipairs(ev) do
+		if e.kind == "slot" then out.slots[e.key] = true end
+	end
 	out.seller = profession or who.seller or (named >= 3 and not who.looking)
 		or (#asks >= 3 and not who.customer and not any(s, READ.POLITE))
 	-- A whisper that names enchanting asks the player.
@@ -762,6 +902,7 @@ function S.Read(msg, whisper)
 	-- «these boots have +7 agi»); not a group's, gear's or a remark's.
 	local group = not out.ench and not whisper and (any(s, READ.GROUP) or s:find(" lf %d* ?m ") ~= nil)
 	local other = not whisper and (any(s, READ.TALK) or any(s, READ.GEAR) or (not out.ench and READ.Worn(s)))
+	out.group, out.other = group, other
 	for _, a in ipairs(asks) do
 		if (out.ask or out.ench or whisper or out.question)
 			and not other and not (group and not a.n)
@@ -818,7 +959,7 @@ local unread = {}
 -- The enchant a recipe makes, read from its name and description:
 -- { spell, name, key (folded name), slot, stat, nums (every number its
 -- texts say), bonus (the largest: the rank's figure), rank (by its name),
--- desc (its description was read), r = reagents }; nil for a recipe that
+-- named (READ.Name), desc (its description was read), r = reagents }; nil for a recipe that
 -- is no enchant the addon recorded.
 function S.Recipe(spell)
 	local r = recipes[spell]
@@ -835,12 +976,17 @@ function S.Recipe(spell)
 		if e.kind == "slot" and (slot == nil or e.key == "twohand") then slot = e.key end
 		if e.kind == "stat" and stat == nil then stat = e.key end
 	end
+	-- An enchant called by a name of its own has no stat: «Vigore
+	-- dell'Inverno» is no Stamina, and a description's «heals» no Healing.
+	local named = READ.Name(name, slot)
+	local own = named ~= nil and (named.en or READ.ENGLISH_NAME[named.own]) ~= nil
+	if own then stat = nil end
 	local nums, bonus = {}, nil
 	if desc then
 		local d = fold(desc)
 		for _, e in ipairs(events(d)) do
-			if e.kind == "slot" and slot == nil then slot = e.key end
-			if e.kind == "stat" and stat == nil then stat = e.key end
+			if e.kind == "slot" and slot == nil and not (named and named.place) then slot = e.key end
+			if e.kind == "stat" and stat == nil and not own then stat = e.key end
 		end
 		for n in desc:gmatch("%d+") do
 			n = tonumber(n)
@@ -853,7 +999,7 @@ function S.Recipe(spell)
 	for w in key:gmatch("%S+") do
 		if RANKS[w] then rank = RANKS[w] end
 	end
-	r = { spell = spell, name = name, key = key, slot = slot, stat = stat, nums = nums, bonus = bonus, rank = rank, desc = desc ~= nil, r = type(rec.r) == "table" and rec.r or {} }
+	r = { spell = spell, name = name, key = key, slot = slot, stat = stat, nums = nums, bonus = bonus, rank = rank, named = named, desc = desc ~= nil, r = type(rec.r) == "table" and rec.r or {} }
 	-- Kept for good once its description is read; until then, until a
 	-- spell's text comes.
 	if desc then recipes[spell] = r else unread[spell] = { rec = rec, r = r } end
@@ -1186,6 +1332,11 @@ function S.Classify(read, known)
 		local r, unsure, alts = S.Match(a, known)
 		if r then add(r, unsure, alts) else miss(S.AskKey(a), S.AskLabel(a), a) end
 	end
+	-- The highest rank known, all of them told when there is a choice.
+	for _, list in ipairs(READ.ByName(read, known)) do
+		table.sort(list, function(a, b) return a.spell ~= b.spell and higher(b, a) end)
+		add(list[#list], nil, #list >= 2 and list or nil)
+	end
 	if #out.rows > 0 or #out.unknown > 0 then
 		out.kind = "specific"
 	elseif read.generic and #read.links == 0 and #read.asks == 0 then
@@ -1195,6 +1346,9 @@ function S.Classify(read, known)
 		out.kind = read.hint and "unread" or "generic"
 	elseif unread or read.generic or (read.ench and (read.ask or read.question or read.whisper)) then
 		out.kind = "unread"
+		-- «WTB lifestealing enchant», not read or not known: the player reads
+		-- it and answers, rather than never see it.
+		if read.ench and read.looking and #read.links == 0 then out.rows[1] = { generic = true } end
 	end
 	return out
 end

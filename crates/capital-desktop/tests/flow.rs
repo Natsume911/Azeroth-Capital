@@ -642,3 +642,41 @@ fn a_goal_set_in_the_window_is_written_for_the_addon() {
     d.call("set_zero_goal", &json!({ "character_id": p["character_id"], "target": 1_000_000, "days": 7, "chip": "usual" })).unwrap();
     assert!(!data.exists(), "nothing written in the demo");
 }
+
+/// The game on an external disk: unplugged, the folder is said to be away
+/// (never the addon to be missing) and not forgotten; plugged back, it is
+/// found again by itself.
+#[test]
+fn the_games_folder_that_goes_away_is_found_when_it_comes_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let forever = game(tmp.path());
+    let path = forever.to_string_lossy().into_owned();
+    let make = || Arc::new(TestHost { data: tmp.path().join("data"), addon: root().join("addon/AzerothCapital"), credentials: Mutex::new(None), notified: Mutex::new(Vec::new()), channels: Vec::new(), save_to: None });
+    let d = Desktop::open(make()).unwrap();
+    d.call("app.set_game_folder", &json!({ "path": path })).unwrap();
+    if d.state().addon_status != "current" {
+        d.call("app.install_addon", &json!({})).unwrap();
+    }
+    let unplugged = tmp.path().join("unplugged");
+    std::fs::rename(forever.parent().unwrap(), &unplugged).unwrap();
+    d.check_game();
+    let s = d.state();
+    assert_eq!((s.wow_folder, s.folder_away.as_deref()), (None, Some(path.as_str())));
+    let version = s.version;
+    let e = d.call("app.import_game", &json!({})).unwrap_err();
+    assert!(e.message.contains("cartella del gioco non si trova") || e.message.contains("game's folder is not there"), "{}", e.message);
+    // Still away: nothing new to say, the folder still remembered.
+    d.check_game();
+    assert_eq!(d.state().folder_away.as_deref(), Some(path.as_str()));
+    assert_eq!(d.state().version, version, "the window is not told again");
+    // The app opened with the disk unplugged says the same.
+    drop(d);
+    let d = Desktop::open(make()).unwrap();
+    assert_eq!(d.state().folder_away.as_deref(), Some(path.as_str()));
+    std::fs::rename(&unplugged, forever.parent().unwrap()).unwrap();
+    d.check_game();
+    let s = d.state();
+    assert_eq!((s.wow_folder.as_deref(), s.folder_away), (Some(path.as_str()), None));
+    assert_eq!(s.addon_status, "current", "the addon in it is looked at again");
+    d.call("app.import_game", &json!({})).unwrap();
+}

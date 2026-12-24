@@ -3339,6 +3339,24 @@ function T.UndercutLine(n, colour)
 	return { left, TX.accent .. ns.Plain(who) .. "|r", n.i, tip, function() R.Whisper(who) end }
 end
 
+-- That nobody sells under your auctions: as of when the app read the
+-- prices, since its word is as old as they are; not when what the auction
+-- house itself shows says someone does.
+function T.NoUndercutText()
+	local d, A = data(), ns.NativeAuction
+	if not d then
+		return ns.T("Alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te.", "At the auction house, Auctions tab: a red label says who sells below you.")
+	end
+	if A and A.HasUndercut and A.HasUndercut() then
+		return ns.T("Qualcuno vende sotto di te: alla casa d'aste, scheda Aste, l'etichetta rossa dice chi.", "Someone sells below you: at the auction house, Auctions tab, the red label says who.")
+	end
+	local at = ns.AppPriced(d)
+	if at and ns.Now() - at >= 3600 and ns.News then
+		return string.format(ns.T("Nessuno vendeva sotto le tue aste ai prezzi di %s fa.", "Nobody sold under your auctions at the prices of %s ago."), ns.News.Age(at))
+	end
+	return ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")
+end
+
 local function buildSell(p)
 	-- (The right text's room: «im Auktionshaus · 38s 14c», the amount whole.)
 	p.posts = column(p, ns.T("Da mettere all'asta", "To post"), 16, -8, 340, LIST_ROWS, 136)
@@ -3391,8 +3409,7 @@ local function fillSell(p)
 		if n.kind == "undercut_hold" then hold[#hold + 1] = T.UndercutLine(n, TX.muted) end
 	end
 	for _, l in ipairs(hold) do notices[#notices + 1] = l end
-	p.notices:Fill(T.CutList(notices, p.notices:Capacity()), data() and ns.T("Nessuno vende sotto le tue aste.", "No auction of yours is undercut.")
-		or ns.T("Alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te.", "At the auction house, Auctions tab: a red label says who sells below you."))
+	p.notices:Fill(T.CutList(notices, p.notices:Capacity()), T.NoUndercutText())
 end
 
 -- ---------------------------------------------------------------- services

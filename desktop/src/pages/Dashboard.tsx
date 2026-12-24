@@ -142,7 +142,7 @@ function Overview(p: { d: Dashboard }) {
         <div class="dx-column">
           <TopFlips d={d} />
           <CooldownPanel cooldowns={cooldowns} />
-          <TrendPanel trend={trend.data ?? null} movers={movers.data ?? null} />
+          <TrendPanel trend={trend} movers={movers.data ?? null} />
         </div>
       </div>
 
@@ -340,8 +340,8 @@ function StockPanel(p: { stock: Loaded<StockAdviceInfo[]> }) {
   );
 }
 
-function TrendPanel(p: { trend: MarketTrendInfo | null; movers: MarketRow[] | null }) {
-  const t = p.trend;
+function TrendPanel(p: { trend: Loaded<MarketTrendInfo>; movers: MarketRow[] | null }) {
+  const t = p.trend.data ?? null;
   const moves = bigMoves(p.movers ?? [], 5);
   return (
     <Panel
@@ -386,7 +386,9 @@ function TrendPanel(p: { trend: MarketTrendInfo | null; movers: MarketRow[] | nu
           )}
         </>
       ) : (
-        <div class="dx-callout muted">{L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history.")}</div>
+        <NoRows of={p.trend} prices failed={L("La tendenza non si è caricata.", "The trend did not load.")}>
+          <div class="dx-callout muted">{L("Serve almeno un giorno di storico per la tendenza.", "The trend needs at least a day of history.")}</div>
+        </NoRows>
       )}
     </Panel>
   );

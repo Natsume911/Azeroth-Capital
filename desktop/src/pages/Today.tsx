@@ -24,7 +24,7 @@ import * as Fmt from "../format";
 import { deadlineToEdit, endOfDay, goalNeeds } from "../forms";
 import { act, market, store, useLoad, useStore, type DetailMode, type Loaded } from "../store";
 import { startFacts, useDashboard, useStage } from "../dashboard";
-import { setupNeed } from "../start";
+import { setupNeed, type SetupNeed } from "../start";
 import { engine, type DataQualityInfo, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
 import { Chip, Disclosure, EmptyLine, HelpTip, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale, link } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -106,10 +106,10 @@ function DayPage() {
       <ZeroGoalPanel character={character} />
 
       {simple ? (
-        <SimplePlanPanel plan={plan} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
+        <SimplePlanPanel plan={plan} loaded={done(today)} reload={today.reload} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
       ) : (
         <>
-          <PlanPanel plan={plan} loaded={done(today)} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
+          <PlanPanel plan={plan} loaded={done(today)} reload={today.reload} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
           {plan && <DataQualityPanel d={plan.data} />}
         </>
       )}
@@ -347,7 +347,7 @@ function profitWords(l: PlanLineInfo): string {
  * and when it sells, then how far to trust it and how fresh the data are;
  * a line to check says so and why; "Why?" opens the explanation.
  */
-function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldTodayInfo | null; quotes: number | null | undefined }) {
+function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; reload: () => void; gold: GoldTodayInfo | null; quotes: number | null | undefined }) {
   const t = p.plan;
   const [all, setAll] = useState(false);
   let body;
@@ -405,11 +405,7 @@ function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold:
       </div>
     );
   } else if (!t && p.loaded) {
-    body = (
-      <div class="dx-callout muted">
-        {L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")}
-      </div>
-    );
+    body = <EmptyLine text={L("Questo elenco non si è caricato.", "This list did not load.")} action={{ title: L("Riprova", "Try again"), run: p.reload }} />;
   } else {
     body = <Spinner />;
   }
@@ -504,6 +500,7 @@ function PlanCard(p: { l: PlanLineInfo }) {
           {l.doubt_text ?? l.reliability_text}
         </span>
       </div>
+      {l.held_text && <div class="caption selectable">{l.held_text}</div>}
       {why && <WhyPanel l={l} />}
     </div>
   );
@@ -601,7 +598,7 @@ function emptyPlanText(t: TodayPlanInfo, quotes: number | null | undefined): str
 }
 
 /** Today's plan: one labelled number with its range, then every line by kind, what was left out. */
-function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldTodayInfo | null; quotes: number | null | undefined }) {
+function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; reload: () => void; gold: GoldTodayInfo | null; quotes: number | null | undefined }) {
   const t = p.plan;
   const [leftOut, setLeftOut] = useState(false);
   let body;
@@ -673,11 +670,7 @@ function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; gold: GoldT
       </div>
     );
   } else if (!t && p.loaded) {
-    body = (
-      <div class="dx-callout muted">
-        {L("Il piano ha bisogno dei prezzi del mercato e delle ricette dei tuoi personaggi.", "The plan needs market prices and your characters' recipes.")}
-      </div>
-    );
+    body = <EmptyLine text={L("Questo elenco non si è caricato.", "This list did not load.")} action={{ title: L("Riprova", "Try again"), run: p.reload }} />;
   } else {
     body = <Spinner />;
   }
@@ -900,6 +893,7 @@ function PlanLine(p: { l: PlanLineInfo; scale: RangeScale | null }) {
         ))}
         <WhyButton open={why} onToggle={() => setWhy(!why)} />
       </div>
+      {l.held_text && <div class="caption dx-plan-last selectable">{l.held_text}</div>}
       {l.essence_note && <div class="caption dx-plan-last selectable">{l.essence_note}</div>}
       {l.last_time && <div class="caption dx-plan-last selectable">{l.last_time}</div>}
       {why && (
@@ -1064,10 +1058,13 @@ function moveWhere(l: PlanLineInfo): string {
   const strip = L("casa d'aste, riga «Da comprare» sopra la ricerca (quantità già scritta)", "auction house, «To buy» row over the search (quantity written)");
   switch (l.kind) {
     case "craft":
-    case "cooldown":
-      return l.gold > 0
-        ? `${strip}; ${L("poi la finestra della professione, quantità già scritta", "then the profession window, quantity written")}`
-        : L("finestra della professione: la ricetta è segnata in oro, la quantità già scritta", "the profession window: the recipe is marked in gold, the quantity written");
+    case "cooldown": {
+      const place =
+        l.gold > 0
+          ? `${strip}; ${L("poi la finestra della professione, quantità già scritta", "then the profession window, quantity written")}`
+          : L("finestra della professione: la ricetta è segnata in oro, la quantità già scritta", "the profession window: the recipe is marked in gold, the quantity written");
+      return l.outlet === "disenchant" ? `${place}; ${L("poi Disincanta dalle borse e metti all'asta polveri, essenze e frammenti", "then Disenchant from the bags and post the dust, essences and shards")}` : place;
+    }
     case "flip":
       return `${strip}; ${L("poi rimettili all'asta col prezzo già scritto", "then post them again, price written")}`;
     case "resale":
@@ -1081,16 +1078,8 @@ function moveWhere(l: PlanLineInfo): string {
   }
 }
 
-/** Why this line first. */
-function moveWhy(t: TodayPlanInfo): string {
-  // The engine's rule: of the lines with no sign of doubt, the most gold
-  // for each minute of play; its gold, wait and risk follow in one line.
-  if (t.lines.length <= 1) return L("È l'unica riga del piano di oggi.", "It is the only line of today's plan.");
-  return L("Fra le righe senza dubbi, è quella che rende di più per minuto di gioco.", "Of the lines with no doubts, it brings the most gold for each minute of play.");
-}
-
 /** The setup step still to do (`setupNeed`), as the next move: what, why, where, its button. */
-function setupMove(need: "prices" | "addon"): { what: string; why: string; where: string; button: { title: string; run: () => void } } {
+function setupMove(need: SetupNeed): { what: string; why: string; where: string; button: { title: string; run: () => void } } {
   if (need === "prices") {
     return {
       what: L("Scarica i prezzi del mercato", "Download the market prices"),
@@ -1099,12 +1088,20 @@ function setupMove(need: "prices" | "addon"): { what: string; why: string; where
       button: { title: L("Aggiorna", "Refresh"), run: refreshNow },
     };
   }
+  // Nothing to install: the folder is only to be found again.
+  if (need === "folder") {
+    return {
+      what: L("Ritrova la cartella del gioco", "Find the game's folder"),
+      why: L("Non è più dov'era: finché manca, oro e borse restano quelli dell'ultima lettura.", "It is no longer where it was: until it is back, gold and bags stay those of the last read."),
+      where: L("collega il disco del gioco, o scegli di nuovo la cartella qui nell'app", "connect the game's disk, or choose the folder again here in the app"),
+      button: { title: L("Scegli la cartella…", "Choose the folder…"), run: () => void act(() => call("app.choose_game_folder")) },
+    };
+  }
   // An old addon the app could not replace by itself is updated, not installed.
-  const addon = store.app?.addon_status;
-  if (addon === "outdated" || addon === "world_missing") {
+  if (need === "update") {
     return {
       what: L("Aggiorna l'addon", "Update the addon"),
-      why: addon === "outdated" ? L("Quello nel gioco è più vecchio di quello dell'app.", "The one in the game is older than the app's.") : L("Manca il catalogo del mondo: aggiorna l'addon.", "The world catalogue is missing: update the addon."),
+      why: store.app?.addon_status === "outdated" ? L("Quello nel gioco è più vecchio di quello dell'app.", "The one in the game is older than the app's.") : L("Manca il catalogo del mondo: aggiorna l'addon.", "The world catalogue is missing: update the addon."),
       where: L("qui nell'app", "here in the app"),
       button: { title: L("Aggiorna", "Update"), run: () => void act(connectGame) },
     };
@@ -1153,19 +1150,22 @@ function TimeChoice(p: { plan: TodayPlanInfo | null }) {
  * to do, else the plan's line that earns most), why, the gold, where in the
  * game; the time the player has today beside it.
  */
-function NextMovePanel(p: { plan: TodayPlanInfo | null; need: "prices" | "addon" | null; reload: () => void }) {
+function NextMovePanel(p: { plan: TodayPlanInfo | null; need: SetupNeed | null; reload: () => void }) {
   const { app } = useStore();
   const [why, setWhy] = useState(false);
   if (!app) return null;
   const t = p.plan;
   const setup = p.need ? setupMove(p.need) : null;
   // The engine's next step (the one the game's guide shows first). When
-  // every line carries a sign of doubt there is none: the card says so,
-  // and the plan below stays as it is.
+  // every line carries a sign of doubt, or the player skipped the others,
+  // there is none: the card says which (`next_why`), and the plan below
+  // stays as it is.
   const top = t && t.next !== null ? (t.lines[t.next] ?? null) : null;
   const what = top && t && t.next_text ? t.next_text : top ? moveWhat(top) : "";
   const none = !setup && !top && t && t.lines.length > 0;
-  if (!setup && !top && !none) return null;
+  // (With nothing left to do, what is never offered can still be allowed again.)
+  const excluded = !setup && !top && !none && t && t.excluded.length > 0;
+  if (!setup && !top && !none && !excluded) return null;
   let body: ComponentChildren;
   if (setup) {
     body = (
@@ -1186,8 +1186,14 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; need: "prices" | "addon"
   } else if (none) {
     body = (
       <div class="dx-move-main">
-        <div class="dx-move-what">{L("Oggi nessuna mossa senza dubbi", "No move without doubts today")}</div>
-        <div class="dx-callout">{L("Ogni riga del piano ha un segnale da controllare (scritto sulla riga): guardale qui sotto prima di comprare.", "Every line of the plan has a sign to check (written on the line): look at them below before you buy.")}</div>
+        <div class="dx-move-what">{t.lines.every((l) => l.doubt.length > 0) ? L("Oggi nessuna mossa senza dubbi", "No move without doubts today") : L("Nessun'altra mossa per oggi", "No other move for today")}</div>
+        <div class="dx-callout">{t.next_why}</div>
+      </div>
+    );
+  } else if (excluded) {
+    body = (
+      <div class="dx-move-main">
+        <div class="dx-move-what">{L("Nessuna mossa adesso", "No move right now")}</div>
       </div>
     );
   } else if (top && t) {
@@ -1200,7 +1206,8 @@ function NextMovePanel(p: { plan: TodayPlanInfo | null; need: "prices" | "addon"
           </button>
           <PurposeChip kind={top.kind} />
         </div>
-        <div class="dx-callout">{moveWhy(t)}</div>
+        {t.next_why && <div class="dx-callout">{t.next_why}</div>}
+        {top.held_text && !top.held_by && <div class="caption dx-move-facts">{top.held_text}</div>}
         {t.next_facts && <div class="caption dx-move-facts">{t.next_facts}</div>}
         {top.essence_note && <div class="caption dx-move-facts">{top.essence_note}</div>}
         {top.last_time && <div class="caption dx-move-facts">{top.last_time}</div>}
@@ -1266,7 +1273,7 @@ function CyclePanel(p: { plan: TodayPlanInfo | null; loaded: boolean }) {
   if (t && t.lines.length > 0) {
     body = (
       <div class="dx-steps">
-        <Step n={1} title={L("Compra", "Buy")} text={buyText(t.lines)} where={L("Casa d'aste: riga «Da comprare» sopra la ricerca.", "Auction house: «To buy» row over the search.")} />
+        <Step n={1} title={L("Compra", "Buy")} text={buyText(t.lines)} where={buyWhere(t.lines)} />
         <Step n={2} title={L("Crea", "Craft")} text={craftText(t.lines)} where={L("Finestra della professione: quantità già scritta.", "Profession window: quantity already written.")} />
         <Step n={3} title={L("Vendi", "Sell")} text={sellText(t.lines)} where={L("Casa d'aste: angolo d'oro nelle borse, clic destro.", "Auction house: gold corner in the bags, right-click.")} />
       </div>
@@ -1314,7 +1321,11 @@ function listWords(names: string[], max = 3): string {
 /** What today's plan buys: the materials of its crafts, the bargains and the trades between houses, and the gold it spends. */
 function buyText(lines: PlanLineInfo[]): string {
   const buys = lines.filter((l) => ((l.kind === "craft" || l.kind === "cooldown") && l.gold > 0) || l.kind === "flip" || l.kind === "resale" || l.kind === "disenchant" || l.kind === "carry");
-  if (buys.length === 0) return L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.");
+  if (buys.length === 0) {
+    return lines.some((l) => l.kind === "craft" || l.kind === "cooldown")
+      ? L("Niente da comprare: i materiali li hai già.", "Nothing to buy: you already have the materials.")
+      : L("Niente da comprare oggi.", "Nothing to buy today.");
+  }
   const names = buys.map((l) => {
     const n = `${Fmt.int(l.quantity)}× ${l.name}`;
     if (l.kind === "craft" || l.kind === "cooldown") return Lf("i materiali per {n}", "the materials for {n}", { n });
@@ -1322,6 +1333,15 @@ function buyText(lines: PlanLineInfo[]): string {
   });
   const spend = buys.reduce((n, l) => n + l.gold, 0);
   return `${listWords(names)}. ${Lf("Spendi in tutto {spend}.", "You spend {spend} in all.", { spend: Fmt.coins(spend) })}`;
+}
+
+/** Where in the game: what is resold from a merchant is bought from the merchant, never on the auction house's «To buy» row. */
+function buyWhere(lines: PlanLineInfo[]): string {
+  const strip = L("Casa d'aste: riga «Da comprare» sopra la ricerca.", "Auction house: «To buy» row over the search.");
+  const merchant = L("Dal mercante: Commercio › Occasioni › Dal mercante all'asta dice quale.", "From the merchant: Trade › Bargains › Merchant to auction says which.");
+  const atAuction = lines.some((l) => l.kind !== "resale" && l.kind !== "sell" && l.gold > 0);
+  if (!lines.some((l) => l.kind === "resale")) return strip;
+  return atAuction ? `${strip} ${merchant}` : merchant;
 }
 
 /** What today's plan crafts. */
@@ -1336,11 +1356,13 @@ function sellText(lines: PlanLineInfo[]): string {
   const here = lines.filter((l) => l.kind !== "carry");
   const away = lines.filter((l) => l.kind === "carry");
   const names = here.map((l) =>
-    l.kind === "craft" || l.kind === "cooldown"
+    (l.kind === "craft" || l.kind === "cooldown") && l.outlet !== "disenchant"
       ? Lf("{name} (dalle creazioni)", "{name} (from the crafts)", { name: l.name })
-      : l.kind === "disenchant"
+      : l.kind !== "sell" && (l.kind === "disenchant" || l.outlet === "disenchant")
         ? Lf("quello che danno {quantity}× {name} disincantati", "what {quantity}× {name} give disenchanted", { quantity: Fmt.int(l.quantity), name: l.name })
-        : `${Fmt.int(l.quantity)}× ${l.name}`,
+        : l.held_by
+          ? Lf("{quantity}× {name} (ce li ha {who})", "{quantity}× {name} ({who} has them)", { quantity: Fmt.int(l.quantity), name: l.name, who: l.held_by })
+          : `${Fmt.int(l.quantity)}× ${l.name}`,
   );
   let s = names.length > 0 ? listWords(names) + "." : "";
   if (away.length > 0) s += (s ? " " : "") + Lf("Nell'altra casa d'aste: {other}.", "At the other auction house: {other}.", { other: listWords(away.map((l) => l.name)) });
@@ -1800,9 +1822,9 @@ function GoalPanel() {
         )}
       </div>
     );
-  } else if (g.error && kept) {
+  } else if ((g.error && kept) || (planned.error && !goal)) {
     body = <EmptyLine text={L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now.")} action={{ title: L("Cambia", "Change"), run: edit }} />;
-  } else if (loaded || g.error) {
+  } else if ((loaded || g.error) && !(planned.loading && planned.data === undefined)) {
     body = <EmptyLine text={L("Nessun obiettivo", "No goal")} action={{ title: L("Imposta", "Set"), run: edit }} />;
   } else {
     body = <Spinner />;

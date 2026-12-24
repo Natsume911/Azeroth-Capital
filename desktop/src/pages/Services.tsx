@@ -8,8 +8,9 @@ import { Clock, Coins as CoinsIcon, HandCoins, WandSparkles } from "lucide-preac
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, useLoad } from "../store";
+import { NoRows } from "../components/NoRows";
 import { engine, type FormulaSourceDto, type ServiceDemandDto, type ServiceLineDto, type ServicesDto } from "../generated/engine";
-import { Chip, Coins, EmptyLine, EmptyState, MetricTile, Money, Panel, Select, Spinner, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
+import { Chip, Coins, EmptyLine, EmptyState, MetricTile, Money, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 
 /** The verdict on a formula, in words. */
 export function verdictLabel(v: string | null): string {
@@ -74,7 +75,13 @@ export function ServicesPage() {
   const load = useLoad<ServicesDto>(() => engine.servicesView(market(), characterId), [characterId]);
   const v = load.data;
   if (!v) {
-    return <div class="page fill">{load.loading && <div class="empty"><Spinner /></div>}</div>;
+    return (
+      <div class="page fill">
+        <NoRows of={load} sheet failed={L("Questa pagina non si è caricata.", "This page did not load.")}>
+          {null}
+        </NoRows>
+      </div>
+    );
   }
   if (!v.has_data && v.characters.length === 0) {
     return (

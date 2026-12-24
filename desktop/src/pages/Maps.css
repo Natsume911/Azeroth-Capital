@@ -228,6 +228,10 @@
   pointer-events: none;
   z-index: 4;
 }
+/* (The map stays under the note; its buttons do not.) */
+.maps-none button {
+  pointer-events: auto;
+}
 .maps-none > div {
   max-width: 460px;
   padding: 10px 14px;

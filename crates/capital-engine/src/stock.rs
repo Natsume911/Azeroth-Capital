@@ -85,6 +85,10 @@ pub struct StockAdvice {
     pub sell_net: Option<Copper>,
     pub vendor_value: Option<Copper>,
     pub days_to_sell: Option<f64>,
+    /// Some source tells its sales a day at this house, be it none: without
+    /// one, that nobody buys it is not known.
+    #[serde(default)]
+    pub sales_known: bool,
     pub craft: Option<CraftAdvice>,
     /// Value of the advised use.
     pub value: Copper,
@@ -437,6 +441,7 @@ impl Engine {
                 sell_net,
                 vendor_value,
                 days_to_sell,
+                sales_known: quote.is_some_and(|q| q.sold_per_day.is_some()),
                 craft: best,
                 value,
                 duration: None,
@@ -569,6 +574,28 @@ mod tests {
         // A plan that makes something else changes nothing.
         let other = PlanUse { taken: HashMap::new(), made: HashMap::from([(1, 50.0)]) };
         assert!(e.stock_advice_except(&market, now, &other).unwrap().iter().all(|a| a.after_plan.is_none()));
+    }
+
+    /// "Nobody is buying it" is of a house whose sales are known: with no
+    /// source for them, that they are none is not said.
+    #[test]
+    fn sales_that_no_source_tells_are_not_said_to_be_none() {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        let known = |now| e.stock_advice(&market, now).unwrap().iter().find(|a| a.item_id == 900_010).unwrap().sales_known;
+        assert!(known(now));
+        for (sold, said) in [(None, false), (Some(0.0), true)] {
+            let mut snap = e.db().latest_snapshot(&market).unwrap().unwrap();
+            snap.taken_at += 60;
+            for q in snap.quotes.iter_mut().filter(|q| q.item_id == 900_010) {
+                q.sold_per_day = sold;
+            }
+            let at = snap.taken_at;
+            e.db().insert_snapshot(&snap, at).unwrap();
+            assert_eq!(known(at), said, "{sold:?} a day");
+        }
     }
 
     #[test]

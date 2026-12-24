@@ -179,6 +179,7 @@ pub fn advice_words(settings: &Settings, kind: &str, quantity: u64, gold: Copper
     match kind {
         "craft" if gold > 0 => trf(settings, "Compra i materiali e crea {n}", "Buy the materials and craft {n}", &[("n", &n)]),
         "craft" => trf(settings, "Crea {n}", "Craft {n}", &[("n", &n)]),
+        "cooldown" if gold > 0 => trf(settings, "Compra i materiali e crea {n} (cooldown pronto)", "Buy the materials and craft {n} (cooldown ready)", &[("n", &n)]),
         "cooldown" => trf(settings, "Crea {n} (cooldown pronto)", "Craft {n} (cooldown ready)", &[("n", &n)]),
         "flip" if buy_max.is_some() => trf(settings, "Compra {n}, al massimo {p} l'uno, e rivendi all'asta", "Buy {n}, at most {p} each, and resell at auction", &values),
         "flip" => trf(settings, "Compra {n} e rivendi all'asta", "Buy {n} and resell at auction", &values),
@@ -322,6 +323,8 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
             (None, Some(p)) => why.push(sentence(&p)),
             (None, None) => {}
         }
+        // Who else holds the goods, and why its figure is the player's own.
+        why.extend(l.held_text.iter().chain(&l.own_text).map(|s| sentence(s)));
     } else if !l.why.is_empty() {
         why.push(sentence(&l.why));
     }
@@ -672,6 +675,8 @@ mod tests {
         assert_eq!(advice_words(&en, "flip", 12, 9_000, Some(12_000)), "Buy 12, at most 1g 20s each, and resell at auction");
         assert_eq!(advice_words(&it, "flip", 12, 9_000, Some(12_000)), "Compra 12, al massimo 1g 20s l'uno, e rivendi all'asta");
         assert_eq!(advice_words(&en, "resale", 3, 300, Some(100)), "Buy 3 from the merchant at 1s each and sell at auction");
+        assert_eq!(advice_words(&en, "cooldown", 1, 5_000, None), "Buy the materials and craft 1 (cooldown ready)");
+        assert_eq!(advice_words(&en, "cooldown", 1, 0, None), "Craft 1 (cooldown ready)");
         assert_eq!(advice_words(&en, "sell", 5, 0, None), "Sell 5");
         assert_eq!(advice_words(&it, "sell", 5, 0, None), "Vendi 5");
     }

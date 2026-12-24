@@ -89,6 +89,9 @@ struct CraftingView: View {
 
     private var lab: some View {
         let shown = rows
+        // The table's last two figures: never the one sorted by a second time.
+        let third = sortBy == "daily" ? "weekly" : "daily"
+        let fourth = sortBy == "capital" ? "roi" : "capital"
         return VStack(alignment: .leading, spacing: 0) {
                 WrapRow(spacing: 14, lineSpacing: 8, centered: true) {
                     Picker(L("Ordina per", "Sort by"), selection: $sortBy) {
@@ -163,8 +166,8 @@ struct CraftingView: View {
                                 Text(L("sconosciuto", "unknown")).italic().foregroundStyle(Color.faint).help(r.roiWhy)
                             }
                         }
-                        TableColumn(L("Al giorno", "A day")) { r in RankFigure(r: r, by: "daily") }
-                        TableColumn(L("Capitale", "Capital")) { r in RankFigure(r: r, by: "capital") }
+                        TableColumn(RecipeRank.title(third)) { r in RankFigure(r: r, by: third) }
+                        TableColumn(RecipeRank.title(fourth)) { r in RankFigure(r: r, by: fourth) }
                         TableColumn(L("Note", "Notes")) { r in WarningChips(codes: r.craft.warnings.filter { $0 != "cooldown" }) }
                     }
                 }
@@ -424,7 +427,9 @@ struct CraftDetail: View {
                         .font(.acCallout)
                     }
                     Divider()
-                    HStack { Text(L("Costo totale", "Total cost")).bold(); Spacer(); Text(coins: craft.cost).monospacedDigit().bold() }
+                    HStack { Text(L("Costo totale", "Total cost")).bold(); Spacer()
+                        if craft.complete { Text(coins: craft.cost).monospacedDigit().bold() } else { Text(L("sconosciuto", "unknown")).foregroundStyle(Color.faint) }
+                    }
                 }
                 Panel(title: L("Conti di una creazione", "Craft economics")) {
                     row(L("Prezzo di vendita unitario", "Unit sale price"), Fmt.coins(craft.saleUnit))
@@ -450,7 +455,11 @@ struct CraftDetail: View {
                                 .font(.acCaption).foregroundStyle(Color.muted)
                         }
                         Spacer()
-                        MoneyText(copper: craft.profit, signed: true).bold()
+                        if craft.complete { MoneyText(copper: craft.profit, signed: true).bold() } else { Text(L("sconosciuto", "unknown")).foregroundStyle(Color.faint) }
+                    }
+                    if !craft.complete {
+                        Text(L("Un reagente non ha un prezzo in questa casa d'aste né da un mercante: costo e profitto non si possono dire.", "A reagent has no price at this auction house nor from a merchant: the cost and the profit cannot be told."))
+                            .font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     if craft.onlyToday {
                         Text(L("Rende solo al prezzo di oggi.", "It pays only at today's price.")).font(.acCaption).foregroundStyle(Color.muted)
@@ -557,7 +566,10 @@ struct PlannerView: View {
                                     Text(coins: s.cost).monospacedDigit()
                                 }
                             }
-                            if p.shopping.isEmpty { Text(L("Hai già tutto quello che serve.", "You already have everything.")).foregroundStyle(Color.muted) }
+                            if p.shopping.isEmpty {
+                                Text(p.crafts.isEmpty ? L("Niente da comprare.", "Nothing to buy.") : L("Hai già tutto quello che serve.", "You already have everything."))
+                                    .foregroundStyle(Color.muted)
+                            }
                         }
                         stockPanel(p)
                         ForEach(p.notes, id: \.self) { Text("· " + $0).font(.acCaption).foregroundStyle(Color.muted) }
@@ -792,10 +804,10 @@ struct StockAdviceView: View {
                 let scale = Self.scale(advice)
                 Table(adviceRows, sortOrder: $adviceOrder) {
                     TableColumn(L("Materiale", "Material"), value: \.name) { a in
-                        // The market value only in the tooltip: one figure
-                        // per stack, its takings.
+                        // What the advice is worth only in the tooltip: one
+                        // figure per stack, its takings.
                         Text(a.name).lineLimit(1)
-                            .help([a.name, StockAdviceView.holders(a), Lf("Valore di mercato: {value}", "Market value: {value}", ["value": "\(Fmt.coins(a.value))"])]
+                            .help([a.name, StockAdviceView.holders(a), Lf("Valore del consiglio: {value}", "What this advice is worth: {value}", ["value": "\(Fmt.coins(a.value))"])]
                                 .filter { !$0.isEmpty }.joined(separator: "\n"))
                     }
                     .width(min: 140, ideal: 190, max: 260)
@@ -1020,6 +1032,11 @@ struct StockAdviceView: View {
             if let d = a.daysToSell, d > 14 {
                 return Lf("Tienila: con quelle già in vendita servirebbero {days_to_sell} per venderla tutta.", "Keep it: with what is already listed, selling it all would take {days_to_sell}.", ["days_to_sell": "\(Fmt.days(d))"])
             }
+            // (No source tells its sales here: that nobody buys it is not
+            // known.)
+            if a.sellNet != nil, !a.salesKnown {
+                return L("Tienila: quanto si venda qui non si sa ancora.", "Keep it: how much of it sells here is not known yet.")
+            }
             if a.sellNet != nil {
                 return L("Tienila: nessuno la sta comprando all'asta in questo momento.", "Keep it: nobody is buying it at auction right now.")
             }
@@ -1094,7 +1111,7 @@ struct RecipesToBuyView: View {
                         EmptyState(
                             icon: "book.closed", art: .ledger,
                             title: L("Nessuna ricetta da comprare", "No recipe to buy"),
-                            message: L("Servono le professioni dei personaggi.", "Your characters' professions are needed."),
+                            message: L("Niente in vendita per le professioni dei tuoi personaggi, o le professioni non sono ancora state lette.", "Nothing on sale for your characters' professions, or their professions are not read yet."),
                             action: fixAction,
                             help: L(
                                 "Qui compaiono le ricette, gli schemi e le formule in vendita in questa casa, o dai mercanti che l'addon ha visto, che un tuo personaggio può usare. Servono il catalogo delle ricette (si scarica da solo) e i tuoi personaggi con le loro professioni (dall'addon o da Battle.net).",

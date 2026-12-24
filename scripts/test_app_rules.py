@@ -43,6 +43,15 @@ class AppRules(unittest.TestCase):
         self.assertEqual(sorted(info["CFBundleLocalizations"]), sorted(spoken))
         self.assertIn(info["CFBundleDevelopmentRegion"], spoken)
 
+    def test_a_transmute_is_a_craft_of_the_plan(self):
+        """A craft with a cooldown has a kind of its own in the plan: whoever
+        asks for the crafts asks isCraft, or names both."""
+        with open(os.path.join(ROOT, "apple", "Sources", "AzerothCapital", "Views", "TodayView.swift"), encoding="utf-8") as f:
+            lines = f.read().split("\n")
+        alone = [line.strip() for line in lines if 'kind == "craft"' in line and '"cooldown"' not in line]
+        # (The stock for the reset has crafts and sales only.)
+        self.assertEqual(alone, ['let craft = l.kind == "craft"'])
+
 
 if __name__ == "__main__":
     unittest.main()

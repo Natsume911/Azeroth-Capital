@@ -7,7 +7,7 @@
 //! this layer holds itself.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
@@ -89,8 +89,12 @@ pub struct AppState {
     pub played_market: Option<MarketId>,
     pub settings: Option<AppSettings>,
     pub has_credentials: bool,
-    /// The game's `_forever_` folder.
+    /// The game's `_forever_` folder, while it is there.
     pub wow_folder: Option<String>,
+    /// The folder chosen, when it is not there now (its disk unplugged, a
+    /// network drive still to come, the game moved): looked for again at
+    /// every check, never said to be a missing addon.
+    pub folder_away: Option<String>,
     /// `unknown`, `missing`, `outdated`, `current`.
     pub addon_status: String,
     pub addon_bundled: bool,
@@ -144,7 +148,8 @@ pub struct Desktop {
     state: Mutex<AppState>,
     changed: Condvar,
     prefs: Mutex<Prefs>,
-    notified: Mutex<HashSet<String>>,
+    /// The alerts already told, by market (`notices::news`).
+    notified: Mutex<HashMap<String, HashSet<String>>>,
     syncing: AtomicBool,
     /// When the addon in the game is compared with the app's (None: done
     /// for this launch).
@@ -367,6 +372,7 @@ impl Desktop {
             settings: None,
             has_credentials: host.credentials().is_some(),
             wow_folder: None,
+            folder_away: None,
             addon_status: "unknown".into(),
             addon_bundled: host.bundled_addon().is_some(),
             game_restart_needed: prefs.game_restart_needed,
@@ -396,7 +402,7 @@ impl Desktop {
             state: Mutex::new(state),
             changed: Condvar::new(),
             prefs: Mutex::new(prefs),
-            notified: Mutex::new(HashSet::new()),
+            notified: Mutex::new(HashMap::new()),
             syncing: AtomicBool::new(false),
             addon_check: Mutex::new(Some(Instant::now())),
             asked: Mutex::new(None),
@@ -581,10 +587,11 @@ impl Desktop {
         match self.engine().settings() {
             Ok(s) => {
                 let market = MarketId { region: s.region.clone(), ruleset: s.ruleset.clone(), house: s.house.clone() };
-                let folder = s.wow_path.clone().filter(|p| looks_like_wow_install(p.clone()));
+                let (here, away) = folder_now(s.wow_path.as_deref());
                 self.update(|st| {
                     st.market = market;
-                    st.wow_folder = folder;
+                    st.wow_folder = here;
+                    st.folder_away = away;
                     st.settings = Some(s);
                 });
             }
@@ -768,13 +775,15 @@ impl Desktop {
         if st.demo || !st.settings.as_ref().is_some_and(|s| s.notifications) {
             return;
         }
-        let mut seen = self.notified.lock().unwrap();
-        let fresh: Vec<&AlertItem> = alerts.iter().filter(|a| a.severity >= 2 && !seen.contains(&alert_key(a))).collect();
-        for a in fresh.iter().take(3) {
+        let mut told = self.notified.lock().unwrap();
+        let of = told.entry(format!("{}|{}|{}", st.market.region, st.market.ruleset, st.market.house)).or_default();
+        let (send, more, now) = crate::notices::news(alerts, of);
+        *of = now;
+        for a in send {
             self.host.notify(&a.title, &a.detail);
         }
-        for a in fresh {
-            seen.insert(alert_key(a));
+        if more > 0 {
+            self.host.notify(&self.tf("Altri {n} avvisi", "{n} more alerts", &[("n", &more)]), &self.t("Li trovi nell'app, in Patrimonio › Panoramica.", "They are in the app, under Wealth › Overview."));
         }
     }
 
@@ -820,6 +829,36 @@ impl Desktop {
         Ok(())
     }
 
+    /// The game's folder, or why there is none to work with.
+    fn game_folder(&self) -> Result<String, ApiError> {
+        let st = self.state();
+        st.wow_folder.ok_or_else(|| {
+            ApiError::invalid(if st.folder_away.is_some() {
+                self.t("La cartella del gioco non si trova: collega il suo disco, o sceglila di nuovo.", "The game's folder is not there: connect its disk, or choose it again.")
+            } else {
+                self.t("Scegli prima la cartella del gioco.", "Choose the game folder first.")
+            })
+        })
+    }
+
+    /// The folder chosen, looked for again: its disk may be back, or gone.
+    /// Once back, the addon in it is looked at again.
+    fn look_for_folder(&self) {
+        let st = self.state();
+        let Some(settings) = &st.settings else { return };
+        let (here, away) = folder_now(settings.wow_path.as_deref());
+        if (&here, &away) == (&st.wow_folder, &st.folder_away) {
+            return;
+        }
+        if here.is_some() {
+            *self.addon_check.lock().unwrap() = Some(Instant::now());
+        }
+        self.update(|s| {
+            s.wow_folder = here;
+            s.folder_away = away;
+        });
+    }
+
     /// The game where it is usually installed, remembered when found.
     pub fn detect_game_folder(&self) -> Option<String> {
         let found = detect_wow_install()?;
@@ -829,7 +868,7 @@ impl Desktop {
 
     /// Imports the addon's SavedVariables.
     pub fn import_game(&self, quiet: bool) -> Result<ImportResult, ApiError> {
-        let folder = self.state().wow_folder.ok_or_else(|| ApiError::invalid(self.t("Scegli prima la cartella del gioco.", "Choose the game folder first.")))?;
+        let folder = self.game_folder()?;
         let engine = self.engine();
         let r = engine.import_from_game_folder(folder)?;
         let text = if quiet {
@@ -882,7 +921,7 @@ impl Desktop {
     /// Installs (or updates) the bundled addon in the game.
     pub fn install_addon(&self, quiet: bool) -> Result<AddonInstallResult, ApiError> {
         let source = self.host.bundled_addon().ok_or_else(|| ApiError::invalid(self.t("Addon non incluso in questa build.", "Addon not bundled in this build.")))?;
-        let folder = self.state().wow_folder.ok_or_else(|| ApiError::invalid(self.t("Scegli prima la cartella del gioco.", "Choose the game folder first.")))?;
+        let folder = self.game_folder()?;
         let r = install_addon(source.to_string_lossy().into_owned(), folder)?;
         if r.restart_game {
             self.prefs.lock().unwrap().game_restart_needed = true;
@@ -919,7 +958,7 @@ impl Desktop {
         if st.demo {
             return Err(ApiError::invalid(self.t("In modalità demo non si scrive nulla nel gioco.", "Demo mode writes nothing to the game.")));
         }
-        let folder = st.wow_folder.ok_or_else(|| ApiError::invalid(self.t("Scegli prima la cartella del gioco.", "Choose the game folder first.")))?;
+        let folder = self.game_folder()?;
         let engine = self.engine();
         let mut market = st.market;
         if quiet {
@@ -953,7 +992,8 @@ impl Desktop {
     /// not wait for it (some seconds of work). One turn waits at most: it
     /// begins after the write under way and reads what was decided last.
     fn export_soon(self: &Arc<Self>) {
-        if self.state().demo || !self.addon_installed() || self.export_waits.swap(true, Ordering::SeqCst) {
+        let st = self.state();
+        if st.demo || !st.auto_sync || !self.addon_installed() || self.export_waits.swap(true, Ordering::SeqCst) {
             return;
         }
         let me = Arc::clone(self);
@@ -961,7 +1001,12 @@ impl Desktop {
             lower_priority();
             let _turn = me.export_turn.lock().unwrap_or_else(|e| e.into_inner());
             me.export_waits.store(false, Ordering::SeqCst);
-            let _ = me.export_addon_data(None, true);
+            if me.export_addon_data(None, true).is_ok() {
+                me.addon_ready(Some((
+                    me.t("Dati per l'addon pronti: /reload in gioco.", "Data for the addon ready: /reload in game."),
+                    me.t("Dati per l'addon pronti: chiudi e riapri WoW.", "Data for the addon ready: quit and restart WoW."),
+                )));
+            }
         });
     }
 
@@ -974,6 +1019,7 @@ impl Desktop {
     }
 
     fn sync_with_game(&self) {
+        self.look_for_folder();
         let st = self.state();
         let Some(folder) = st.wow_folder.clone() else { return };
         if st.demo || self.syncing.swap(true, Ordering::Acquire) {
@@ -1523,7 +1569,9 @@ impl Desktop {
             "detect_game_folder" => ok(self.detect_game_folder()),
             "import_game" => ok(self.import_game(false)?),
             "install_addon" => ok(self.install_addon(false)?),
-            "export_addon_data" => ok(self.export_addon_data(arg(args, "character_id")?, false)?),
+            // `quiet`: what a page writes by itself after a choice, for the
+            // house played last, whatever house the window shows.
+            "export_addon_data" => ok(self.export_addon_data(arg(args, "character_id")?, arg::<Option<bool>>(args, "quiet")?.unwrap_or(false))?),
             "set_auto_sync" => {
                 self.set_auto_sync(arg(args, "on")?);
                 ok(())
@@ -1599,7 +1647,8 @@ impl Desktop {
             "restore_backup" => ok(self.restore_backup(&arg::<String>(args, "name")?)?),
             "choose_game_folder" => {
                 // The folder picker opens on the game where it usually is.
-                let current = self.state().wow_folder.or_else(detect_wow_install);
+                let st = self.state();
+                let current = st.wow_folder.or(st.folder_away).or_else(detect_wow_install);
                 let title = self.t("Scegli la cartella _forever_ di World of Warcraft", "Choose World of Warcraft's _forever_ folder");
                 match self.host.pick_folder(&title, current.as_deref().map(Path::new)) {
                     Some(p) => {
@@ -1629,6 +1678,14 @@ impl Desktop {
             }
             _ => Err(ApiError { kind: "unknown_call".into(), message: format!("unknown call `app.{name}`"), detail: None }),
         }
+    }
+}
+
+/// The game's folder as it stands: there, or chosen and not there now.
+fn folder_now(chosen: Option<&str>) -> (Option<String>, Option<String>) {
+    match chosen.map(str::trim).filter(|p| !p.is_empty()).map(str::to_string) {
+        Some(p) if looks_like_wow_install(p.clone()) => (Some(p), None),
+        away => (None, away),
     }
 }
 
@@ -1670,10 +1727,6 @@ fn civil(days: i64) -> (i64, i64, i64) {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (yoe + era * 400 + i64::from(m <= 2), m, d)
-}
-
-fn alert_key(a: &AlertItem) -> String {
-    format!("{}|{}|{}", a.kind, a.item_id.unwrap_or(0), a.title)
 }
 
 /// A saved notification channel as the window sees it.

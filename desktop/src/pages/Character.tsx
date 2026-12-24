@@ -186,7 +186,7 @@ function RolePicker(p: { s: CharacterSheetInfo; reload: () => void }) {
       p.reload();
       // The addon's lists follow the new role (quietly, as the Mac app: only
       // with a game folder, never in the demo).
-      if (app && !app.demo && app.wow_folder) await call("app.export_addon_data", { character_id: null }).catch(() => undefined);
+      if (app && !app.demo && app.wow_folder) await call("app.export_addon_data", { character_id: null, quiet: true }).catch(() => undefined);
     });
   const weight = (v: number) => v.toLocaleString(locale(), { maximumFractionDigits: 2 });
   const help: string[] = [L("Ruolo: ", "Role: ") + source + "."];

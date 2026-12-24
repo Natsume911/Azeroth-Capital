@@ -14,6 +14,9 @@ struct AtlasView: View {
     @State private var atlas: AtlasViewDto?
     @State private var selected: UInt32?
     @State private var zone: AtlasZoneDto?
+    /// What did not load: the world, the zone opened.
+    @State private var failed = false
+    @State private var zoneFailed = false
     /// Drawn maps, small for the cards and full for the open zone.
     @State private var thumbs: [UInt32: NSImage] = [:]
     @State private var full: [UInt32: NSImage] = [:]
@@ -27,16 +30,23 @@ struct AtlasView: View {
     var body: some View {
         Group {
             if let id = selected {
-                ZoneDetail(zone: zone, image: full[id], hasGameRoot: hasGameRoot, back: { selected = nil }, chooseFolder: chooseGameRoot)
+                ZoneDetail(zone: zone, image: full[id], hasGameRoot: hasGameRoot, failed: zoneFailed, retry: { await openZone(id) }, back: { selected = nil }, chooseFolder: chooseGameRoot)
                     .task(id: id) { await openZone(id) }
             } else {
                 home
             }
         }
         .task(id: model.revision) {
-            atlas = await model.call { try $0.atlas() }
-            await drawThumbnails()
+            await load()
         }
+    }
+
+    private func load() async {
+        // (A world already on screen stays there when its next reading fails.)
+        let fetched = await model.call { try $0.atlas() }
+        failed = fetched == nil
+        if let fetched { atlas = fetched }
+        await drawThumbnails()
     }
 
     // MARK: - Home
@@ -69,7 +79,7 @@ struct AtlasView: View {
                         if (a.instances.isEmpty ? search.isEmpty : !list.isEmpty) { instances(list) }
                     }
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                    ListGap(answered: false, failed: failed, needsPrices: false, retry: { await load() }) { EmptyView() }.frame(minHeight: 200)
                 }
             }
             .padding(Theme.page)
@@ -254,7 +264,12 @@ struct AtlasView: View {
 
     private func openZone(_ id: UInt32) async {
         zone = nil
-        zone = await model.call { try $0.atlasZone(mapId: id) } ?? nil
+        zoneFailed = false
+        let fetched = await model.call { try $0.atlasZone(mapId: id) }
+        // (Another zone opened while this one was read: its own is coming.)
+        guard selected == id else { return }
+        zone = fetched ?? nil
+        zoneFailed = zone == nil
         if hasGameRoot, full[id] == nil, zone?.map.hasArt == true {
             let found = await model.gameMap(mapId: id)
             if let url = found.image { full[id] = NSImage(contentsOf: url) }
@@ -329,6 +344,9 @@ private struct ZoneDetail: View {
     let zone: AtlasZoneDto?
     let image: NSImage?
     let hasGameRoot: Bool
+    /// The zone did not load, and how to ask for it again.
+    let failed: Bool
+    let retry: () async -> Void
     let back: () -> Void
     let chooseFolder: () -> Void
 
@@ -367,7 +385,7 @@ private struct ZoneDetail: View {
                     }
                     lists(z)
                 } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                    ListGap(answered: false, failed: failed, needsPrices: false, retry: retry) { EmptyView() }.frame(minHeight: 200)
                 }
             }
             .padding(Theme.page)

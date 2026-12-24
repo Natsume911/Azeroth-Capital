@@ -95,7 +95,7 @@ struct ZeroGoalPanel: View {
         Task {
             if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setZeroGoal(characterId: who, target: t, days: d, chip: c) }) != nil {
                 done()
-                await model.exportAddonData(quiet: true)
+                model.exportSoon()
             }
         }
     }
@@ -289,7 +289,7 @@ struct ZeroGoalForm: View {
         Task {
             if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setZeroGoal(characterId: who, target: t, days: d, chip: c) }) != nil {
                 onDone()
-                await model.exportAddonData(quiet: true)
+                model.exportSoon()
             }
         }
     }
@@ -299,7 +299,7 @@ struct ZeroGoalForm: View {
         Task {
             if await model.call(doing: L("Tolgo l'obiettivo", "Removing the goal"), { try $0.clearZeroGoal(characterId: who) }) != nil {
                 onDone()
-                await model.exportAddonData(quiet: true)
+                model.exportSoon()
             }
         }
     }
@@ -465,7 +465,7 @@ struct WantItem: View {
         Task {
             if await model.call(doing: L("Imposto l'obiettivo", "Setting the goal"), { try $0.setItemGoal(market: market, characterId: who, itemId: id) }) != nil {
                 model.go(to: .today)
-                await model.exportAddonData(quiet: true)
+                model.exportSoon()
             }
         }
     }

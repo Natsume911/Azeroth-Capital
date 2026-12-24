@@ -106,6 +106,10 @@ fn the_next_move_is_one_the_character_can_do() {
     let t = e.today(&m, Some(ME), NOW).unwrap();
     let theirs: Vec<_> = t.lines.iter().filter(|l| l.held_by.is_some()).collect();
     assert!(theirs.iter().any(|l| l.kind == "sell" && l.held_by.as_deref() == Some("Twin (demo)") && l.why.starts_with("Twin (demo) has them")), "{:?}", t.lines);
+    // Said on its own too, for the pages that show no `why` on a sale, and
+    // behind "Why?".
+    assert!(theirs.iter().all(|l| l.held_text.as_deref() == Some("Twin (demo) has them: log in with that character.") && l.explain.why.iter().any(|w| w.starts_with("Twin (demo) has them"))), "{theirs:?}");
+    assert!(t.lines.iter().filter(|l| l.kind != "sell").all(|l| l.held_text.is_none()));
     assert!(t.lines[t.next.unwrap()].held_by.is_none(), "{:?}", t.next_text);
     // Nothing else left: the move is to log in as the other.
     let mut skipped: Vec<String> = t.lines.iter().filter(|l| l.held_by.is_none()).map(|l| l.key.clone()).collect();

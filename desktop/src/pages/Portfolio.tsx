@@ -193,7 +193,14 @@ export function PortfolioPage() {
   const { data } = useDashboard();
   const characters = useLoad(() => engine.characters(), [], { account: true });
   // The characters answer before the dashboard: no zeros while it is awaited.
-  if (!characters.data) return <div class="page" />;
+  if (!characters.data)
+    return (
+      <div class="page fill">
+        <NoRows of={characters} sheet failed={L("Questa pagina non si è caricata.", "This page did not load.")}>
+          {null}
+        </NoRows>
+      </div>
+    );
   if (app?.demo || hasCharacter({ characters: characters.data })) return <Holdings />;
   return (
     <div class="page">

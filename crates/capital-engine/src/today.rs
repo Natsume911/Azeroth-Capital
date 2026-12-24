@@ -145,6 +145,16 @@ pub struct TodayLine {
     /// nothing else is left to do ([`next_line`]).
     #[serde(default)]
     pub held_by: Option<String>,
+    /// Who else holds them, in words ("Bram has them: log in with that
+    /// character.", "Bram has 12 of them."): a sale's `why` opens with it,
+    /// and a page that shows its length and speed as tags instead says
+    /// this one apart.
+    #[serde(default)]
+    pub held_text: Option<String>,
+    /// Why the line's figure is the player's own, when it is, as a
+    /// sentence.
+    #[serde(default)]
+    pub own_text: Option<String>,
     /// Signs that the line may be wrong in the game
     /// ([`capital_core::doubt`]: `bag`, `fell`, `spike`, `holiday`, `churn`,
     /// `return`, `crumbs`, `never`): it stays in the plan, with them in
@@ -275,6 +285,10 @@ pub struct TodayPlan {
     /// rientra in circa 2 giorni · perde 1 volta su 10").
     #[serde(default)]
     pub next_facts: Option<String>,
+    /// Why this line first ([`next_why`]); with no next move in a plan
+    /// that has lines, why there is none.
+    #[serde(default)]
+    pub next_why: Option<String>,
     /// What the player asked never to be offered ("Never this item"), with
     /// its name: out of the plan, listed to allow it again.
     #[serde(default)]
@@ -915,15 +929,18 @@ impl Engine {
                 _ => why(&settings, act.kind, stop, x.limit, quantity, x.wanted, x.share_cap, x.next_sells, x.sell.as_ref().map(|s| &s.0), &line_outcome, x.speed.as_deref(), x.duration),
             };
             // The player's own figure in place of the tuning: its reason.
+            let own_text = x.personal.as_deref().filter(|r| !r.is_empty()).map(|r| own_reason("", r));
             if let Some(reason) = x.personal.as_deref().filter(|r| !r.is_empty()) {
                 why_text = own_reason(&why_text, reason);
             }
-            if let Some(h) = held_else.get(&act.item_id).filter(|_| act.kind == ActionKind::Sell) {
-                let whose = if h.all {
+            let held_text = held_else.get(&act.item_id).filter(|_| act.kind == ActionKind::Sell).map(|h| {
+                if h.all {
                     trf(&settings, "Ce li ha {who}: entra con quel personaggio.", "{who} has them: log in with that character.", &[("who", &h.who)])
                 } else {
                     trf(&settings, "{n} li ha {who}.", "{who} has {n} of them.", &[("n", &h.units), ("who", &h.who)])
-                };
+                }
+            });
+            if let Some(whose) = &held_text {
                 why_text = format!("{whose} {why_text}");
             }
             // The player's measured minutes; until then the addon's own,
@@ -1040,6 +1057,8 @@ impl Engine {
                 cooldown_estimated: x.cooldown.flatten().is_some_and(|l| l.1),
                 outlet: x.outlet.clone(),
                 held_by: held_else.get(&act.item_id).filter(|h| act.kind == ActionKind::Sell && h.all).map(|h| h.who.clone()),
+                held_text,
+                own_text,
                 doubt,
                 doubt_text,
                 last_time: last_times.get(&(advice_kind(kind_label).to_string(), act.item_id)).cloned(),
@@ -1120,6 +1139,7 @@ impl Engine {
         let next = next_line_skipping(&lines, &skipped);
         let next_text = next.map(|i| move_words(&settings, &lines[i]));
         let next_facts = next.map(|i| move_facts(&settings, &lines[i]));
+        let next_why = next_why(&settings, &lines, next, &skipped);
         // How good the data are, and the panel behind every line.
         let sold_items: Vec<ItemId> = lines.iter().filter(|l| l.sold_per_day.is_some()).map(|l| l.item_id).collect();
         let data = self.data_quality(&settings, market, character.as_ref(), &origin, book.as_ref(), &sold_items, now)?;
@@ -1129,7 +1149,7 @@ impl Engine {
         let headline = headline(&settings, &outcome, lines.len());
         let evidence_text = if lines.is_empty() {
             let prices = self.db().latest_snapshot_info(market)?.is_some_and(|i| i.quote_count > 0);
-            empty_text(&settings, prices, character.is_some())
+            empty_text(&settings, prices, character.is_some(), !excluded.is_empty())
         } else {
             evidence_text(&settings, &outcome, bands.at.is_some())
         };
@@ -1156,6 +1176,7 @@ impl Engine {
             next,
             next_text,
             next_facts,
+            next_why,
             excluded,
             gold_worth,
             hour_worth,
@@ -1329,6 +1350,30 @@ pub fn next_line_skipping(lines: &[TodayLine], skipped: &[String]) -> Option<usi
         }
     }
     best.map(|(i, _)| i)
+}
+
+/// Why the next move is `next`, in a sentence; or why a plan with lines
+/// has none: they all have a sign to check, or the player skipped the ones
+/// that had none (`skipped`, their keys), or those bring nothing as a rule.
+pub fn next_why(settings: &Settings, lines: &[TodayLine], next: Option<usize>, skipped: &[String]) -> Option<String> {
+    if lines.is_empty() {
+        return None;
+    }
+    let t = |it: &str, en: &str| tr(settings, it, en);
+    let passed = lines.iter().any(|l| l.doubt.is_empty() && skipped.contains(&l.key));
+    Some(match next {
+        Some(_) if lines.len() == 1 => t("È l'unica riga del piano di oggi.", "It is the only line of today's plan."),
+        // (Lines another character does come after everything this one can do.)
+        Some(i) if lines[i].held_by.is_some() => t("Con questo personaggio non resta altro da fare: questa merce ce l'ha un altro tuo personaggio.", "Nothing else is left for this character: another character of yours holds these goods."),
+        Some(_) if passed => t("Fra le righe senza dubbi che non hai saltato, è quella che rende di più per minuto di gioco.", "Of the lines with no doubts that you did not skip, it brings the most gold for each minute of play."),
+        Some(_) => t("Fra le righe senza dubbi, è quella che rende di più per minuto di gioco.", "Of the lines with no doubts, it brings the most gold for each minute of play."),
+        None if lines.iter().all(|l| !l.doubt.is_empty()) => t(
+            "Ogni riga del piano ha un segnale da controllare (scritto sulla riga): guardale qui sotto prima di comprare.",
+            "Every line of the plan has a sign to check (written on the line): look at them below before you buy.",
+        ),
+        None if passed => t("Quelle senza dubbi le hai saltate per oggi: tornano domani.", "You skipped the ones with no doubts for today: they are back tomorrow."),
+        None => t("Le righe senza dubbi di solito non rendono: i numeri sono qui sotto.", "The lines with no doubts bring nothing as a rule: the figures are below."),
+    })
 }
 
 /// The advice log's kind for a plan line's kind: a cooldown's craft is a
@@ -1538,13 +1583,15 @@ pub fn headline_in(language: &str, o: &Outcome, lines: usize) -> String {
 /// Why a plan has no line, under its head line: what is missing (the
 /// prices of this house, the character), else that nothing earns enough
 /// with the gold and time there are. Never "nothing to do" while data is
-/// missing: the page points to the first steps.
-pub fn empty_text(settings: &Settings, prices: bool, character: bool) -> String {
+/// missing: the page points to the first steps; nor that nothing earns
+/// when what the player never wants offered was not looked at.
+pub fn empty_text(settings: &Settings, prices: bool, character: bool, excluded: bool) -> String {
     let t = |it: &str, en: &str| tr(settings, it, en);
     match (prices, character) {
         (false, false) => t("mancano i prezzi e il tuo personaggio", "the prices and your character are missing"),
         (false, true) => t("mancano i prezzi di questa casa d'aste", "this auction house's prices are missing"),
         (true, false) => t("manca il tuo personaggio: entra in gioco con l'addon e scrivi /reload", "your character is missing: log in with the addon and type /reload"),
+        (true, true) if excluded => t("senza gli oggetti che hai escluso, oggi niente rende abbastanza", "without the items you excluded, nothing earns enough today"),
         (true, true) => t("con l'oro e il tempo che hai, oggi niente rende abbastanza", "with the gold and time you have, nothing earns enough today"),
     }
 }
@@ -1789,6 +1836,8 @@ mod tests {
             cooldown_estimated: false,
             outlet: None,
             held_by: None,
+            held_text: None,
+            own_text: None,
             doubt: Vec::new(),
             doubt_text: None,
             last_time: None,
@@ -1934,14 +1983,51 @@ mod tests {
     }
 
     #[test]
+    fn why_this_move_or_why_none_is_true() {
+        let en = Settings::default();
+        let line = |key: &str, doubt: bool, p50: Copper| {
+            let mut l = line("flip", 50_000, Some(p50), 90_000, Some(1.0), None);
+            l.key = key.into();
+            if doubt {
+                l.doubt = vec!["fell".into()];
+            }
+            l
+        };
+        let why = |lines: &[TodayLine], skipped: &[&str]| {
+            let skipped: Vec<String> = skipped.iter().map(|s| s.to_string()).collect();
+            let next = next_line_skipping(lines, &skipped);
+            (next, next_why(&en, lines, next, &skipped).unwrap_or_default())
+        };
+        let (a, b, c) = (line("a", false, 90_000), line("b", false, 50_000), line("c", true, 99_000));
+        assert_eq!(next_why(&en, &[], None, &[]), None);
+        assert!(why(&[a.clone(), b.clone(), c.clone()], &[]).1.starts_with("Of the lines with no doubts, it brings"));
+        // The best one skipped: the next is not the best of them all.
+        let (next, text) = why(&[a.clone(), b.clone(), c.clone()], &["a"]);
+        assert!(next == Some(1) && text.contains("that you did not skip"), "{text}");
+        // All of them skipped: not every line has a sign to check.
+        let (next, text) = why(&[a.clone(), c.clone()], &["a"]);
+        assert!(next.is_none() && text.starts_with("You skipped"), "{text}");
+        let (next, text) = why(std::slice::from_ref(&c), &["c"]);
+        assert!(next.is_none() && text.starts_with("Every line of the plan has a sign"), "{text}");
+        // A clean line that brings nothing as a rule.
+        let (next, text) = why(&[line("d", false, 0), c], &[]);
+        assert!(next.is_none() && text.contains("bring nothing as a rule"), "{text}");
+        assert_eq!(why(&[a], &[]).1, "It is the only line of today's plan.");
+        let mut theirs = b;
+        theirs.held_by = Some("Bram".into());
+        assert!(why(&[theirs.clone(), line("c", true, 1)], &[]).1.contains("another character of yours holds"));
+    }
+
+    #[test]
     fn an_empty_plan_says_what_is_missing_never_nothing_to_do() {
         let it = Settings { language: "it".into(), ..Default::default() };
         let en = Settings::default();
-        assert_eq!(empty_text(&it, false, false), "mancano i prezzi e il tuo personaggio");
-        assert_eq!(empty_text(&en, false, false), "the prices and your character are missing");
-        assert_eq!(empty_text(&it, false, true), "mancano i prezzi di questa casa d'aste");
-        assert_eq!(empty_text(&it, true, false), "manca il tuo personaggio: entra in gioco con l'addon e scrivi /reload");
-        assert_eq!(empty_text(&en, true, true), "with the gold and time you have, nothing earns enough today");
+        assert_eq!(empty_text(&it, false, false, false), "mancano i prezzi e il tuo personaggio");
+        assert_eq!(empty_text(&en, false, false, true), "the prices and your character are missing");
+        assert_eq!(empty_text(&it, false, true, false), "mancano i prezzi di questa casa d'aste");
+        assert_eq!(empty_text(&it, true, false, false), "manca il tuo personaggio: entra in gioco con l'addon e scrivi /reload");
+        assert_eq!(empty_text(&en, true, true, false), "with the gold and time you have, nothing earns enough today");
+        assert_eq!(empty_text(&en, true, true, true), "without the items you excluded, nothing earns enough today");
         // A fresh engine: no prices, no character.
         let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
         let m = e.settings().unwrap().market();

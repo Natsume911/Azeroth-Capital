@@ -23,7 +23,7 @@ function eq(got: unknown, want: unknown, what: string) {
 
 const played = { profile_only: false };
 const profile = { profile_only: true };
-const facts = (f: Partial<StartFacts> = {}): StartFacts => ({ demo: false, busy: false, data: { quote_count: 31_000, characters: [played] }, folder: true, addon: "current", autoSync: true, ...f });
+const facts = (f: Partial<StartFacts> = {}): StartFacts => ({ demo: false, busy: false, data: { quote_count: 31_000, characters: [played] }, folder: true, folderAway: false, addon: "current", autoSync: true, ...f });
 
 // ---- an answer kept for a page opened again is good for the same question on the same data only: worked out before
 //      the character arrived, it would still say that the character is missing
@@ -178,6 +178,11 @@ eq(setupNeed(facts({ data: { quote_count: 0, characters: [played] }, busy: true 
 eq(setupNeed(facts({ addon: "missing" })), "addon", "the addon was removed");
 eq(setupNeed(facts({ folder: false, addon: "unknown" })), "addon", "the folder was forgotten");
 eq(setupNeed(facts({ addon: "unknown" })), null, "not looked at yet: nothing said");
+eq(setupNeed(facts({ addon: "outdated" })), "update", "an old addon is updated, not installed");
+eq(setupNeed(facts({ addon: "world_missing" })), "update", "an addon without its catalogue is updated");
+for (const addon of ["unknown", "missing", "outdated", "current"])
+  eq(setupNeed(facts({ folder: false, folderAway: true, addon })), "folder", `the game's disk is unplugged (addon ${addon}): nothing to install, only the folder to find`);
+eq(connectStep(facts({ data: none, folder: false, folderAway: true, addon: "current" })), "connect", "the folder gone: the button asks for it again");
 eq(setupNeed(facts({ demo: true, addon: "missing" })), null, "the demo has no setup");
 
 // ---- the region proposed
