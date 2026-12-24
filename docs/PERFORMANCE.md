@@ -88,15 +88,15 @@ The Mac and the Windows app ask the same engine (`crates/capital-engine`). Two t
 - **What is worked out is kept until a row of the database changes** (`crates/capital-store/src/kept.rs`, `crates/capital-engine/src/answers.rs`): the month of prices of a house, its price book, the merged recipes, the plan of the day. The key is SQLite's own count of changes, by this program or another, so nothing kept outlives what it was worked out from. A question asked while the same one is being worked out waits for that answer.
 - **At rest nothing is kept**: three minutes after the last question the memory goes back, so the app is small while you play.
 
-The time to open each page on a real 100 MB store (30 days of eight houses), in a browser on the same Linux machine, 0.20.0's engine → 0.21.0:
+The time until a page has all its answers, on a real 100 MB store (30 days of eight houses), the Windows app's window and engine in a browser on one Linux machine, two runs each of 0.20.0 and of 0.21.0:
 
-| | before | now |
+| | 0.20.0 | 0.21.0 |
 |---|---|---|
-| *Today*, the first time | 16.6 s | about 1 s |
-| *Today*, again | 5.8 s | 0.5 s |
-| *Dashboard* | 2.2 s | 0.3 s |
-| *Compare houses* | 1.8 to 2.3 s | 0.4 to 0.5 s |
-| *Market* (500 rows) | 0.9 s | 0.4 s |
-| The others | 0.8 to 2.1 s | 0.2 to 0.3 s |
+| *Today*, the app just started | 15 to 16 s | 2.6 to 2.8 s |
+| *Today*, again | 4.9 s | 0.3 to 0.4 s |
+| *Dashboard* | 2.1 to 2.4 s | 0.2 to 0.5 s |
+| *Compare houses* | 1.4 to 1.9 s | 0.4 to 0.6 s |
+| *Market* (500 rows) | 0.8 to 1.0 s | 0.3 to 0.5 s |
+| The others | 0.7 to 1.0 s | 0.2 to 0.3 s |
 
-Every one of 629 answers was compared field by field with the previous engine's on two copies of that store, after each kind of change. The only ones that differ are *Today* asked again, which now keeps saying why a line stops and what was left out.
+629 answers were compared field by field with those of the engine as it was before this work, on two copies of that store, after each kind of change. The only ones that differ are *Today* asked again, which now keeps saying why a line stops and what was left out.
