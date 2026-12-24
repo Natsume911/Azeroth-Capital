@@ -78,6 +78,7 @@ local actions, tips = weak(), weak()
 
 local WAIT = { "si aggancia quando apri la casa d'aste", "attaches when the auction house opens" }
 N.Define("auction:chips", { "Asta: lista della spesa sopra la ricerca", "Auction: the shopping list over the search" }, WAIT)
+N.Define("auction:itembuy", { "Asta: prezzo massimo quando compri un oggetto singolo", "Auction: most to pay when buying a single item" }, WAIT)
 N.Define("auction:buy", { "Asta: quantità e prezzo massimo quando compri", "Auction: quantity and most to pay when buying" }, WAIT)
 N.Define("auction:sell", { "Asta: prezzo scritto quando vendi", "Auction: the price written when selling" }, WAIT)
 N.Define("auction:bags", { "Asta: angolo verde su cosa vendere", "Auction: green corner on what to sell" }, { "si aggancia al login", "attaches at login" })
@@ -805,6 +806,51 @@ function A.UpdateCeiling(unitPrice)
 	else
 		local convert = ns.Sets and ns.Sets.ConvertText(e)
 		text:SetText(string.format(T("Prezzo massimo %s · ne mancano %d", "Most to pay %s · %d to go"), ns.Coins(e.max), e.need) .. " · " .. A.PurposeTag(e) .. (convert and ("\n" .. convert) or ""))
+		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
+	end
+	text:Show()
+end
+
+-- The same line on the page of an item that is bought one auction at a
+-- time (gear, a recipe): in its header, bottom right. With an auction
+-- picked, whether that one is within the ceiling; else whether any is.
+function A.UpdateItemCeiling()
+	local ah = AuctionHouseFrame
+	local f = type(ah) == "table" and ah.ItemBuyFrame
+	local d = type(f) == "table" and f.ItemDisplay
+	if type(d) ~= "table" then return end
+	local key = f.IsShown and f:IsShown() and type(f.itemKey) == "table" and f.itemKey or nil
+	local e = key and A.Line(key.itemID)
+	local text = ceilings[d]
+	if not text then
+		if not e then return end
+		text = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		text:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -14, 9)
+		text:SetJustifyH("RIGHT")
+		ceilings[d] = text
+	end
+	if not (e and tonumber(e.max)) then text:Hide() return end
+	local rows = ns.Queue and ns.Queue.ItemRows and C_AuctionHouse and C_AuctionHouse.GetNumItemSearchResults and ns.Queue.ItemRows(key) or {}
+	local others, inside = 0, 0
+	for _, r in ipairs(rows) do
+		if not r.own then
+			others = others + 1
+			if r.unit <= e.max then inside = inside + 1 end
+		end
+	end
+	local list = f.ItemList
+	local ok, row = false, nil
+	if type(list) == "table" and type(list.GetSelectedEntry) == "function" then ok, row = pcall(list.GetSelectedEntry, list) end
+	local buyout = ok and type(row) == "table" and tonumber(row.buyoutAmount) or 0
+	local unit = buyout > 0 and ns.ItemRowUnit(key.itemID, buyout, row.quantity) or nil
+	if unit and unit > e.max then
+		text:SetText(string.format(T("Sopra il tuo prezzo massimo di %s: lascia questa.", "Over your most to pay of %s: leave this one."), ns.Coins(e.max)))
+		text:SetTextColor(RED[1], RED[2], RED[3])
+	elseif others > 0 and inside == 0 then
+		text:SetText(string.format(T("Nessuno vende sotto il tuo prezzo massimo di %s: non comprare ora.", "Nothing on sale within your most to pay of %s: do not buy now."), ns.Coins(e.max)))
+		text:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
+	else
+		text:SetText(string.format(T("Prezzo massimo %s · ne mancano %d", "Most to pay %s · %d to go"), ns.Coins(e.max), e.need) .. " · " .. A.PurposeTag(e))
 		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
 	end
 	text:Show()
@@ -2100,6 +2146,18 @@ function A.Attach()
 		N.Hook(ah.CommoditiesBuyFrame.BuyDisplay, "SetPrice", function(_, unitPrice) A.UpdateCeiling(unitPrice) end)
 		return true
 	end)
+	N.Try("auction:itembuy", function()
+		local wait = notLoaded()
+		if wait then return "wait", wait end
+		local missing = N.Missing({ { "AuctionHouseFrame.ItemBuyFrame.SetItemKey", "function" }, { "AuctionHouseFrame.ItemBuyFrame.SetAuction", "function" }, { "AuctionHouseFrame.ItemBuyFrame.ItemDisplay", "table" } })
+		if missing then return false, missing end
+		local f = AuctionHouseFrame.ItemBuyFrame
+		local function draw() soon("itemceiling", A.UpdateItemCeiling, 0.05) end
+		for _, name in ipairs({ "SetItemKey", "SetAuction", "ResetPrice" }) do
+			if type(f[name]) == "function" then N.Hook(f, name, draw) end
+		end
+		return true
+	end)
 	N.Try("auction:sell", function()
 		local wait = notLoaded()
 		if wait then return "wait", wait end
@@ -2199,7 +2257,12 @@ ns.On("COMMODITY_PURCHASE_SUCCEEDED", function()
 		A.WriteBuyQuantity()
 	end, 0.2)
 end)
-ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function() later(bought, 0.2) end)
+ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function()
+	later(function()
+		bought()
+		A.UpdateItemCeiling()
+	end, 0.2)
+end)
 ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
 	later(function()
 		A.OnSellResults(itemID)
@@ -2218,6 +2281,7 @@ end)
 ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
 	later(function()
 		if type(itemKey) == "table" then A.OnSellResults(itemKey.itemID) end
+		A.UpdateItemCeiling()
 		paintAuctionsSoon()
 	end, 0.05)
 end)

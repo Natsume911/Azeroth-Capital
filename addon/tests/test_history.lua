@@ -283,6 +283,38 @@ do
 	AzerothCapitalDB.settings.autoScan = true
 	S.atAuctionHouse = true
 	check(S.AutoScanDue() and not S.running, "a stalled scan is given up before the automatic one")
+	-- The window left open: asked again every minute, never in a fight nor
+	-- under the player's hand (a purchase page, goods in the sell window).
+	local start, starts, combat, frame, ticker = S.Start, 0, ns.InCombat, AuctionHouseFrame, C_Timer.NewTicker
+	local every, tick, cancelled
+	C_Timer.NewTicker = function(seconds, f) every, tick = seconds, f return { Cancel = function() cancelled = true end } end
+	S.Start = function() starts = starts + 1 end
+	S.atAuctionHouse, AuctionHouseFrame = false, nil
+	AzerothCapitalDB.scan, AzerothCapitalDB.scans = { at = mock.now - 20 * 60, items = {}, market = S.Market() }, nil
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(every == S.AGAIN and tick and starts == 0, "opened 20 minutes after a scan: not yet, asked again every minute: " .. tostring(every) .. " " .. starts)
+	tick()
+	check(starts == 0, "a minute later it is still too soon")
+	mock.now = mock.now + 11 * 60
+	ns.InCombat = function() return true end
+	tick()
+	check(starts == 0, "due, but in a fight: no")
+	ns.InCombat = combat
+	local page = { IsShown = function() return true end }
+	AuctionHouseFrame = { CommoditiesBuyFrame = page }
+	tick()
+	check(starts == 0, "due, but a purchase page is open: no")
+	AuctionHouseFrame = { ItemSellFrame = { IsShown = function() return true end, GetItem = function() return {} end } }
+	tick()
+	check(starts == 0, "due, but an item is in the sell window: no")
+	AuctionHouseFrame = { ItemSellFrame = { IsShown = function() return true end, GetItem = function() return nil end } }
+	tick()
+	check(starts == 1, "due and nothing under way: the house is read again: " .. starts)
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(cancelled and S.again == nil, "the window closed: nothing asked any more")
+	tick()
+	check(starts == 1, "and a late tick reads nothing")
+	S.Start, AuctionHouseFrame, C_Timer.NewTicker = start, frame, ticker
 	AzerothCapitalDB.settings.autoScan = false
 	S.atAuctionHouse = false
 end

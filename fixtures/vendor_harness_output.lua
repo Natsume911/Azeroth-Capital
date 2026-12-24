@@ -989,112 +989,117 @@ AzerothCapitalDB = {
 				["x"] = "spento: manca AuctionHouseFrame.SearchBar",
 			},
 			[21] = {
+				["n"] = "Nel gioco: Asta: prezzo massimo quando compri un oggetto singolo",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.ItemBuyFrame",
+			},
+			[22] = {
 				["n"] = "Nel gioco: Asta: quantità e prezzo massimo quando compri",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.CommoditiesBuyFrame",
 			},
-			[22] = {
+			[23] = {
 				["n"] = "Nel gioco: Asta: prezzo scritto quando vendi",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.CommoditiesSellFrame.PriceInput",
 			},
-			[23] = {
+			[24] = {
 				["n"] = "Nel gioco: Asta: angolo verde su cosa vendere",
 				["ok"] = false,
 				["x"] = "spento: manca ContainerFrameUtil_EnumerateContainerFrames",
 			},
-			[24] = {
+			[25] = {
 				["n"] = "Nel gioco: Asta: chi vende sotto di te, nella scheda Aste",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseFrame.AuctionsFrame",
 			},
-			[25] = {
+			[26] = {
 				["n"] = "Nel gioco: Professione: profitto nell'elenco delle ricette",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri una professione",
 			},
-			[26] = {
+			[27] = {
 				["n"] = "Nel gioco: Professione: quantità del piano nel riquadro",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri una professione",
 			},
-			[27] = {
+			[28] = {
 				["n"] = "Nel gioco: Professione: una riga nei dettagli",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri una professione",
 			},
-			[28] = {
+			[29] = {
 				["n"] = "Nel gioco: Professione: la barra del percorso verso 300",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri una professione",
 			},
-			[29] = {
+			[30] = {
 				["n"] = "Nel gioco: Professione: Compra i materiali",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri una professione",
 			},
-			[30] = {
+			[31] = {
 				["n"] = "Nel gioco: Istruttore: costo e profitto di ogni ricetta",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri un istruttore",
 			},
-			[31] = {
+			[32] = {
 				["n"] = "Nel gioco: Istruttore: materiali e resa nel tooltip",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[32] = {
+			[33] = {
 				["n"] = "Nel gioco: Disincanto: i tuoi risultati",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[33] = {
+			[34] = {
 				["n"] = "Nel gioco: Asta: comprarlo per disincantare",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseUtil",
 			},
-			[34] = {
+			[35] = {
 				["n"] = "Nel gioco: Mercante: guadagno all'asta sulla merce",
 				["ok"] = false,
 				["x"] = "spento: manca MerchantFrame",
 			},
-			[35] = {
+			[36] = {
 				["n"] = "Nel gioco: Mercante: una riga nel tooltip della merce",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[36] = {
+			[37] = {
 				["n"] = "Nel gioco: Tooltip delle creature: quanto vale un'uccisione",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[37] = {
+			[38] = {
 				["n"] = "Catalogo del mondo (Efficient Games)",
 				["ok"] = false,
 				["x"] = "spento: manca C_AddOns.LoadAddOn",
 			},
-			[38] = {
+			[39] = {
 				["n"] = "Sessioni di farming: il tuo ritmo",
 				["ok"] = true,
 				["x"] = "registra da sé: nessuna sessione ancora (uccidi, raccogli o pesca nel mondo aperto)",
 			},
-			[39] = {
+			[40] = {
 				["n"] = "Richieste di incantamento: la chat",
 				["ok"] = true,
 				["x"] = "pronto: legge la chat per chi ha Incantamento",
 			},
-			[40] = {
+			[41] = {
 				["n"] = "Scambio: servizi di incantamento",
 				["ok"] = true,
 				["x"] = "0 servizi registrati",
 			},
-			[41] = {
+			[42] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 41,
+		["total"] = 42,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

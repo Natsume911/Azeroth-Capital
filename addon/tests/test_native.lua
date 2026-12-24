@@ -548,6 +548,38 @@ do
 	check(#mock.violations == 0, "no restricted call outside a click")
 end
 
+-- An item bought one auction at a time: the most to pay in the page's
+-- header, green, red for the row picked over it, amber with none within.
+do
+	local page, lines, results = ah.ItemBuyFrame, A.Lines, C_AuctionHouse.GetItemSearchResultInfo
+	local count = C_AuctionHouse.GetNumItemSearchResults
+	local rows = {}
+	C_AuctionHouse.GetNumItemSearchResults = function() return #rows end
+	C_AuctionHouse.GetItemSearchResultInfo = function(_, k) return rows[k] end
+	mock.itemInfo[70001] = { "Ring of Tests", 2, 30, 25, 1, 5, 7, 9, 0 }
+	A.Lines = function() return { { kind = "deal", i = 70001, name = "Ring of Tests", need = 2, max = 50000 } }, nil end
+	check(N.by["auction:itembuy"].state == "attached", "attached: " .. tostring(N.by["auction:itembuy"].state))
+	ah:SelectBrowseResult({ itemKey = { itemID = 70001 } })
+	local text = A.Added(page.ItemDisplay).ceiling
+	check(page:IsShown() and text and text:IsShown() and has(text:GetText(), "Prezzo massimo 5g · ne mancano 2"), "before the search is in: the most to pay: " .. tostring(text and text:GetText()))
+	rows = { { auctionID = 1, buyoutAmount = 60000, quantity = 1 }, { auctionID = 2, buyoutAmount = 40000, quantity = 1, containsOwnerItem = true } }
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 70001 })
+	check(has(text:GetText(), "Nessuno vende sotto il tuo prezzo massimo di 5g"), "none within it but the player's own: " .. text:GetText())
+	rows = { { auctionID = 3, buyoutAmount = 45000, quantity = 3 }, rows[1], rows[2] }
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 70001 })
+	check(has(text:GetText(), "Prezzo massimo 5g"), "one within it (three copies at 4g 50s each): " .. text:GetText())
+	page:Pick(rows[2])
+	check(has(text:GetText(), "Sopra il tuo prezzo massimo di 5g: lascia questa"), "the row picked is over it: " .. text:GetText())
+	page:Pick(rows[1])
+	check(has(text:GetText(), "Prezzo massimo 5g"), "the one within it: " .. text:GetText())
+	page:Pick(nil)
+	A.Lines = function() return {}, nil end
+	page:SetItemKey({ itemID = 70002 })
+	check(not text:IsShown(), "an item of no list: no line")
+	A.Lines, C_AuctionHouse.GetItemSearchResultInfo, C_AuctionHouse.GetNumItemSearchResults = lines, results, count
+	page.shown = false
+end
+
 -- A long list: the last chip's hover shows ten lines and how many more
 -- (forty-odd covered the screen).
 do

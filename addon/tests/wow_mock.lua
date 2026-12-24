@@ -757,16 +757,31 @@ function M.installBlizzardFrames()
 	buy.BuyDisplay = display
 	ah.CommoditiesBuyFrame = buy
 	ah:RegisterCallback(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, function(_, qty) display:SetQuantitySelected(qty) end, display)
+	-- The page of an item bought one auction at a time: its header, its
+	-- list with the row picked.
+	local single = M.widget()
+	single.shown = false
+	single.ItemDisplay, single.ItemList = M.widget(), M.widget()
+	function single.ItemList:GetSelectedEntry() return self.picked end
+	function single:SetItemKey(key) self.itemKey = key end
+	function single:ResetPrice() end
+	function single:SetAuction(id) self.auction = id end
+	function single:Pick(row)
+		self.ItemList.picked = row
+		if row then self:SetAuction(row.auctionID) else self:ResetPrice() end
+	end
+	ah.ItemBuyFrame = single
 	-- A browse result picked: a commodity opens its buy page at 1.
 	function ah:SelectBrowseResult(result)
 		local id = result.itemKey.itemID
 		self.selected = id
 		if M.commodities[id] then
-			buy.itemID, buy.shown = id, true
+			buy.itemID, buy.shown, single.shown = id, true, false
 			display:SetQuantitySelected(1)
 			self.displayMode = "CommoditiesBuy"
 		else
-			buy.shown = false
+			buy.shown, single.shown = false, true
+			single:SetItemKey(result.itemKey)
 			self.displayMode = "ItemBuy"
 		end
 	end

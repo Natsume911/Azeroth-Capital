@@ -1110,8 +1110,12 @@ end
 -- the window and other addons settle first), when the last scan of this
 -- house is over half an hour old. The quiet check of your auctions (the game's Auctions
 -- tab, AuctionQueue.lua) goes first: while it runs, the scan waits for it.
+-- While the window stays open it is asked again every minute: the house
+-- opened too soon after another scan, or kept open for longer than that,
+-- is read as soon as it is due.
 -- /ac autoscan (or the options page) turns it off.
 local AUTO_AFTER = 30 * 60
+S.AGAIN = 60
 function S.AutoScanDue()
 	S.Watchdog()
 	if not (ns.db and ns.db.settings.autoScan ~= false) or S.running or S.Wait() > 0 then return false end
@@ -1138,14 +1142,44 @@ function S.OnQueueIdle()
 	end
 end
 
+-- Something of the player's under way in the window: goods in the sell
+-- window, or a purchase page open. (A scan's new prices would write the
+-- price again under the pointer.)
+function S.Busy()
+	local ah = AuctionHouseFrame
+	if type(ah) ~= "table" then return false end
+	for _, name in ipairs({ "CommoditiesSellFrame", "ItemSellFrame" }) do
+		local f = ah[name]
+		if type(f) == "table" and type(f.GetItem) == "function" and f.IsShown and f:IsShown() then
+			local ok, item = pcall(f.GetItem, f)
+			if ok and item then return true end
+		end
+	end
+	for _, name in ipairs({ "CommoditiesBuyFrame", "ItemBuyFrame" }) do
+		local f = ah[name]
+		if type(f) == "table" and f.IsShown and f:IsShown() then return true end
+	end
+	return false
+end
+
+-- Asked again while the window is open (S.AGAIN).
+function S.Again()
+	if S.atAuctionHouse and not ns.InCombat() and not S.Busy() then autoStart() end
+end
+
 ns.On("AUCTION_HOUSE_SHOW", function()
 	S.atAuctionHouse = true
+	if not S.again and C_Timer and C_Timer.NewTicker then S.again = C_Timer.NewTicker(S.AGAIN, function() ns.Safe(S.Again) end) end
 	if S.AutoScanDue() then
 		if C_Timer and C_Timer.After then C_Timer.After(3, function() ns.Safe(autoStart) end) else autoStart() end
 	end
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
 	S.atAuctionHouse, S.waitQueue = false, nil
+	if S.again then
+		if S.again.Cancel then S.again:Cancel() end
+		S.again = nil
+	end
 	-- The listings may go with the window: a scan not answered yet is
 	-- dropped, one being read says at its end whether it read them all.
 	if S.running then
