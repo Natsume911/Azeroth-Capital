@@ -523,7 +523,7 @@ do
 	A.WriteBuyQuantity(2447)
 	check(d.QuantityInput.value == 25, "a number the player typed stays")
 	ah:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, 70)
-	check(has(ceiling:GetText(), "Sopra il tuo prezzo massimo di 1s 10c"), "over the ceiling, it says so in red: " .. ceiling:GetText())
+	check(has(ceiling:GetText(), "Oltre 20 unità superi il tuo prezzo massimo di 1s 10c: comprane 20."), "over the ceiling, it says so in red: " .. ceiling:GetText())
 	-- The player buys 20 with the game's button (two clicks: Buy, then the
 	-- game's confirmation): the line shrinks, the box gets the rest.
 	ah:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, 20)

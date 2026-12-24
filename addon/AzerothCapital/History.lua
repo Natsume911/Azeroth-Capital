@@ -1121,6 +1121,16 @@ local function trim(list, limit)
 	return out
 end
 
+-- A scan's line as a buyer sees it: without the levels only the player's
+-- own characters sell at (Scan.lua S.ToBuy). The line itself when none is;
+-- nil when nobody else is known to sell it.
+local function forSale(scan, id, p)
+	local flat, own = ns.Scan.ToBuy(scan, id)
+	if own == 0 then return p end
+	if not flat[1] then return nil end
+	return { flat[1], math.max(0, (tonumber(p[2]) or 0) - own), p[3], p[4], flat, p[6] }
+end
+
 -- Every coin changes the gold a bargain may cost: working the rule out
 -- again over every scanned item took seconds after each purchase. Most of
 -- it does not depend on the gold: which items sell enough, at what price
@@ -1143,7 +1153,8 @@ local function dealCandidates(market, scan, pause)
 			local net = math.floor(sell * (1 - cut))
 			local threshold = math.floor(base * (1 - deal.discount))
 			local most = H.Ceiling(net, threshold, deal.discount)
-			if most and p[1] <= most and not H.Versions(id, market, scan) then
+			if most and p[1] <= most then p = forSale(scan, id, p) end
+			if most and p and p[1] <= most and not H.Versions(id, market, scan) then
 				out[#out + 1] = { i = id, p = p, sold = sold, sell = sell, net = net, threshold = threshold, through = G().SellThrough(sold, p[2]) }
 			end
 		end
@@ -1249,7 +1260,8 @@ local function carryCandidates(there, scan, dest, pause)
 			local sell = math.floor(base * H.DEAL.keep)
 			local net = sell * (1 - cut)
 			local max = math.floor(net / (1 + H.CARRY.margin))
-			if p[1] <= max and not H.Versions(id, there, dest) and not H.Versions(id, nil, scan) then out[#out + 1] = { i = id, p = p, q = q, sold = sold, sell = sell, net = net, max = max } end
+			if p[1] <= max then p = forSale(scan, id, p) end
+			if p and p[1] <= max and not H.Versions(id, there, dest) and not H.Versions(id, nil, scan) then out[#out + 1] = { i = id, p = p, q = q, sold = sold, sell = sell, net = net, max = max } end
 		end
 	end
 	return out

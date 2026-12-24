@@ -5,6 +5,9 @@ The addon's section is also its release notes on CurseForge.
 
 ## Unreleased
 
+### Added
+- **Addon: one shopping list for several recipes.** In the profession window, with the auction house closed, *Buy the materials* on a second recipe now adds it to the list (*Add to the list*); before, it silently took the first one's place. Up to eight recipes, for a day. At the auction house one entry, *For 3 recipes*, shows the materials of all of them together: one line an item, what you hold and your gold counted once, each recipe with its cost or why it does not close. Leave halfway and what is missing is still there at the next visit; a second click on a recipe takes it off.
+
 ### Changed
 - **Hours in your own time zone.** The best hours to list at, the weekly reset, what the hourly scans saw go: the app and the addon said them in UTC. They are now your computer's own hours, and the day is the one where you are (Europe's reset is Tuesday evening in New York), summer time included.
 
@@ -14,6 +17,14 @@ The addon's section is also its release notes on CurseForge.
 - **App: an addon copied only in part is put right.** A file missing from the world catalogue's folder is noticed and put back, and the app says that the game needs a restart when it does not know a file yet.
 - **Addon: after an update that asks for a restart, the line in chat names every file that waits for it.** It did not know a dozen of them.
 - **Mac: the update command works.** Pasted into Terminal, the command the app copies (and the one that goes back to an earlier version) stopped with *unbound variable* before downloading anything, on a Mac set as most are. **To update from 0.20 or earlier, put `LC_ALL=C` and a space before the command**, or download the disk image from the website; from this version on it is not needed. Over a test build of the same version, it now says how to put the release in its place.
+- **Addon: a merchant deal can be dropped, and never touches another purchase.** While *Buy* waits for your confirmation, *Check* turns into *Cancel*; a final price the game no longer holds (30 seconds) says so. Before, starting another purchase in the game's own window meanwhile cancelled that one.
+- **Addon: alone on an item, you are not told to undercut yourself.** With only your own auctions of it on sale, the price written is the one you already ask, instead of a copper less at every post.
+- **Addon: *Most to pay* looks at every unit.** On the buy page the line in red came only when the average price went over your ceiling. It now says from which unit on: *Past 100 units you go over your most to pay of 1s: buy 100.*
+- **Addon: your own auctions are no bargain.** *Bargains*, the materials to buy for a craft, goods to disenchant and to carry to another house counted what you had put on sale yourself.
+- **Addon: at Blackwater the advice is Blackwater's.** Its sell window and its *Auctions* tab used the app's sales a day, prices and lengths of your faction's house.
+- **Addon: a price searched a few minutes ago still counts.** With the app's prices, a few minutes after your search the sell window could be left with no price for an item.
+- **Addon: the check of your auctions checks all of them.** With many auctions the game sends the list in pieces, and those that came during the check were left out while it said it was done.
+- **Addon: a purchase whose answer comes after you closed the auction house is recorded**, and in *Vendor flip* what you bought and sold is no longer pushed out of the record by listings that only came and went.
 
 ## 0.20.0
 

@@ -73,7 +73,7 @@ function A.UnderCeiling(scan, itemID, ceiling)
 	ceiling = tonumber(ceiling)
 	local p = scan.items[itemID]
 	if type(p) ~= "table" or not ceiling then return 0 end
-	local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
+	local flat = ns.Scan and ns.Scan.ToBuy and ns.Scan.ToBuy(scan, itemID) or type(p[5]) == "table" and p[5] or { p[1], p[2] }
 	local units = 0
 	for k = 1, #flat - 1, 2 do
 		local unit, n = tonumber(flat[k]) or 0, tonumber(flat[k + 1]) or 0

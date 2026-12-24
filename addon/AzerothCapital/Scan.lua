@@ -1003,6 +1003,28 @@ function S.Sellers(scan, itemID)
 	return { n = tonumber(n), top = type(name) == "string" and name or nil, share = tonumber(share), levels = levels }
 end
 
+-- An item's cheapest levels in a scan that somebody else sells at, { p1, q1,
+-- p2, q2, … }: what there is to buy (the player's own auctions are none).
+-- A scan from before sellers were noted gives them all. Second value: the
+-- units of the levels left out.
+function S.ToBuy(scan, itemID)
+	local p = type(scan) == "table" and type(scan.items) == "table" and scan.items[itemID]
+	if type(p) ~= "table" then return {}, 0 end
+	local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
+	local who = S.Sellers(scan, itemID)
+	if not who then return flat, 0 end
+	local out, own = {}, 0
+	for k = 1, #flat - 1, 2 do
+		if who.levels[(k + 1) / 2] == false then
+			own = own + (tonumber(flat[k + 1]) or 0)
+		else
+			out[#out + 1], out[#out + 2] = flat[k], flat[k + 1]
+		end
+	end
+	if own == 0 then return flat, 0 end
+	return out, own
+end
+
 -- The cheapest price of an item in a scan that is under `price` and sold
 -- by someone other than the player's own characters, and who sells at it
 -- (nil when the scan has no name for it). nil when nothing the scan knows

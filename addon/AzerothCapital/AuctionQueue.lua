@@ -603,7 +603,7 @@ end
 -- Q.DURATIONS.
 function Q.AdvisedDuration(itemID, qty, price)
 	local hours
-	local d = ns.AppData()
+	local d = not (ns.Guard and ns.Guard.ForeignHouse and ns.Guard.ForeignHouse()) and ns.AppData()
 	local line = d and type(d.sell) == "table" and d.sell[itemID]
 	if type(line) == "table" and tonumber(line.d) then
 		hours = tonumber(line.d)
@@ -814,6 +814,13 @@ end
 -- check is over.
 local function continueScan()
 	if not Q.scanAll then return end
+	-- (Auctions the client's list did not have when the check began: it was
+	-- still arriving, or one was posted meanwhile.)
+	local known = {}
+	for _, e in ipairs(Q.entries) do if e.auctionID then known[e.auctionID] = true end end
+	for _, e in ipairs(Q.CancelList()) do
+		if e.auctionID and not known[e.auctionID] then Q.entries[#Q.entries + 1] = e end
+	end
 	for idx = Q.index + 1, #Q.entries do
 		local e = Q.entries[idx]
 		if e.results == nil and not e.unanswered then
@@ -971,6 +978,12 @@ Q.Analyse = analyse
 function Q.Hold(itemID, competitor, ahead, units, variant)
 	local lowest, market, sold = ns.GetPrice(itemID)
 	market = market or lowest
+	-- (The app's figures of another house say nothing at this one.)
+	local foreign = ns.Guard and ns.Guard.ForeignHouse and ns.Guard.ForeignHouse()
+	if foreign then
+		sold = ns.Guard.SoldHere(itemID)
+		if ns.PriceSource and ns.PriceSource(itemID) == "app" then market = nil end
+	end
 	-- (The first real price: a unit or two far under the rest are no dump.)
 	local G = ns.Guard
 	local book, from, usual, held = nil, nil, nil, nil
@@ -988,7 +1001,7 @@ function Q.Hold(itemID, competitor, ahead, units, variant)
 	if hold then return hold.kind, hold.kind == "dip" and hold.usual or hold.price, sold end
 	if market and ns.CurrentHouse and ns.CurrentHouse() == "neutral" and ns.PriceSource and ns.PriceSource(itemID) == "auctionator" then market = nil end
 	local floor = market and math.floor(market * 0.75) or nil
-	for _, l in ipairs(not variant and ns.Lists().posts or {}) do
+	for _, l in ipairs(not variant and not foreign and ns.Lists().posts or {}) do
 		if l.i == itemID and positive(l.min) then floor = l.min end
 	end
 	if floor and competitor and competitor - 1 < floor then return "floor", floor, sold end
@@ -1162,10 +1175,14 @@ hookAH("PlaceBid", function(auctionID, amount)
 	end
 end)
 
+Q.LATE = 300 -- seconds a purchase confirmed as the window closed is still known
+
 -- Returns true when the purchase went into the ledger.
 function Q.TrackCommodity(ok)
 	local c = watch.commodity
 	watch.commodity = nil
+	-- (Confirmed, then the window closed: the answer comes in a moment.)
+	if c and c.closed and ns.Now() - c.closed > Q.LATE then c = nil end
 	if ok and c and c.confirmed and c.i and c.n then
 		Q.Record(c.i, c.n, c.total or 0)
 		return true
@@ -1239,6 +1256,9 @@ ns.On("AUCTION_HOUSE_CLOSED", function()
 	-- too: nothing of it is still searching at the next visit.
 	stopCheck()
 	Q.judged, Q.checkedVisit = {}, nil
-	-- Search results go with the window; bids sent stay until answered.
-	watch.auctions, watch.commodity = {}, nil
+	-- Search results go with the window; bids sent and a commodity's
+	-- purchase confirmed stay until answered.
+	local c = watch.commodity
+	if c and c.confirmed then c.closed = ns.Now() else c = nil end
+	watch.auctions, watch.commodity = {}, c
 end)

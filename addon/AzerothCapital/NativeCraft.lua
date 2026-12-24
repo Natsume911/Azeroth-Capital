@@ -623,6 +623,27 @@ function K.Overview(r)
 		price = T("il prezzo di oggi più un decimo", "today's price plus a tenth"),
 	}
 	local ON = { now = T("in vendita ora", "on sale now"), scan = T("dalla scansione", "from the scan") }
+	-- Several recipes: each with its cost (or why it does not close), then
+	-- the materials of all of them, one line an item.
+	if r.many then
+		for _, b in ipairs(r.batches) do
+			local short = ns.Sets.FitText(b)
+			add(b.fit > 0 and string.format("%d × %s: %s", b.fit, b.name, ns.Coins(b.cost)) or b.name, N.COLORS.gold)
+			if short then add("  " .. short, amber) end
+		end
+		for _, e in ipairs(r.lines) do
+			if e.need > 0 then
+				local text = string.format(T("%s: da comprare %d · al massimo %s", "%s: to buy %d · at most %s"), e.name, e.need, ns.Coins(e.max or 0))
+				add(ON[e.avail] and (text .. ", " .. ON[e.avail]) or text)
+			end
+		end
+		for _, e in ipairs(r.merchant) do
+			add(string.format(T("%s: %d dal mercante, %s l'uno", "%s: %d from a merchant, %s each"), e.name, e.need, ns.Coins(e.max or 0)), grey)
+		end
+		add(string.format(T("Totale: %s per %s", "Total: %s for %s"), ns.Coins(r.cost), ns.Sets.What(r)), N.COLORS.gold)
+		add(string.format(T("Puoi spendere %s: la riserva di %s resta da parte.", "You can spend %s: the reserve of %s stays aside."), ns.Coins(r.spendable or 0), ns.Coins(r.reserve or 0)), grey)
+		return out
+	end
 	for _, g in ipairs(r.reagents or {}) do
 		local have = tonumber(g.have) or 0
 		if g.vendor then
@@ -655,6 +676,17 @@ function K.Overview(r)
 	return out
 end
 
+-- The recipes on the shopping list, a line each: «Sulla lista: 20 × Elixir
+-- of X», the others under it.
+function K.ListLines()
+	local rec = K.Remembered()
+	local out = {}
+	for _, x in ipairs(rec and (rec.recipes or { rec }) or {}) do
+		out[#out + 1] = string.format(T("Sulla lista: %d × %s", "On the list: %d × %s"), x.crafts, x.name)
+	end
+	return out
+end
+
 -- What the button can do for a recipe now: { set, mode ("auctionator",
 -- "chips", "remember"), enabled, why (a disabled button's reason, or what
 -- the auction house closed means), level ("cannot", "merchant", "held",
@@ -684,47 +716,90 @@ function K.BuyState(spell)
 		local Au = ns.Auctionator
 		st.mode = (Au and Au.CanShop()) and "auctionator" or "chips"
 	end
+	-- (One on the list with nothing to buy now, or that no longer closes:
+	-- it can still be taken off.)
+	if not open and not st.enabled and select(2, K.OnList(spell)) then
+		st.enabled, st.mode, st.off = true, "remember", true
+	end
 	return st
 end
 
--- The recipe whose button was clicked while the auction house was closed:
--- offered first on the strip when it opens (NativeAuction.lua), for a day
--- at most. Only a click remembers it: the profession window picks a
--- recipe by itself as it opens, and the bags and the gold redraw it.
+-- The recipes whose button was clicked while the auction house was closed:
+-- a shopping list, offered first on the strip when it opens
+-- (NativeAuction.lua), each for a day at most. Only a click puts a recipe
+-- on it (the profession window picks one by itself as it opens, and the
+-- bags and the gold redraw it); a second click takes it off.
 K.REMEMBER_HOURS = 24
+K.LIST_MAX = 8
+
+-- The list kept for this character, in the order of the clicks; those a
+-- day old, and a plan's recipe whose crafts are all made, leave it.
+local function kept()
+	local c = ns.Char and ns.Char()
+	if type(c) ~= "table" then return {} end
+	-- (Before 0.21 one recipe alone was remembered.)
+	if type(c.shopRecipe) == "table" then
+		c.shopRecipes, c.shopRecipe = { c.shopRecipe }, nil
+	end
+	if type(c.shopRecipes) ~= "table" then return {} end
+	local out = {}
+	for _, m in ipairs(c.shopRecipes) do
+		if type(m) == "table" and tonumber(m.s) and ns.Now() - (tonumber(m.at) or 0) <= K.REMEMBER_HOURS * 3600
+			and (m.from ~= "plan" or K.Info(tonumber(m.s)).plan) then out[#out + 1] = m end
+	end
+	if #out == 0 then c.shopRecipes = nil elseif #out < #c.shopRecipes then c.shopRecipes = out end
+	return out
+end
+
+-- How many recipes are on the list, and the place of `spell` in it (nil:
+-- not on it).
+function K.OnList(spell)
+	local list = kept()
+	for i, m in ipairs(list) do
+		if tonumber(m.s) == spell then return #list, i end
+	end
+	return #list, nil
+end
+
+-- Puts a recipe on the list; one already there is replaced where it is.
+-- false when the list is full.
 function K.Remember(r)
 	local c = ns.Char and ns.Char()
-	if type(c) ~= "table" or type(r) ~= "table" then return end
+	if type(c) ~= "table" or type(r) ~= "table" then return false end
+	local n, at = K.OnList(r.spell)
+	if not at and n >= K.LIST_MAX then return false end
 	local opts = r.opts or {}
-	c.shopRecipe = { s = r.spell, n = r.crafts, from = r.from, c = opts.ceilings, v = opts.vendor, at = ns.Now() }
+	c.shopRecipes = c.shopRecipes or {}
+	c.shopRecipes[at or n + 1] = { s = r.spell, n = r.crafts, from = r.from, c = opts.ceilings, v = opts.vendor, t = ns.Plain(r.name or ""), at = ns.Now() }
+	return true
+end
+
+function K.TakeOff(spell)
+	local _, at = K.OnList(spell)
+	if not at then return false end
+	local c = ns.Char()
+	table.remove(c.shopRecipes, at)
+	if #c.shopRecipes == 0 then c.shopRecipes = nil end
+	return true
 end
 
 function K.ForgetRemembered()
 	local c = ns.Char and ns.Char()
-	if type(c) == "table" then c.shopRecipe = nil end
+	if type(c) == "table" then c.shopRecipe, c.shopRecipes = nil, nil end
 end
 
--- { spell, crafts, from, opts } of the recipe remembered, nil when none
--- (or older than a day, or a plan's recipe whose crafts are all made).
+-- What the auction house offers: { spell, crafts, from, opts } of the one
+-- recipe on the list, { recipes = { … } } of several; nil when none.
 function K.Remembered()
-	local c = ns.Char and ns.Char()
-	local m = type(c) == "table" and c.shopRecipe
-	if type(m) ~= "table" or not tonumber(m.s) then return nil end
-	if ns.Now() - (tonumber(m.at) or 0) > K.REMEMBER_HOURS * 3600 then
-		c.shopRecipe = nil
-		return nil
+	local out = {}
+	for i, m in ipairs(kept()) do
+		local crafts = tonumber(m.n) or 0
+		if m.from == "plan" then crafts = K.Info(tonumber(m.s)).plan or crafts end
+		out[i] = { spell = tonumber(m.s), crafts = crafts, from = m.from, name = tostring(m.t or "#" .. tostring(m.s)),
+			opts = { ceilings = type(m.c) == "table" and m.c or nil, vendor = type(m.v) == "table" and m.v or nil } }
 	end
-	local crafts = tonumber(m.n) or 0
-	if m.from == "plan" then
-		local left = K.Info(tonumber(m.s)).plan
-		if not left then
-			c.shopRecipe = nil
-			return nil
-		end
-		crafts = left
-	end
-	return { spell = tonumber(m.s), crafts = crafts, from = m.from,
-		opts = { ceilings = type(m.c) == "table" and m.c or nil, vendor = type(m.v) == "table" and m.v or nil } }
+	if #out > 1 then return { recipes = out } end
+	return out[1]
 end
 
 -- The button's click: with the auction house closed the recipe
@@ -741,8 +816,21 @@ function K.BuyMaterials(spell)
 	local r = st.set
 	local A = ns.NativeAuction
 	if st.mode == "remember" then
-		K.Remember(r)
-		ns.Flash(string.format(T("%s: ricordata. Apri la casa d'aste: te la proporrà per prima.", "%s: remembered. Open the auction house: it will offer this recipe first."), ns.Plain(r.name or "")))
+		local name = ns.Plain(r.name or "")
+		if K.ListWay(st) == "off" then
+			K.TakeOff(spell)
+			ns.Flash(string.format(T("%s: tolta dalla lista della spesa.", "%s: off the shopping list."), name))
+			K.RefreshBuy(spell)
+			return "off"
+		end
+		if not K.Remember(r) then
+			ns.Flash(string.format(T("La lista della spesa ha già %d ricette: compra quelle, o togline una.", "The shopping list has %d recipes already: buy those, or take one off."), K.LIST_MAX))
+			return "full"
+		end
+		local n = K.OnList(spell)
+		ns.Flash(n > 1 and string.format(T("%s: sulla lista della spesa, %d ricette. Alla casa d'aste ne compri i materiali tutti insieme.", "%s: on the shopping list, %d recipes. At the auction house you buy their materials all together."), name, n)
+			or string.format(T("%s: ricordata. Apri la casa d'aste: te la proporrà per prima.", "%s: remembered. Open the auction house: it will offer this recipe first."), name))
+		K.RefreshBuy(spell)
 		return "remembered"
 	end
 	if st.mode == "auctionator" then
@@ -755,6 +843,32 @@ function K.BuyMaterials(spell)
 	return "chips"
 end
 
+-- What a click does to the shopping list with the auction house closed:
+-- "off" (this recipe is on it for as many crafts), "count" (on it for
+-- another count; second value, that count), "more" (others are), "first"
+-- (nothing on it).
+function K.ListWay(st)
+	if st.off then return "off" end
+	local n, at = K.OnList(st.spell)
+	if at then
+		local c = ns.Char()
+		local m = c.shopRecipes[at]
+		-- (The plan's crafts left go down as they are made: the same line.)
+		if m.from == st.set.from and (m.from == "plan" or tonumber(m.n) == st.set.crafts) then return "off" end
+		return "count", tonumber(m.n) or 0
+	end
+	return n > 0 and "more" or "first"
+end
+
+-- The button's words.
+local function buyLabel(st)
+	local way = st and st.mode == "remember" and K.ListWay(st)
+	if way == "off" then return T("Togli dalla lista", "Take off the list") end
+	if way == "count" then return T("Aggiorna la lista", "Update the list") end
+	if way == "more" then return T("Aggiungi alla lista", "Add to the list") end
+	return T("Compra i materiali", "Buy the materials")
+end
+
 -- The hover: what the click does (or why it cannot), how many crafts and
 -- why that many, the set's overview.
 local function buyTooltip(owner)
@@ -765,10 +879,22 @@ local function buyTooltip(owner)
 	local tt = GameTooltip
 	tt:SetOwner(owner, "ANCHOR_RIGHT")
 	local gold, amber, grey = N.COLORS.gold, N.COLORS.amber, { 0.62, 0.62, 0.62 }
-	tt:AddLine(T("Compra i materiali", "Buy the materials"), gold[1], gold[2], gold[3])
+	tt:AddLine(buyLabel(st), gold[1], gold[2], gold[3])
 	if st.mode == "remember" then
-		tt:AddLine(T("Clic: ricorda questa ricetta per la casa d'aste.", "Click: remembers this recipe for the auction house."), 1, 1, 1, true)
-		tt:AddLine(st.why, amber[1], amber[2], amber[3], true)
+		local way, had = K.ListWay(st)
+		if way == "count" then
+			tt:AddLine(string.format(T("Clic: sulla lista della spesa passa da %d a %d creazioni.", "Click: on the shopping list it goes from %d to %d crafts."), had, st.set.crafts), 1, 1, 1, true)
+		elseif way == "off" then
+			tt:AddLine(T("È sulla lista della spesa per la casa d'aste. Clic: la togli.", "It is on the shopping list for the auction house. Click: takes it off."), 1, 1, 1, true)
+		elseif way == "more" then
+			tt:AddLine(T("Clic: la aggiunge alla lista della spesa. Alla casa d'aste compri i materiali di tutte insieme, contando una volta sola quelli che hai.", "Click: adds it to the shopping list. At the auction house you buy the materials of all of them together, what you hold counted once."), 1, 1, 1, true)
+		else
+			tt:AddLine(T("Clic: ricorda questa ricetta per la casa d'aste.", "Click: remembers this recipe for the auction house."), 1, 1, 1, true)
+			tt:AddLine(st.why, amber[1], amber[2], amber[3], true)
+		end
+		if way ~= "first" then
+			for _, l in ipairs(K.ListLines()) do tt:AddLine(l, grey[1], grey[2], grey[3], true) end
+		end
 	elseif st.enabled and st.mode == "auctionator" then
 		tt:AddLine(T("Clic: la scheda Shopping di Auctionator cerca questi materiali, con la quantità e il prezzo massimo. Compri coi suoi pulsanti.", "Click: Auctionator's Shopping tab searches these materials, with the quantity and the most to pay. You buy with its buttons."), 1, 1, 1, true)
 	elseif st.enabled then
@@ -816,7 +942,7 @@ function K.RefreshBuy(spell)
 		b:Hide()
 		return b
 	end
-	b:SetText(T("Compra i materiali", "Buy the materials"))
+	b:SetText(buyLabel(st))
 	if st.enabled then b:Enable() else b:Disable() end
 	b:Show()
 	return b

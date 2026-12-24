@@ -1271,11 +1271,15 @@ function D.WorkCandidates(market, scan, rank)
 				local max = D.Ceiling(expected, minProfit, discount)
 				-- Before it is offered: the game's own word that it can be
 				-- disenchanted at all (asked only of the few that pay).
+				-- (The player's own auctions are none to buy.)
+				local flat, own = {}, 0
+				if max and price <= max then flat, own = ns.Scan.ToBuy(scan, id) end
+				if own > 0 then price = tonumber(flat[1]) or math.huge end
 				if max and price <= max and not D.Checked(id) then
 					local cap = D.Cap(yields, share)
 					if cap and cap > 0 then
-						out[#out + 1] = { i = id, max = max, sell = expected, cap = cap, flat = type(p[5]) == "table" and p[5] or {},
-							units = tonumber(p[2]) or 1, auctions = tonumber(p[3]) or 1, low = price, skill = facts.skill, observed = n, yields = yields }
+						out[#out + 1] = { i = id, max = max, sell = expected, cap = cap, flat = type(p[5]) == "table" and flat or {},
+							units = math.max(1, (tonumber(p[2]) or 1) - own), auctions = tonumber(p[3]) or 1, low = price, skill = facts.skill, observed = n, yields = yields }
 					end
 				end
 			end

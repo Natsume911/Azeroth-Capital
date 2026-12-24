@@ -375,7 +375,9 @@ function U.Build(p)
 	p.status = w.text(p, "GameFontHighlightSmall", 420)
 	if p.status.SetWordWrap then p.status:SetWordWrap(true) end
 	p.status:SetPoint("TOPLEFT", p, "TOPLEFT", 8, -356)
-	p.check = smallButton(p, 90, 436, -356, function() if V.selected then V.Verify(V.selected) end end)
+	p.check = smallButton(p, 90, 436, -356, function()
+		if V.pending and V.pending.awaiting then V.Decline() U.Refresh() elseif V.selected then V.Verify(V.selected) end
+	end)
 	p.buy = smallButton(p, 140, 530, -356, function() V.Buy() U.Refresh() end)
 	p.confirm = smallButton(p, 80, 674, -356, function() V.Confirm() U.Refresh() end)
 	if p.EnableMouseWheel then p:EnableMouseWheel(true) end
@@ -389,6 +391,8 @@ function U.Scroll(delta)
 end
 
 function U.Select(itemID)
+	-- Another line chosen while a final price waits: that one is not wanted.
+	if V.pending and V.pending.awaiting and V.pending.i ~= itemID then V.Decline() end
 	V.selected = itemID
 	if ns.Items and ns.Items.AuctionOpen() then V.Verify(itemID) end
 	U.Refresh()
@@ -477,8 +481,9 @@ function U.Fill(p)
 			or ns.T("Alla casa d'aste: clic su una riga per controllarla e comprarla. Ogni acquisto è un tuo clic.", "At the auction house: click a row to check and buy it. Every purchase is your click.")
 	end
 	p.status:SetText(status)
-	if atAH and V.selected and not V.pending then p.check:Enable() else p.check:Disable() end
-	p.check:SetText(ns.T("Controlla", "Check"))
+	local awaiting = V.pending and V.pending.awaiting
+	if atAH and (awaiting or (V.selected and not V.pending)) then p.check:Enable() else p.check:Disable() end
+	p.check:SetText(awaiting and ns.T("Annulla", "Cancel") or ns.T("Controlla", "Check"))
 	local label, can = U.BuyLabel()
 	p.buy:SetText(label)
 	if atAH and can and not V.pending then p.buy:Enable() else p.buy:Disable() end

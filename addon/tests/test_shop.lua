@@ -234,6 +234,7 @@ do
 	check(lastFlash() == "Elixir of Greater Firepower: ricordata. Apri la casa d'aste: te la proporrà per prima.", "and said: " .. lastFlash())
 	check(#mock.violations == 0 and #mock.calls == 0, "nothing bought")
 	-- Its hover: the set's overview.
+	K.ForgetRemembered()
 	GameTooltip = mock.newTooltip()
 	rawget(button, "OnEnter")(button)
 	local tip = joined(GameTooltip.lines)
@@ -242,6 +243,7 @@ do
 	check(has(tip, "Crystal Vial: ne hai 0 · 20 dal mercante, 20c l'uno") and has(tip, "Totale: ") and has(tip, "per 20 × Elixir of Greater Firepower"), "the merchant's named as such, then the total: " .. tip)
 	check(has(tip, "Puoi spendere 75g: la riserva di 25g resta da parte."), "and the gold behind it")
 	ns.SetLanguage("en")
+	K.ForgetRemembered()
 	st = pick(W.ELIXIR)
 	check(st.why == "Open the auction house: it will offer this recipe first." and has(button:GetText() or "Buy the materials", "Buy the materials"), "in English: " .. tostring(st.why))
 	ns.SetLanguage("it")
@@ -390,6 +392,131 @@ do
 	ah:Hide()
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	noAuctionator()
+end
+
+-- Several recipes on one shopping list: the materials of all of them
+-- together, what is held and the gold counted once.
+W.state(mock, ns, { bags = { [W.FIREBLOOM] = 30 } })
+do
+	K.ForgetRemembered()
+	ns.db.schematics[50004] = { name = "Fire Draught", prof = "Alchemy", out = 9209, min = 1, max = 1, r = { { W.FIREBLOOM, 2 }, { W.GROMSBLOOD, 1 } } }
+	pick(W.ELIXIR)
+	check(button:GetText() == "Compra i materiali", "an empty list: the button as before: " .. tostring(button:GetText()))
+	button:Click()
+	check(button:GetText() == "Togli dalla lista", "on the list: a click takes it off: " .. tostring(button:GetText()))
+	pick(50004)
+	box.value = 5
+	K.RefreshBuy(50004)
+	check(button:GetText() == "Aggiungi alla lista", "another recipe: added, not in its place: " .. tostring(button:GetText()))
+	GameTooltip = mock.newTooltip()
+	rawget(button, "OnEnter")(button)
+	check(has(joined(GameTooltip.lines), "Sulla lista: 20 × Elixir of Greater Firepower") and has(joined(GameTooltip.lines), "tutte insieme"), "its hover: what is on the list: " .. joined(GameTooltip.lines))
+	button:Click()
+	check(has(lastFlash(), "Fire Draught: sulla lista della spesa, 2 ricette."), "said: " .. lastFlash())
+	-- Another count of one already there: the same line, for that many.
+	box.value = 7
+	K.RefreshBuy(50004)
+	check(button:GetText() == "Aggiorna la lista", "another count: " .. tostring(button:GetText()))
+	GameTooltip = mock.newTooltip()
+	rawget(button, "OnEnter")(button)
+	check(has(joined(GameTooltip.lines), "passa da 5 a 7 creazioni"), "its hover: from how many to how many")
+	button:Click()
+	check(K.OnList(50004) == 2 and K.Remembered().recipes[2].crafts == 7, "its count changed, never a second line")
+	box.value = 5
+	K.RefreshBuy(50004)
+	button:Click()
+	local rec = K.Remembered()
+	check(rec and rec.recipes and #rec.recipes == 2 and rec.recipes[1].spell == W.ELIXIR and rec.recipes[2].crafts == 5, "both kept, in the order of the clicks")
+	-- 60 + 10 Firebloom less the 30 held: 40, never 30 + 10 less 30 twice.
+	local set = A.RecipeSet(rec)
+	local need = {}
+	for _, e in ipairs(set.lines) do need[e.i] = (need[e.i] or 0) + e.need end
+	check(set.many == 2 and need[W.FIREBLOOM] == 40 and need[W.FIRE_OIL] == 60 and need[W.GROMSBLOOD] == 5, "one line an item, what is held counted once: " .. tostring(need[W.FIREBLOOM]))
+	check(set.cost == set.batches[1].cost + set.batches[2].cost and set.cost > 0, "the total is the two recipes'")
+	local text = {}
+	for _, l in ipairs(K.Overview(set)) do text[#text + 1] = l[1] end
+	text = table.concat(text, " / ")
+	check(has(text, "20 × Elixir of Greater Firepower: ") and has(text, "5 × Fire Draught: ") and has(text, "Firebloom: da comprare 40") and has(text, "per 2 ricette"), "the overview: " .. text)
+	-- At the auction house: one chip, the whole list on the strip.
+	ah:Show()
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	mock.fire("AUCTION_HOUSE_SHOW")
+	local chip = A.special.remembered
+	check(chip:IsShown() and chip.text:GetText() == "|cffd9b866Per 2 ricette|r", "the strip's first entry: the list: " .. tostring(chip.text:GetText()))
+	chip:Click()
+	check(A.recipe and A.recipe.recipes and A.bar.label:GetText() == "Per 2 ricette:" and ah.selected == W.FIREBLOOM and ah.CommoditiesBuyFrame.BuyDisplay.QuantityInput.value == 40, "the strip on it, the first page open, 40 written: " .. tostring(A.bar.label:GetText()))
+	-- Left half done, it is there at the next visit.
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(A.recipe == nil and K.Remembered() ~= nil, "bought in part: still on the list")
+	W.state(mock, ns, { bags = { [W.FIREBLOOM] = 70, [W.FIRE_OIL] = 60 } })
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	A.special.remembered:Click()
+	local left = {}
+	for _, b in ipairs(A.bar.chips) do if b:IsShown() and b.entry then left[#left + 1] = b.entry.i end end
+	check(#left == 1 and left[1] == W.GROMSBLOOD, "only what is still missing: " .. table.concat(left, ","))
+	W.state(mock, ns, { bags = { [W.FIREBLOOM] = 70, [W.FIRE_OIL] = 60, [W.GROMSBLOOD] = 5 } })
+	A.RefreshChips()
+	check(A.recipe == nil and K.Remembered() == nil and has(lastFlash(), "2 ricette: dal mercante restano 20 Crystal Vial."), "all bought: the list is done, and what is left is said: " .. lastFlash())
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- With Auctionator: the whole list searched there, and done once bought.
+	W.state(mock, ns, { bags = { [W.FIREBLOOM] = 30 } })
+	pick(W.ELIXIR)
+	button:Click()
+	pick(50004)
+	box.value = 5
+	K.RefreshBuy(50004)
+	button:Click()
+	auctionator(true)
+	asked = {}
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	A.special.remembered:Click()
+	check(#asked == 1 and termOf(asked[1], "Fiordifuoco") and termOf(asked[1], "Fiordifuoco").quantity == 40 and has(lastFlash(), "per 2 ricette"), "with Auctionator: one search for the two: " .. lastFlash())
+	check(K.Remembered() ~= nil, "searched, not bought yet: still on the list")
+	W.state(mock, ns, { bags = { [W.FIREBLOOM] = 70, [W.FIRE_OIL] = 60, [W.GROMSBLOOD] = 5 } })
+	A.RefreshChips()
+	check(K.Remembered() == nil and not A.special.remembered:IsShown(), "bought there: never offered again")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	noAuctionator()
+	-- One that can no longer close is still taken off.
+	W.state(mock, ns, { bags = {} })
+	pick(W.ELIXIR)
+	button:Click()
+	W.state(mock, ns, { bags = {}, money = W.KEPT })
+	pick(W.ELIXIR)
+	check(button:IsEnabled() and button:GetText() == "Togli dalla lista", "no gold for it now: it can be taken off: " .. tostring(button:GetText()))
+	button:Click()
+	check(K.Remembered() == nil and not K.buy.state.enabled, "taken off")
+	-- Taken off with a second click; the gold is one for the two.
+	W.state(mock, ns, { bags = {} })
+	pick(W.ELIXIR)
+	button:Click()
+	pick(50004)
+	box.value = 5
+	button:Click()
+	button:Click()
+	rec = K.Remembered()
+	check(rec and rec.spell == W.ELIXIR and not rec.recipes and has(lastFlash(), "Fire Draught: tolta dalla lista della spesa."), "a second click takes it off: " .. lastFlash())
+	button:Click()
+	W.state(mock, ns, { bags = {}, money = W.KEPT + 5 * 1070 + 500 })
+	set = A.RecipeSet(K.Remembered())
+	check(set.batches[1].fit == 5 and set.batches[2].fit == 0 and set.cost <= set.spendable, "the gold of the first recipe is not spent again by the second: " .. set.batches[1].fit .. " " .. set.batches[2].fit)
+	-- A recipe remembered by an earlier version is still there.
+	K.ForgetRemembered()
+	ns.Char().shopRecipe = { s = 50004, n = 5, from = "box", at = ns.Now() }
+	check(K.Remembered() and K.Remembered().spell == 50004 and ns.Char().shopRecipe == nil, "one recipe remembered by 0.20: kept")
+	-- Eight at most, said.
+	K.ForgetRemembered()
+	for i = 1, K.LIST_MAX do K.Remember({ spell = 60000 + i, crafts = 1, from = "box", name = "R" .. i }) end
+	W.state(mock, ns, { bags = {} })
+	pick(50004)
+	button:Click()
+	check(has(lastFlash(), "ha già 8 ricette") and K.OnList(50004) == 8, "a full list says so: " .. lastFlash())
+	check(#mock.violations == 0 and #mock.calls == 0, "nothing bought: the game's Buy button buys")
 end
 prof:Hide()
 mock.fire("TRADE_SKILL_CLOSE")

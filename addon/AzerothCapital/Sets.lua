@@ -161,7 +161,8 @@ function S.OnSale(item, max, scan)
 	local p = type(scan.items) == "table" and scan.items[item]
 	local out = {}
 	if type(p) == "table" then
-		local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
+		-- (Another addon's lists, as a scan, name no seller.)
+		local flat = ns.Scan and ns.Scan.ToBuy and ns.Scan.ToBuy(scan, item) or type(p[5]) == "table" and p[5] or { p[1], p[2] }
 		for k = 1, #flat - 1, 2 do
 			local unit, units = num(flat[k]), num(flat[k + 1])
 			if unit > 0 and unit <= max and units > 0 then out[#out + 1] = { unit, units } end
@@ -652,16 +653,15 @@ end
 -- from a merchant), why (a line when no craft fits), spendable, reserve,
 -- money }; nil when the recipe's reagents are not known.
 function S.ForRecipe(spell, crafts, opts)
-	opts = opts or {}
-	spell, crafts = tonumber(spell), math.floor(num(crafts))
+	return S.ForRecipes({ { spell = spell, crafts = crafts, opts = opts } })
+end
+
+-- A recipe asked for by the player as a batch to fit: its reagents, each
+-- with its ceiling and where that comes from. nil when they are not known.
+local function recipeBatch(rec, lists, app, shop)
+	local opts = type(rec.opts) == "table" and rec.opts or {}
+	local spell, crafts = tonumber(rec.spell), math.floor(num(rec.crafts))
 	if not spell or crafts <= 0 then return nil end
-	local lists = ns.Lists()
-	local app = ns.AppData and ns.AppData()
-	local shop = {}
-	for _, l in ipairs(app and type(lists.shopping) == "table" and lists.shopping or {}) do
-		local i = type(l) == "table" and tonumber(l.i)
-		if i then shop[i] = shop[i] or l end
-	end
 	local k, name
 	for _, line in ipairs(app and type(lists.crafts) == "table" and lists.crafts or {}) do
 		if type(line) == "table" and tonumber(line.spell) == spell and type(line.r) == "table" and #line.r > 0 then
@@ -671,11 +671,11 @@ function S.ForRecipe(spell, crafts, opts)
 	end
 	if not k then
 		local C = ns.CraftQueue
-		local rec = C and C.Record and C.Record(spell)
-		if type(rec) ~= "table" or type(rec.r) ~= "table" then return nil end
-		k, name = { r = {} }, ns.Plain(rec.name or "")
-		for _, r in ipairs(rec.r) do
-			if type(r) == "table" and tonumber(r[1]) then k.r[#k.r + 1] = { i = tonumber(r[1]), n = r[2] } end
+		local r = C and C.Record and C.Record(spell)
+		if type(r) ~= "table" or type(r.r) ~= "table" then return nil end
+		k, name = { r = {} }, ns.Plain(r.name or "")
+		for _, x in ipairs(r.r) do
+			if type(x) == "table" and tonumber(x[1]) then k.r[#k.r + 1] = { i = tonumber(x[1]), n = x[2] } end
 		end
 	end
 	local reagents = reagentsOf(k, spell, shop, false) or {}
@@ -702,34 +702,94 @@ function S.ForRecipe(spell, crafts, opts)
 			if g.vendor then g.price, g.max = merchantPrice(g.i, nil, g.line), nil end
 		end
 	end
-	local spendable, reserve, money = S.Budget(lists)
 	local b = { spell = spell, name = name ~= "" and name or ("#" .. spell), left = crafts, fit = 0, cost = 0, reagents = reagents }
 	if #reagents == 0 then b.limit = "unknown" end
-	local held = S.Holdings()
-	for _, g in ipairs(reagents) do
-		local need = g.per * crafts
-		g.have = held(g.i)
-		g.missing = need - math.min(g.have, need)
+	return b
+end
+
+-- Several recipes bought in one go (the shopping list of the profession
+-- window, NativeCraft.lua): `recs` = { { spell, crafts, opts } }, each as
+-- S.ForRecipe takes it, served in that order from one pool: what is held,
+-- what is on sale and the gold count once. The same table as one recipe's,
+-- with `batches` and, when more than one is known, `many` (how many; its
+-- `batch` is the first that does not fit whole).
+function S.ForRecipes(recs)
+	local lists = ns.Lists()
+	local app = ns.AppData and ns.AppData()
+	local shop = {}
+	for _, l in ipairs(app and type(lists.shopping) == "table" and lists.shopping or {}) do
+		local i = type(l) == "table" and tonumber(l.i)
+		if i then shop[i] = shop[i] or l end
 	end
-	fit(b, newPool(spendable, held, houseScan()))
-	local out = { spell = spell, name = b.name, crafts = crafts, fit = b.fit, limit = b.limit, short = b.short, cost = b.cost, batch = b,
-		reagents = reagents, lines = {}, merchant = {}, why = {}, spendable = spendable, reserve = reserve, money = money }
-	-- A reagent nothing says is on sale first, as in the plan's lines.
-	local ordered = {}
-	for _, g in ipairs(reagents) do if g.avail == "unknown" then ordered[#ordered + 1] = g end end
-	for _, g in ipairs(reagents) do if g.avail ~= "unknown" then ordered[#ordered + 1] = g end end
-	local byItem = {}
-	for _, g in ipairs(ordered) do
-		if g.buy > 0 then
-			local e = { kind = "shop", set = true, i = g.i, name = g.name, need = g.buy, cost = g.cost, vendor = g.vendor, avail = g.avail,
-				max = g.vendor and (g.price or 0) or g.max, from = g.from, uses = { { batch = b, n = g.buy } } }
-			if g.vendor then out.merchant[#out.merchant + 1] = e else out.lines[#out.lines + 1] = e end
-			if not g.vendor then byItem[g.i] = e end
+	local batches = {}
+	for _, rec in ipairs(recs) do batches[#batches + 1] = recipeBatch(rec, lists, app, shop) end
+	local first = batches[1]
+	if not first then return nil end
+	-- One ceiling an item: the lowest of the recipes' own.
+	local lowest = {}
+	for _, b in ipairs(batches) do
+		for _, g in ipairs(b.reagents) do
+			if g.max and not g.vendor and not (lowest[g.i] and lowest[g.i] <= g.max) then lowest[g.i] = g.max end
 		end
-		S.AddConverted(byItem, out.lines, b, g)
 	end
-	if b.fit == 0 then out.why[1] = S.WhyNot(b) end
+	for _, b in ipairs(batches) do
+		for _, g in ipairs(b.reagents) do if g.max and not g.vendor then g.max = lowest[g.i] end end
+	end
+	local spendable, reserve, money = S.Budget(lists)
+	local held = S.Holdings()
+	local free = {}
+	for _, b in ipairs(batches) do
+		for _, g in ipairs(b.reagents) do
+			local need = g.per * b.left
+			if free[g.i] == nil then free[g.i] = held(g.i) end
+			g.have = free[g.i]
+			g.missing = need - math.min(g.have, need)
+			free[g.i] = math.max(0, g.have - need)
+		end
+	end
+	local out = { spell = first.spell, name = first.name, crafts = 0, fit = 0, cost = 0, limit = first.limit, short = first.short, batch = first, batches = batches,
+		reagents = first.reagents, lines = {}, merchant = {}, why = {}, spendable = spendable, reserve = reserve, money = money }
+	local pool = newPool(spendable, held, houseScan())
+	local byItem, vendors, lame = {}, {}, nil
+	for _, b in ipairs(batches) do
+		fit(b, pool)
+		out.crafts, out.fit, out.cost = out.crafts + b.left, out.fit + b.fit, out.cost + b.cost
+		if b.fit < b.left and not lame then lame = b end
+		if b.fit == 0 then out.why[#out.why + 1] = S.WhyNot(b) end
+		-- A reagent nothing says is on sale first, as in the plan's lines.
+		local ordered = {}
+		for _, g in ipairs(b.reagents) do if g.avail == "unknown" then ordered[#ordered + 1] = g end end
+		for _, g in ipairs(b.reagents) do if g.avail ~= "unknown" then ordered[#ordered + 1] = g end end
+		for _, g in ipairs(ordered) do
+			if g.buy > 0 then
+				local at = g.vendor and vendors or byItem
+				local e = at[g.i]
+				if not e then
+					e = { kind = "shop", set = true, i = g.i, name = g.name, need = 0, cost = 0, vendor = g.vendor, avail = g.avail,
+						max = g.vendor and (g.price or 0) or g.max, from = g.from, uses = {} }
+					at[g.i] = e
+					local list = g.vendor and out.merchant or out.lines
+					list[#list + 1] = e
+				elseif e.cv and g.max then
+					-- (A line bought as the other essence too: the lower ceiling.)
+					e.max = math.min(e.max or g.max, g.max)
+				end
+				e.need, e.cost = e.need + g.buy, e.cost + g.cost
+				e.uses[#e.uses + 1] = { batch = b, n = g.buy }
+			end
+			S.AddConverted(byItem, out.lines, b, g)
+		end
+	end
+	out.batch = lame or first
+	out.limit, out.short = out.batch.limit, out.batch.short
+	if #batches > 1 then out.many = #batches end
 	return out
+end
+
+-- What a set is for, in a few words: «5 × Elixir of X», «3 ricette».
+function S.What(r)
+	if r.many then return string.format(T("%d ricette", "%d recipes"), r.many) end
+	return string.format("%d × %s", r.fit, r.name)
 end
 
 -- ---------------------------------------------------------------- words

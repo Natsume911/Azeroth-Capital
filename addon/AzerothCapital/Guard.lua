@@ -71,6 +71,41 @@ function G.Levels(rows)
 	return levels, total
 end
 
+-- The lowest price of the player's own units (his other characters' too) in
+-- a search's rows; nil when none is his.
+function G.Mine(rows)
+	local low
+	for _, r in ipairs(rows or {}) do
+		if (r.own or r.alt) and type(r.unit) == "number" and r.unit > 0 and (tonumber(r.qty) or 0) > 0 and not (low and low <= r.unit) then low = r.unit end
+	end
+	return low
+end
+
+-- The player's own lowest price for an item nobody else sells at this
+-- house: the last search of it, else a day's scan newer than that. nil when
+-- somebody else sells it, or nothing tells.
+function G.OnlyOurs(itemID)
+	local S = ns.Scan
+	local s = S and S.ForHouse(S.Market())
+	local at = s and tonumber(s.at) or 0
+	local live = G.live[itemID]
+	if live and live.at >= at and ns.Now() - live.at <= SCAN_MAX_AGE then
+		return #live.levels == 0 and live.mine or nil
+	end
+	local p = s and s.items[itemID]
+	if type(p) ~= "table" or ns.Now() - at > SCAN_MAX_AGE then return nil end
+	local who = S.Sellers and S.Sellers(s, itemID)
+	-- (Every seller's units among the levels the scan kept.)
+	if not who or #who.levels == 0 or type(p[5]) ~= "table" then return nil end
+	local units = 0
+	for k, owner in ipairs(who.levels) do
+		if owner ~= false then return nil end
+		units = units + (tonumber(p[5][2 * k]) or 0)
+	end
+	if units < (tonumber(p[2]) or 0) then return nil end
+	return tonumber(p[1])
+end
+
 -- Reads a book: `real` is the price at which a meaningful quantity is on
 -- sale (2 % of the units, at least two; two hours of sales when known),
 -- `first` the cheapest price that is not far below it, and the "head" the
@@ -653,7 +688,7 @@ end
 -- The length to post `qty` of an item at `price`: the rule above on what is
 -- known now, the hours it takes. nil without sales a day.
 function G.Duration(itemID, qty, price, book)
-	local _, _, sold = ns.GetPrice(itemID)
+	local sold = G.SoldHere(itemID)
 	if not (tonumber(sold) and sold > 0 and tonumber(price)) then return nil end
 	qty = math.max(1, tonumber(qty) or 1)
 	local neutral = G.Cut() > 0.05
@@ -665,7 +700,7 @@ function G.Duration(itemID, qty, price, book)
 		sold = sold, sessions = G.ListHours(), hour = hour })
 	-- The app worked the length out on a week of real hours: its answer
 	-- stands (the outcomes above still say what the other length does).
-	local d = ns.AppData()
+	local d = not G.ForeignHouse() and ns.AppData()
 	local line = d and type(d.sell) == "table" and d.sell[itemID]
 	local appHours = type(line) == "table" and tonumber(line.d)
 	if appHours and a.reason ~= "not_worth" and G.Outcome(a, appHours) then a.best, a.reason = appHours, "app" end
@@ -673,6 +708,24 @@ function G.Duration(itemID, qty, price, book)
 	-- the hours (the curve's mean over a day).
 	a.hours = (ahead + qty) / (0.49 * sold / 24)
 	return a
+end
+
+-- Whether the app's data is of another house than the one the player stands
+-- at (Blackwater, with the faction's in the app): its sales a day, its
+-- plan's floors and its lengths say nothing here. `ctx`: valueHere's.
+local function foreignHouse(ctx)
+	if ctx and ctx.foreign ~= nil then return ctx.foreign end
+	local Q = ns.Queue
+	local foreign = ns.AppData() ~= nil and Q ~= nil and Q.HouseMatches ~= nil and not Q.HouseMatches()
+	if ctx then ctx.foreign = foreign end
+	return foreign
+end
+G.ForeignHouse = foreignHouse
+
+-- An item's sales a day at the house the player stands at.
+function G.SoldHere(itemID)
+	if foreignHouse() then return ns.History and (ns.History.Sold(itemID, ns.Scan.Market())) or nil end
+	return (select(3, ns.GetPrice(itemID)))
 end
 
 -- Today's value of an item at the house the player stands at, and the
@@ -684,12 +737,17 @@ end
 -- house is checked once for all of them.
 local function valueHere(itemID, ctx)
 	local min, market, sold = ns.GetPrice(itemID)
+	-- (The app's sales a day are its house's: not Blackwater's.)
+	if foreignHouse(ctx) then sold = ns.History and (ns.History.Sold(itemID, ns.Scan.Market())) or nil end
 	local source = ns.PriceSource and ns.PriceSource(itemID)
 	if source == "scan" then
 		-- (The scan the price is from, not the newest of any house: that is
-		-- Blackwater's after a visit there.)
+		-- Blackwater's after a visit there. With no scan newer than the
+		-- app's data, a search made since: of the app's house.)
 		local s = ns.Scan.Current()
-		if s and s.market == ns.Scan.Market() then return market or min, sold, "scan" end
+		local from
+		if s then from = s.market else from = ns.PricedMarket() end
+		if from == ns.Scan.Market() then return market or min, sold, "scan" end
 		return nil, sold, nil
 	end
 	if source == "auctionator" then
@@ -1225,7 +1283,14 @@ function G.SellPrice(itemID, qty, link)
 	-- (A starting price is up to thirty days old: never written to sell at.)
 	if source == "pack" then ask = nil end
 	local price = ask
-	if ask and (source == "live" or source == "scan") then price = ask - 1 end
+	-- Nobody else sells it: at the player's own lowest price, never under
+	-- himself.
+	local ours = G.OnlyOurs(itemID)
+	if ours then
+		price = ours
+	elseif ask and (source == "live" or source == "scan") then
+		price = ask - 1
+	end
 	if not price and band then price = band.normal end
 	-- A market reset (Anomaly.lua) that sells at its new level: just under
 	-- the wall, for no more units than a quarter of a day's sales at it.
@@ -1241,7 +1306,9 @@ function G.SellPrice(itemID, qty, link)
 		return asClientTakes(math.max(p, least), least > 0 and least or nil)
 	end
 	local under = band and math.min(price, band.max) < band.min or nil
-	local hold = not reset and ask and G.HOLD_SOURCES[source or ""] and G.Hold(itemID, ask) or nil
+	local hold = not reset and ask and G.HOLD_SOURCES[source or ""] and G.Hold(itemID, ours or ask) or nil
+	-- (Nobody else sells low: only what the units cost can hold it.)
+	if hold and ours and hold.kind == "dip" then hold = nil end
 	price = take(price)
 	if hold and take(hold.price) > price then
 		hold.market, price, under = price, take(hold.price), nil
@@ -1283,7 +1350,7 @@ function G.Evaluate(itemID, price, qty, o)
 	else
 		book, source = G.BookFor(itemID, sold, o.commodity)
 		if not book then source = valueSource end
-		for _, l in ipairs((ns.Lists and ns.Lists().posts) or {}) do
+		for _, l in ipairs((ns.Lists and not foreignHouse() and ns.Lists().posts) or {}) do
 			if l.i == itemID and tonumber(l.min) then floor = tonumber(l.min) end
 		end
 	end
@@ -1338,7 +1405,7 @@ function G.Remember(itemID, rows, commodity, full)
 	if not itemID then return end
 	if full == false and #(rows or {}) == 0 then return end
 	local levels, total = G.Levels(rows)
-	G.live[itemID] = { at = ns.Now(), levels = levels, total = total, commodity = commodity }
+	G.live[itemID] = { at = ns.Now(), levels = levels, total = total, commodity = commodity, mine = G.Mine(rows) }
 	-- A piece of gear's variants, each its own book (the rows carry links).
 	local byVariant
 	if not commodity then

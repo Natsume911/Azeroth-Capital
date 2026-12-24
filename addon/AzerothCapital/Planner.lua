@@ -373,7 +373,7 @@ function P.Env(slug)
 		local p = env.source == "scan" and ns.Scan.Price(item) and scan.items[item]
 		if type(p) == "table" then
 			b.levels, b.listed, b.price = {}, num(p[2]), num(p[4]) > 0 and num(p[4]) or num(p[1])
-			local flat = type(p[5]) == "table" and p[5] or { p[1], p[2] }
+			local flat = ns.Scan.ToBuy(scan, item)
 			for i = 1, #flat - 1, 2 do b.levels[#b.levels + 1] = { num(flat[i]), num(flat[i + 1]) } end
 		elseif G then
 			local _, value = G.Ask(item, memo)

@@ -132,11 +132,20 @@ function A.RecipeSet(rec)
 	local S = ns.Sets
 	if not (type(rec) == "table" and S and S.ForRecipe) then return nil end
 	local opts = type(rec.opts) == "table" and rec.opts or {}
-	local key = string.format("%s:%s:%s:%s:%s", tostring(rec.spell), tostring(rec.crafts), tostring(rec.from), tostring(opts.ceilings), tostring(opts.vendor))
+	local function keyOf(x, o) return string.format("%s:%s:%s:%s:%s", tostring(x.spell), tostring(x.crafts), tostring(x.from), tostring(o.ceilings), tostring(o.vendor)) end
+	local key = keyOf(rec, opts)
+	-- (The shopping list of several recipes: S.ForRecipes.)
+	local several = type(rec.recipes) == "table" and rec.recipes or nil
+	if several then
+		local keys = {}
+		for i, x in ipairs(several) do keys[i] = keyOf(x, x.opts or {}) end
+		key = table.concat(keys, "|")
+	end
 	local m = recipeSets[key]
 	if m and ns.Fresh(m.stamp, m.at) then return m.value end
 	local stamp, at = ns.Stamp(), ns.Clock()
-	local r = S.ForRecipe(rec.spell, rec.crafts, rec.opts)
+	local r
+	if several then r = S.ForRecipes(several) else r = S.ForRecipe(rec.spell, rec.crafts, rec.opts) end
 	local purpose = (rec.from == "plan" and "plan") or (rec.from == "path" and "path") or "own"
 	for _, e in ipairs(r and r.lines or {}) do e.purpose = purpose end
 	if not m then
@@ -452,9 +461,10 @@ end
 
 local GOLD = "|cffd9b866"
 
--- What a recipe's set is for, in a few words: «per 5 × Elixir of X».
+-- What a recipe's set is for, in a few words: «per 5 × Elixir of X», «per 3
+-- ricette».
 function A.RecipeFor(r)
-	return string.format(T("per %d × %s", "for %d × %s"), r.fit, r.name)
+	return string.format(T("per %s", "for %s"), ns.Sets.What(r))
 end
 
 -- The hover of a recipe's chip: the set's overview (NativeCraft.lua).
@@ -472,8 +482,11 @@ end
 -- strip on that recipe alone and its first reagent's buy page open.
 function A.OpenRecipe(rec)
 	if type(rec) ~= "table" then return nil end
+	-- One recipe is served and forgotten; a list of several stays until it
+	-- is bought in full, taken off, or a day old: bought in part, it is there
+	-- at the next visit.
 	local K = ns.NativeCraft
-	if K and K.ForgetRemembered then K.ForgetRemembered() end
+	if K and K.ForgetRemembered and not rec.recipes then K.ForgetRemembered() end
 	local Au = ns.Auctionator
 	if Au and Au.CanShop() then
 		local r = A.RecipeSet(rec)
@@ -530,11 +543,13 @@ function A.RefreshChips()
 	-- stays, saying why.
 	if rec and #lines == 0 and not (sets and sets.fit == 0) then
 		A.recipe = nil
+		-- (A list one of whose recipes does not fit stays: not all bought.)
+		if rec.recipes and ns.NativeCraft and ns.NativeCraft.ForgetRemembered and not (sets and sets.batch.fit < sets.batch.left) then ns.NativeCraft.ForgetRemembered() end
 		if sets then
 			local left = {}
 			for _, e in ipairs(sets.merchant or {}) do left[#left + 1] = string.format("%d %s", e.need, e.name) end
-			ns.Flash(#left > 0 and string.format(T("%d × %s: dal mercante restano %s.", "%d × %s: left to buy from a merchant: %s."), sets.fit, sets.name, table.concat(left, ", "))
-				or string.format(T("Hai i materiali di %d × %s.", "You have the materials of %d × %s."), sets.fit, sets.name))
+			ns.Flash(#left > 0 and string.format(T("%s: dal mercante restano %s.", "%s: left to buy from a merchant: %s."), ns.Sets.What(sets), table.concat(left, ", "))
+				or string.format(T("Hai i materiali: %s.", "You have the materials: %s."), ns.Sets.What(sets)))
 		end
 		rec = nil
 		lines, sets = A.AllLines()
@@ -544,7 +559,7 @@ function A.RefreshChips()
 	if room <= 0 then room = 700 end
 	local Au = ns.Auctionator
 	local auctionator = not rec and Au and Au.CanShop() or false
-	bar.label:SetText(rec and sets and string.format(T("Per %d × %s:", "For %d × %s:"), sets.fit, sets.name) or T("Da comprare:", "To buy:"))
+	bar.label:SetText(rec and sets and string.format(T("Per %s:", "For %s:"), ns.Sets.What(sets)) or T("Da comprare:", "To buy:"))
 	local x = width(bar.label, bar.label:GetText()) + 8
 	local shownChips = 0
 	-- The recipe remembered at the profession window, first.
@@ -554,11 +569,14 @@ function A.RefreshChips()
 	if memSet and memSet.fit > 0 and #memSet.lines > 0 then
 		local b = special(bar, "remembered")
 		actions[b] = function() A.OpenRecipe(mem) end
-		tips[b] = recipeTip(memSet, string.format(T("Per %d × %s: la ricetta che hai guardato nella finestra della professione", "For %d × %s: the recipe you looked at in the profession window"), memSet.fit, memSet.name))
-		x = place(bar, b, GOLD .. string.format(T("Per %d × %s", "For %d × %s"), memSet.fit, memSet.name) .. "|r", x)
+		tips[b] = recipeTip(memSet, memSet.many and string.format(T("La tua lista della spesa: %s, i materiali tutti insieme", "Your shopping list: %s, the materials all together"), ns.Sets.What(memSet))
+			or string.format(T("Per %s: la ricetta che hai guardato nella finestra della professione", "For %s: the recipe you looked at in the profession window"), ns.Sets.What(memSet)))
+		x = place(bar, b, GOLD .. string.format(T("Per %s", "For %s"), ns.Sets.What(memSet)) .. "|r", x)
 		shownChips = shownChips + 1
 	else
 		hideSpecial("remembered")
+		-- (The whole list bought, with Auctionator too: done.)
+		if mem and mem.recipes and memSet and #memSet.lines == 0 and memSet.batch.fit >= memSet.batch.left then K.ForgetRemembered() end
 	end
 	-- The way back to the whole list, at the strip's end: its room kept.
 	local backText = T("Tutta la lista", "Whole list")
@@ -743,8 +761,17 @@ local function within(itemID, max)
 	return n
 end
 
--- The ceiling under the game's unit price: green while the price is within
--- it, red over it.
+-- The units the game's own quantity box asks for.
+local function asked(d)
+	local box = d.QuantityInput
+	if type(box) ~= "table" or type(box.GetQuantity) ~= "function" then return nil end
+	local ok, n = pcall(box.GetQuantity, box)
+	return ok and tonumber(n) or nil
+end
+
+-- The ceiling under the game's unit price: green while every unit asked for
+-- is within it, red over it (the price the game shows is their average: the
+-- dearest can be well over it).
 function A.UpdateCeiling(unitPrice)
 	local f, d = buyPage()
 	if not d then return end
@@ -766,6 +793,9 @@ function A.UpdateCeiling(unitPrice)
 		-- Nothing to buy now: wait (a caution, not a loss).
 		text:SetText(string.format(T("Nessuno vende sotto il tuo prezzo massimo di %s: non comprare ora.", "Nothing on sale within your most to pay of %s: do not buy now."), ns.Coins(e.max)))
 		text:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
+	elseif n and (asked(d) or 0) > n then
+		text:SetText(string.format(T("Oltre %d unità superi il tuo prezzo massimo di %s: comprane %d.", "Past %d units you go over your most to pay of %s: buy %d."), n, ns.Coins(e.max), math.min(n, e.need)))
+		text:SetTextColor(RED[1], RED[2], RED[3])
 	elseif price and price > e.max then
 		text:SetText(string.format(T("Sopra il tuo prezzo massimo di %s: comprane meno o aspetta.", "Over your most to pay of %s: buy fewer or wait."), ns.Coins(e.max)))
 		text:SetTextColor(RED[1], RED[2], RED[3])

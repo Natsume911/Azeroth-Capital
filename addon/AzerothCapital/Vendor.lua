@@ -1017,6 +1017,16 @@ local function prune(log)
 	for _, e in ipairs(log) do
 		if type(e) == "table" and (tonumber(e.at) or 0) >= oldest then keep[#keep + 1] = e end
 	end
+	-- Too many: the listings that came and went leave first, the oldest
+	-- before; what was bought and sold stays as long as there is room.
+	local over = #keep - V.LOG_MAX
+	if over > 0 then
+		local out = {}
+		for _, e in ipairs(keep) do
+			if over > 0 and (e.e == "d" or e.e == "x") then over = over - 1 else out[#out + 1] = e end
+		end
+		keep = out
+	end
 	while #keep > V.LOG_MAX do table.remove(keep, 1) end
 	return keep
 end
@@ -1165,6 +1175,7 @@ V.pending = nil -- a purchase sent, waiting for the server
 V.lost = nil    -- the last purchase given up waiting: { i, vs, auctionID, row, at }
 V.WAIT = 15     -- seconds a purchase sent waits for the server's answer
 V.LATE = 300    -- seconds a purchase given up is still known for a late answer
+V.QUOTE = 30    -- seconds a final price stands when the client does not say
 
 local function say(text)
 	V.status = text
@@ -1184,9 +1195,15 @@ end
 -- Whether a purchase waits for the server. One it has not answered in
 -- V.WAIT seconds is taken as gone (a request the server's limit dropped
 -- gets no answer), and said: Check and Buy are free again. A commodity's
--- final price waiting for the player's Confirm waits for the player.
+-- final price waits for the player's Confirm as long as the server holds
+-- it (V.OnPrice), then goes, as the game's own window closes.
 function V.Busy()
 	local p = V.pending
+	if p and p.awaiting and p.expires and ns.Now() >= p.expires then
+		V.pending = nil
+		say(ns.T("Il prezzo finale è scaduto: controlla di nuovo la riga.", "The final price has expired: check the line again."))
+		return false
+	end
 	if p and not p.awaiting and ns.Now() - (tonumber(p.sent or p.started) or 0) >= V.WAIT then
 		if not p.auctionID and not p.confirmed and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then C_AuctionHouse.CancelCommoditiesPurchase() end
 		giveUp(p)
@@ -1259,6 +1276,11 @@ function V.OnResults(itemID, rows, commodity)
 	-- The variants the search shows (the plain item always): only their
 	-- lines can be confirmed or withdrawn by it.
 	local covered = { [""] = true }
+	-- A piece of gear searched by its number alone, and not one auction in
+	-- the answer: that says nothing of it (the game's own window searches it
+	-- with its level). Its line stays, to be opened from the game's list.
+	local unseen = not commodity and #(rows or {}) == 0
+	if unseen then covered = {} end
 	V.kind[itemID] = commodity and true or false
 	for _, r in ipairs(rows or {}) do
 		if not r.own and r.qty and r.qty > 0 then
@@ -1316,6 +1338,10 @@ function V.OnResults(itemID, rows, commodity)
 	if units == 0 then
 		c.status = "gone"
 		if not here then return end
+		if unseen then
+			say(string.format(ns.T("%s: la ricerca non ne mostra nessuno. Aprilo dalla lista della casa d'aste (clic destro sulla riga).", "%s: the search shows none of it. Open it from the auction house's list (right-click the row)."), V.Name(itemID)))
+			return
+		end
 		if c.k ~= "" and not covered[c.k] then
 			say(string.format(ns.T("%s: la ricerca non mostra questa variante. Aprila dalla lista della casa d'aste (clic destro sulla riga).", "%s: the search does not show this variant. Open it from the auction house's list (right-click the row)."), V.Name(itemID)))
 		else
@@ -1430,16 +1456,50 @@ function V.OnPrice(_, totalPrice)
 		return
 	end
 	p.total, p.awaiting = totalPrice, true
+	-- How long the server holds this price: Blizzard's own dialog closes
+	-- when it runs out.
+	local left = C_AuctionHouse.GetQuoteDurationRemaining and tonumber((C_AuctionHouse.GetQuoteDurationRemaining()))
+	if not left or left <= 0 then left = V.QUOTE end
+	p.expires = ns.Now() + math.ceil(left)
+	if C_Timer and C_Timer.After then
+		C_Timer.After(math.ceil(left) + 1, function() if V.pending == p then ns.Safe(V.Busy) end end)
+	end
 	local profit = p.vs * p.qty - totalPrice
 	local moved = totalPrice > p.expected and string.format(ns.T(" (salito di %s)", " (up %s)"), ns.Coins(totalPrice - p.expected)) or ""
 	say(string.format(ns.T("Prezzo finale %s%s per %d: guadagni %s dal mercante. Clic su Conferma.", "Final price %s%s for %d: you earn %s at a merchant. Click Confirm."),
 		ns.Coins(totalPrice), moved, p.qty, ns.Coins(profit)))
 end
 
+-- The player does not want it at the final price (the Cancel button, or
+-- another line chosen): nothing is bought.
+function V.Decline()
+	local p = V.pending
+	if not (p and p.awaiting) then return false end
+	V.pending = nil
+	if C_AuctionHouse.CancelCommoditiesPurchase then C_AuctionHouse.CancelCommoditiesPurchase() end
+	say(string.format(ns.T("%s: acquisto lasciato, non hai speso niente.", "%s: purchase dropped, nothing was spent."), V.Name(p.i)))
+	return true
+end
+
+-- A commodity's purchase asked of the server, by any window. Only one can
+-- wait at a time: another one (the game's own buy page) takes the place of
+-- ours, whose price the next answer is not.
+function V.OnStarted(itemID, quantity)
+	local p = V.pending
+	if not p or p.auctionID or p.confirmed or (p.i == itemID and p.qty == quantity) then return end
+	V.pending = nil
+	V.status = nil
+	V.Changed()
+end
+if hooksecurefunc and C_AuctionHouse and type(C_AuctionHouse.StartCommoditiesPurchase) == "function" then
+	hooksecurefunc(C_AuctionHouse, "StartCommoditiesPurchase", function(...) ns.Safe(V.OnStarted, ...) end)
+end
+
 -- The Confirm button's click (a commodity's second click).
 function V.Confirm()
 	local p = V.pending
 	if not (p and p.awaiting) then return false end
+	if not V.Busy() then return false end
 	p.awaiting = false
 	-- Once more, at the last click: the merchant's price as the client
 	-- says it now, and the gold less the reserve.
