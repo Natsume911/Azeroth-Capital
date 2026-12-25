@@ -71,6 +71,20 @@ function ns.MissingFiles()
 	return missing
 end
 
+-- Files the game did not load are said in the chat, with what to do.
+local function sayMissing(missing)
+	ns.Print(string.format(ns.T("aggiornato, ma il gioco non ha caricato i file nuovi (%s): chiudi e riapri il gioco (ricaricare l'interfaccia non basta).",
+		"updated, but the game did not load the new files (%s): quit and restart the game (reloading the interface is not enough)."), table.concat(missing, ", ")))
+end
+
+-- Whether a part of the addon waits for the game's restart (updated with
+-- the game open: its file is new); the chat says so to who asks for it.
+function ns.Waits(part)
+	if ns[part] ~= nil then return false end
+	sayMissing(ns.MissingFiles())
+	return true
+end
+
 local function talentSystem()
 	if GetNumTalentTabs and (GetNumTalentTabs() or 0) > 0 then return "classic" end
 	if C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_ClassTalents.GetActiveConfigID() then return "traits" end
@@ -399,14 +413,11 @@ function ns.SelftestWindow()
 end
 
 -- At each login, quietly: the app always has the last session's report.
--- Files the game did not load are said once in chat, with what to do.
+-- Files the game did not load are said once.
 ns.On("PLAYER_LOGIN", function()
 	local run = function(pause)
 		local missing = ns.MissingFiles()
-		if #missing > 0 then
-			ns.Print(string.format(ns.T("aggiornato, ma il gioco non ha caricato i file nuovi (%s): chiudi e riapri il gioco (ricaricare l'interfaccia non basta).",
-				"updated, but the game did not load the new files (%s): quit and restart the game (reloading the interface is not enough)."), table.concat(missing, ", ")))
-		end
+		if #missing > 0 then sayMissing(missing) end
 		-- (spread over frames, an error ends the job and is recorded)
 		if pause then ns.Selftest(true, pause) else ns.Safe(ns.Selftest, true) end
 	end

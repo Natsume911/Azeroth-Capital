@@ -22,7 +22,7 @@ enum AppInfo {
     static let discordURL = URL(string: "https://discord.gg/Mbw7CKqhy")!
 
     /// The feedback page in the app's language, told this version:
-    /// ".../feedback/?v=0.21.0&p=mac".
+    /// ".../feedback/?v=0.22.0&p=mac".
     static var feedbackURL: URL {
         // The website speaks Italian and English: every other language reads the English page.
         let base = ["it": "https://azerothcapital.com/it/feedback/"][Lang.current] ?? "https://azerothcapital.com/feedback/"

@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.22.0
 
 ### Added
 - **Addon: who can make it for you.** *Services › Crafters* (or `/ac crafters`, or *Who makes it* on an item's page) is a book of the crafters who offer their services in chat, for every profession: it fills by itself while you stand in a city, in five languages, and keeps them for 30 days. Search the thing you want: what its materials are worth today, what it costs already made at your auction house, up to what fee having it made pays, and who can make it, those who showed that very recipe first. A click writes the whisper or the request for the Trade channel; you press Enter.
@@ -17,6 +17,7 @@ The addon's section is also its release notes on CurseForge.
 ### Fixed
 - **A fair no longer takes the credit of a raid.** The December fair fell in the days before the raids opened, when flasks and elixirs rose for the raids: the app learned that fairs make them rise, and said so of the January one. A fair or a holiday beside a raid opening or a patch now teaches nothing, and an item becomes advice for the next one only when the calendar names it or it moved the same way twice.
 - **Addon: a potion is not a variant.** Opened from the profession window, some elixirs and potions said *No price for this variant* although their price was one line above. Only weapons and armour have variants.
+- **The addon updated while you play: nothing breaks until you restart.** The game loads an addon's new files only when it starts again. After a `/reload`, whoever asks for a page that waits is told to quit and restart the game, and everything else works as before.
 
 ## 0.21.0
 

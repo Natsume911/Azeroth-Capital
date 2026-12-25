@@ -45,13 +45,14 @@ you: it opens the recipe, searches the item, writes the price or takes you to th
   Mining and Skinning too: the zone for your skill, what to gather there and what it sells for.
 - **A recipe's materials in one click.** *Buy the materials* in the profession window counts what the crafts need
   minus what you already have, keeps only the whole sets your gold covers, and opens the auction house search for
-  them, Auctionator's Shopping tab if you use it.
+  them, Auctionator's Shopping tab if you use it. Up to eight recipes on one list.
 - **Enchanters: the customers come to you.** Someone asks in chat for an enchant you can make (in any of five
   languages): an alert pops up with the price and whether you hold the materials. *Reply* writes the whisper,
   *Invite* asks them into your group. You press Enter.
 - **Undercut? One click each.** On the game's own *Auctions* tab, one line says how many of your auctions are undercut
   and which can wait, and one button names the next worth cancelling. `/ac rivals` shows who undercuts you most, and
   how many seconds after your post they came.
+- **What waits on your other characters**, in one line at login: auctions sold or ended, transmutes ready again.
 - **It sold.** One line in chat when an auction sells, wherever you are.
 - **Prices from your first login.** What each item usually sells for at your own auction house, and how many a day,
   comes with the addon, dated. Your own scans take over as you play.
@@ -71,23 +72,21 @@ No new auction house to learn. Azeroth Capital adds what to do, and why, to the 
 - **Mailbox and bank**: auction mail collected as the mailbox opens; the bank hands over the reagents you need.
 
 One window of its own, the terminal, opens with the minimap button: *Today*, *Market* with a week of prices,
-*Professions*, *Trade*, *Services* and every command as a button. Two looks: *Obsidian*, dark and gold, or
+*Professions*, *Trade*, *Services* with the crafters, and every command as a button. Two looks: *Obsidian*, dark and gold, or
 *Classic*, with the game's own frames.
 
-## New in 0.21: advice you can act on now
+## New in 0.22: who can make it for you
 
-- **One shopping list for several recipes.** Pick up to eight in the profession window: at the auction house one list
-  shows the materials of all of them, one line an item, less what you already hold.
-- **"Not now".** Right-click the next step and the next best thing takes its place, until you log out.
-- **What waits on your other characters**, in one line at login: auctions sold or ended, transmutes ready again.
-- **Ready for the raid.** What your next raid nights lack is put on the shopping list, within your gold and only while
-  it costs less than usual.
-- **Enchanters: ask for what is missing in one click.** A customer's trade is short of materials: the whisper that lists
-  them is written for you. You press Enter.
-- **Prices stay fresh** while you stay at the auction house.
-- **Only moves within your reach.** Merchants and zones for your level, never the other faction's city, and with little
-  gold the materials of whole crafts, not all of it on the first herb.
-- **Every sale counted**, also when six of the same lot sell within the hour.
+- **A book of crafters that fills by itself.** While you stand in a city the addon notes who offers a profession in
+  chat, in five languages, and keeps them for 30 days, on your computer only.
+- **Made or bought?** Search the thing you want: what its materials cost today, what it costs already made at your
+  auction house, up to what fee having it made pays, and who can make it. One click writes the whisper. You press Enter.
+- **Customers for every profession.** Someone in chat looks for what you can make: the request is on your page with a
+  reply ready. It was for enchanters only.
+- **The crafters' network, off until you turn it on.** Players with the addon who turn it on find each other: ask who
+  can make a thing, and those online answer by themselves. They see your name, your professions with their skill and
+  whether you can make it, nothing else.
+- **An event says what it means** for the item under your mouse, and a fair no longer takes the credit of a raid.
 
 ## Start in one minute
 
@@ -109,7 +108,8 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 Every purchase, post, cancel, craft, invite and chat message is **your own click**, one action each: no
 automation of protected actions, no bots. No account, no ads. Nothing leaves your computer unless you say yes: the
 addon has no internet access, and `/ac share` only shows a card of your week's results, with no names, for you to
-read, copy and send if you want to. No name or message from chat is ever saved.
+read, copy and send if you want to. No message from chat is ever saved; the crafter
+book keeps the names of who offers a profession, for 30 days and on your computer only, and one switch clears it.
 
 ## Want a daily plan? (optional)
 

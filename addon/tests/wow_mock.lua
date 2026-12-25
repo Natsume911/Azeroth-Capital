@@ -1237,11 +1237,13 @@ getmetatable(M.atClose).__gc = function()
 end
 
 -- Loads the addon files listed in the .toc, in order, like the client.
-function M.loadAddon(dir)
+-- (`skip`: files the game does not load, { ["X.lua"] = true }: those an
+-- update added while the game was open.)
+function M.loadAddon(dir, skip)
 	local ns = {}
 	local toc = assert(io.open(dir .. "/AzerothCapital.toc")):read("*a")
 	for line in toc:gmatch("[^\r\n]+") do
-		if not line:match("^%s*#") and line:match("%.lua%s*$") then
+		if not line:match("^%s*#") and line:match("%.lua%s*$") and not (skip and skip[line:gsub("%s+$", "")]) then
 			local path = dir .. "/" .. line:gsub("\\", "/"):gsub("%s+$", "")
 			local chunk = assert(loadfile(path))
 			chunk("AzerothCapital", ns)

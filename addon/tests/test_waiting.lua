@@ -1,0 +1,94 @@
+-- An update while the game is open, then /reload: the game reads the files
+-- it knows anew, but learns of a new file only when it is restarted. Until
+-- then everything else must work, and the chat must say which files wait.
+-- With Lua 5.1:
+--
+--   cd addon/tests && lua5.1 test_waiting.lua
+
+package.path = "./?.lua;" .. package.path
+local mock = dofile("wow_mock.lua")
+
+local failures, passed = 0, 0
+local function check(cond, msg)
+	if cond then
+		passed = passed + 1
+	else
+		failures = failures + 1
+		io.stderr:write("FAIL: " .. msg .. "\n")
+	end
+end
+
+-- The files this version added since the last one published (0.21.0).
+local NEW = { "Artisans.lua", "Network.lua", "ArtisansUI.lua" }
+local skip = {}
+for _, name in ipairs(NEW) do
+	local f = io.open("../AzerothCapital/" .. name)
+	check(f ~= nil, name .. " is a file of the addon")
+	if f then f:close() end
+	skip[name] = true
+end
+
+local ns = mock.loadAddon("../AzerothCapital", skip)
+local function clean(what)
+	local list = mock.recorded
+	check(#list == 0, what .. ": " .. tostring(list[1]))
+	for i = #list, 1, -1 do list[i] = nil end
+end
+mock.fire("ADDON_LOADED", "AzerothCapital")
+mock.fire("PLAYER_LOGIN")
+mock.fire("PLAYER_ENTERING_WORLD", false, true)
+clean("the login")
+local missing = {}
+for _, name in ipairs(ns.MissingFiles()) do missing[name] = true end
+for _, name in ipairs(NEW) do check(missing[name], name .. " is known to wait") end
+local said = table.concat(mock.printed, "\n")
+for _, name in ipairs(NEW) do check(said:find(name, 1, true) ~= nil, name .. " is named in the chat: " .. said) end
+
+-- What the book and the network would have read.
+mock.fire("CHAT_MSG_CHANNEL", "300 tailor LFW your mats", "Some Tailor", "", "2. Trade - City", "", "", 2, 2, "Trade - City", 0, 1, "Player-1-00000009")
+mock.fire("CHAT_MSG_ADDON", "AzCapNet", "1Hn;t300", "GUILD", "Some Tailor")
+clean("a line of chat")
+
+-- Every page, every option, every command, an item's page and tooltip.
+local T = ns.Terminal
+for _, g in ipairs(T.GROUPS) do
+	pcall(T.ShowTab, g.id)
+	for _, v in ipairs(g.views) do
+		local ok, err = pcall(T.ShowTab, v)
+		check(ok, "the page " .. v .. ": " .. tostring(err))
+	end
+end
+clean("the pages")
+local ok, err = pcall(T.ShowItem or function() end, 2447)
+check(ok, "an item's page: " .. tostring(err))
+for _, key in ipairs({ "crafters", "network" }) do
+	mock.printed = {}
+	local good, e = pcall(function()
+		check(not ns.Options.State(key), "the option " .. key .. " is off")
+		ns.Options.Toggle(key)
+	end)
+	check(good, "the option " .. key .. ": " .. tostring(e))
+	check(table.concat(mock.printed, "\n"):find("Network.lua", 1, true) ~= nil, "a click on it says why")
+end
+clean("the options")
+local commands = { "crafters", "crafters linen", "artigiani", "network", "network on", "network off", "network status", "rete", "options", "help", "help all", "selftest", "services", "status" }
+for _, group in ipairs(ns.COMMAND_GROUPS or {}) do
+	for _, c in ipairs(group.items) do if c.cmd ~= "reload" then commands[#commands + 1] = c.cmd end end
+end
+check(#commands > 40, "every command tried: " .. #commands)
+for _, cmd in ipairs(commands) do
+	local good, e = pcall(ns.Command, cmd)
+	check(good, "/ac " .. cmd .. ": " .. tostring(e))
+end
+clean("the commands")
+mock.printed = {}
+ns.Command("network on")
+local answer = table.concat(mock.printed, "\n")
+check(answer:find("Network.lua", 1, true) ~= nil and answer:find("riapri il gioco", 1, true) ~= nil, "/ac network says what to do: " .. answer)
+mock.printed = {}
+ns.Command("crafters")
+check(table.concat(mock.printed, "\n"):find("riapri il gioco", 1, true) ~= nil, "so does /ac crafters")
+check(ns.db.settings.network == nil, "and turns nothing on")
+
+io.write(string.format("waiting files tests: %d passed, %d failed\n", passed, failures))
+os.exit(failures == 0 and 0 or 1)

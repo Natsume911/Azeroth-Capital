@@ -465,9 +465,10 @@ local function handler(msg)
 		ns.Terminal.ShowTab("services")
 	elseif cmd == "crafters" or cmd == "artigiani" then
 		-- The crafter book, on an item or a recipe when one is given.
-		ns.ArtisansUI.Open(rest)
+		if not ns.Waits("ArtisansUI") then ns.ArtisansUI.Open(rest) end
 	elseif cmd == "network" or cmd == "rete" then
 		-- The crafters' network: on, off (its switch), or how it is.
+		if ns.Waits("Network") then return end
 		local N, word = ns.Network, (rest or ""):lower()
 		if word == "on" or word == "off" then
 			N.SetOn(word == "on")

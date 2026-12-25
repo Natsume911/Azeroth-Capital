@@ -26,16 +26,13 @@
 
 ---
 
-## New in 0.21: advice you can act on now, and faster
+## New in 0.22: who can make it for you
 
-- **No hitch at each loot.** The addon does only what changed, a piece a frame, and its window opens three to eight times sooner on our test bench. In the apps *Today* opens in under 3 seconds instead of 15 on a month of real prices ([measurements](docs/PERFORMANCE.md)).
-- **One shopping list for several recipes.** Pick up to eight in the profession window: at the auction house one list shows the materials of all of them, less what you already hold.
-- **"Not now".** Right-click the next step and the next best thing takes its place, until you log out.
-- **What waits on your other characters**, in one line at login: auctions sold or ended, transmutes ready again.
-- **Ready for the raid.** What your next raid nights lack goes on the shopping list, within your gold and only while it costs clearly less than usual.
-- **Enchanters: ask for what is missing in one click.** A customer's trade is short of materials: the whisper that lists them is written for you. You press Enter.
-- **Only moves within your reach**: merchants, zones and quantities for your level, your faction and your gold.
-- **On the Mac**, the menu bar shows the next move and how old the prices are while you play. **On Windows**, the game is found on any drive and an update is one click.
+- **A book of crafters that fills by itself.** While you stand in a city the addon notes who offers a profession in chat, in five languages, and keeps them for 30 days, on your computer only.
+- **Made or bought?** Search the thing you want: what its materials cost today, what it costs already made at your auction house, up to what fee having it made pays, and who can make it. One click writes the whisper. You press Enter.
+- **Customers for every profession.** Someone in chat looks for what you can make: the request is on your page with a reply ready. It was for enchanters only.
+- **The crafters' network, off until you turn it on.** Players with the addon who turn it on find each other: ask who can make a thing, and those online answer by themselves. They see your name, your professions and whether you can make it, nothing else.
+- **A fair no longer takes the credit of a raid.** The forecasts learn only from events that stand alone, and the tooltip says in a sentence what an event means for the item.
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 
@@ -45,6 +42,7 @@ Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 - **What the addon does**: it works inside the game's own windows and advises at the moment you act. An item's tooltip starts with what to do with it and its one number (*Craft 5 — +60s*, *Sell 7 at 60c — 3s 98c*, *Buy up to 20, max 12s — +1s 18c*), then at most one line of context, the rest under Shift; the profession window shows each recipe's profit, writes the plan's quantity in its own box and has a bar to 300 with the next step; at the auction house the shopping list sits over the search and the right price is already written when you sell, with a warning when a price is bait or under your cost. You press the game's own buttons; no window of the addon's own is needed.
 - **Does the addon need the app?** No. On its own it guards your posts, scans the auction house for prices (or reads Auctionator's), values your recipes and your bags, and works out each profession's path to 300. The app adds what needs history and sales: the production plan, the quantities the market buys, the recipes worth buying, forecasts and alerts.
 - **Selling services**: for enchanters, the requests you can fulfil come to you, with an alert, the price and a reply ready to send; the app tells you which formulas are asked for ([how it works](#services-sell-your-enchants-without-staring-at-the-chat)).
+- **Having things made**: who offers a craft in chat, kept 30 days, and whether having it made costs less than buying it.
 - **Does it automate?** No: one click or key press per action, as Blizzard's add-on policy requires; no sniper, no fast buying.
 - **Works with** Auctionator (shopping lists, prices, selling tab). No TradeSkillMaster account, groups or operations needed.
 - **Cost**: free, no account, no ads.
@@ -56,7 +54,7 @@ Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 - **It advises, you decide.** The price check when you sell, the margins check and the plan say what they see and why; the game's own buttons stay yours.
 - **No fast buying.** There is no sniper: purchases stay within the price ceiling and the spending limit of your plan.
 - **Free, no account.** No subscription, no paid features, no ads, no sign-up.
-- **Nothing leaves your computer unless you say yes.** The app asks once whether you want to share your results, with two equal buttons; without a yes it sends nothing about you, and a yes can be taken back, with everything sent deleted ([what is sent and why](docs/SHARED-RESULTS.md)). The addon has no internet access (no addon does). The only thing it says to anyone is its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. The sellers' names the auction house shows (public in the game) are kept on your computer for 30 days, to tell you who undercuts you; another switch turns that off and clears them.
+- **Nothing leaves your computer unless you say yes.** The app asks once whether you want to share your results, with two equal buttons; without a yes it sends nothing about you, and a yes can be taken back, with everything sent deleted ([what is sent and why](docs/SHARED-RESULTS.md)). The addon has no internet access (no addon does). By itself it says only its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. If you turn on the crafters' network, and only then, it also tells your name and professions to the players who have it on. The names of sellers the auction house shows and of crafters who offer in chat (public in the game) are kept on your computer for 30 days; two more switches turn that off and clear them.
 
 ## Features
 
@@ -125,7 +123,7 @@ The app opens on **Today**: what to do now to make gold, in plain words, at one 
 - **Minimap button** with the logo: a click opens *Today* (the next step, the news, the opportunities), a right click the terminal on its last tab; its tooltip says the next step and the latest news.
 - **Full auction house scan in game** (by itself when you open the auction house and again as you stay there, or `/ac scan`): prices of the house you stand at, Blackwater included, right now. Tooltips and the terminal use them at once; the app imports them at the next save.
 - **Vendor flipping in game** (`/ac vendor`, the terminal's *Vendor flip* tab, a button on the auction house): listings under what a merchant pays, sortable and filterable, the best purchases for your gold, a live check and your click to buy, alerts for new ones and a count on the minimap button. It needs no desktop app.
-- **The terminal in game** (`/ac`): one window with six tabs. *Today*: the single best thing to do now, with its button, and every way to make gold ranked by the gold an hour for your character (`/ac today`). *Market*: search any item by name or ID for its prices, sales a day, a week of prices as a chart and what your plan says about it, plus the market's move and its most traded items. *Professions*: a card for each profession on its way to 300, and *To craft and buy*: what is left to craft and to buy. *Trade*: *Sell*, what your bags can post and at what price, and undercut auctions, and *Vendor flip*. *Services*: the enchanting requests you can fulfil now, with one *Reply* each, this week's asks counted with the ones you can't make marked, and your last services with their tips (`/ac services`). It works on your own scan's prices, or on the app's when you have it.
+- **The terminal in game** (`/ac`): one window with six tabs. *Today*: the single best thing to do now, with its button, and every way to make gold ranked by the gold an hour for your character (`/ac today`). *Market*: search any item by name or ID for its prices, sales a day, a week of prices as a chart and what your plan says about it, plus the market's move and its most traded items. *Professions*: a card for each profession on its way to 300, and *To craft and buy*: what is left to craft and to buy. *Trade*: *Sell*, what your bags can post and at what price, and undercut auctions, and *Vendor flip*. *Services*: the enchanting requests you can fulfil now, with one *Reply* each, this week's asks counted with the ones you can't make marked, and your last services with their tips (`/ac services`); and *Crafters*, who can make a thing for you and what that is worth (`/ac crafters`). It works on your own scan's prices, or on the app's when you have it.
 - **Next step**: what to do now in the cycle (buy, collect the mail, craft, sell), at the top of *Today* with one button that does it (a click on the minimap button, or `/ac hud`).
 - **One key**: bind *Next step* in the game's Options › Keybindings › AddOns. It works on the game's windows: at the auction house it searches the next chip, writes the quantity and puts the next thing to sell in the sell window, priced; at the profession window it picks the next planned recipe, count written; at the mailbox, merchant and bank it runs their errand. The game's buttons buy, post and craft (one action of yours per press, as Blizzard requires); `/click AzerothCapitalNextButton` for macros.
 - **Errands** beside the game's windows: buy the plan's vendor reagents at the merchant, collect the auction house mail, take the plan's reagents out of the bank.
@@ -150,15 +148,21 @@ The app opens on **Today**: what to do now to make gold, in plain words, at one 
 ### Services: sell your enchants without staring at the chat
 Enchanters on WoW: Forever spend hours watching a tiny Trade chat for someone who needs *+7 agility on boots*. Customers have the opposite problem: they don't know who has the formula or what it should cost. Azeroth Capital now does the watching for you.
 
-- **Never miss a customer.** The addon reads Trade, General, whispers, say and yell, in English and Italian, links included. When someone asks for an enchant *you* can make, an alert appears in the middle of your screen with a sound: *Crusader: Name is looking for it · you have the mats*. Other enchanters' adverts are left out.
+- **Never miss a customer.** The addon reads Trade, General, whispers, say and yell, in the five languages it speaks, links included. When someone asks for an enchant *you* can make, an alert appears in the middle of your screen with a sound: *Crusader: Name is looking for it · you have the mats*. Other enchanters' adverts are left out.
 - **Answer in one click.** The request shows the enchant, whether you hold the materials, and the price: your own fee if you set one, otherwise the materials at today's prices plus a tip. *Reply* writes the whisper for you, and you press Enter. Nothing is ever sent by itself.
 - **Trade with confidence.** At the trade window one line reminds you what they asked and which materials they put in, and warns you when the gold offered is below what your own materials are worth.
 - **Short of materials?** One button under the trade line writes the whisper that asks for exactly what is missing.
 - **Know what pays.** Every service is logged with what you received, the value and the cost of your own materials, and the tip. The app's *Services* page (Trade → Services) counts the requests seen per hour you listened, and for every enchant you can't make yet it gives a verdict: *asked for and you can't make it*, *rarely asked for* or *not enough listening*. It also tells you the formula's price and where to get it. Learn the formulas people actually ask for.
 - **Looking for an enchant?** Pick it in the addon. You see what the materials cost today and which enchanters offered it in chat in the last half hour, and one click prepares the whisper to them.
-- **Private by design.** No name or message from chat is ever saved. The addon only reads your own chat (your layer, your city, while you play) and has no internet access.
+- **Private by design.** No message from chat is ever saved. The crafter book keeps the names of who offers a profession, for 30 days and on your computer only; one switch turns it off and clears it. The addon only reads your own chat (your layer, your city, while you play) and has no internet access.
 
 In game: the terminal's *Services* tab (`/ac services`), or the requests panel (`/ac ench`).
+
+### Crafters: who can make it for you
+- **The book fills by itself**, for alchemy, blacksmithing, cooking, enchanting, engineering, leatherworking and tailoring: who offers in the chat channels, with their skill and the recipes they showed. Open the profession another player linked and every recipe of theirs is noted.
+- **What it is worth.** Search a thing (`/ac crafters`, or *Who makes it* on an item's page): its materials at today's prices, the price already made, and so the most a fee can be before buying it is better.
+- **Looking for you.** The requests in chat that one of your characters can fulfil, for the last 15 minutes, with a reply ready to send.
+- **The crafters' network** (`/ac network`), off until you turn it on: copies of the addon find each other with hidden messages made of numbers. The others see your name, your professions with their skill and, when they ask, whether you can make a recipe ([how it works](docs/ADDON.md#the-crafters-network)).
 
 <p align="center">
   <picture>
@@ -266,6 +270,8 @@ The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capit
 /ac                   the terminal (Today, Market, Professions, Trade, Services, Commands)
 /ac options           the options: eleven choices, every switch under Advanced
 /ac price <item>      the item's price, from your scan (or the app)
+/ac crafters [item]   who can make it for you, and whether it costs less than buying it made
+/ac network           the crafters' network between players with the addon, off until you turn it on
 /ac close             closes every window of the addon; again, reopens them
 /ac share             the week's results as a card with no names, to copy and send if you want
 /ac feedback          a problem or an idea: the link to tell us, and the Discord
