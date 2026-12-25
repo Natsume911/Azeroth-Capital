@@ -75,13 +75,16 @@ MIN_FARM_WINDOWS = 10  # a farm spot needs this many loot windows (the app's and
 # ---------------------------------------------------------------- download
 
 
-RETRY_WAITS = (5, 30)  # seconds before the second and third try
+# Seconds before each new try. The busy minutes of the server that keeps the
+# data outlast half a minute: the Windows files of 0.22.0 stopped on them.
+RETRY_WAITS = (5, 30, 60, 120, 180)
 
 
 def fetch(url, etag=None):
     """The body and ETag of `url`; (None, etag) when the server says it is
-    unchanged (304). A network error or a server error is tried again
-    twice, after RETRY_WAITS; anything else fails at once."""
+    unchanged (304). A network error, a server error or "too many
+    requests" (429) is tried again after each of RETRY_WAITS; anything else
+    fails at once."""
     headers = {"User-Agent": USER_AGENT}
     if etag:
         headers["If-None-Match"] = etag
@@ -93,7 +96,7 @@ def fetch(url, etag=None):
         except urllib.error.HTTPError as e:
             if e.code == 304:
                 return None, etag
-            if e.code < 500 or attempt == len(RETRY_WAITS):
+            if (e.code < 500 and e.code != 429) or attempt == len(RETRY_WAITS):
                 raise
         except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt == len(RETRY_WAITS):

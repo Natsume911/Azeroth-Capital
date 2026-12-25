@@ -16,6 +16,8 @@ import re
 import sys
 import tempfile
 import unittest
+import urllib.error
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -375,6 +377,54 @@ class Untrusted(unittest.TestCase):
         b[NEW]["loot"]["sources"]["npc:\u0663"] = {"windows": 9, "items": {"20": {"drops": 9, "quantity": 9}}}
         b[NEW]["loot"]["sources"]["npc:\u00b2"] = {"windows": 9, "items": {"20": {"drops": 9, "quantity": 9}}}
         self.assertTrue(all(k.isascii() for k in wp.merge(b)["sources"]))
+
+
+class Busy(unittest.TestCase):
+    """A server that is busy for some minutes does not stop a release."""
+
+    def fetch(self, *answers):
+        """What `fetch` gives with a server that answers so, and its waits."""
+        waits = []
+
+        def urlopen(req, timeout):
+            a = answers[min(len(asked), len(answers) - 1)]
+            asked.append(a)
+            if isinstance(a, int):
+                raise urllib.error.HTTPError(req.full_url, a, "busy", {}, None)
+            if isinstance(a, Exception):
+                raise a
+            r = mock.MagicMock()
+            r.__enter__.return_value.read.return_value = a
+            r.__enter__.return_value.headers = {"ETag": "x"}
+            return r
+
+        asked = []
+        with mock.patch.object(wp.urllib.request, "urlopen", urlopen), mock.patch.object(wp.time, "sleep", waits.append):
+            try:
+                got = wp.fetch("https://example.test/a.json", "old")
+            except (urllib.error.URLError, TimeoutError) as e:
+                got = e
+        return got, waits
+
+    def test_it_waits_and_asks_again(self):
+        for busy in (503, 500, 429, TimeoutError(), urllib.error.URLError("reset")):
+            got, waits = self.fetch(busy, busy, busy, busy, b"{}")
+            self.assertEqual((got, waits), ((b"{}", "x"), [5, 30, 60, 120]), busy)
+
+    def test_it_waits_minutes_then_says_so(self):
+        got, waits = self.fetch(503)
+        self.assertEqual(got.code, 503)
+        self.assertEqual(waits, list(wp.RETRY_WAITS))
+        self.assertGreaterEqual(sum(waits), 300)
+        self.assertLessEqual(sum(waits), 600)
+
+    def test_what_waiting_does_not_mend(self):
+        for code in (404, 403):
+            got, waits = self.fetch(code)
+            self.assertEqual((got.code, waits), (code, []))
+
+    def test_unchanged(self):
+        self.assertEqual(self.fetch(304), ((None, "old"), []))
 
 
 class Toc(unittest.TestCase):
