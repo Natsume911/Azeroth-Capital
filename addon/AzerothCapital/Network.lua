@@ -42,6 +42,8 @@ N.FLOOD, N.MUTE = 20, 600 -- messages a minute from one sender, and for how long
 N.HELLOS = 25 -- up to this many copies, each answers a newcomer's hello
 N.KNOWN = 15 -- whispers to crafters met before, for one question
 N.MOST = 2000 -- names in memory
+N.SURE = 120 -- heard this many seconds ago or less: online; longer ago, only seen
+N.JUST = 600 -- an answer this old or less is said as one
 
 local CODE = { alchemy = "a", blacksmithing = "b", cooking = "c", enchanting = "e", engineering = "g", leatherworking = "l", tailoring = "t" }
 local SLUG = {}
@@ -252,13 +254,28 @@ function N.Interval()
 	return max(N.BEAT, N.PER_USER * (N.count or 0))
 end
 
--- Whether a player's copy was heard lately.
+-- Whether a player's copy was heard lately: between two hellos it may have
+-- gone without a word, so this counts who may be there and says it of
+-- nobody (N.Seen does).
 function N.Online(name)
 	local h = N.heard[name]
 	return h ~= nil and N.On() and clock() - h.at <= N.Interval() * 1.5 + 60 or false
 end
 
--- How many are online; the others are forgotten.
+-- Seconds since a player's copy was heard; nil when it was not lately.
+function N.Seen(name)
+	return N.Online(name) and max(0, clock() - N.heard[name].at) or nil
+end
+
+-- Seconds since a player answered the question open for a recipe; nil when
+-- they did not, it was longer than N.JUST ago, or they left since.
+function N.Answered(name, spell)
+	local q = N.Online(name) and N.open[spell or 0]
+	local at = q and q.who[name]
+	return at and clock() - at <= N.JUST and max(0, clock() - at) or nil
+end
+
+-- How many may be online (N.Online); the others are forgotten.
 function N.Count()
 	local n, now, keep = 0, clock(), N.Interval() * 1.5 + 60
 	for name, h in pairs(N.heard) do
@@ -310,7 +327,7 @@ local function note(name, profs, shared, spell)
 	if profs then h.profs = profs end
 	local A = ns.Artisans
 	if (spell or profs and next(profs)) and (spell or A.Book()[name] or A.Count() < A.MAX) then
-		A.Note(name, { offer = true, profs = profs, spells = spell and { spell } or nil, net = true })
+		A.Note(name, { offer = true, profs = profs, all = true, spells = spell and { spell } or nil, net = true })
 	end
 end
 
@@ -378,7 +395,8 @@ function N.Heard(prefix, text, channel, sender)
 		local q = N.open[m.spell]
 		if not q or q.id ~= m.id then return end
 		local first = q.n == 0
-		if not q.who[name] then q.who[name], q.n = clock(), q.n + 1 end
+		if not q.who[name] then q.n = q.n + 1 end
+		q.who[name] = clock()
 		note(name, m.profs, false, m.spell)
 		if first and ns.Notify and not (ns.ArtisansUI and ns.ArtisansUI.Showing and ns.ArtisansUI.Showing(m.spell)) then
 			ns.Notify("crafters", string.format(T("%s è in linea e sa fare %s.", "%s is online and can make %s."), name, q.name), { key = "craftanswer", action = "crafters" })
@@ -528,14 +546,22 @@ function N.Start(delay)
 	changed()
 end
 
-function N.Stop()
+-- «Going», at once and past what waits: turned off, or out of the game
+-- (which may close before it leaves: the others then find out by the
+-- silence, N.Online). Nothing more leaves after it.
+function N.Bye()
 	if N.state == "off" then return end
-	run = run + 1
-	-- The others are told; then nothing more leaves.
 	N.queue = {}
 	local text = hello("o")
 	if N.state == "channel" then send({ to = "CHANNEL", text = text }) end
 	if IsInGuild and IsInGuild() then send({ to = "GUILD", text = text }) end
+	if groupChannel() then send({ to = "GROUP", text = text }) end
+end
+
+function N.Stop()
+	if N.state == "off" then return end
+	run = run + 1
+	N.Bye()
 	if N.channel and LeaveChannelByName then pcall(LeaveChannelByName, N.channel) end
 	N.state, N.channel, N.echo, N.probe, N.hello, N.count = "off", nil, nil, nil, nil, 0
 	N.heard, N.open = {}, {}
@@ -572,7 +598,8 @@ function N.Card()
 	if N.state ~= "channel" and N.state ~= "fallback" then
 		return T("Rete degli artigiani: si collega", "Crafters' network: connecting"), label, T("Ci vuole mezzo minuto.", "It takes half a minute.")
 	end
-	return string.format(T("Rete degli artigiani: %d in linea", "Crafters' network: %d online"), N.Count()), label,
+	local n = N.Count()
+	return n == 0 and T("Rete: nessun altro in linea", "Network: nobody else online") or string.format(T("Rete: circa %d in linea", "Network: about %d online"), n), label,
 		N.state == "channel" and T("Cerca una cosa e premi «Chiedi alla rete»: chi la sa fare ed è in linea risponde da solo.", "Search a thing and press “Ask the network”: those online who can make it answer by themselves.")
 		or T("Il canale nascosto non risponde: passa dalla gilda, dal gruppo e da chi hai già incontrato.", "The hidden channel does not answer: it goes through the guild, the group and those you met before.")
 end
@@ -593,7 +620,7 @@ function N.Press() return N.SetOn(not N.On()) end
 function N.Status()
 	if not N.On() then return T("spenta", "off") end
 	local where = N.state == "channel" and T("canale nascosto", "hidden channel") or N.state == "fallback" and T("gilda, gruppo e sussurri nascosti", "guild, group and hidden whispers") or T("si collega", "connecting")
-	return string.format(T("accesa (%s): %d in linea, messaggi mandati %d, ricevuti %d", "on (%s): %d online, messages sent %d, received %d"), where, N.Count(), N.stats.sent, N.stats.heard)
+	return string.format(T("accesa (%s): circa %d in linea, messaggi mandati %d, ricevuti %d", "on (%s): about %d online, messages sent %d, received %d"), where, N.Count(), N.stats.sent, N.stats.heard)
 end
 
 function N.SelftestRow()
@@ -602,3 +629,4 @@ end
 
 ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender) N.Heard(prefix, text, channel, sender) end)
 ns.On("PLAYER_LOGIN", function() if N.On() then N.Start(N.LOGIN) end end)
+ns.On("PLAYER_LOGOUT", function() ns.Safe(N.Bye) end)

@@ -9,6 +9,12 @@
 -- Production page does. Without the app, a recipe the profession window
 -- has listed is matched by its name and valued in game.
 --
+-- An enchant's formula makes nothing to sell: what counts is how often the
+-- enchant was asked for in chat (Services.lua S.AskedFor, with the app's
+-- thresholds) and in how many services, at the player's own median tip,
+-- its price comes back. Never in how many days: the asks heard are not
+-- services sold.
+--
 -- Where it can be bought: the house's cheapest auction and the merchants
 -- the addon saw (their visit still holding: Leveling.lua `L.MerchantOf`),
 -- the cheaper in gold counted; a merchant asking Merchant's Favor is said
@@ -132,6 +138,11 @@ local function byName(itemID)
 			end
 		end
 	end
+	for spell, e in pairs(its == "enchanting" and type(ns.db.effects) == "table" and ns.db.effects or {}) do
+		if type(e) == "table" and type(e.name) == "string" and ns.Plain(e.name):lower() == taught and (not e.prof or ns.ProfessionSlug(e.prof) == its) then
+			return { n = e.name, f = its, local_ = true, spell = spell, prof = e.prof, effect = true }
+		end
+	end
 	return nil
 end
 
@@ -147,7 +158,7 @@ end
 -- product with a recipe it knows, it knows the very spell, or the app names
 -- it among those who know it.
 local function knownBy(r)
-	if makes(r.o) then return true end
+	if r.o and makes(r.o) then return true end
 	local c = ns.Char()
 	if r.spell and c and type(c.recipes) == "table" and c.recipes[r.spell] then return true end
 	local others = type(r.w) == "string" and r.w or nil
@@ -256,7 +267,15 @@ function R.Advice(itemID)
 	end
 
 	-- What a craft earns and how fast the product sells.
-	if a.profit then
+	local asked = r.effect and ns.Services and ns.Services.AskedFor and ns.Services.AskedFor(r.spell) or nil
+	if r.effect then
+		a.effect, a.asked = true, asked and asked.n or 0
+		if asked and asked.l > 0 then
+			a.demand = (asked.n >= ns.Services.ASKED and "good") or (asked.n <= ns.Services.RARELY and asked.l >= ns.Services.HEARD_ENOUGH and "bad") or nil
+			line(ns.T("Chiesto in chat", "Asked for in chat"), string.format(asked.n == 1 and ns.T("%d volta in %s di ascolto", "%d time in %s of listening") or ns.T("%d volte in %s di ascolto", "%d times in %s of listening"),
+				asked.n, ns.Services.Duration(asked.l)), a.demand)
+		end
+	elseif a.profit then
 		line(ns.T("Profitto a creazione", "Profit per craft"), (a.profit < 0 and "-" or "+") .. ns.Money(math.abs(a.profit)), a.profit > 0 and "good" or "bad")
 	else
 		line(ns.T("Profitto a creazione", "Profit per craft"), ns.T("sconosciuto: manca un prezzo", "unknown: a price is missing"), "unknown")
@@ -283,6 +302,18 @@ function R.Advice(itemID)
 
 	if mine then
 		a.level, a.verdict = "known", ns.T("La conosci già.", "You already know it.")
+	elseif r.effect then
+		-- Its price in services, at the median of the player's own tips.
+		local tip = ns.Services and ns.Services.TipMedian and ns.Services.TipMedian() or nil
+		a.services = price and tip and tip > 0 and math.ceil(price / tip) or nil
+		a.level = a.demand or "unknown"
+		a.verdict = a.demand == "good" and ns.T("Te la chiedono in chat, negli ultimi 30 giorni.", "It is asked for in chat, over the last 30 days.")
+			or a.demand == "bad" and ns.T("Quasi nessuno la chiede in chat, negli ultimi 30 giorni.", "Hardly anyone asks for it in chat, over the last 30 days.")
+			or ns.T("Non so ancora quanto la chiedono: l'addon conta le richieste in chat mentre sei in città.", "Not known yet how much it is asked for: the addon counts the requests in chat while you are in a city.")
+		if a.services then
+			a.verdict = a.verdict .. " " .. string.format(a.services == 1 and ns.T("A %s si ripaga in %d servizio, con la tua mancia mediana di %s.", "At %s it pays for itself in %d service, with your median tip of %s.")
+				or ns.T("A %s si ripaga in %d servizi, con la tua mancia mediana di %s.", "At %s it pays for itself in %d services, with your median tip of %s."), ns.Money(math.floor(price + 0.5)), a.services, ns.Money(tip))
+		end
 	elseif not a.profit then
 		a.verdict = ns.T("Non so dire se rende: il prodotto o un reagente non ha un prezzo qui.", "Cannot tell whether it pays: the product or a reagent has no price here.")
 		if not price and favor then a.verdict = string.format(ns.T("A Favor: %d (%s). ", "For Favor: %d (%s). "), favor.favor, favor.name) .. a.verdict end

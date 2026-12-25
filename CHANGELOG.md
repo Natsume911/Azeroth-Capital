@@ -3,6 +3,19 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **Addon: is an enchanter's formula worth buying?** Hover *Formula: Enchant Weapon - Crusader* and the tooltip says how many times that enchant was asked for in chat while you listened, over the last 30 days, and in how many services its price comes back at your own median tip. With too little listening it says that it does not know yet. It never promises days: a request heard is not a service sold.
+- **Addon: find a crafter by name.** The search in *Services › Crafters* takes a piece of a crafter's name too: their professions, what they showed, a whisper on a click.
+
+### Changed
+- **Addon: the crafters' network no longer says «online» of who may have left.** Only who was heard in the last two minutes is *online*, and who just answered your question *has answered*; of the others you read how long ago they were heard. Leaving the game now says goodbye to the others, and the count is an *about*.
+
+### Fixed
+- **Addon: a crafter's old recipes go.** Reading a profession again added what was new and never took away what they had given up. The new list now takes the old one's place, and a profession the network no longer says goes with its recipes: nobody is sent to someone who can no longer make the thing.
+- **Addon: bought already made, five cost what five cost.** For a recipe that makes several, the crafters' page took the only cheap listing as the price of all. It now adds up the listings one after the other, without your own.
+
 ## 0.22.0
 
 ### Added

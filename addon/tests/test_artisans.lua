@@ -301,6 +301,38 @@ local by, total = A.Professions()
 check(by.tailoring == 2 and total == 3, "the book by profession")
 check(has(A.ItemLine(14154), "2 crafters") and A.ItemLine(2447) == nil, "the item's line counts who showed it")
 
+-- What a crafter gave up goes: the whole list of a profession takes the old
+-- one's place, and all their professions, told by the network, leave no
+-- other behind.
+do
+	ns.db.schematics[18457] = { name = "Robe of the Void", prof = "Tailoring", out = 14153, min = 1, max = 1, r = { { 14342, 12 } } }
+	A.Note("Changes Trade", { profs = { tailoring = 300, blacksmithing = 290 }, spells = { 18456, 18457, 16990, 777777 }, items = { 14154, 12790, 424242 } })
+	r = book("Changes Trade")
+	A.Note("Changes Trade", { profs = { tailoring = 280 }, spells = { 18457 }, window = "tailoring" })
+	check(A.HasNumber(r.r, 18457) and not A.HasNumber(r.r, 18456), "their window read again: a recipe it no longer has is gone")
+	check(not A.HasNumber(r.i, 14154) and A.HasNumber(r.i, 12790), "and the thing it made; another profession's stays")
+	check(A.HasNumber(r.r, 16990) and A.HasNumber(r.r, 777777) and A.HasNumber(r.i, 424242), "what nothing says the profession of stays")
+	eq(r.p.tailoring, 280, "the skill the window says, under the one written before")
+	for _, x in ipairs(A.For(vest)) do check(x.name ~= "Changes Trade", "nobody is sent to them for it") end
+	A.Note("Changes Trade", { profs = { tailoring = 270 } })
+	eq(r.p.tailoring, 280, "a lower skill written in the chat changes nothing")
+	A.Note("Changes Trade", { profs = { tailoring = 0 }, spells = { 18457 }, window = "tailoring" })
+	eq(r.p.tailoring, 280, "nor a window that tells none")
+	A.Note("Changes Trade", { profs = {}, all = true, net = true })
+	check(r.p.tailoring == 280 and r.p.blacksmithing == 290, "an empty list of professions drops nothing")
+	A.Note("Changes Trade", { profs = { blacksmithing = 295, cooking = 10 }, all = true, net = true })
+	check(r.p.tailoring == nil and r.w.tailoring == nil and r.p.blacksmithing == 295 and r.p.cooking == 10, "a profession the network no longer says was left")
+	check(not A.HasNumber(r.r, 18457) and A.HasNumber(r.r, 16990) and A.HasNumber(r.i, 12790), "its recipes with it, not the other's")
+	A.Note("Changes Trade", { profs = { tailoring = 1 }, all = true })
+	check(r.p.blacksmithing == nil and not A.HasNumber(r.r, 16990) and not A.HasNumber(r.i, 12790) and A.HasNumber(r.r, 777777), "and the other")
+	-- By their name.
+	local who = A.FindNames("changes")
+	check(#who == 1 and who[1].who == "Changes Trade" and #A.FindNames("TRADE") == 1 and #A.FindNames("ch") == 0 and #A.FindNames("%a+") == 0 and #A.FindNames("") == 0, "a crafter by a piece of their name")
+	local one = A.For(who[1])
+	check(#one == 1 and one[1].name == "Changes Trade" and one[1].heard == nil and not one[1].online and #A.For({ who = "Nobody Here" }) == 0, "them alone")
+	A.Book()["Changes Trade"], ns.db.schematics[18457] = nil, nil
+end
+
 -- -------------------------------------------------------------- the price
 
 local PRICES = { [14342] = 40000, [12811] = 70000, [12360] = 300000, [14154] = 450000, [12790] = 4000000, [12784] = 9000000, [16204] = 5000, [19000] = 9000000 }
@@ -314,6 +346,23 @@ local l1, l2 = A.PriceLines(p)
 check(has(l1, "6 Mooncloth") and has(l1, ns.Coins(310000)) and has(l2, ns.Coins(450000)) and has(l2, ns.Coins(140000)), "and says so: " .. tostring(l2))
 p = A.Price(A.Entry(16990))
 check(p.way == "buy" and p.room < 0 and has(select(2, A.PriceLines(p)), "Buy it there"), "made costs less: buy it")
+-- A craft that makes more than one: what so many cost, not so many at the
+-- price of the only cheap one; the player's own auctions are not for sale.
+do
+	local source, current, tobuy = ns.PriceSource, ns.Scan.Current, ns.Scan.ToBuy
+	RECIPES[18458] = { name = "Bundle of Vestments", out = 14154, r = { { 12811, 1 } } }
+	ns.db.schematics[18458] = { name = "Bundle of Vestments", prof = "Tailoring", out = 14154, min = 5, max = 5, r = { { 12811, 1 } } }
+	local five = { spell = 18458, name = "Bundle of Vestments", out = 14154, slug = "tailoring" }
+	eq(A.Price(five).auction, 2250000, "without a scan: five at the lowest price")
+	ns.PriceSource, ns.Scan.Current = function() return "scan" end, function() return {} end
+	ns.Scan.ToBuy = function() return { 450000, 1, 600000, 2, 900000, 1 } end
+	eq(A.Price(five).auction, 450000 + 2 * 600000 + 2 * 900000, "with one: the cheapest listings in turn, past the last at its price")
+	eq(A.Price(vest).auction, 450000, "one alone: the lowest")
+	ns.Scan.ToBuy = function() return {} end
+	eq(A.Price(five).auction, 2250000, "no listing known: as without a scan")
+	ns.PriceSource, ns.Scan.Current, ns.Scan.ToBuy = source, current, tobuy
+	ns.db.schematics[18458], RECIPES[18458] = nil, nil
+end
 PRICES[12784] = nil
 p = A.Price(A.Entry(16994))
 check(p.way == "only" and p.nobody and has(select(2, A.PriceLines(p)), "Nobody sells it"), "nobody sells it made")
@@ -458,11 +507,24 @@ do
 	p.asks.rows[1].OnClick(p.asks.rows[1], "RightButton")
 	settle()
 	check(#A.Asks() == 0, "a right click: gone")
+	-- A crafter's name: them, what they showed, a whisper on a click.
+	A.Note("Zorina Vale", { profs = { tailoring = 300 }, spells = { 18456 } })
+	p.search:SetText("zori")
+	p.search.OnEnterPressed(p.search)
+	settle()
+	check(has(texts(p.list), "Zorina Vale") and has(texts(p.list), "crafter"), "a crafter found by name: " .. texts(p.list))
+	p.list.rows[1]:Click()
+	settle()
+	check(U.entry and U.entry.who == "Zorina Vale" and p.name:GetText() == "Zorina Vale" and has(p.cost:GetText(), "One recipe") and not p.ask:IsShown() and not p.askNet:IsShown(), "their card: " .. tostring(p.cost:GetText()))
+	check(has(texts(p.crafters), "Zorina Vale") and has(texts(p.crafters), "Tailoring 300"), "and their row")
+	U.CrafterLines(5)[1][6]()
+	settle()
+	check(U.entry == nil and A.Book()["Zorina Vale"] == nil, "taken off the book: the page goes back")
 	-- Escape empties the search; words with no recipe say so.
 	p.search:SetText("qqqq")
 	p.search.OnEnterPressed(p.search)
 	settle()
-	check(has(texts(p.list), "No recipe with this name"), "nothing found: said")
+	check(has(texts(p.list), "No recipe and no crafter with this name"), "nothing found: said")
 	p.search.OnEscapePressed(p.search)
 	settle()
 	check(p.search:GetText() == "" and #shown(p.list) == 7, "Escape: the professions again")

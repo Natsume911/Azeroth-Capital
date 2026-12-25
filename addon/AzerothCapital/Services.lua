@@ -2224,6 +2224,70 @@ function S.Week(now)
 	return cur
 end
 
+-- How often an enchant was asked for in chat in the last 30 days, heard by
+-- the account's characters of this side of this realm: { n (asks: a floor,
+-- what was said while one of them listened), l (seconds listened) }. Asks
+-- by a link count for its spell; those by a slot and a stat for the
+-- enchant they mean among the ones recorded (S.Match: the number asked,
+-- without one the highest rank). Counted once a minute for every enchant:
+-- a tooltip asks each time it is drawn, a list for each of its formulas.
+S.ASKED, S.RARELY, S.HEARD_ENOUGH = 10, 2, 20 * 3600 -- the app's thresholds (capital-core services.rs): asked for, rarely, in how long
+local askedKept
+local function askedAll(now)
+	local db = ns.db
+	local out = { db = db, at = now, l = 0, n = {} }
+	local chars = db and type(db.characters) == "table" and db.characters or {}
+	local here = UnitGUID and chars[UnitGUID("player")] or nil
+	if type(here) ~= "table" then return out end
+	local words = {}
+	local from = floor(now / S.HOUR) * S.HOUR - S.KEEP_H
+	for _, c in pairs(chars) do
+		local d = type(c) == "table" and type(c.demand) == "table" and c.demand.v == 1 and c.demand or nil
+		if d and type(d.h) == "table" and (c.faction or here.faction) == here.faction and (c.region or here.region) == here.region and (c.ruleset or here.ruleset) == here.ruleset then
+			for start, b in pairs(d.h) do
+				if type(start) == "number" and start >= from then
+					local r = readBucket(b)
+					out.l = out.l + r.l
+					for id, n in pairs(r.k) do
+						id = tonumber(id)
+						if id then out.n[id] = (out.n[id] or 0) + n end
+					end
+					for key, n in pairs(r.x) do words[key] = (words[key] or 0) + n end
+				end
+			end
+		end
+	end
+	local every
+	for key, n in pairs(words) do
+		local id = tonumber(key:match("^spell:(%d+)$"))
+		local ask = not id and S.KeyAsk(key) or nil
+		if ask then
+			if not every then
+				every = {}
+				for spell, rec in pairs(type(db.effects) == "table" and db.effects or {}) do
+					local r = type(rec) == "table" and enchanting(rec.prof) and S.Recipe(spell) or nil
+					if r then every[#every + 1] = r end
+				end
+				table.sort(every, function(a, b) return a.spell < b.spell end)
+			end
+			local r, unsure = S.Match(ask, every)
+			id = r and not unsure and r.spell or nil
+		end
+		if id then out.n[id] = (out.n[id] or 0) + n end
+	end
+	return out
+end
+
+function S.AskedFor(spell, now)
+	now = now or ns.Now()
+	local k = askedKept
+	if not k or k.db ~= ns.db or now < k.at or now - k.at >= 60 then
+		k = askedAll(now)
+		askedKept = k
+	end
+	return { n = k.n[spell] or 0, l = k.l }
+end
+
 -- -------------------------------------------- a generic ask, told after
 -- Once the player has talked to them, a generic row («cerca un
 -- incantatore») can say what it was for: an enchant the character knows,

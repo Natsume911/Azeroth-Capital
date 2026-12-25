@@ -18,7 +18,7 @@ local P = { x = 12, w = 340, rx = 372, listTop = -34, rows = 24, netH = 74, righ
 U.P = P
 
 U.text = ""        -- what is searched
-U.entry = nil      -- the recipe chosen ({ spell, name, out, slug }) or the profession ({ slug })
+U.entry = nil      -- the recipe chosen ({ spell, name, out, slug }), the profession ({ slug }) or the crafter ({ who, name })
 U.at = { list = 0, crafters = 0, asks = 0 } -- how far each list is scrolled
 
 local function W() return T.W end
@@ -75,6 +75,9 @@ function U.Open(what)
 		U.text = found[1] and (id or what:find("|H", 1, true)) and found[1].name or not id and ns.Plain(what) or ""
 		U.at.list, U.at.crafters = 0, 0
 		U.entry = (#found == 1 or id) and found[1] or nil
+		-- No recipe, one crafter: them.
+		local who = #found == 0 and A.FindNames(what, 2) or {}
+		if #who == 1 then U.entry = who[1] end
 	end
 	local shown = T.ShowTab("crafters")
 	local p = T.panes and T.panes.crafters
@@ -96,22 +99,26 @@ local function count(n)
 	return n == 1 and ns.T("1 artigiano", "1 crafter") or string.format(ns.T("%d artigiani", "%d crafters"), n)
 end
 
--- The left list: the recipes found, else the professions. Returns the
--- lines, the title, and the sentence of an empty list.
+-- The left list: the recipes and then the crafters found, else the
+-- professions. Returns the lines, the title, and the sentence of an empty list.
 function U.ListLines(limit)
 	local lines = {}
 	if #(U.text:gsub("%s", "")) >= 2 then
 		local found = A.Find(U.text, 40)
+		for _, who in ipairs(A.FindNames(U.text, 10)) do found[#found + 1] = who end
 		U.at.list = math.max(0, math.min(U.at.list, #found - limit))
 		for k = U.at.list + 1, math.min(#found, U.at.list + limit) do
 			local e = found[k]
-			local on = U.entry and U.entry.spell == e.spell
-			lines[#lines + 1] = { on and (W().GOLD_TEXT .. e.name .. "|r") or e.name, count(sure(e)), e.out or false, not e.out and { e.name, ns.ProfessionLabel(e.slug) } or false, function() U.Choose(e) end }
+			local on = U.entry and U.entry.spell == e.spell and U.entry.who == e.who
+			if e.who then
+				lines[#lines + 1] = { on and (W().GOLD_TEXT .. e.name .. "|r") or e.name, W().GREY .. ns.T("artigiano", "crafter") .. "|r", false,
+					{ e.name, ns.T("Clic: cosa sa fare e come scrivergli.", "Click: what they can make, and how to write to them.") }, function() U.Choose(e) end }
+			else lines[#lines + 1] = { on and (W().GOLD_TEXT .. e.name .. "|r") or e.name, count(sure(e)), e.out or false, not e.out and { e.name, ns.ProfessionLabel(e.slug) } or false, function() U.Choose(e) end } end
 		end
 		local ix = A.index
 		return lines, #found > limit and string.format(ns.T("Trovati: %d", "Found: %d"), #found) or ns.T("Trovati", "Found"),
 			ix and ix.reading and ns.T("Leggo le ricette del gioco: un momento.", "Reading the game's recipes: one moment.")
-			or ns.T("Nessuna ricetta con questo nome. Scrivi una parte del nome, come lo mostra il gioco.", "No recipe with this name. Type part of it, as the game shows it.")
+			or ns.T("Nessuna ricetta e nessun artigiano con questo nome. Scrivi una parte del nome, come lo mostra il gioco.", "No recipe and no crafter with this name. Type part of it, as the game shows it.")
 	end
 	local by, total = A.Professions()
 	for _, slug in ipairs(A.CRAFTS) do
@@ -148,14 +155,20 @@ function U.CrafterLines(limit, m)
 		end
 		local tip = { c.name }
 		if #skills > 0 then tip[#tip + 1] = table.concat(skills, ", ") end
-		tip[#tip + 1] = c.online and ns.T("In linea adesso, con questo addon.", "Online now, with this addon.")
+		tip[#tip + 1] = c.answered and ns.T("Ha risposto alla tua domanda: lo sa fare ed è in linea.", "Answered your question: they can make it and are online.")
+			or c.online and ns.T("In linea adesso, con questo addon.", "Online now, with this addon.")
+			or c.heard and string.format(ns.T("Sentito sulla rete: %s. Forse è ancora in linea: «Chiedi alla rete» lo conferma.", "Heard on the network: %s. Maybe still online: “Ask the network” tells for sure."), ago(ns.Now() - c.heard))
 			or string.format(tonumber(c.r.n) and c.r.n >= (tonumber(c.r.t) or 0) - A.FRESH and ns.T("Incontrato sulla rete: %s.", "Met on the network: %s.") or ns.T("Visto in chat: %s.", "Seen in chat: %s."), ago(c.r.t))
 		tip[#tip + 1] = w.GREY .. ns.T("Clic: scrive un sussurro nella chat. Lo mandi tu, con Invio.", "Click: writes a whisper in the chat box. You send it, with Enter.") .. "|r"
 		tip[#tip + 1] = w.GREY .. ns.T("Clic destro: toglilo dalla rubrica.", "Right click: take them off the book.") .. "|r"
-		lines[#lines + 1] = { c.name .. "  " .. what, c.online and (w.GREEN .. ns.T("in linea", "online") .. "|r") or (w.GREY .. ago(c.r.t) .. "|r"), false, tip,
-			function() A.Whisper(c.name, e or {}, m) end, function() A.Hide(c.name) end }
+		lines[#lines + 1] = { c.name .. "  " .. what, c.answered and (w.GREEN .. ns.T("ha risposto", "has answered") .. "|r") or c.online and (w.GREEN .. ns.T("in linea", "online") .. "|r")
+			or c.heard and ago(ns.Now() - c.heard) or (w.GREY .. ago(c.r.t) .. "|r"), false, tip,
+			function() A.Whisper(c.name, e or {}, m) end, function()
+				A.Hide(c.name)
+				if e and e.who then U.Choose(nil) end
+			end }
 	end
-	local title = e and ns.T("Chi può farlo", "Who can make it") or ns.T("Visti per ultimi", "Last seen")
+	local title = e and e.who and ns.T("In rubrica", "In the book") or e and ns.T("Chi può farlo", "Who can make it") or ns.T("Visti per ultimi", "Last seen")
 	if #list > limit then title = title .. " · " .. #list end
 	-- A character of the account who can: no need to ask anybody.
 	if e and e.spell then
@@ -236,7 +249,7 @@ function U.Build(p)
 	end)
 	p.hint = w.text(p, "GameFontDisableSmall", P.w - 220)
 	p.hint:SetPoint("LEFT", p.search, "RIGHT", 10, 0)
-	p.hint:SetText(ns.T("cosa vuoi far fare", "what you want made"))
+	p.hint:SetText(ns.T("cosa, o chi", "what, or who"))
 	p.list = w.column(p, "", P.x, P.listTop, P.w, P.rows, P.right)
 	wheel(p.list, "list")
 
@@ -349,6 +362,13 @@ function U.Fill(p)
 			local first, second = A.PriceLines(price)
 			p.cost:SetText(first or "")
 			p.verdict:SetText(second and (w.GOLD_TEXT .. second .. "|r") or "")
+		elseif e.who then
+			local r = A.Book()[e.who]
+			local n = type(r) == "table" and A.Recipes(r) or 0
+			p.cost:SetText(w.GREY .. (n == 0 and ns.T("Non ha ancora mostrato ricette: chiedigli cosa sa fare.", "They have shown no recipe yet: ask what they can make.")
+				or n == 1 and ns.T("Una ricetta vista di questo artigiano.", "One recipe of this crafter seen.")
+				or string.format(ns.T("Ricette viste di questo artigiano: %d.", "Recipes of this crafter seen: %d."), n)) .. "|r")
+			p.verdict:SetText("")
 		else
 			p.cost:SetText(w.GREY .. ns.T("Chi ha questa professione, visto in chat. Per il prezzo, cerca la cosa che vuoi.", "Who has this profession, seen in chat. For the price, search the thing you want.") .. "|r")
 			p.verdict:SetText("")
@@ -356,7 +376,7 @@ function U.Fill(p)
 	end
 	p.unnamed = price ~= nil and p.cost:GetText() ~= nil and p.cost:GetText():find("#%d") ~= nil
 	p.ask:SetText(on and ns.T("Chiedi in chat", "Ask in chat") or ns.T("Accendi la rubrica", "Turn the book on"))
-	if on and not e then p.ask:Hide() else p.ask:Show() end
+	if on and (not e or e.who) then p.ask:Hide() else p.ask:Show() end
 	local N = ns.Network
 	local _, answers, waiting = nil, 0, false
 	if N and e and e.spell then _, answers, waiting = N.Asked(e.spell) end

@@ -274,6 +274,21 @@ do
 	end
 	check(not strange, "only numbers and codes travel: " .. tostring(strange))
 	eq(#mock.chatSent, 0, "no chat line was ever sent")
+	-- Who left a profession: the others learn it at the next hello.
+	local mine = smith.db.characters["Player-1-HammersHard"]
+	mine.professions = { { name = "Tailoring", rank = 5 } }
+	run(buyer.N.Interval() + 60)
+	local r = buyer.A.Book()["Hammers Hard"]
+	check(r and r.p.blacksmithing == nil and r.p.tailoring == 5, "a profession left is no longer theirs")
+	-- Heard a moment ago: online. Later: only seen, and never above who is.
+	check(buyer.A.For(E(VEST))[1].heard ~= nil, "when they were heard")
+	novice.N.Tick()
+	-- Out of the game: the others are told.
+	local before = #W.sent
+	late.N.Bye()
+	run(2)
+	check(#W.sent == before + 1 and W.sent[#W.sent].text == "1Ho;" and buyer.N.Seen("Comes Later") == nil and not buyer.N.Online("Comes Later"), "who leaves the game says so, and is no longer there")
+	late.online = false
 	-- Leaving, back, silence.
 	tailor.online = false
 	run(buyer.N.Interval() * 1.5 + 200)
@@ -546,8 +561,24 @@ do
 	run(10)
 	eq(p.askNet:GetText(), "Answers: 1", "one answer")
 	local lines = U.CrafterLines(10)
-	check(has(lines[1][1], "Sews Well") and has(lines[1][1], "can make it") and has(lines[1][2], "online"), "the tailor first, sure and online: " .. tostring(lines[1][1]))
+	check(has(lines[1][1], "Sews Well") and has(lines[1][1], "can make it") and has(lines[1][2], "has answered"), "the tailor first, sure and has answered: " .. tostring(lines[1][1]))
 	check(#tailor.A.Asks() == 1, "the tailor has the request")
+	-- Who answers and then leaves the game is not there any more.
+	check(N.Answered("Sews Well", 18456) ~= nil, "answered a moment ago")
+	local kept = N.heard["Sews Well"]
+	N.heard["Sews Well"] = nil
+	check(N.Answered("Sews Well", 18456) == nil, "answered and left: not said to be there")
+	N.heard["Sews Well"] = kept
+	-- Ten minutes later the answer is old and nothing was heard since: not
+	-- said to be online, but when they were heard.
+	tailor.online = false
+	run(700)
+	lines = U.CrafterLines(10)
+	check(lines[1][2] == "11 min ago" and has(lines[1][4][3], "Heard on the network: 11 min ago") and has(lines[1][4][3], "Maybe still online"), "heard, not promised: " .. tostring(lines[1][2]) .. " " .. tostring(lines[1][4][3]))
+	check(has(p.netTitle:GetText(), "about 1 online"), "the count is an about")
+	run(400)
+	U.Refresh()
+	check(has(p.netTitle:GetText(), "nobody else online"), "and then nobody: " .. tostring(p.netTitle:GetText()))
 	-- Off by the command; the option says the same.
 	check(has(said("network off"), "network: off") and not N.On() and ns.db.settings.network == nil, "/ac network off")
 	run(1)

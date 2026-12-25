@@ -859,6 +859,11 @@ function N.Verdict(itemID, link, o)
 			local f, fc = perCraft(a.profit)
 			return { text = T("Non comprarla: non rende", "Do not buy it: it does not pay"), color = RED, kind = "recipe", figureText = f, figureColor = fc }
 		end
+		if a.effect and a.demand == "good" then
+			return { text = T("Te la chiedono in chat", "Asked for in chat"), color = GREEN, kind = "recipe",
+				context = a.services and string.format(T("Si ripaga in %d servizi", "It pays for itself in %d services"), a.services) or nil }
+		end
+		if a.effect and a.demand == "bad" then return { text = T("Quasi nessuno la chiede in chat", "Hardly anyone asks for it in chat"), color = ORANGE, kind = "recipe" } end
 		if a.usual then return { text = T("Rende solo al prezzo di oggi", "It pays only at today's price"), color = ORANGE, kind = "recipe" } end
 		if a.level == "slow" then return { text = T("Rende poco: il prodotto si vende piano", "Pays little: the product sells slowly"), color = ORANGE, kind = "recipe" } end
 	end

@@ -413,6 +413,31 @@ local function addNumbers(s, ids, max)
 	return s
 end
 
+local function without(s, gone)
+	if type(s) ~= "string" then return s end
+	local keep = {}
+	for id in s:gmatch("%d+") do
+		if not gone(tonumber(id)) then keep[#keep + 1] = id end
+	end
+	return keep[1] and " " .. table.concat(keep, " ") .. " " or nil
+end
+
+-- The profession of a recipe: the index's, the game's own table
+-- (SkillData.lua) or the account's catalogue; nil when none says.
+local function craftOf(spell)
+	local e = A.index and A.index.bySpell[spell]
+	if e and e.slug then return e.slug end
+	local P = ns.Planner
+	for _, slug in ipairs(P and P.Thresholds and A.CRAFTS or NONE) do
+		if P.Thresholds(slug)[spell] then return slug end
+	end
+	e = A.Entry(spell)
+	return e and e.slug or nil
+end
+
+-- How many recipes and items a crafter showed.
+function A.Recipes(r) return countOf(r.r) + countOf(r.i) end
+
 -- Who is no other crafter: the account's own characters («Name» or «Name
 -- Surname», as the chat writes them).
 local function mine(name)
@@ -425,8 +450,10 @@ A.IsMine = mine
 
 -- Keeps what is known of a crafter: `o` = { profs = { [slug] = skill },
 -- spells, items, lang, window = slug (the whole list of a profession, read
--- from its window: it takes the old one's place) }. Returns the record, nil
--- when it is not one to keep.
+-- from its window: it takes the old one's place), all (`profs` are all
+-- their professions, as the network says them: one it does not name was
+-- left, and its recipes with it) }. Returns the record, nil when it is not
+-- one to keep.
 function A.Note(name, o, now)
 	name = ns.Rivals and ns.Rivals.Clean and ns.Rivals.Clean(name) or nil
 	if not (name and A.On()) or mine(name) then return nil end
@@ -446,9 +473,30 @@ function A.Note(name, o, now)
 	local changed = fresh
 	if now - (tonumber(r.t) or 0) >= A.FRESH then r.t, changed = now, true end
 	if type(r.p) ~= "table" then r.p = {} end
+	-- What they no longer have goes before what they have is written.
+	local left = {}
+	if o.all and o.profs and next(o.profs) then
+		for slug in pairs(r.p) do if o.profs[slug] == nil then left[slug] = true end end
+		for slug in pairs(left) do
+			r.p[slug], changed = nil, true
+			if type(r.w) == "table" then r.w[slug] = nil end
+		end
+	end
+	if o.window then left[o.window] = true end
+	if next(left) then
+		r.r = without(r.r, function(spell) return left[craftOf(spell) or ""] == true end)
+		r.i = without(r.i, function(item)
+			local makers = A.MakersOf(item)
+			for _, e in ipairs(makers) do if not left[e.slug or ""] then return false end end
+			return #makers > 0
+		end)
+	end
+	-- (A skill the game says is the skill, higher or lower than the one
+	-- written in the chat; one written in the chat only ever raises it.)
 	for slug, n in pairs(o.profs or NONE) do
 		n = tonumber(n) or 0
-		if IS_CRAFT[slug] and (not r.p[slug] or n > r.p[slug]) then r.p[slug], changed = n, true end
+		local told = n > 0 and (o.all or o.window == slug)
+		if IS_CRAFT[slug] and (not r.p[slug] or n > r.p[slug] or told and n ~= r.p[slug]) then r.p[slug], changed = n, true end
 	end
 	local spells, items = addNumbers(r.r, o.spells or NONE, A.MAX_R), addNumbers(r.i, o.items or NONE, A.MAX_I)
 	if spells ~= r.r or items ~= r.i then r.r, r.i, changed = spells, items, true end
@@ -630,49 +678,79 @@ end
 
 -- ----------------------------------------------------------- the crafters
 
--- The crafters in the book for a recipe (`e`: { spell, out, slug }) or a
--- profession ({ slug }): { name, r (the record), sure (they showed that
--- recipe or item), online (the network heard them a moment ago) }, those
--- sure first, then those online, the last seen first. For a recipe, one of
--- the same profession who never showed it comes after («chiedi»); not one
--- whose whole list was read and does not have it.
+-- A crafter as the lists show them: { name, r (the record), sure (they
+-- showed that recipe or item), heard (seconds since the network heard
+-- them; nil when it did not, or they left), online (a moment ago: they are
+-- there), answered (seconds since they answered the player's question for
+-- that recipe) }.
+local function shown(name, r, sure, spell)
+	local N = ns.Network
+	local heard = N and N.Seen and N.Seen(name) or nil
+	return { name = name, r = r, sure = sure, heard = heard, online = heard ~= nil and heard <= N.SURE, answered = spell and N and N.Answered and N.Answered(name, spell) or nil }
+end
+
+-- Whether one comes before the other: who answered, who is there now, the
+-- last seen.
+local function sooner(a, b)
+	if (a.answered ~= nil) ~= (b.answered ~= nil) then return a.answered ~= nil end
+	if a.online ~= b.online then return a.online end
+	if a.r.t ~= b.r.t then return a.r.t > b.r.t end
+	return a.name < b.name
+end
+
+-- The crafters in the book for a recipe (`e`: { spell, out, slug }), for a
+-- profession ({ slug }) or by their name ({ who }), as `shown` gives them:
+-- those sure first, then who answered, who is online, the last seen first.
+-- For a recipe, one of the same profession who never showed it comes after
+-- («chiedi»); not one whose whole list was read and does not have it.
 function A.For(e)
 	local out = {}
 	if not e then return out end
 	local now = ns.Now()
-	local N = ns.Network
+	if e.who then
+		local r = A.Book()[e.who]
+		if type(r) == "table" then out[1] = shown(e.who, r, false) end
+		return out
+	end
 	for name, r in pairs(A.Book()) do
 		if type(r) == "table" and now - (tonumber(r.t) or 0) <= A.KEEP then
 			local sure = e.spell and hasNumber(r.r, e.spell) or e.out and hasNumber(r.i, e.out) or false
 			local has = e.slug and type(r.p) == "table" and r.p[e.slug] ~= nil
 			local read = e.spell and e.slug and type(r.w) == "table" and r.w[e.slug] ~= nil
-			if sure or has and not read then
-				out[#out + 1] = { name = name, r = r, sure = sure, online = N and N.Online and N.Online(name) or false }
-			end
+			if sure or has and not read then out[#out + 1] = shown(name, r, sure, e.spell) end
 		end
 	end
 	table.sort(out, function(a, b)
 		if a.sure ~= b.sure then return a.sure end
-		if a.online ~= b.online then return a.online end
-		if a.r.t ~= b.r.t then return a.r.t > b.r.t end
-		return a.name < b.name
+		return sooner(a, b)
 	end)
 	return out
 end
 
 -- Every crafter of the book, the last seen first, as A.For gives them.
 function A.Latest()
-	local out, now, N = {}, ns.Now(), ns.Network
+	local out, now = {}, ns.Now()
 	for name, r in pairs(A.Book()) do
-		if type(r) == "table" and now - (tonumber(r.t) or 0) <= A.KEEP then
-			out[#out + 1] = { name = name, r = r, sure = false, online = N and N.Online and N.Online(name) or false }
-		end
+		if type(r) == "table" and now - (tonumber(r.t) or 0) <= A.KEEP then out[#out + 1] = shown(name, r, false) end
+	end
+	table.sort(out, sooner)
+	return out
+end
+
+-- The crafters whose name has `text` (three letters at least): { { who,
+-- name } … }, a name that begins with it first; `limit` at most.
+function A.FindNames(text, limit)
+	local out, want = {}, ns.Services.Fold(ns.Plain(tostring(text or ""))):gsub("^ ", ""):gsub(" $", "")
+	if #want < 3 then return out end
+	for name, r in pairs(A.Book()) do
+		local at = type(name) == "string" and type(r) == "table" and ns.Services.Fold(name):find(want, 1, true)
+		if at then out[#out + 1] = { who = name, name = name, at = at } end
 	end
 	table.sort(out, function(a, b)
-		if a.online ~= b.online then return a.online end
-		if a.r.t ~= b.r.t then return a.r.t > b.r.t end
+		if a.at ~= b.at then return a.at < b.at end
 		return a.name < b.name
 	end)
+	for i = #out, (limit or 10) + 1, -1 do out[i] = nil end
 	return out
 end
 
@@ -723,6 +801,26 @@ function A.Record(spell)
 	return ok and (made or effect) or nil
 end
 
+-- What `units` of an item cost at this auction house, already made: the
+-- cheapest levels of the last scan one after the other, the player's own
+-- auctions left out (past the levels it kept, at the dearest of them);
+-- without a scan, so many at the lowest price.
+local function bought(item, units, low)
+	local Scan = ns.Scan
+	local scan = ns.PriceSource and ns.PriceSource(item) == "scan" and Scan and Scan.Current and Scan.Current() or nil
+	local flat = scan and Scan.ToBuy and Scan.ToBuy(scan, item) or NONE
+	local cost, need, last = 0, units, nil
+	for k = 1, #flat - 1, 2 do
+		local unit, n = tonumber(flat[k]), tonumber(flat[k + 1])
+		if need > 0 and unit and unit > 0 and n and n > 0 then
+			local take = math.min(need, n)
+			cost, need, last = cost + take * unit, need - take, unit
+		end
+	end
+	if not last then return math.floor(low * units + 0.5) end
+	return math.floor(cost + need * last + 0.5)
+end
+
 -- What having it made is worth, at this auction house: { m (one craft's
 -- materials: Services.lua S.Materials), cost, out, units, auction (that many
 -- bought already made, nil when nobody sells it), nobody, room (what is left
@@ -751,7 +849,7 @@ function A.Price(e, memo)
 		return out
 	end
 	local low = ns.GetPrice and tonumber((ns.GetPrice(out.out))) or nil
-	if low and low > 0 then out.auction = math.floor(low * out.units + 0.5) end
+	if low and low > 0 then out.auction = bought(out.out, out.units, low) end
 	if out.auction and out.cost then
 		out.room = out.auction - out.cost
 		out.way = out.room > 0 and "make" or "buy"

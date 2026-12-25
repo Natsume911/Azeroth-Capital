@@ -252,6 +252,57 @@ do
 	mock.fire("TRADE_SKILL_CLOSE")
 end
 
+-- An enchant's formula: how often it is asked for in chat, and in how many
+-- services its price comes back.
+do
+	local S = ns.Services
+	mock.itemInfo[16252] = { "Formula: Enchant Weapon - Crusader", 3, 60, 0, 1, 12500, 9, 8, 0 }
+	mock.itemInfo[16253] = { "Formula: Enchant Weapon - Of No Window", 3, 60, 0, 1, 12500, 9, 8, 0 }
+	mock.cachedItems[16252], mock.cachedItems[16253] = true, true
+	local effects, chars = AzerothCapitalDB.effects, AzerothCapitalDB.characters
+	AzerothCapitalDB.effects = { [20034] = { name = "Enchant Weapon - Crusader", prof = "Enchanting", r = { { 16204, 5 } } },
+		[13898] = { name = "Enchant Weapon - Fiery Weapon", prof = "Enchanting", r = { { 16204, 5 } } } }
+	AzerothCapitalAppData = nil
+	AzerothCapitalDB.scan = { at = mock.now - 300, market = ns.Scan.Market(), listings = 1, items = { [16252] = { 500000, 1, 1, 500000, { 500000, 1 } } } }
+	ns.Touch()
+	local me = ns.Char()
+	me.professions = { { name = "Enchanting", rank = 300, max = 300 } }
+	local hour = math.floor(mock.now / 3600) * 3600
+	local function heard(d)
+		me.demand = d
+		mock.now = mock.now + 61 -- (what was read is kept a minute)
+	end
+	local function said(adv) for _, l in ipairs(adv.lines) do if l[1] == "Chiesto in chat" then return l[2] end end end
+	check(R.Advice(16253) == nil, "a formula no window listed: nothing said")
+	heard(nil)
+	a = R.Advice(16252)
+	check(a and a.effect and a.teaches == "Enchant Weapon - Crusader" and a.level == "unknown" and has(a.verdict, "Non so ancora quanto la chiedono") and said(a) == nil and a.price == 500000, "nothing heard yet: said, no figure: " .. tostring(a and a.verdict))
+	heard({ v = 1, h = { [hour] = { l = 7200, k = { [20034] = 1 }, x = { ["weapon:crusader:0"] = 6, ["spell:20034"] = 3, ["weapon:fiery:0"] = 40, ["other:0:0"] = 9 } }, [hour - 3600] = { l = 3600, x = { ["weapon:crusader:0"] = 2 } },
+		[hour - 31 * 86400] = { l = 99999, x = { ["weapon:crusader:0"] = 500 } } }, w = {} })
+	a = R.Advice(16252)
+	check(a.asked == 12 and a.level == "good" and said(a) == "12 volte in 3 h di ascolto", "asks by link and by words, of the last 30 days, not another enchant's: " .. tostring(said(a)))
+	check(a.services == nil and a.verdict == "Te la chiedono in chat, negli ultimi 30 giorni.", "no tips yet: no count of services")
+	me.services = { { id = "1", at = 1, t = 30000 }, { id = "2", at = 2, t = 50000 }, { id = "3", at = 3, t = 90000 }, { id = "4", at = 4, t = 900000, presumed = true } }
+	a = R.Advice(16252)
+	check(a.services == 10 and has(a.verdict, "si ripaga in 10 servizi, con la tua mancia mediana di"), "50g at a median tip of 5g: ten services: " .. tostring(a.verdict))
+	local v = ns.Native and ns.Native.Verdict and ns.Native.Verdict(16252, nil, {})
+	check(not v or v.kind ~= "recipe" or has(v.text, "Te la chiedono in chat") and has(v.context, "10 servizi"), "the tooltip's first line: " .. tostring(v and v.text))
+	heard({ v = 1, h = { [hour] = { l = 80000, x = { ["weapon:crusader:0"] = 1 } } }, w = {} })
+	a = R.Advice(16252)
+	check(a.level == "bad" and has(a.verdict, "Quasi nessuno la chiede") and has(said(a), "1 volta in"), "hardly ever in enough listening: " .. tostring(a.verdict))
+	heard({ v = 1, h = { [hour] = { l = 3600, x = { ["weapon:crusader:0"] = 1 } } }, w = {} })
+	check(R.Advice(16252).level == "unknown", "once in an hour: too early to say")
+	heard({ v = 2, h = { [hour] = { l = 3600, x = { ["weapon:crusader:0"] = 90 } } } })
+	check(S.AskedFor(20034).n == 0, "a table of another version is not read")
+	heard(nil)
+	me.recipes = me.recipes or {}
+	me.recipes[20034] = true
+	check(R.Advice(16252).known, "known: no need to buy it")
+	me.recipes[20034] = nil
+	me.services = nil
+	AzerothCapitalDB.effects, AzerothCapitalDB.characters = effects, chars
+end
+
 check(#ns.MissingFiles() == 0, "every file loaded, this one included")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))
 
