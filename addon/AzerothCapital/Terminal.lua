@@ -901,11 +901,8 @@ function T.Item(id)
 	if advice then
 		item.notes[#item.notes + 1] = string.format(ns.T("Insegna %s. %s", "Teaches %s. %s"), advice.teaches, advice.verdict)
 	end
-	local dir, event = nil, nil
-	if ns.EventFor then dir, event = ns.EventFor(id) end
-	if dir and event then
-		item.notes[#item.notes + 1] = (dir > 0 and ns.T("Evento, domanda in salita: ", "Event, demand rising: ") or ns.T("Evento, prezzo in calo: ", "Event, price falling: ")) .. ns.Plain(event.title)
-	end
+	local event = ns.EventText and ns.EventText(id)
+	if event then item.notes[#item.notes + 1] = event end
 	-- What is on sale, cheapest first, from the last scan of this house.
 	local scan = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
 	local p = scan and scan.items[id]
@@ -1135,7 +1132,7 @@ end
 -- The colours are the style's, read when asked (GREEN, RED, GREY,
 -- GOLD_TEXT: the text colours of the moment).
 local TEXT_NAMES = { GREEN = "gain", RED = "loss", GREY = "muted", GOLD_TEXT = "accent" }
-T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf = iconOf, money = money, short = short,
+T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf = iconOf, money = money, short = short, column = column,
 	GOLD = GOLD, SURFACE = SURFACE, HAIRLINE = HAIRLINE, CANVAS = CANVAS, EDGE = EDGE }, {
 	__index = function(_, k) return TEXT_NAMES[k] and TX[TEXT_NAMES[k]] or nil end,
 })
@@ -2537,6 +2534,17 @@ local function buildMarket(p)
 	p.want:SetScript("OnEnter", function(self) if T.item and ns.Want then showLines(self, ns.Want.OfferLines(T.item)) end end)
 	p.want:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	p.want:Hide()
+	-- Something a profession makes: who can make it, what it costs that way
+	-- (ArtisansUI.lua).
+	p.makers = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
+	p.makers:SetSize(100, 18)
+	p.makers:SetScript("OnClick", function() if T.item and ns.ArtisansUI then ns.Safe(ns.ArtisansUI.Open, T.item) end end)
+	p.makers:SetScript("OnEnter", function(self)
+		local line = T.item and ns.Artisans and ns.Artisans.ItemLine(T.item)
+		showLines(self, { ns.T("Chi lo crea", "Who makes it"), line and (line .. ".") or ns.T("Quanto costa fartelo fare e chi lo sa fare.", "What having it made costs and who can make it.") })
+	end)
+	p.makers:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	p.makers:Hide()
 	p.prices = text(p, "GameFontHighlightSmall", 360)
 	p.prices:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -64)
 	p.change = text(p, "GameFontHighlightSmall", 360)
@@ -2637,8 +2645,20 @@ function T.FillItem(p, id)
 		p.want:SetPoint("TOPLEFT", p, "TOPLEFT", 266, -235)
 		if offer then p.want:Show() else p.want:Hide() end
 	end
+	-- (Its button beside the first note, or the second under the other's.)
+	local A = ns.Artisans
+	local makers = p.makers and A and A.On() and #A.MakersOf(id) > 0
+	if p.makers then
+		local _, n = nil, nil
+		if makers then _, n = A.ItemLine(id) end
+		p.makers:SetText(n and string.format(ns.T("Chi lo crea · %d", "Who makes it · %d"), n) or ns.T("Chi lo crea", "Who makes it"))
+		p.makers:ClearAllPoints()
+		p.makers:SetPoint("TOPLEFT", p, "TOPLEFT", 266, offer and -254 or -235)
+		if makers then p.makers:Show() else p.makers:Hide() end
+	end
+	local beside = (offer and 1 or 0) + (makers and 1 or 0)
 	for r, n in ipairs(p.notes) do
-		if r == 1 then n:SetWidth(offer and 246 or 350) end
+		if r <= 2 then n:SetWidth(r <= beside and 246 or 350) end
 		n:SetText(item.notes[r] or "")
 	end
 end
@@ -2685,6 +2705,7 @@ local function fillMarket(p)
 	if T.item then T.FillItem(p, T.item) else
 		p.name:SetText(ns.T("Cerca un oggetto", "Search an item"))
 		if p.toAH then p.toAH:Hide() p.copy:Hide() end
+		if p.makers then p.makers:Hide() end
 		p.prices:SetText(TX.muted .. (#movers + #best > 0 and ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.")
 			or ns.T("Oppure clicca un oggetto in un'altra scheda.", "Or click an item in another tab.")) .. "|r")
 		p.change:SetText("")
@@ -4132,8 +4153,8 @@ local function fillCommands(p)
 	p.viewer:Render()
 end
 
--- A view shows only where it has something for this character: Services
--- for an enchanter, Vendor flip (VendorUI.lua) once a scan found one. The
+-- A view shows only where it has something for this character: the
+-- enchanting requests for an enchanter, Vendor flip (VendorUI.lua) once a scan found one. The
 -- commands open them all the same (/ac services, /ac vendor), and the view
 -- open stays while it is.
 T.SHOWN = {
@@ -4142,14 +4163,15 @@ T.SHOWN = {
 
 -- The views, each a pane: `layout` how it reflows at the pane's width and
 -- height (without one, it is drawn at its first size and scaled down to
--- fit: T.Layout). VendorUI.lua adds the Vendor flip view.
+-- fit: T.Layout). VendorUI.lua adds the Vendor flip view, ArtisansUI.lua
+-- the Crafters one.
 local TABS = {
 	{ id = "today", label = { "Oggi", "Today" }, build = buildToday, fill = fillToday, layout = T.LayoutToday },
 	{ id = "market", label = { "Mercato", "Market" }, build = buildMarket, fill = fillMarket, layout = T.LayoutMarket },
 	{ id = "professions", label = { "Le tue professioni", "Your professions" }, build = buildProfessions, fill = fillProfessions, layout = T.LayoutProfessions },
 	{ id = "production", label = { "Da creare e comprare", "To craft and buy" }, build = buildProduction, fill = fillProduction, layout = T.LayoutProduction },
 	{ id = "sell", label = { "Vendi", "Sell" }, build = buildSell, fill = fillSell, layout = T.LayoutSell },
-	{ id = "services", label = { "Servizi", "Services" }, build = buildServices, fill = fillServices },
+	{ id = "services", label = { "Incantamenti", "Enchanting" }, build = buildServices, fill = fillServices },
 	{ id = "commands", label = { "Comandi", "Commands" }, build = buildCommands, fill = fillCommands, layout = T.LayoutCommands },
 }
 T.TABS = TABS
@@ -4165,7 +4187,8 @@ local GROUPS = {
 	{ id = "market", label = { "Mercato", "Market" }, views = { "market" } },
 	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", } },
 	{ id = "trade", label = { "Compravendita", "Trade" }, views = { "sell", "vendor", } },
-	{ id = "services", label = { "Servizi", "Services" }, views = { "services" } },
+	-- (An id of its own: «services» is the enchanting requests' view.)
+	{ id = "hire", label = { "Servizi", "Services" }, views = { "services", "crafters", } },
 	{ id = "commands", label = { "Comandi", "Commands" }, views = { "commands" } },
 }
 T.GROUPS = GROUPS

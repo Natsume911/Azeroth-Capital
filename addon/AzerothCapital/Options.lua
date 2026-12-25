@@ -212,6 +212,18 @@ O.ITEMS = {
 			"When someone sells under one of your auctions, remembers their name, how often and on what, for 30 days (/ac rivals). Off, it remembers nobody and forgets who it remembered." },
 		state = function() return ns.Rivals ~= nil and ns.Rivals.On() end,
 		set = function(on) if ns.Rivals then ns.Rivals.SetOn(on) end end },
+	{ key = "crafters", label = { "Rubrica degli artigiani", "Crafter book" },
+		line = { "Chi offre in chat, per 30 giorni.", "Who offers in chat, for 30 days." },
+		help = { "Legge chi offre una professione nei canali di chat e lo tiene per 30 giorni nella scheda Servizi, Artigiani (/ac crafters), con quanto costa farsi fare una cosa. Solo sul tuo computer; non scrive a nessuno. Spenta, dimentica tutti.",
+			"Reads who offers a profession in the chat channels and keeps them for 30 days in the Services tab, Crafters (/ac crafters), with what having a thing made costs. On your computer only; it writes to nobody. Off, it forgets everyone." },
+		state = function() return ns.Artisans ~= nil and ns.Artisans.On() end,
+		set = function(on) if ns.Artisans then ns.Artisans.SetOn(on) end end },
+	{ key = "network", label = { "Rete degli artigiani", "Crafters' network" },
+		line = { "Con chi ha l'addon. Spenta, non manda nulla.", "With addon users. Off, it sends nothing." },
+		help = { "Chi ha questo addon con la rete accesa si trova da solo, con messaggi nascosti (/ac network). Gli altri vedono il tuo nome, le tue professioni con il livello e, se lo chiedono, se sai fare una ricetta. Nasce spenta: accesa, accende anche la rubrica.",
+			"Players with this addon and the network on find each other, with hidden messages (/ac network). The others see your name, your professions with their skill and, when they ask, whether you can make a recipe. It starts off: on, it turns the crafter book on too." },
+		state = function() return ns.Network ~= nil and ns.Network.On() end,
+		set = function(on) if ns.Network then ns.Network.SetOn(on) end end },
 	{ key = "writeBoxes", label = { "Scrivi nelle finestre del gioco", "Write in the game's windows" },
 		line = { "Prezzi, quantità e ricerche scritti per te.", "Writes prices, quantities, searches for you." },
 		help = { "Scrive il prezzo e la quantità nella casa d'aste, avvia le ricerche e sceglie la ricetta con la sua quantità nella professione. Spento, l'addon li dice soltanto: li scrivi tu. Si spegne da solo se il gioco blocca un'azione dell'addon mentre una di quelle finestre è aperta.",
@@ -230,7 +242,7 @@ O.ITEMS = {
 -- Advanced, two columns read row by row.
 O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "hud", "classic", "newsLine", "lang" }
 O.ADVANCED = { "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound", "saleLine",
-	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "recap", "rivals", "versionCheck", "writeBoxes" }
+	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "recap", "rivals", "crafters", "network", "versionCheck", "writeBoxes" }
 
 -- The language is a choice of three, not a switch.
 local LANG = { key = "lang", label = { "Lingua", "Language" },
@@ -447,7 +459,7 @@ end
 
 O.WIDTH, O.MAX_HEIGHT = 620, 600
 local TOP = -86 -- under the title, its line and the section's name
-local GAP = 8 -- between two rows
+local GAP, CLOSE = 8, 4 -- between two rows; Advanced's, many and short, closer
 local COLUMN = 300 -- Advanced's second column
 -- The text beside each box: one column on the first page, two in Advanced
 -- (the language's row leaves room for its button).
@@ -508,7 +520,7 @@ local function layout(f)
 			if key then
 				local r = O.rows[key]
 				place(r.anchor, f.advanced, 14 + c * COLUMN, y)
-				h = math.max(h, rowHeight(r))
+				h = math.max(h, rowHeight(r) - GAP + CLOSE)
 				cells[#cells + 1] = { key = key, y = y, col = c }
 			end
 		end

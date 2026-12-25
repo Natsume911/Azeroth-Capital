@@ -270,10 +270,24 @@ end
 -- Variant key of an item link, matching the desktop app's format:
 -- "" for plain items, "b:<sorted bonus ids>" when bonus ids are present
 -- (random suffixes "of the Bear"… are bonus ids in this client).
+-- Only gear has variants: a potion's link from the profession window
+-- carries ids of its own, and it is the same potion as any other.
+local GEAR = { [2] = true, [4] = true } -- weapon, armour
+
+-- Whether copies of an item can differ (yes when the game does not say).
+function ns.CanVary(itemID)
+	local get = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+	itemID = tonumber(itemID)
+	if not (get and itemID) then return true end
+	local class = select(6, get(itemID))
+	return class == nil or GEAR[class] == true
+end
+
 function ns.VariantFromLink(link)
 	if type(link) ~= "string" then return "" end
 	local data = link:match("item:([%-%d:]+)")
 	if not data then return "" end
+	if not ns.CanVary(data:match("^%d+")) then return "" end
 	local fields = {}
 	for v in (data .. ":"):gmatch("([^:]*):") do
 		fields[#fields + 1] = v

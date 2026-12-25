@@ -1398,6 +1398,7 @@ impl Engine {
                 items: e
                     .items
                     .iter()
+                    .filter(|i| i.sure)
                     .filter_map(|i| Some((i.item_id?, if i.expect == crate::events::Expect::Up { 1 } else { -1 })))
                     .collect(),
             })

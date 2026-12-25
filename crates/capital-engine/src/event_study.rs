@@ -9,6 +9,8 @@
 //! whole market over the run-up (`EventMovers`): the next event of the kind
 //! that lists no items to watch watches these.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 
 use capital_core::market::MarketKey;
@@ -138,6 +140,26 @@ pub fn movers(event_at: Timestamp, now: Timestamp, items: &[(ItemId, &str, &[His
     let mut out: Vec<Mover> = up.into_iter().take(MOVERS_UP).map(|(_, m)| m).collect();
     out.extend(down.into_iter().take(MOVERS_DOWN).map(|(_, m)| m));
     (day, out)
+}
+
+/// What an event's last time teaches the next one ([`Engine::learned_watch`]).
+pub(crate) struct Learned {
+    pub movers: EventMovers,
+    /// Of its items, those another occurrence moved the same way: once is
+    /// a coincidence among hundreds of items, twice is worth telling a
+    /// player who is about to buy.
+    pub again: HashSet<ItemId>,
+}
+
+/// Kinds that move the whole market on their own.
+fn is_shock(kind: &str) -> bool {
+    kind == "raid" || kind == "patch"
+}
+
+/// Whether a raid opening or a patch was moving the prices during the
+/// run-up of an event at `at`: from its own run-up to a week after it.
+fn disturbed(at: Timestamp, shocks: &[Timestamp]) -> bool {
+    shocks.iter().any(|s| s + FROM_DAY * DAY < at && s + 7 * DAY > at + FROM_DAY * DAY)
 }
 
 /// Why an item learned from the last event is watched, in a few words.
@@ -382,19 +404,30 @@ impl Engine {
 
     /// Items to watch for an event of `kind` that lists none, learned on
     /// `market`: what the latest earlier event of the kind measurably moved
-    /// over its whole run-up (for a holiday, the same holiday's last time).
+    /// over its whole run-up (for a holiday, the same holiday's last time),
+    /// and which of them an occurrence before that had moved the same way.
     /// None when no such event was measured here.
-    pub(crate) fn learned_watch(&self, market: &MarketKey, kind: &str, series: &str, before: Timestamp) -> Result<Option<EventMovers>> {
+    ///
+    /// What moved around a fair while a raid tier was about to open is the
+    /// raid's doing, and says nothing of the next fair: such an occurrence
+    /// is passed over.
+    pub(crate) fn learned_watch(&self, market: &MarketKey, kind: &str, series: &str, before: Timestamp) -> Result<Option<Learned>> {
         let index: StudyIndex = self.db().setting(&index_key(market))?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let mut earlier: Vec<(String, Timestamp)> = index.into_iter().filter(|(_, k, at)| k == kind && *at < before).map(|(id, _, at)| (id, at)).collect();
         earlier.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+        let shocks = if is_shock(kind) { Vec::new() } else { self.shocks(market) };
+        let mut last: Option<Learned> = None;
         for (id, _) in earlier.into_iter().take(if by_series(kind) { LOOK_BACK_SERIES } else { LOOK_BACK }) {
             let Some(m) = self.event_movers(market, &id)? else { continue };
-            if m.last_day >= 0 && !m.items.is_empty() && (!by_series(kind) || m.series == series) {
-                return Ok(Some(m));
+            if m.last_day < 0 || m.items.is_empty() || (by_series(kind) && m.series != series) || disturbed(m.event_at, &shocks) {
+                continue;
+            }
+            match &mut last {
+                None => last = Some(Learned { movers: m, again: HashSet::new() }),
+                Some(l) => l.again.extend(m.items.iter().filter(|o| l.movers.items.iter().any(|i| i.item_id == o.item_id && i.expect == o.expect)).map(|o| o.item_id)),
             }
         }
-        Ok(None)
+        Ok(last)
     }
 
     /// Keeps what moved around an event on `market`.
@@ -403,10 +436,18 @@ impl Engine {
         Ok(())
     }
 
-    /// The study of the latest earlier event of `kind` on `market`.
+    /// When raids opened and patches came out in the market's region: they
+    /// move the whole market, other events' run-ups included.
+    pub(crate) fn shocks(&self, market: &MarketKey) -> Vec<Timestamp> {
+        self.calendar().dated(market.region).into_iter().filter(|e| is_shock(&e.kind)).map(|e| e.at).collect()
+    }
+
+    /// The study of the latest earlier event of `kind` on `market` whose
+    /// own effect it is (as for [`Engine::learned_watch`]).
     pub fn previous_study(&self, market: &MarketKey, kind: &str, before: Timestamp) -> Result<Option<EventStudy>> {
         let index: StudyIndex = self.db().setting(&index_key(market))?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let Some((id, _, _)) = index.into_iter().filter(|(_, k, at)| k == kind && *at < before).max_by_key(|(_, _, at)| *at) else { return Ok(None) };
+        let shocks = if is_shock(kind) { Vec::new() } else { self.shocks(market) };
+        let Some((id, _, _)) = index.into_iter().filter(|(_, k, at)| k == kind && *at < before && !disturbed(*at, &shocks)).max_by_key(|(_, _, at)| *at) else { return Ok(None) };
         self.event_study(market, &id)
     }
 

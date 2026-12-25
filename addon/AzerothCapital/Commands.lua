@@ -61,11 +61,14 @@ local function help(all)
 	print("  /ac pins — " .. T("punti e percorsi sulla mappa del mondo on/off", "points and routes on the world map on/off") .. OPT)
 	print("  /ac nodes — " .. T("segna da sola i nodi di raccolta on/off", "records gathering nodes by itself on/off") .. OPT)
 	print("  /ac route [zona|next|clear|list] — " .. T("percorso di raccolta (TomTom o segnalino della mappa)", "gathering route (TomTom or map pin)") .. APP)
-	heading("Incantamenti", "Enchanting")
+	heading("Servizi", "Services")
 	print("  /ac ench — " .. T("le richieste di incantamento dalla chat: chi chiede, materiali, prezzo e risposta pronta; /ac ench ad: l'annuncio per Commercio; /ac ench cerco: cerchi un incantamento, il costo, chi lo offre e la richiesta pronta; /ac ench tariffa <incantamento> <importo>: la tua tariffa (vuoto o 0 la toglie)",
 		"enchanting requests from chat: who asks, materials, price and a reply ready; /ac ench ad: the ad for Trade; /ac ench buy: looking for an enchant, its cost, who offers it and a request ready; /ac ench fee <enchant> <amount>: your fee (empty or 0 clears it)"))
 	print("  /ac " .. T("servizi", "services") .. " — " .. T("la scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi",
 		"the Services tab: the enchanting requests now, the week counted, your services"))
+	print("  /ac crafters [" .. T("oggetto", "item") .. "] — " .. T("chi sa creare una cosa, quanto valgono i materiali e a quanto si compra già fatta; la richiesta e il sussurro pronti nella chat (li mandi tu)",
+		"who can make a thing, what its materials are worth and what it costs already made; the request and the whisper ready in the chat box (you send them)"))
+	print("  /ac network [on|off|status] — " .. T("chi ha questo addon si trova da solo: chi è in linea e sa fare ciò che cerchi. Spenta finché non la accendi", "players with this addon find each other: who is online and can make what you need. Off until you turn it on"))
 	heading("Addon", "Addon")
 	print("  /ac start — " .. T("apre Oggi: i passi per cominciare finché non ci sono prezzi, poi cosa fare adesso", "opens Today: the steps to start while there are no prices, then what to do now"))
 	print("  /ac tooltip — " .. T("cosa fare nei tooltip on/off", "what to do in tooltips on/off") .. OPT)
@@ -460,6 +463,18 @@ local function handler(msg)
 		-- The terminal on its Services tab: the requests now, the week, your
 		-- services (/ac ench keeps the panel).
 		ns.Terminal.ShowTab("services")
+	elseif cmd == "crafters" or cmd == "artigiani" then
+		-- The crafter book, on an item or a recipe when one is given.
+		ns.ArtisansUI.Open(rest)
+	elseif cmd == "network" or cmd == "rete" then
+		-- The crafters' network: on, off (its switch), or how it is.
+		local N, word = ns.Network, (rest or ""):lower()
+		if word == "on" or word == "off" then
+			N.SetOn(word == "on")
+		elseif word ~= "status" and word ~= "stato" then
+			N.SetOn(not N.On())
+		end
+		ns.Print(string.format(ns.T("Rete degli artigiani: %s.", "Crafters' network: %s."), N.Status()) .. " " .. N.Shares())
 	elseif cmd == "debug" and (rest or ""):lower() == "pseudo" then
 		-- The pseudo-locale for this session (docs/TRANSLATING.md): every
 		-- text that goes through a catalogue shows accented and longer.
@@ -557,7 +572,7 @@ ns.COMMAND_GROUPS = {
 			picks = { { "list", { "elenco", "list" } }, { "next", { "prossimo", "next" } }, { "clear", { "togli", "clear" } } },
 			tip = { "Il percorso di raccolta dell'app (serve l'app): con TomTom ogni punto, se no il segnalino della mappa.", "The app's gathering route (needs the app): every point with TomTom, else the map pin." } },
 	} },
-	{ key = "enchanting", label = { "Incantamenti", "Enchanting" }, items = {
+	{ key = "enchanting", label = { "Servizi", "Services" }, items = {
 		{ cmd = "ench", label = { "Richieste", "Requests" },
 			tip = { "Il pannello delle richieste di incantamento dalla chat: chi chiede, i materiali, il prezzo e la risposta pronta.", "The panel of enchanting requests from chat: who asks, the materials, the price and a reply ready." } },
 		{ cmd = "ench ad", label = { "Annuncio per Commercio", "Ad for Trade" },
@@ -566,6 +581,10 @@ ns.COMMAND_GROUPS = {
 			tip = { "Cosa costa un incantamento oggi, chi lo offre e la richiesta pronta per Commercio.", "What an enchant costs today, who offers it and a request ready for Trade." } },
 		{ cmd = "servizi", label = { "Scheda Servizi", "Services tab" },
 			tip = { "La scheda Servizi: le richieste adesso, la settimana contata, i tuoi servizi.", "The Services tab: the requests now, the week counted, your services." } },
+		{ cmd = "crafters", usage = { "crafters [oggetto]", "crafters [item]" }, label = { "Artigiani", "Crafters" }, arg = { hint = { "oggetto o ricetta (facoltativo)", "item or recipe (optional)" }, optional = true },
+			tip = { "Chi sa creare una cosa, quanto valgono i materiali e a quanto si compra già fatta. La richiesta e il sussurro pronti nella chat: li mandi tu.",
+				"Who can make a thing, what its materials are worth and what it costs already made. The request and the whisper ready in the chat box: you send them." } },
+		{ cmd = "network", option = "network", label = { "Rete degli artigiani", "Crafters' network" } },
 		{ cmd = "ench fee", usage = { "ench fee <incantamento> <importo>", "ench fee <enchant> <amount>" }, label = { "La tua tariffa", "Your fee" }, arg = { hint = { "incantamento importo", "enchant amount" } },
 			tip = { "La tua tariffa per un incantamento che sai fare, per nome, parte del nome o link (crusader 3g). Senza importo, o 0, la togli.", "Your fee for an enchant you know, by its name, part of it or its link (crusader 3g). No amount, or 0, clears it." } },
 	} },
@@ -646,7 +665,7 @@ local SAME = {
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
 	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errori = "errors", prestazioni = "perf",
-	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep",
+	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network",
 }
 
 -- The name of what a typed command answers, for its result's title: the

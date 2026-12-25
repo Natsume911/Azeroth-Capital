@@ -135,19 +135,19 @@ do
 	mock.commodityResults[2447] = results
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 	-- An item's search: its book and its variants' stay the same way.
-	local sword = { itemID = 7909, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
-	local suffixed = mock.link(7909, { 12743 })
+	local sword = { itemID = 15210, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 }
+	local suffixed = mock.link(15210, { 12743 })
 	local v = ns.VariantFromLink(suffixed)
-	mock.itemResults[7909] = { { auctionID = 5, buyoutAmount = 900, quantity = 1, itemLink = suffixed } }
+	mock.itemResults[15210] = { { auctionID = 5, buyoutAmount = 900, quantity = 1, itemLink = suffixed } }
 	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", sword)
-	check(#G.live[7909].levels == 1 and G.liveVariants[7909] and #G.liveVariants[7909][v].levels == 1, "an item's search: its book and its variant's")
+	check(#G.live[15210].levels == 1 and G.liveVariants[15210] and #G.liveVariants[15210][v].levels == 1, "an item's search: its book and its variant's")
 	C_AuctionHouse.HasFullItemSearchResults = function() return false end
-	mock.itemResults[7909] = {}
+	mock.itemResults[15210] = {}
 	mock.now = mock.now + 5
 	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", sword)
-	check(#G.live[7909].levels == 1 and #G.liveVariants[7909][v].levels == 1 and G.liveVariants[7909][v].at == mock.now - 5, "empty and not whole: both stay as they were")
+	check(#G.live[15210].levels == 1 and #G.liveVariants[15210][v].levels == 1 and G.liveVariants[15210][v].at == mock.now - 5, "empty and not whole: both stay as they were")
 	C_AuctionHouse.HasFullItemSearchResults = nil
-	G.live[7909], G.liveVariants[7909] = nil, nil
+	G.live[15210], G.liveVariants[15210] = nil, nil
 	mock.now = mock.now - 5
 
 	-- The live book goes stale; the last scan of this house takes over.
@@ -226,8 +226,8 @@ do
 	check(has(a.lines[1].text .. (a.lines[2] and a.lines[2].text or ""), "Sotto il tuo minimo di 40c"), "the plan's floor for this item")
 
 	-- A variant ("of the …") is not compared with the others.
-	local link = mock.link(7909, { 12743 })
-	a = G.Evaluate(7909, 100, 1, { link = link, commodity = false })
+	local link = mock.link(15210, { 12743 })
+	a = G.Evaluate(15210, 100, 1, { link = link, commodity = false })
 	check(a.source == "variant" and a.level == "none" and has(G.SourceText("variant"), "variante"), "an item with a variant gets no comparison")
 end
 

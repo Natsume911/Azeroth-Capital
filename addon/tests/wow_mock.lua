@@ -175,7 +175,7 @@ M.link = link
 
 M.containers = {
 	[0] = { { itemID = 2447, stackCount = 20 }, { itemID = 2447, stackCount = 20 }, { itemID = 765, stackCount = 7 } },
-	[1] = { { itemID = 6948, stackCount = 1, isBound = true }, { itemID = 7909, stackCount = 1, bonus = { 12743 } } },
+	[1] = { { itemID = 6948, stackCount = 1, isBound = true }, { itemID = 15210, stackCount = 1, bonus = { 12743 } } },
 	[5] = { { itemID = 3371, stackCount = 5 } },
 	[6] = { { itemID = 3371, stackCount = 60 } },
 	[7] = { { itemID = 12360, stackCount = 2 } },

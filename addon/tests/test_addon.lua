@@ -58,10 +58,10 @@ check(c.seen.bags == mock.now, "observation timestamps")
 local items = AzerothCapitalDB.items
 check(items[2447] and items[2447].s == 5 and items[2447].c == 7 and items[2447].st == 20, "item facts recorded from the bags")
 check(items[6948] and items[6948].b == 1, "binding recorded")
-check(items[7909] == nil and mock.loadRequests[1] == 7909, "uncached item requested from the client")
-mock.cachedItems[7909] = true
-mock.fire("GET_ITEM_INFO_RECEIVED", 7909, true)
-check(items[7909] and items[7909].s == 500, "recorded once the client has it")
+check(items[15210] == nil and mock.loadRequests[1] == 15210, "uncached item requested from the client")
+mock.cachedItems[15210] = true
+mock.fire("GET_ITEM_INFO_RECEIVED", 15210, true)
+check(items[15210] and items[15210].s == 900, "recorded once the client has it")
 
 -- Ruleset detection from game rules, and manual override.
 mock.rules[Enum.GameRule.PvPRuleset] = true
@@ -300,7 +300,7 @@ check(table.concat(ev.lines, "\n"):find("Evento", 1, true) == nil and #ev.lines 
 IsShiftKeyDown = function() return true end
 ev = mock.newTooltip()
 mock.tooltipHooks[1](ev, { id = 2447 })
-check(table.concat(ev.lines, "\n"):find("Evento | domanda in salita · tra 2 g 11 h", 1, true) ~= nil, "the event in the tooltip with Shift: " .. table.concat(ev.lines, " / "))
+check(table.concat(ev.lines, "\n"):find(", tra 2 g 11 h: per questo oggetto è attesa più domanda.", 1, true) ~= nil, "the event in the tooltip with Shift: " .. table.concat(ev.lines, " / "))
 IsShiftKeyDown = function() return false end
 AzerothCapitalAppData.events = nil
 -- The plan in the tooltip: what is still to buy, the price to sell at.
@@ -368,6 +368,9 @@ check(ns.VariantFromLink(mock.link(2447)) == "", "plain link has no variant")
 check(ns.VariantFromLink(mock.link(1, { 30, 10 })) == "b:10,30", "bonus ids sorted")
 check(ns.VariantFromLink("|Hitem:15210::::::1019::38::::::|h") == "s:1019", "legacy suffix id")
 check(ns.VariantFromLink(nil) == "", "nil link")
+-- A potion's link from the profession window carries ids of its own: the
+-- same potion as any other, with the item's own price.
+check(mock.itemInfo[13518] and not ns.CanVary(13518) and ns.VariantFromLink(mock.link(13518, { 30, 10 })) == "", "only gear has variants")
 ns.On("EVENT_NOT_IN_THIS_CLIENT", function() end)
 check(true, "unknown events do not raise")
 mock.fire("PLAYER_LOGOUT")
@@ -386,7 +389,8 @@ do
 	local guid = mock.player.guid
 	AzerothCapitalAppData.chars = { [guid] = { shopping = {}, posts = {}, crafts = {}, role = "agility",
 		w = { AGILITY = 1, STAMINA = 0.6, ARMOR = 0.03, DAMAGE_PER_SECOND = 3 }, want = { 15211, 15210, 4368 } } }
-	mock.loadRequests = {}
+	-- (Of the sword in the bags the client knows nothing any more.)
+	mock.loadRequests, mock.cachedItems[15210], AzerothCapitalDB.itemStats["15210"] = {}, nil, nil
 	local asked = ns.ReadWantedStats()
 	check(asked == 2 and #mock.loadRequests == 2, "the items the app asked about are loaded (the known one is not)")
 	mock.cachedItems[15211] = true

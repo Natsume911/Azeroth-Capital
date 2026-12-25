@@ -460,6 +460,11 @@ pub struct EventItem {
     pub name: String,
     pub expect: Expect,
     pub why: String,
+    /// Whether it can be told as advice: the calendar lists it, or two
+    /// earlier events moved it the same way. Seen once, it is shown with
+    /// the event as what happened last time, and no more.
+    #[serde(default = "yes")]
+    pub sure: bool,
     pub market_value: Option<i64>,
     pub change_24h: Option<f64>,
     /// Percent change over the last 7 days of history (as `change_24h`),
@@ -653,7 +658,7 @@ impl Engine {
             } else {
                 tr(&settings, "in corso", "under way")
             };
-            for i in e.items {
+            for i in e.items.into_iter().filter(|i| i.sure) {
                 let Some(id) = i.item_id else { continue };
                 let note = match i.expect {
                     Expect::Up => trf(&settings, "domanda in salita: {title} ({when})", "demand rising: {title} ({when})", &[("title", &e.title), ("when", &when)]),
@@ -699,12 +704,12 @@ impl Engine {
             // The items it watches: the file's, or, when it lists none, what
             // the last event of its kind measurably moved on this house.
             let learned = if e.watch.is_empty() { self.learned_watch(market, &e.kind, &event.series(), event.at)? } else { None };
-            let watch: Vec<(String, Expect, String)> = match &learned {
-                Some(l) => l.items.iter().map(|m| (m.name.clone(), m.expect, crate::event_study::learned_why(settings, m))).collect(),
-                None => e.watch.iter().map(|w| (w.name.clone(), w.expect, tr(settings, &w.why.it, &w.why.en))).collect(),
+            let watch: Vec<(String, Expect, String, bool)> = match &learned {
+                Some(l) => l.movers.items.iter().map(|m| (m.name.clone(), m.expect, crate::event_study::learned_why(settings, m), l.again.contains(&m.item_id))).collect(),
+                None => e.watch.iter().map(|w| (w.name.clone(), w.expect, tr(settings, &w.why.it, &w.why.en), true)).collect(),
             };
             let mut items = Vec::new();
-            for (name, expect, why) in watch {
+            for (name, expect, why, sure) in watch {
                 if watched >= MAX_WATCHED {
                     break;
                 }
@@ -733,6 +738,7 @@ impl Engine {
                     name,
                     expect,
                     why,
+                    sure,
                     market_value: row.as_ref().map(|r| r.market_value),
                     change_24h: row.as_ref().and_then(|r| r.change_24h),
                     change_7d,
@@ -743,7 +749,7 @@ impl Engine {
             let measured = |expect: Expect| median(items.iter().filter(|i| i.expect == expect).filter_map(|i| i.change_run_up).collect());
             let mut detail = tr(settings, &e.detail.it, &e.detail.en);
             if let Some(l) = &learned {
-                detail = format!("{detail} {}", crate::event_study::learned_note(settings, &e.kind, l)).trim().to_string();
+                detail = format!("{detail} {}", crate::event_study::learned_note(settings, &e.kind, &l.movers)).trim().to_string();
             }
             out.push(GameEvent {
                 id: e.id.clone(),
@@ -1123,6 +1129,36 @@ mod tests {
                 last_day,
                 items: items.iter().enumerate().map(|(i, (name, expect, change))| Mover { item_id: 900 + i as u32, name: name.to_string(), expect: *expect, change: *change, market: Some(2.0) }).collect(),
             }
+        }
+
+        /// The December fair ran while the first raids were about to open:
+        /// what rose then rose for the raids, and is no reason to buy
+        /// before the next fair.
+        #[test]
+        fn a_fair_beside_a_raid_opening_teaches_nothing_of_the_next_one() {
+            let file = r#"{"version":1,"updated":"2030-01-01","events":[
+                {"id":"raids","kind":"raid","at":"2026-11-10T23:00:00Z","title":{"it":"R","en":"R"},"detail":{"it":"D","en":"D"}},
+                {"id":"fair-next","kind":"faire","at":"2026-12-20T00:00:00Z","title":{"it":"Fiera","en":"Fair"},"detail":{"it":"D","en":"D"}}]}"#;
+            let (e, market) = engine(Some(file.to_string()));
+            e.refresh_calendar(MONDAY, true).unwrap();
+            let raids = parse_utc("2026-11-10T23:00:00Z").unwrap();
+            let fair = |now| e.upcoming_events(&market, now).unwrap().into_iter().find(|x| x.id == "fair-next").unwrap();
+            let keep = |id: &str, at: Timestamp, items: &[(&str, Expect, f64)]| {
+                e.keep_study(&market, &study(id, "faire", at)).unwrap();
+                e.keep_movers(&market, &movers(id, "faire", "faire", at, 14, items)).unwrap();
+            };
+            keep("fair-raids", raids - 3 * DAY, &[("Elixir of Shadow Power", Expect::Up, 60.0)]);
+            assert!(e.previous_study(&market, "faire", MONDAY).unwrap().is_none());
+            assert!(fair(MONDAY).items.is_empty(), "the raids' doing");
+            // A fair of its own, seen once: shown as what happened, no advice.
+            keep("fair-a", raids - 60 * DAY, &[("Ace of Elementals", Expect::Up, 40.0), ("Snowball", Expect::Up, 20.0), ("Pumpkin", Expect::Down, -20.0)]);
+            let once = fair(MONDAY);
+            assert_eq!((once.items.len(), once.items.iter().filter(|i| i.sure).count()), (3, 0));
+            assert_eq!(e.previous_study(&market, "faire", MONDAY).unwrap().unwrap().event_id, "fair-a");
+            // A second one: what it moved the same way is worth telling.
+            keep("fair-b", raids - 90 * DAY, &[("Ace of Elementals", Expect::Up, 25.0), ("Snowball", Expect::Down, -20.0)]);
+            let twice = fair(MONDAY);
+            assert_eq!(twice.items.iter().filter(|i| i.sure).map(|i| i.name.as_str()).collect::<Vec<_>>(), vec!["Ace of Elementals"]);
         }
 
         #[test]

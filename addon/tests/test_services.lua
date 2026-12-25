@@ -2029,8 +2029,12 @@ do
 	ns.SetLanguage("en")
 	check(saw(offerOf(20011)) == "Offered by: no one this session" and saw(offerOf(20025)) == "Offered by 1 enchanter this session: Linker2 (1 min ago)", "in English")
 	ns.SetLanguage("it")
-	-- Memory only: no seller's name in the saved variables.
+	-- Memory only: no seller's name in the saved variables, but for the
+	-- crafter book's own (Artisans.lua: a switch, 30 days).
+	local book = AzerothCapitalDB.crafters
+	AzerothCapitalDB.crafters = nil
 	local saved = mock.serialize("AzerothCapitalDB", AzerothCapitalDB)
+	AzerothCapitalDB.crafters = book
 	for _, word in ipairs({ "Seller", "Linker2", "Venditore", "Vague5", "WTS", "vendo" }) do
 		check(not has(saved, word), "no seller in the saved variables: " .. word)
 	end
@@ -2346,7 +2350,7 @@ do
 	-- A tab «Servizi» / «Services», before «Comandi» / «Commands», and the
 	-- room for it.
 	local tab
-	for _, t in ipairs(T.GROUPS) do if t.id == "services" then tab = t end end
+	for _, t in ipairs(T.GROUPS) do if t.id == "hire" then tab = t end end
 	check(#T.GROUPS == 6 and T.GROUPS[#T.GROUPS - 1] == tab and T.GROUPS[#T.GROUPS].id == "commands" and tab.label[1] == "Servizi" and tab.label[2] == "Services", "Servizi / Services, then Commands last")
 	ns.SetLanguage("en")
 	check(ns.T(tab.label[1], tab.label[2]) == "Services", "in English: Services")
@@ -2362,7 +2366,7 @@ do
 	ns.Command("servizi")
 	local p = T.panes.services
 	check(T.frame:IsShown() and T.tab == "services" and p:IsShown() and not T.panes.today:IsShown(), "/ac servizi opens the terminal on Services")
-	check(saw(T.frame.tabs.services.label:GetText()) == "Servizi" and T.frame.tabs.services.underline:IsShown(), "its tab, chosen")
+	check(saw(T.frame.tabs.hire.label:GetText()) == "Servizi" and T.frame.tabs.hire.underline:IsShown(), "its tab, chosen")
 	check(saw(p.title:GetText()) == "RICHIESTE ADESSO" and saw(p.week.title:GetText()) == "QUESTA SETTIMANA" and saw(p.log.title:GetText()) == "I TUOI SERVIZI", "the three blocks")
 
 	-- No request: the status line says what the addon is doing.

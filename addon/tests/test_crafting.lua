@@ -188,7 +188,7 @@ do
 	check(#T.LocalStock() == all, "and back")
 	ns.Guard.Outlet = outlet
 	-- Bound items, variants and items with no price here are left out.
-	for _, l in ipairs(stock) do check(l.i ~= 6948 and l.i ~= 7909, "no bound item nor variant: " .. l.i) end
+	for _, l in ipairs(stock) do check(l.i ~= 6948 and l.i ~= 15210, "no bound item nor variant: " .. l.i) end
 
 	-- The recipes that pay.
 	local pay = T.Recipes()

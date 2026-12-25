@@ -79,7 +79,7 @@ AzerothCapitalDB = {
 					["n"] = 1,
 				},
 				[5] = {
-					["i"] = 7909,
+					["i"] = 15210,
 					["n"] = 1,
 					["v"] = "b:12743",
 				},
@@ -346,6 +346,12 @@ AzerothCapitalDB = {
 		["at"] = 1765000000,
 	},
 	["itemStats"] = {
+		["15210"] = {
+			["at"] = 1765000060,
+			["s"] = {
+				["DAMAGE_PER_SECOND"] = 9.5,
+			},
+		},
 		["15210|of the Monkey"] = {
 			["at"] = 1765000000,
 			["s"] = {
@@ -436,19 +442,6 @@ AzerothCapitalDB = {
 			["u"] = 0,
 			["v"] = 71309,
 		},
-		[7909] = {
-			["b"] = 0,
-			["c"] = 7,
-			["l"] = 30,
-			["n"] = "Aquamarine",
-			["q"] = 2,
-			["r"] = 0,
-			["s"] = 500,
-			["st"] = 20,
-			["t"] = 1765000000,
-			["u"] = 4,
-			["v"] = 71309,
-		},
 		[12360] = {
 			["b"] = 0,
 			["c"] = 7,
@@ -473,6 +466,20 @@ AzerothCapitalDB = {
 			["st"] = 5,
 			["t"] = 1765000060,
 			["u"] = 1,
+			["v"] = 71309,
+		},
+		[15210] = {
+			["b"] = 2,
+			["c"] = 2,
+			["e"] = "INVTYPE_WEAPON",
+			["l"] = 20,
+			["n"] = "Raider Shortsword",
+			["q"] = 2,
+			["r"] = 15,
+			["s"] = 900,
+			["st"] = 1,
+			["t"] = 1765000000,
+			["u"] = 7,
 			["v"] = 71309,
 		},
 		[262902] = {
@@ -856,7 +863,7 @@ AzerothCapitalDB = {
 			[18] = "client 1.60.1 (71309), interface 16001",
 			[19] = "locale itIT",
 		},
-		["ok"] = 26,
+		["ok"] = 28,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -1046,12 +1053,22 @@ AzerothCapitalDB = {
 				["x"] = "0 servizi registrati",
 			},
 			[42] = {
+				["n"] = "Rubrica degli artigiani: la chat",
+				["ok"] = true,
+				["x"] = "0 artigiani negli ultimi 30 giorni; questa sessione 0 offerte e 0 richieste per te",
+			},
+			[43] = {
+				["n"] = "Rete degli artigiani",
+				["ok"] = true,
+				["x"] = "spenta",
+			},
+			[44] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 42,
+		["total"] = 44,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

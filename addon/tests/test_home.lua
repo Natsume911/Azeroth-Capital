@@ -442,7 +442,7 @@ do
 	local views = T.frame.views
 	check(tabs.today:IsShown() and tabs.market:IsShown() and tabs.crafting:IsShown() and tabs.trade:IsShown() and tabs.commands:IsShown(), "five tabs for everyone")
 	check(tabs.sell == nil and tabs.vendor == nil and tabs.production == nil, "Sell and Vendor flip are views of Trade, Production one of Professions")
-	check(not tabs.services:IsShown(), "no Enchanting: no Services tab")
+	check(tabs.hire:IsShown() and not T.TabShown("services") and T.TabShown("crafters"), "no Enchanting: the Services tab has the crafters only")
 	T.Select("trade")
 	check(T.tab == "sell" and views.sell:IsShown() and not views.vendor:IsShown() and not views.professions:IsShown(), "Trade: Sell, no vendor flip found yet: no Vendor flip view")
 	T.Select("crafting")
@@ -454,11 +454,11 @@ do
 	check(T.tab == "production", "a tab opens on its view chosen last")
 	-- The commands open them all the same, and their button shows while open.
 	ns.Command("services")
-	check(T.tab == "services" and T.panes.services:IsShown() and tabs.services:IsShown(), "/ac services opens it anyway")
+	check(T.tab == "services" and T.panes.services:IsShown() and views.services:IsShown() and views.crafters:IsShown(), "/ac services opens the requests anyway")
 	ns.Command("vendor")
-	check(T.tab == "vendor" and T.panes.vendor:IsShown() and tabs.trade.underline:IsShown() and views.vendor:IsShown() and not tabs.services:IsShown(), "/ac vendor too, on Trade")
+	check(T.tab == "vendor" and T.panes.vendor:IsShown() and tabs.trade.underline:IsShown() and views.vendor:IsShown() and not views.crafters:IsShown(), "/ac vendor too, on Trade")
 	T.Select("today")
-	check(not views.vendor:IsShown() and not tabs.services:IsShown(), "back on Today: hidden again")
+	check(not views.vendor:IsShown() and not T.TabShown("services"), "back on Today: hidden again")
 	-- An enchanter: Services; a scan that found a flip: Vendor flip.
 	Svc.Enchanter = function() return true end
 	ns.Vendor.state = ns.Vendor.state or {}
@@ -466,7 +466,7 @@ do
 	ns.Vendor.state.groups = { { i = 2447, k = "", n = 1, c = 10, p = 5, roi = 5000 } }
 	T.Refresh()
 	T.Select("trade")
-	check(tabs.services:IsShown() and views.vendor:IsShown(), "an enchanter, a flip found: Services, and the Vendor flip view")
+	check(T.TabShown("services") and views.vendor:IsShown(), "an enchanter, a flip found: Services, and the Vendor flip view")
 	T.Select("today")
 	ns.Vendor.state.groups = groups
 	AzerothCapitalDB.flips = { open = {}, log = { { at = mock.now, e = "d", i = 2447 } } }

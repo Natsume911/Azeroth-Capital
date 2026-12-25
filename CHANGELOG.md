@@ -3,6 +3,21 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **Addon: who can make it for you.** *Services › Crafters* (or `/ac crafters`, or *Who makes it* on an item's page) is a book of the crafters who offer their services in chat, for every profession: it fills by itself while you stand in a city, in five languages, and keeps them for 30 days. Search the thing you want: what its materials are worth today, what it costs already made at your auction house, up to what fee having it made pays, and who can make it, those who showed that very recipe first. A click writes the whisper or the request for the Trade channel; you press Enter.
+- **Addon: who is looking for you, for every profession.** The same page lists the requests in chat that one of your characters can fulfil, the last 15 minutes, with a reply ready: with their materials a tip, with yours what they are worth today. It was for enchanters only.
+- **Addon: the crafters' network, off until you turn it on.** Players with this addon who turn it on find each other: press *Ask the network* and those online who can make the thing answer by themselves, for half an hour also those who come online later; and who looks for what you can make shows up on your page. The messages are hidden and made of numbers: nothing shows in the chat. The others see your name, your professions with their skill and whether you can make a recipe they ask for, nothing else. Its card says so before you turn it on. `/ac network`.
+
+### Changed
+- **Addon: an event says what it means.** *Event, demand rising: Darkmoon Faire (Mulgore): in 9 d 8 h* told nobody anything. The tooltip now says *Darkmoon Faire (Mulgore), in 9 d 8 h: more demand is expected for this item.*
+- **Addon: the Services tab shows for everyone**, with the crafters; its enchanting requests, now *Enchanting*, still only for an enchanter.
+
+### Fixed
+- **A fair no longer takes the credit of a raid.** The December fair fell in the days before the raids opened, when flasks and elixirs rose for the raids: the app learned that fairs make them rise, and said so of the January one. A fair or a holiday beside a raid opening or a patch now teaches nothing, and an item becomes advice for the next one only when the calendar names it or it moved the same way twice.
+- **Addon: a potion is not a variant.** Opened from the profession window, some elixirs and potions said *No price for this variant* although their price was one line above. Only weapons and armour have variants.
+
 ## 0.21.0
 
 ### Faster

@@ -842,6 +842,28 @@ function READ.ByName(read, known)
 	return out
 end
 
+-- The language of a folded text: the one with the most of its own words,
+-- when one has more than every other; nil otherwise.
+function S.LanguageOf(s)
+	local count = { it = 0, en = 0, de = 0, fr = 0, es = 0 }
+	for w in s:gmatch("%S+") do
+		if ITALIAN[w] then count.it = count.it + 1 end
+		if ENGLISH[w] then count.en = count.en + 1 end
+		if GERMAN[w] then count.de = count.de + 1 end
+		if FRENCH[w] then count.fr = count.fr + 1 end
+		if SPANISH[w] then count.es = count.es + 1 end
+	end
+	local best, top, tie = nil, 0, false
+	for _, l in ipairs({ "it", "en", "de", "fr", "es" }) do
+		if count[l] > top then
+			best, top, tie = l, count[l], false
+		elseif count[l] == top and top > 0 then
+			tie = true
+		end
+	end
+	return (not tie) and best or nil
+end
+
 -- What a chat message asks, read alone: { seller, generic, ask, ench,
 -- lang ("it", "en", "de", "fr", "es" or nil), links = { { spell | item, name } }, asks = {
 -- { slot, stat, n } }, pairs (every slot and stat it names, asked or not:
@@ -910,25 +932,7 @@ function S.Read(msg, whisper)
 			out.asks[#out.asks + 1] = a
 		end
 	end
-	-- The language with the most of its own words, when one has more than
-	-- every other.
-	local count = { it = 0, en = 0, de = 0, fr = 0, es = 0 }
-	for w in s:gmatch("%S+") do
-		if ITALIAN[w] then count.it = count.it + 1 end
-		if ENGLISH[w] then count.en = count.en + 1 end
-		if GERMAN[w] then count.de = count.de + 1 end
-		if FRENCH[w] then count.fr = count.fr + 1 end
-		if SPANISH[w] then count.es = count.es + 1 end
-	end
-	local best, top, tie = nil, 0, false
-	for _, l in ipairs({ "it", "en", "de", "fr", "es" }) do
-		if count[l] > top then
-			best, top, tie = l, count[l], false
-		elseif count[l] == top and top > 0 then
-			tie = true
-		end
-	end
-	out.lang = (not tie) and best or nil
+	out.lang = S.LanguageOf(s)
 	return out
 end
 
@@ -1381,8 +1385,10 @@ end
 -- value } }, missingCost, all (held: bags, bank, mail), away (some of it
 -- outside the bags), noPrice = { names } }. The cost is what the set is
 -- worth, held or not: the least to ask for the player's own materials.
-function S.Materials(spell, memo)
-	local r = S.Recipe(spell)
+-- `reagents`: another profession's recipe, as { { item, qty }… }
+-- (Artisans.lua), in place of the enchant's own.
+function S.Materials(spell, memo, reagents)
+	local r = type(reagents) == "table" and { r = reagents } or S.Recipe(spell)
 	local C, G = ns.CraftQueue, ns.Guard
 	if not (r and #r.r > 0 and C and C.WorthOf) then return nil end
 	memo = memo or {}

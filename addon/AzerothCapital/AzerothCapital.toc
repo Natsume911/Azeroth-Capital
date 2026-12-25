@@ -70,6 +70,8 @@ World.lua
 Gather.lua
 Sessions.lua
 Services.lua
+Artisans.lua
+Network.lua
 Learn.lua
 Share.lua
 Calendar.lua
@@ -81,6 +83,7 @@ Recap.lua
 Goal.lua
 Want.lua
 VendorUI.lua
+ArtisansUI.lua
 Results.lua
 Welcome.lua
 Minimap.lua

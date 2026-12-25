@@ -29,7 +29,7 @@ PERSONAL = [
     "Morwenna", "Blackthorn", "Thessaly", "PyrewoodVillage", "Nethergarde",
     "Player-1403-0A1B2C3D", "Player-1403-0B2C3D4E", "Player-5826-00FFEE11",
     "Varek", "Thalia-Stormrage", "Stormrage", "Brannoc", "Elandra", "Kestrel-Firemaw", "Firemaw",
-    "Somebuyer", "Quillon", "Order of Dawn",
+    "Somebuyer", "Quillon", "Order of Dawn", "Halvard", "Stonebrook", "Isolde", "Fenwick",
     "need a crafter for my bracers", "wts lockbox", "whisper me later",
 ]
 
@@ -161,6 +161,19 @@ AzerothCapitalDB = {
 		["Varek"] = {
 			["n"] = 1,
 		},
+	},
+	["crafters"] = {
+		["eu/normal/horde"] = {
+			["Halvard Stonebrook"] = {
+				["t"] = 1765000000,
+				["p"] = {
+					["tailoring"] = 300,
+				},
+			},
+		},
+	},
+	["craftersHidden"] = {
+		["Isolde Fenwick"] = 1765000000,
 	},
 	["errors"] = {
 		{

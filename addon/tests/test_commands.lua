@@ -193,7 +193,7 @@ end
 
 -- ------------------------------------------------------ the tabs, all six
 -- Six tabs at most (Today, Market, Professions, Trade, Services,
--- Commands); eight views, two of the tabs holding two each.
+-- Commands); nine views, three of the tabs holding two each.
 do
 	local f = T.frame
 	local shown = T.SHOWN
@@ -207,13 +207,13 @@ do
 			last = b
 		end
 		check(#T.GROUPS == 6 and T.GROUPS[6].id == "commands" and last == f.tabs.commands, "six tabs, Commands the last")
-		check(#T.TABS == 8, "eight views: " .. #T.TABS)
+		check(#T.TABS == 9, "nine views: " .. #T.TABS)
 		check(14 + 5 * T.tabStep + T.tabW <= width - 14 - 96, width .. " wide: the six before the Options button (" .. T.tabW .. " each)")
 		check((T.tabW < 84) == (f.tabs.commands.small == true), "under 84 wide, the small font")
 	end
 	T.SHOWN = shown
 	T.LayoutTabs()
-	check(not f.tabs.services:IsShown() and f.tabs.commands:IsShown(), "Services only for an enchanter; Commands for everyone")
+	check(f.tabs.hire:IsShown() and not f.views.services:IsShown() and f.tabs.commands:IsShown(), "Services (the crafters) and Commands for everyone")
 	check(ns.T(T.GROUPS[6].label[1], T.GROUPS[6].label[2]) == "Comandi", "Comandi / Commands")
 	-- Every view has its tab.
 	for _, tab in ipairs(T.TABS) do check(T.GroupOf(tab.id) ~= nil, tab.id .. " is in a tab") end
@@ -302,8 +302,8 @@ do
 	end
 	check(listed == 11 and table.concat(words, " ") == "scan guard price shop farm go start feedback hud theme sync",
 		"the main commands, in the help's order: " .. table.concat(words, " "))
-	check(p.hidden == #p.cells - 11 and #p.cells == 52, "the rest hidden: " .. tostring(p.hidden) .. " of " .. #p.cells)
-	check(strip(p.all.label:GetText()) == "Tutti i comandi (+41)" and not p.all.on:IsShown(), "the switch says how many more: " .. tostring(p.all.label:GetText()))
+	check(p.hidden == #p.cells - 11 and #p.cells == 54, "the rest hidden: " .. tostring(p.hidden) .. " of " .. #p.cells)
+	check(strip(p.all.label:GetText()) == "Tutti i comandi (+43)" and not p.all.on:IsShown(), "the switch says how many more: " .. tostring(p.all.label:GetText()))
 	local heads = {}
 	for _, h in ipairs(p.heads) do if h.shown then heads[#heads + 1] = h.text:GetText() end end
 	check(table.concat(heads, " / ") == "ASTA / PROFESSIONI / MONDO / ADDON", "a heading with none of its own shown is hidden: " .. table.concat(heads, " / "))
@@ -316,7 +316,7 @@ do
 	check(T.AllCommands() and AzerothCapitalDB.settings.allCommands == true, "a click: every command, remembered for the account")
 	local all = 0
 	for _, b in ipairs(p.cells) do if b.listed and b:IsShown() then all = all + 1 end end
-	check(all == 52 and p.hidden == 0 and strip(p.all.label:GetText()) == "Tutti i comandi" and p.all.on:IsShown(), "every command shown, the switch in gold: " .. all)
+	check(all == 54 and p.hidden == 0 and strip(p.all.label:GetText()) == "Tutti i comandi" and p.all.on:IsShown(), "every command shown, the switch in gold: " .. all)
 	heads = {}
 	for _, h in ipairs(p.heads) do if h.shown then heads[#heads + 1] = h.text:GetText() end end
 	check(#heads == 5, "every heading back")
@@ -324,10 +324,10 @@ do
 	T.LayoutCommands(p, 800, 500)
 	check(p.hidden == 0, "still every command when drawn again")
 	p.all:Click()
-	check(not T.AllCommands() and AzerothCapitalDB.settings.allCommands == nil and p.hidden == 41, "a click again: the main ones")
+	check(not T.AllCommands() and AzerothCapitalDB.settings.allCommands == nil and p.hidden == 43, "a click again: the main ones")
 	ns.SetLanguage("en")
 	T.Layout()
-	check(p.all.label:GetText() == "All commands (+41)", "in English: " .. tostring(p.all.label:GetText()))
+	check(p.all.label:GetText() == "All commands (+43)", "in English: " .. tostring(p.all.label:GetText()))
 	ns.SetLanguage("it")
 	T.Layout()
 end
@@ -338,7 +338,7 @@ do
 	-- The headings of /ac help all, in its order.
 	local heads = {}
 	for _, h in ipairs(p.heads) do heads[#heads + 1] = h.text:GetText() end
-	check(table.concat(heads, " / ") == "ASTA / PROFESSIONI / MONDO / INCANTAMENTI / ADDON", "the headings of /ac help all: " .. table.concat(heads, " / "))
+	check(table.concat(heads, " / ") == "ASTA / PROFESSIONI / MONDO / SERVIZI / ADDON", "the headings of /ac help all: " .. table.concat(heads, " / "))
 	-- Every command /ac help all lists has a button.
 	chat()
 	ns.Command("help all")

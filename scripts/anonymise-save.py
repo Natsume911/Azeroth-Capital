@@ -3,7 +3,7 @@
 AzerothCapital.lua) fit for the replay suite (fixtures/replay/): the
 characters' names, surnames and realms, every character GUID, the names
 of other players the addon keeps (buyers and sellers, the full scan's
-sellers, rivals, senders, whoever asked for a service) and what they wrote
+sellers, rivals, crafters, senders, whoever asked for a service) and what they wrote
 in the chat are replaced by placeholders, the same name by the same
 placeholder everywhere. scripts/test_anonymise_save.py checks it.
 
@@ -20,7 +20,9 @@ GUID = re.compile(r"Player-\d+-[0-9A-Fa-f]+")
 # Keys whose string values are other players' names (or a guild's).
 NAME_KEYS = {"who", "seller", "owner", "buyer", "sender", "player", "asker", "crafter", "rival", "guild"}
 # Tables whose keys are other players' names.
-NAME_TABLES = {"rivals", "sellers", "buyers", "customers"}
+NAME_TABLES = {"rivals", "sellers", "buyers", "customers", "craftersHidden"}
+# Tables of such tables, one a house: the crafter book (`crafters[house]`).
+HOUSE_TABLES = {"crafters"}
 # Lists of other players' names, one a line: the full scan's sellers
 # (`scan.names`, each house's `scans[market].names`), whoever was invited.
 NAME_LISTS = {"names", "invites", "invited"}
@@ -61,9 +63,11 @@ def collect(lines):
         value = m.group(3)
         if value == "{":
             path.append(key)
-            if path[-2:-1] and path[-2] in NAME_TABLES and m.group(1) is not None:
+            if m.group(1) is not None and (path[-2:-1] and path[-2] in NAME_TABLES or path[-3:-2] and path[-3] in HOUSE_TABLES):
                 others.add(key)
             continue
+        if path and path[-1] in NAME_TABLES and m.group(1) is not None:
+            others.add(key)
         s = STRING.match(value)
         if not s:
             continue
@@ -77,8 +81,6 @@ def collect(lines):
             others.add(text)
         if key in CHAT_KEYS and any(p in CHAT_TABLES for p in path if p):
             chat.add(no)
-        if path and path[-1] in NAME_TABLES and m.group(1) is not None:
-            others.add(key)
     return own, others, realms, chat
 
 

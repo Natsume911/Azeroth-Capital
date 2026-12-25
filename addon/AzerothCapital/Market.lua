@@ -634,8 +634,8 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	local gain, changes, role, effects
 	if link and ns.Fit then gain, changes, role, effects = ns.Fit(link) end
 	local teaches = ns.RecipeItems and ns.RecipeItems.Entry(itemID) ~= nil
-	local dir, event
-	if ns.EventFor then dir, event = ns.EventFor(itemID) end
+	local event, dir
+	if ns.EventText then event, dir = ns.EventText(itemID) end
 	-- A piece of gear: disenchant it, or sell it to a merchant or at
 	-- auction (Disenchant.lua); an essence worth converting first.
 	-- Where this copy is (`state`): worn (no advice to sell it), bound (no
@@ -845,12 +845,11 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	-- An item that teaches a recipe: whether the recipe is worth buying.
 	if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
 	planLines(tooltip, itemID, verdict ~= nil and (verdict.kind == "sell" or unread))
+	-- The crafters seen in chat who can make it.
+	local crafters = ns.Artisans and ns.Artisans.ItemLine(itemID)
+	if crafters then tooltip:AddLine(crafters, INFO[1], INFO[2], INFO[3], true) end
 	-- A coming event that moves this item.
-	if dir and event then
-		local what = dir > 0 and ns.T("domanda in salita", "demand rising") or ns.T("prezzo in calo", "price falling")
-		tooltip:AddDoubleLine(ns.T("Evento", "Event"), what .. " · " .. ns.Until(tonumber(event.at)), 1, 0.82, 0, dir > 0 and 0.3 or 1, dir > 0 and 1 or 0.35, dir > 0 and 0.3 or 0.35)
-		tooltip:AddLine("|cff888888" .. ns.Plain(event.title) .. "|r")
-	end
+	if event then tooltip:AddLine(event, dir > 0 and 0.3 or 1, dir > 0 and 1 or 0.35, dir > 0 and 0.3 or 0.35, true) end
 	-- The cheapest merchant and the best drop (at most 3 lines).
 	if type(world) == "table" then
 		for _, line in ipairs(world) do tooltip:AddLine(line, INFO[1], INFO[2], INFO[3], true) end

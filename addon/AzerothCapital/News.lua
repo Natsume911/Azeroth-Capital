@@ -51,6 +51,7 @@ N.ACTIONS = {
 		return true
 	end,
 	services = function() return ns.Terminal and ns.Terminal.ShowTab("services") end,
+	crafters = function() return ns.Terminal and ns.Terminal.ShowTab("crafters") end,
 	options = function() return ns.Options and ns.Options.Open() ~= "none" end,
 	-- The next-step bar turned on (Hud.lua).
 	bar = function() return ns.Hud and ns.Hud.SetOn(true) end,
@@ -248,6 +249,7 @@ function N.ActionText(action)
 		market = { "Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history." },
 		vendor = { "Clic: Affari col mercante, sulla riga.", "Click: Vendor flip, on the line." },
 		services = { "Clic: la scheda Servizi.", "Click: the Services tab." },
+		crafters = { "Clic: le richieste, in Servizi, Artigiani.", "Click: the requests, in Services, Crafters." },
 		options = { "Clic: le opzioni.", "Click: the options." },
 		bar = { "Clic: accende la barra del prossimo passo.", "Click: turns the next-step bar on." },
 		app = { "Clic: il link dell'app da copiare.", "Click: the app's link to copy." },
@@ -350,6 +352,15 @@ function ns.EventFor(itemID)
 		if at and dir and at > now - 2 * 86400 and at - now <= 14 * 86400 then return dir, e end
 	end
 	return nil
+end
+
+-- The same in a sentence, with the direction ("Darkmoon Faire, in 9 d 8 h:
+-- more demand is expected for this item."); nil when none.
+function ns.EventText(itemID)
+	local dir, e = ns.EventFor(itemID)
+	if not dir then return nil end
+	return string.format(dir > 0 and ns.T("%s, %s: per questo oggetto è attesa più domanda.", "%s, %s: more demand is expected for this item.")
+		or ns.T("%s, %s: per questo oggetto è atteso un prezzo più basso.", "%s, %s: a lower price is expected for this item."), ns.Plain(e.title), ns.Until(tonumber(e.at))), dir
 end
 
 -- Items notified before the saved data was there join it.

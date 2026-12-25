@@ -60,7 +60,7 @@ AzerothCapitalDB = {
 					["n"] = 1,
 				},
 				[5] = {
-					["i"] = 7909,
+					["i"] = 15210,
 					["n"] = 1,
 					["v"] = "b:12743",
 				},
@@ -235,7 +235,7 @@ AzerothCapitalDB = {
 					["n"] = 1,
 				},
 				[5] = {
-					["i"] = 7909,
+					["i"] = 15210,
 					["n"] = 1,
 					["v"] = "b:12743",
 				},
@@ -609,7 +609,7 @@ AzerothCapitalDB = {
 	},
 	["itemStats"] = {
 		["15210"] = {
-			["at"] = 1765000036,
+			["at"] = 1765000000,
 			["s"] = {
 				["DAMAGE_PER_SECOND"] = 9.5,
 			},
@@ -904,7 +904,7 @@ AzerothCapitalDB = {
 			[17] = "client 1.60.1 (71309), interface 16001",
 			[18] = "locale itIT",
 		},
-		["ok"] = 31,
+		["ok"] = 33,
 		["r"] = {
 			[1] = {
 				["n"] = "File dell'addon",
@@ -1094,12 +1094,22 @@ AzerothCapitalDB = {
 				["x"] = "0 servizi registrati",
 			},
 			[42] = {
+				["n"] = "Rubrica degli artigiani: la chat",
+				["ok"] = true,
+				["x"] = "0 artigiani negli ultimi 30 giorni; questa sessione 0 offerte e 0 richieste per te",
+			},
+			[43] = {
+				["n"] = "Rete degli artigiani",
+				["ok"] = true,
+				["x"] = "spenta",
+			},
+			[44] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 42,
+		["total"] = 44,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {

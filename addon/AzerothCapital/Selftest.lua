@@ -60,7 +60,7 @@ local MODULES = {
 	{ "Perf.lua", "Perf" }, { "PerfMark.lua", "PerfMark" }, { "Locale.lua", "AddCatalogue" }, { "News.lua", "Notify" }, { "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "Auctionator.lua", "Auctionator" }, { "Coexist.lua", "Coexist" }, { "Scan.lua", "Scan" }, { "Vendor.lua", "Vendor" }, { "HotfixData.lua", "HotfixData" }, { "Guard.lua", "Guard" }, { "Anomaly.lua", "Anomaly" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
-	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Updates.lua", "Updates" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "Cancel.lua", "Cancel" }, { "Rivals.lua", "Rivals" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "Facts.lua", "Facts" }, { "CrateFavor.lua", "CrateFavor" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Calendar.lua", "Calendar" }, { "Raid.lua", "Raid" }, { "Home.lua", "Home" }, { "Terminal.lua", "Terminal" }, { "Recap.lua", "Recap" }, { "VendorUI.lua", "VendorUI" }, { "Results.lua", "Results" }, { "Welcome.lua", "Welcome" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
+	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Updates.lua", "Updates" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "Cancel.lua", "Cancel" }, { "Rivals.lua", "Rivals" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "Facts.lua", "Facts" }, { "CrateFavor.lua", "CrateFavor" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Artisans.lua", "Artisans" }, { "Network.lua", "Network" }, { "Calendar.lua", "Calendar" }, { "Raid.lua", "Raid" }, { "Home.lua", "Home" }, { "Terminal.lua", "Terminal" }, { "Recap.lua", "Recap" }, { "VendorUI.lua", "VendorUI" }, { "ArtisansUI.lua", "ArtisansUI" }, { "Results.lua", "Results" }, { "Welcome.lua", "Welcome" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
 }
 
 function ns.MissingFiles()
@@ -138,6 +138,14 @@ function ns.Selftest(quiet, pause)
 		for _, r in ipairs(ns.Services.SelftestRows()) do
 			results[#results + 1] = r
 			if r.ok then passed = passed + 1 else failed[#failed + 1] = r.n end
+		end
+	end
+	-- The crafter book (Artisans.lua) and its network (Network.lua): on
+	-- and what they heard, or off.
+	if ns.Artisans then
+		for _, r in ipairs({ ns.Artisans.SelftestRow(), ns.Network and ns.Network.SelftestRow() }) do
+			results[#results + 1] = r
+			passed = passed + 1
 		end
 	end
 	wait()
