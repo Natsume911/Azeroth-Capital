@@ -37,6 +37,7 @@ N.LOGIN, N.JOIN, N.ECHO, N.RETRY = 12, 3, 10, 600 -- seconds: before joining, fo
 N.BEAT, N.PER_USER = 600, 2 -- a hello every ten minutes, or two seconds for each copy heard
 N.OPEN, N.AGAIN = 1800, 120 -- a question stays open half an hour; asked again after two minutes
 N.GAP, N.QUEUE, N.TRIES = 1.2, 40, 5 -- seconds between two messages, how many wait, how often one is tried
+N.FIRST = 3600 -- the player's own question goes before what waited less than this
 N.FLOOD, N.MUTE = 20, 600 -- messages a minute from one sender, and for how long more are ignored
 N.HELLOS = 25 -- up to this many copies, each answers a newcomer's hello
 N.KNOWN = 15 -- whispers to crafters met before, for one question
@@ -208,7 +209,7 @@ function pump()
 		m.tries = (m.tries or 0) + 1
 		free = now + 2 ^ m.tries
 		if m.tries < N.TRIES then
-			m.at = free
+			if not m.own then m.at = free end
 			N.queue[#N.queue + 1] = m
 		end
 	elseif r == "gone" then
@@ -218,23 +219,30 @@ function pump()
 end
 
 -- A message put in the line, `delay` seconds from now; the same one to the
--- same place waits once.
-local function post(to, text, target, delay)
+-- same place waits once. The player's own question (`own`) goes before the
+-- answers to the others, and with the line full it takes the last one's place.
+local function post(to, text, target, delay, own)
 	for _, m in ipairs(N.queue) do
 		if m.to == to and m.target == target and m.text == text then return false end
 	end
-	if #N.queue >= N.QUEUE then return false end
-	N.queue[#N.queue + 1] = { to = to, text = text, target = target, at = clock() + (delay or 0) }
+	local at = clock() + (delay or 0) - (own and N.FIRST or 0)
+	if #N.queue >= N.QUEUE then
+		local last = 1
+		for i, m in ipairs(N.queue) do if m.at >= N.queue[last].at then last = i end end
+		if not own or N.queue[last].at <= at then return false end
+		table.remove(N.queue, last)
+	end
+	N.queue[#N.queue + 1] = { to = to, text = text, target = target, at = at, own = own }
 	wake()
 	return true
 end
 
 -- To every copy that can hear: the hidden channel, the guild, the group.
-local function broadcast(text, all)
-	if N.state == "channel" then post("CHANNEL", text) end
+local function broadcast(text, all, own)
+	if N.state == "channel" then post("CHANNEL", text, nil, 0, own) end
 	if all or N.state ~= "channel" then
-		if IsInGuild and IsInGuild() then post("GUILD", text) end
-		if groupChannel() then post("GROUP", text) end
+		if IsInGuild and IsInGuild() then post("GUILD", text, nil, 0, own) end
+		if groupChannel() then post("GROUP", text, nil, 0, own) end
 	end
 end
 
@@ -395,7 +403,7 @@ function N.Ask(e)
 	q.id, q.at = math.random(1, 9999), now
 	N.stats.asked = N.stats.asked + 1
 	local text = string.format("%sQ%d;%d", N.PROTO, q.id, q.spell)
-	broadcast(text, true)
+	broadcast(text, true, true)
 	-- The crafters met on the network before who did not just hear it.
 	local A, list = ns.Artisans, {}
 	for name, r in pairs(A.Book()) do
@@ -405,7 +413,7 @@ function N.Ask(e)
 		end
 	end
 	table.sort(list, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.name < b.name end)
-	for i = 1, min(#list, N.KNOWN) do post("WHISPER", text, list[i].name, 0.5 + i * 0.1) end
+	for i = 1, min(#list, N.KNOWN) do post("WHISPER", text, list[i].name, 0.5 + i * 0.1, true) end
 	changed()
 	return q, true
 end

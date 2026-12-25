@@ -426,6 +426,25 @@ do
 	check(a.A.For(E(REAPER))[1].name == "True Smith" and a.A.For(E(REAPER))[1].sure, "an answer goes in the full book")
 end
 
+-- Everybody asks at once: the player's own question leaves first, even when
+-- the line is full, and what is asked of them still gets its answers after.
+newWorld()
+do
+	local a = player("Wanted Tailor", { profs = { tailoring = 300 }, recipes = { VEST } })
+	local b = player("Far Smith", { profs = { blacksmithing = 300 }, recipes = { REAPER } })
+	run(60)
+	for i = 1, 200 do a.N.Heard("AzCapNet", "1Q" .. i .. ";18456", "CHANNEL", "Asks " .. i) end
+	eq(#a.N.queue, a.N.QUEUE, "the line is full of answers")
+	local q = a.N.Ask(E(REAPER))
+	check(#a.N.queue <= a.N.QUEUE, "it stays as long")
+	run(8)
+	eq(q.n, 1, "the player's question left first and has its answer")
+	check(b.A.Asks()[1] and b.A.Asks()[1].name == "Wanted Tailor", "who can make it saw it")
+	local before = a.sent
+	run(120)
+	check(a.sent - before > 30, "the others have their answers after: " .. a.sent - before)
+end
+
 -- Secret values (Midnight's rules) change nothing and raise nothing.
 newWorld()
 do
