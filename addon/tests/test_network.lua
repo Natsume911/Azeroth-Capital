@@ -159,8 +159,10 @@ do
 	-- A few a minute, however many are looked at; none for what one makes.
 	run(200)
 	local n = count("^1K")
-	for i = 1, 20 do buyer.N.Look({ spell = 500000 + i, name = "Thing " .. i, slug = "tailoring" }) end
-	run(50)
+	for i = 1, 20 do
+		buyer.N.Look({ spell = 500000 + i, name = "Thing " .. i, slug = "tailoring" })
+		run(2.5)
+	end
 	eq(count("^1K") - n, buyer.N.LOOKS, "six a minute at most")
 	check(tailor.N.Look(E(VEST)) == false, "not for what this character makes")
 	-- (A question that still waits for the network is not lost for a look.)
@@ -173,11 +175,37 @@ do
 	n = count("^1Q%d+;" .. VEST)
 	run(120)
 	check(count("^1Q%d+;" .. VEST) > n and #tailor.A.Asks() == 2, "then it leaves as the player's own")
+	-- Things chosen while it connects: only the last one is asked.
+	local quick = player("Quick Hand", {})
+	quick.locked = true
+	quick.N.Look(E(VEST))
+	run(2)
+	quick.N.Look(E(POTION))
+	run(2)
+	quick.N.Look(E(REAPER))
+	quick.locked = false
+	n = count("^1K")
+	run(120)
+	check(count("^1K") - n == 1 and count("^1K%d+;" .. REAPER) >= 1 and not quick.N.open[VEST].wait and quick.N.Look(E(VEST)), "of three things chosen while it connects, the last is asked: " .. count("^1K") - n)
+	-- The same in a boss fight, with the network there: one look in the line.
+	run(130)
+	quick.locked = true
+	quick.N.Look(E(POTION))
+	run(200)
+	quick.N.Look(E(REAPER))
+	run(200)
+	quick.N.Ask(E(VEST))
+	quick.locked = false
+	n = count("^1K")
+	local loud = count("^1Q%d+;" .. VEST)
+	run(60)
+	check(count("^1K") - n == 1 and count("^1Q%d+;" .. VEST) > loud, "after a boss fight: the last look and the question asked: " .. count("^1K") - n)
+	check(quick.N.Look(E(POTION)), "and what was not said can be looked at again")
 	-- Whoever comes later hears the questions, not what was looked at.
 	n = count("^1Q")
 	player("Comes Later", { profs = { tailoring = 280 } })
 	run(60)
-	check(count("^1Q") - n == 2, "a newcomer hears the two questions asked, not the looks: " .. count("^1Q") - n)
+	check(count("^1Q") - n == 3, "a newcomer hears the three questions asked, not the looks: " .. count("^1Q") - n)
 	-- Off: nothing. And who had it on before is told first, once.
 	check(#before.notes == 1 and has(before.notes[1].text, "the others see what you look for") and before.db.settings.networkLook == true, "on since before: told, once")
 	before.on.PLAYER_LOGIN()

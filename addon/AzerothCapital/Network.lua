@@ -554,6 +554,21 @@ end
 
 -- ---------------------------------------------------------- the question
 
+-- A look that did not leave: that thing can be looked at again at once.
+local function unsaid(q) q.wait, q.at = nil, clock() - N.AGAIN end
+
+-- The looks still in the line give their place to a new one: only the last
+-- thing chosen matters, and an order never waits behind them.
+local function dropLooks()
+	for i = #N.queue, 1, -1 do
+		local spell = tonumber(N.queue[i].text:match("^" .. N.PROTO .. "K%d+;(%d+)$"))
+		if spell then
+			table.remove(N.queue, i)
+			if N.open[spell] then unsaid(N.open[spell]) end
+		end
+	end
+end
+
 -- A question said: to every copy that can hear it; the player's own word
 -- (`q.loud`) also to the crafters met on the network before who did not
 -- just hear it. Until the network is there it waits (sayWaiting).
@@ -563,6 +578,7 @@ local function say(q)
 		return
 	end
 	local loud = q.loud ~= nil and q.loud == q.at
+	if not loud then dropLooks() end
 	q.wait, q.at = nil, clock()
 	if loud then q.loud = q.at end
 	after(N.SOON, changed)
@@ -581,9 +597,21 @@ local function say(q)
 	for i = 1, min(#list, N.KNOWN) do post("WHISPER", text, list[i].name, 0.5 + i * 0.1, true) end
 end
 
--- What was asked while the network was still connecting leaves now.
+-- What was asked while the network was still connecting leaves now: every
+-- question of the player's, and of the page's own only the last thing
+-- chosen (the others can be looked at again).
 local function sayWaiting()
-	for _, q in pairs(N.open) do if q.wait then say(q) end end
+	local last
+	for _, q in pairs(N.open) do
+		if q.wait and q.loud == q.at then
+			say(q)
+		elseif q.wait then
+			if last and last.at > q.at then q, last = last, q end
+			if last then unsaid(last) end
+			last = q
+		end
+	end
+	if last then say(last) end
 end
 
 local function question(e)
