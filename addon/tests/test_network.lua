@@ -737,9 +737,43 @@ do
 	b.N.Ask(E(VEST))
 	run(120)
 	check(not b.N.open[VEST].wait and b.N.open[VEST].room and #t.A.Asks() == 0, "said in the guild alone")
+	check(b.N.Look(E(VEST)) == false and b.N.open[VEST].op == "Q", "chosen again meanwhile: still the player's own question")
+	run(200)
+	check(b.N.Look(E(VEST)) == false and b.N.open[VEST].op == "Q", "minutes later too")
 	W.custom = true
 	run(900)
 	heard(t, b, "then in the channel")
+	eq(count("^1Q%d+;" .. VEST .. "$"), 2, "once in the guild, once in the channel")
+	-- Who had it in the guild and took it off does not get it again from the
+	-- channel; asked anew, they do.
+	newWorld()
+	W.custom = false
+	b, t = player("Buyer One", { guild = "G" }), player("Sews Well", { guild = "G", profs = { tailoring = 300 }, recipes = { VEST } })
+	b.N.Ask(E(VEST))
+	run(120)
+	check(#t.A.Asks() == 1, "heard in the guild")
+	t.A.Dismiss(t.A.Asks()[1])
+	W.custom = true
+	run(900)
+	check(b.N.state == "channel" and count("^1Q") >= 2 and #t.A.Asks() == 0, "said again in the channel: not asked twice")
+	b.N.Ask(E(VEST))
+	run(20)
+	eq(#t.A.Asks(), 1, "asked anew: a request")
+	-- The channel refuses the messages, the guild does not: said there once.
+	newWorld()
+	b, t = player("Buyer One", { guild = "G" }), player("Sews Well", { guild = "G", profs = { tailoring = 300 }, recipes = { VEST } })
+	run(90)
+	W.refuse = "CHANNEL"
+	local before = #W.sent
+	b.N.Ask(E(VEST))
+	run(600)
+	local said = 0
+	for i = before + 1, #W.sent do if W.sent[i].chat == "GUILD" and W.sent[i].text:find("^1Q") then said = said + 1 end end
+	eq(said, 1, "a question the channel refuses: once in the guild")
+	check(b.N.Look(E(REAPER)) == true, "a look")
+	run(20)
+	check(b.N.open[REAPER].out and not b.N.Due(E(REAPER)), "heard in the guild: enough")
+	W.refuse = nil
 	-- A long fight or battleground: kept, up to two hours.
 	b, t = pair()
 	b.locked = true
@@ -789,6 +823,8 @@ do
 	A.Find = function(text) if has(text:lower(), "vestments") then return { E(VEST) } end return find(text) end
 	local tailor = player("Sews Well", { profs = { tailoring = 300 }, recipes = { VEST } })
 	tailor.online = true
+	local Blocked = ns.Services.Blocked
+	ns.Services.Blocked = function(...) if me.blocked then return "chat" end return Blocked(...) end
 
 	eq(N.state, "off", "the addon's own copy is off")
 	local function said(cmd)
@@ -896,6 +932,21 @@ do
 	T.frame:Hide()
 	run(10)
 	eq(count("^1K") - before, 0, "closed: not asked")
+	me.blocked = true
+	T.frame:Show()
+	U.Refresh()
+	run(5)
+	none, head = U.CrafterLines(10)
+	check(count("^1K") == before and has(head, "waiting"), "a fight: it waits, and says so: " .. tostring(head))
+	me.blocked = nil
+	run(5)
+	eq(count("^1K") - before, 1, "after it: asked")
+	run(130)
+	before = count("^1K")
+	U.Choose({ spell = 720002, name = "Thing", slug = "tailoring" })
+	run(0.5)
+	T.frame:Hide()
+	run(10)
 	T.frame:Show()
 	U.Refresh()
 	run(5)

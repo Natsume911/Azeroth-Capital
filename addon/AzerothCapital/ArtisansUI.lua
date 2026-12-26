@@ -226,9 +226,12 @@ function U.CrafterLines(limit, m)
 		on, _, _, soon = ns.Network.Asked(e.spell)
 		soon = soon or U.looking == e.spell
 	end
-	if soon then title = title .. " · " .. ns.T("cerco chi è in linea", "looking who is online") end
+	local free, nobody = true, false
+	if soon then free, nobody = ns.Network.Free() end
+	if soon and not nobody then title = title .. " · " .. ((free or ns.Network.state == "joining") and ns.T("cerco chi è in linea", "looking who is online") or ns.T("la domanda aspetta", "the question is waiting")) end
 	-- (Nobody has answered: it says that, not that nobody can.)
-	local empty = soon and (on and on.out and U.looking ~= e.spell and ns.T("Chi lo sa fare ed è in linea compare qui fra qualche secondo.", "Whoever can make it and is online shows up here in a few seconds.")
+	local empty = nobody and ns.T("Il canale nascosto non risponde: passa dalla gilda, dal gruppo e da chi hai già incontrato.", "The hidden channel does not answer: it goes through the guild, the group and those you met before.")
+		or soon and (on and on.out and U.looking ~= e.spell and ns.T("Chi lo sa fare ed è in linea compare qui fra qualche secondo.", "Whoever can make it and is online shows up here in a few seconds.")
 			or ns.T("Chi lo sa fare ed è in linea compare qui da solo.", "Whoever can make it and is online shows up here by themselves."))
 		or on and on.out and (on.op == "Q" and ns.T("Per ora non ha risposto nessuno. La domanda resta per mezz'ora: la sente anche chi arriva dopo.", "Nobody has answered yet. The question stays for half an hour: those who come later hear it too.")
 			or ns.T("Per ora non ha risposto nessuno. Chiedilo qui sopra: in chat, o alla rete, dove resta per mezz'ora.", "Nobody has answered yet. Ask above: in chat, or on the network, where it stays for half an hour."))
@@ -569,7 +572,9 @@ function U.Fill(p)
 	local N = ns.Network
 	local q, answers, waiting = nil, 0, false
 	if N and e and e.spell then q, answers, waiting = N.Asked(e.spell) end
-	p.askNet:SetText(waiting and (q.wait and (N.state == "joining" and ns.T("Si collega", "Connecting") or ns.T("In attesa", "Waiting")) or (answers or 0) == 0 and ns.T("Chiesto", "Asked") or string.format(ns.T("Risposte: %d", "Answers: %d"), answers)) or ns.T("Chiedi alla rete", "Ask the network"))
+	-- (Those who answered first: the guild may have heard it already.)
+	p.askNet:SetText(not waiting and ns.T("Chiedi alla rete", "Ask the network") or (answers or 0) > 0 and string.format(ns.T("Risposte: %d", "Answers: %d"), answers)
+		or q.wait and (N.state == "joining" and ns.T("Si collega", "Connecting") or ns.T("In attesa", "Waiting")) or ns.T("Chiesto", "Asked"))
 	if N and on and e and e.spell and not p.asking then p.askNet:Show() else p.askNet:Hide() end
 
 	lines, title, empty = U.CrafterLines(p.crafters:Capacity(), p.m)

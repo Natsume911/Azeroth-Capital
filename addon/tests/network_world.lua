@@ -76,6 +76,7 @@ local function sendFor(c)
 	return function(prefix, text, chat, target)
 		assert(#prefix <= 16 and #text <= 255 and not text:find("[|%c]"), "a message the game takes")
 		if not c.registered[prefix] then return R.InvalidPrefix end
+		if W.refuse == chat then return R.GeneralError end
 		if W.limit then
 			c.tokens = math.min(10, c.tokens + (W.now - c.tokenAt))
 			c.tokenAt = W.now

@@ -459,6 +459,7 @@ N.IsMe = isMe
 local ORDER = { O = true, Y = true, P = true, R = true, S = true }
 local last = {} -- name → { text, at }: the message heard last from a player
 local answered = {} -- name .. id .. spell → when, so a question heard twice is answered once
+local known = {} -- the same, for as long as it is open: one request, though it is said again in the channel after the guild
 
 -- A message of the hidden kind.
 local function hear(prefix, text, channel, sender)
@@ -515,7 +516,10 @@ local function hear(prefix, text, channel, sender)
 		if #can == 0 or ns.Orders and not ns.Orders.Taking() then return end
 		answered[key] = now
 		-- (Who only looks at a thing asks nothing of anybody: no request.)
-		if m.op == "Q" then A.Asked(name, m.spell) end
+		if m.op == "Q" and not known[key] then
+			known[key] = now
+			A.Asked(name, m.spell)
+		end
 		if me and spare(name) then
 			N.stats.answers = N.stats.answers + 1
 			-- (Spread over more seconds when many may answer.)
@@ -562,8 +566,12 @@ end
 
 -- Whether somebody else's copy can hear what is said now.
 local function reach()
-	return N.state == "channel" or N.state == "fallback" and (N.CanInvite() or groupChannel() ~= nil)
+	return N.state == "channel" and channelNumber() ~= nil or N.state == "fallback" and (N.CanInvite() or groupChannel() ~= nil)
 end
+
+-- Whether a question can leave now, and, when it cannot, whether it is
+-- because nobody is there to hear it.
+function N.Free() return reach() and not blocked(), N.state == "fallback" and not reach() end
 
 -- Seconds in which most of the answers are here (they are spread over more
 -- of them when many may answer).
@@ -594,13 +602,21 @@ local function say(q)
 		end
 		changed()
 	end
-	local function put(to, target, delay, own)
-		if post(to, text, target, delay, true, own) and own then places = places + 1 end
+	local function put(to, target, delay, own, counts)
+		if post(to, text, target, delay, true, own) and counts then places = places + 1 end
 	end
-	if there then put("CHANNEL", nil, 0, done) end
-	local other = not there and done or nil
-	if N.CanInvite() then put("GUILD", nil, 0, other) end
-	if groupChannel() then put("GROUP", nil, 0, other) end
+	if there then put("CHANNEL", nil, 0, done, true) end
+	-- (The guild and the group hear a question once, however many times the
+	-- channel has to be tried. For a look, one place heard is enough.)
+	local counts = not there or q.op == "K"
+	local function near(left)
+		if left and q.id == id then q.near = id end
+		if counts then done(left) end
+	end
+	if q.near ~= id then
+		if N.CanInvite() then put("GUILD", nil, 0, near, counts) end
+		if groupChannel() then put("GROUP", nil, 0, near, counts) end
+	end
 	if q.op ~= "Q" then
 		if places == 0 then q.wait = nil end
 		return
@@ -615,7 +631,7 @@ local function say(q)
 		end
 	end
 	table.sort(list, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.name < b.name end)
-	for i = 1, min(#list, N.KNOWN) do put("WHISPER", list[i].name, 0.5 + i * 0.1, other) end
+	for i = 1, min(#list, N.KNOWN) do put("WHISPER", list[i].name, 0.5 + i * 0.1, not there and done or nil, not there) end
 end
 
 -- What has not left yet, or not in the hidden channel, leaves now that the
@@ -660,6 +676,9 @@ function N.Due(e, again)
 	if not (N.On() and N.state ~= "off" and ns.db.settings.networkLook and e and tonumber(e.spell)) then return false end
 	local q = N.open[e.spell]
 	if q and (q.wait or q.out and not (again and clock() - q.at >= N.AGAIN)) then return false end
+	-- (The player's own, still to be said in the hidden channel: not lost for
+	-- a look.)
+	if q and q.op == "Q" and q.room then return false end
 	return not select(2, ns.Artisans.Own(e.spell))
 end
 
@@ -820,6 +839,7 @@ function N.Tick()
 	local now = clock()
 	for spell, q in pairs(N.open) do if now - q.at > (q.wait and N.WAITS or N.OPEN) then N.open[spell] = nil end end
 	for key, at in pairs(answered) do if now - at > N.AGAIN then answered[key] = nil end end
+	for key, at in pairs(known) do if now - at > N.OPEN then known[key] = nil end end
 	for name, r in pairs(rates) do if now - r.from > 60 and not (r.muted and now < r.muted) then rates[name] = nil end end
 	for name, w in pairs(whispered) do if now > w.till then whispered[name] = nil end end
 	for name, l in pairs(last) do if now - l.at > N.COPY then last[name] = nil end end

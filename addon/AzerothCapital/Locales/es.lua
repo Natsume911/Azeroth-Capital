@@ -2620,6 +2620,7 @@ ns.AddCatalogue("es", {
 	["the plan's most to pay"] = "precio máximo del plan",
 	["the plan's shopping list"] = "la lista de la compra del plan",
 	["the profession window is not loaded yet (the game loads it when first opened)"] = "la ventana de profesiones aún no está cargada (el juego la carga la primera vez que se abre)",
+	["the question is waiting"] = "la pregunta espera",
 	["the realm type, if not detected"] = "el tipo de reino, si no se detecta",
 	["the right price when you post on/off"] = "el precio justo al subastar sí/no",
 	["the server allows a scan every 15 minutes: in %d min"] = "el servidor permite un escaneo cada 15 minutos: en %d min",
