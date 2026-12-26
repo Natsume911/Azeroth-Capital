@@ -720,6 +720,8 @@ export interface TradingView {
   history_backed: boolean;
   /** Where that history comes from when the addon's own scans filled days the app had none of ("Usual prices: also from your in-game scans (6 days of 14)."). */
   history_origin: string | null;
+  /** How the bargains found at this house lately turned out ("Bargains found at this auction house in the last 7 days: 94 in 100 were back at their resale price within 3 days (142 followed)."); none without enough results. */
+  proof: string | null;
 }
 
 /** Goods to buy from a merchant and sell at auction: a unit's price at the merchant, its resale price, what it nets after the cut and the deposits expected to be lost, the units the player's share of the sales takes (no more than the merchant has). */

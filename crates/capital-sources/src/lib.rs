@@ -37,6 +37,7 @@ pub mod notify;
 pub mod profile;
 pub mod recipes;
 pub mod sales_check;
+pub mod scorecard;
 pub mod share;
 pub mod tk;
 pub mod umbral;

@@ -217,6 +217,11 @@ do
 	ns.Touch()
 	structure("a bargain", 4368, { head = "Compra fino a 1, max 8s 43c | +1s 18c", color = C.green, figure = C.green, context = "Un'occasione: rivendila a 10s 12c",
 		shift = { "Prezzo | 570c" } })
+	-- With how the ones like it turned out: in the same line, whole on Shift.
+	AzerothCapitalAppData.proof = { at = mock.now - 3600, steady = { 89, 581, false }, fast = { 93, 120, true } }
+	ns.Touch()
+	structure("a bargain with its proof", 4368, { head = "Compra fino a 1, max 8s 43c | +1s 18c", color = C.green, figure = C.green, context = "Un'occasione: rivendila a 10s 12c · 93 su 100 riuscite",
+		shift = { "Occasioni come questa in questa casa d'aste negli ultimi 7 giorni: 93 su 100 sono tornate al prezzo di rivendita entro 3 giorni (120 seguite).", "Prezzo | 570c" } })
 end
 
 -- --------------------------------------------------------- a recipe item

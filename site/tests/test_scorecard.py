@@ -445,6 +445,10 @@ class Pages(unittest.TestCase):
             hub = page(dist, "prices")
             self.assertIn("Of the bargains shown here over the last 7 days, 7 in 10 reached their resale price within 3 days: 18 of 25 scored (how we score).", hub)
             self.assertIn("Of the bargains shown for this house over the last 7 days, 7 in 10", page(dist, "markets/" + SHOWN))
+            # And on the addon's and the app's pages, in both languages.
+            for key in ("addon", "app"):
+                self.assertIn("Over the last 7 days: 72 in 100, of 25 bargains followed. Every result, house by house", page(dist, key))
+                self.assertIn("Negli ultimi 7 giorni: 72 su 100, su 25 occasioni seguite.", page(dist, "it/" + key))
             # The build followed the bargains it showed and wrote the file back.
             back = sc.read(path)
             self.assertEqual(len(back["houses"][SHOWN]), 40, "nothing enters the old list")

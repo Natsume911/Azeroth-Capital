@@ -53,6 +53,7 @@ mod own_auctions;
 #[cfg(test)]
 mod advice_tests;
 pub mod paper;
+pub mod proof;
 pub mod raid_night;
 pub mod recipe_offers;
 pub mod recipe_rank;

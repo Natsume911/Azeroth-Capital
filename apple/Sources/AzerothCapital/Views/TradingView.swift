@@ -62,6 +62,18 @@ struct TradingView: View {
                             "Little local history yet: the reference is the current median, less reliable. Let the app refresh for a few days."))
                     .padding(.horizontal, 12).padding(.vertical, 6)
             }
+            // How the bargains of this rule turned out, in both levels of detail.
+            if tab == "flips", let proof = data?.proof {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.seal").foregroundStyle(Color.profit)
+                    Text(proof).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    if let page = URL(string: "https://azerothcapital.com/markets/bargain-scorecard/") {
+                        Link(L("Come li contiamo", "How we count them"), destination: page)
+                    }
+                }
+                .font(.acCaption)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+            }
             // Where the usual prices come from, as the pages show their
             // evidence: one small line (not at the simple level of detail).
             if let origin = data?.historyOrigin, !model.simpleMode {

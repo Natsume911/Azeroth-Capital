@@ -628,6 +628,9 @@ function N.DealVerdict(l)
 		else
 			out.context = T("Un'occasione: rivendila", "A bargain: sell it again")
 		end
+		-- How the ones like it turned out (Proof.lua); in full with Shift.
+		local proof = ns.Proof and ns.Proof.Short(l)
+		if proof then out.context, out.proof = out.context .. " · " .. proof, ns.Proof.Text(l) end
 	end
 	if out.figure and out.figure <= 0 then out.figure = nil end
 	return out
@@ -697,7 +700,7 @@ function N.Verdict(itemID, link, o)
 		if l.i == itemID and positive(l.n) and positive(l.max) and (l.de or l.vendor or not versioned) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
-				return N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID, n = l.n, p = l.p, u = l.u })
+				return N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID, n = l.n, p = l.p, u = l.u, sold = l.sold })
 			end
 		end
 	end

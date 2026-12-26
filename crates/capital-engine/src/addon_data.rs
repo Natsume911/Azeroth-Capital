@@ -584,6 +584,8 @@ pub struct AddonPayload {
     /// region (before 0.18: `house` for either of the first two). The
     /// addon says which.
     pub sales_from: String,
+    /// How the bargains like the ones listed turned out ([`crate::proof`]).
+    pub proof: Option<crate::proof::ProofLines>,
     /// Hours of sales observed at this house in the last week.
     pub sales_hours: f64,
     /// How to sell what the characters have to sell: the length of
@@ -1115,6 +1117,22 @@ pub fn render(p: &AddonPayload) -> String {
     if !p.sales_from.is_empty() {
         let _ = writeln!(s, "\tsales = {{ from = {}, hours = {:.0} }},", lua_string(&p.sales_from), p.sales_hours.max(0.0));
     }
+    // The bargains followed for three days: { at = when these numbers are
+    // of, since = the record's start (under a week of it), and by sales a
+    // day (steady: 5 to 50, fast: 50 or more) { back at their resale price
+    // of a hundred, followed, at this house alone } }.
+    if let Some(proof) = &p.proof {
+        let _ = write!(s, "\tproof = {{ at = {},", proof.at);
+        if let Some(since) = proof.steady.or(proof.fast).and_then(|l| l.since) {
+            let _ = write!(s, " since = {since},");
+        }
+        for (name, line) in [("steady", proof.steady), ("fast", proof.fast)] {
+            if let Some(l) = line {
+                let _ = write!(s, " {name} = {{ {}, {}, {} }},", l.percent(), l.scored, l.house);
+            }
+        }
+        s.push_str(" },\n");
+    }
     // The stock for the reset: { when, head, note, risk, ctx, lines = { {
     // i, spell, n = to make, h = held, lots, name, why, risk } } }.
     if let Some(r) = p.reset.as_ref().filter(|r| !r.lines.is_empty()) {
@@ -1411,6 +1429,8 @@ impl Engine {
         let paid: Vec<(u32, i64, u64)> = self.held_costs().unwrap_or_default().into_iter().map(|(i, h)| (i, h.unit_cost, h.units)).collect();
         let excluded_at: Vec<(u32, Timestamp)> = self.excluded_at()?.into_iter().collect();
         let trading = self.trading(market, None, now).ok();
+        // How the bargains like the ones listed turned out.
+        let proof = self.proof_lines(market, now).ok().flatten();
         // (Each character's own: its merchants, not another's.)
         let own_resales = self.resales_by_character(market, &players.iter().collect::<Vec<_>>(), now).unwrap_or_default();
         let routes: Vec<RoutePlan> = self.routes(zones).unwrap_or_default();
@@ -1602,6 +1622,7 @@ impl Engine {
             terminal,
             recipe_items,
             sales_from: sales_basis.to_string(),
+            proof,
             sales_hours,
             sell: Vec::new(),
             sessions: 1,
@@ -2136,6 +2157,11 @@ mod tests {
                 RecipeItemLine { item_id: 13518, product_id: 1, name: "Bare".into(), profession: "tailoring".into(), skill: None, profit: None, usual: None, sold_per_day: None, cooldown: false, known_by: vec![], price: None },
             ],
             sales_from: "regional".into(),
+            proof: Some(crate::proof::ProofLines {
+                at: 1_799_000_000,
+                steady: Some(capital_sources::scorecard::Share { worked: 519, scored: 581, house: false, since: Some(1_798_017_981) }),
+                fast: Some(capital_sources::scorecard::Share { worked: 111, scored: 120, house: true, since: Some(1_798_017_981) }),
+            }),
             sales_hours: 2.4,
             sell: vec![SellLine { item_id: 2, hours: 24, p_tenths: 8, hours_p50: Some(11.04), lot: 20, undercut_hours: None, speed: "within_day".into(), p_prior: None }],
             sessions: 3,
@@ -2275,6 +2301,12 @@ mod tests {
         assert_eq!((post.get("normal").unwrap().as_i64(), post.get("market").unwrap().as_i64()), (Some(20), Some(15)));
         let notice = t.get("notices").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!(notice.get("text").unwrap().as_str(), Some("x\n]]"));
+        let proof = t.get("proof").unwrap().as_table().unwrap();
+        assert_eq!((proof.get("at").and_then(|v| v.as_i64()), proof.get("since").and_then(|v| v.as_i64())), (Some(1_799_000_000), Some(1_798_017_981)));
+        let of = |k: &str| proof.get(k).and_then(|v| v.as_table()).map(|l| (l.get_index(1).and_then(|v| v.as_i64()), l.get_index(2).and_then(|v| v.as_i64()), l.get_index(3).and_then(|v| v.as_bool())));
+        assert_eq!(of("steady"), Some((Some(89), Some(581), Some(false))));
+        assert_eq!(of("fast"), Some((Some(93), Some(120), Some(true))));
+        assert!(!render(&AddonPayload { proof: None, ..payload.clone() }).contains("proof ="));
         let sales = t.get("sales").unwrap().as_table().unwrap();
         assert_eq!((sales.get("from").unwrap().as_str(), sales.get("hours").unwrap().as_i64()), (Some("regional"), Some(2)));
         // Items that teach recipes, by their own id.

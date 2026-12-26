@@ -26,8 +26,9 @@ P.KEEP = 30  -- days after its date the pack still answers
 P.WAIT = 5   -- seconds after the login before the folder is loaded
 
 -- What the file said: its day (days since 1970-01-01, UTC), the houses'
--- strings, and each house read ({ price = {}, sold = {} }, false: none).
-local day, texts, houses = nil, nil, {}
+-- strings, and each house read ({ price = {}, sold = {} }, false: none);
+-- how the bargains followed up to that day turned out (Proof.lua).
+local day, texts, houses, proofs = nil, nil, {}, nil
 P.state = nil -- nil (not asked yet), "loaded", or why it is not
 
 local function region()
@@ -70,6 +71,12 @@ local function take()
 	for market, text in pairs(d.houses) do
 		if type(market) == "string" and type(text) == "string" and market:match("^(%a+)/") == mine then texts[market] = text end
 	end
+	proofs = {}
+	for market, p in pairs(type(d.proof) == "table" and type(d.proof.houses) == "table" and d.proof.houses or {}) do
+		if type(market) == "string" and type(p) == "table" and market:match("^(%a+)/") == mine then
+			proofs[market] = { since = tonumber(d.proof.since), steady = p.steady, fast = p.fast }
+		end
+	end
 	P.state = "loaded"
 	if ns.Touch then ns.Touch() end
 	return true
@@ -104,6 +111,15 @@ function P.Price(itemID, market)
 	local from = ns.History and ns.History.LevelFrom and ns.History.LevelFrom(itemID, market)
 	if from and from > d then return nil end
 	return price, h.sold[itemID], d * DAY
+end
+
+-- How the bargains like the ones of a house turned out ({ since, steady,
+-- fast }: Proof.lua), and the day it is of (Unix time); nil without it.
+function P.Proof(market)
+	local d = market and dayNow()
+	local p = d and proofs and proofs[market]
+	if not p then return nil end
+	return p, d * DAY
 end
 
 -- How old the prices are, in seconds from the end of their day (nil
@@ -187,7 +203,7 @@ end
 
 -- For the tests: as after a /reload.
 function P.Reset()
-	day, texts, houses, P.state, tried, waiting = nil, nil, {}, nil, false, {}
+	day, texts, houses, proofs, P.state, tried, waiting = nil, nil, {}, nil, nil, false, {}
 end
 
 ns.On("PLAYER_LOGIN", function()

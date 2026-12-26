@@ -164,6 +164,7 @@ def version():
     return m.group(1) if m else ""
 
 
+PROOF_FROM = (0, 25, 0)  # the first version that says a bargain's results beside it
 SHARE_FROM = (0, 20, 0)  # the first version with /ac share and the app's question
 # Whether the project's owner has set the collection up (site.yml: the read
 # key exists; docs/SHARED-RESULTS.md).
@@ -1343,6 +1344,42 @@ def home(lang, guides):
     return p
 
 
+def proof_text(lang):
+    """How the bargains turned out, for the addon's and the app's pages:
+    [what is counted, the week's result or when it comes]."""
+    t = T[lang]
+    out = [t["proof_text"] + (" " + t["proof_where"] if tuple(int(x) for x in version().split(".")[:3]) >= PROOF_FROM else "")]
+    kind, value = scorecard.headline(SCORE["app"]) if MARKET and SCORE else ("none", None)
+    if kind == "share":
+        _shown, scored, worked = value
+        n = 100 if worked == scored else 0 if not worked else min(99, max(1, round(worked * 100 / scored)))
+        out.append(t["proof_share"].format(n=n, scored=f"{scored:,}".replace(",", "." if lang == "it" else ",")))
+    elif kind in ("pending", "waiting"):
+        date = datetime.datetime.fromtimestamp(value, datetime.timezone.utc).date().isoformat()
+        out.append(t["proof_" + kind].format(date=day(date, lang)))
+    return out
+
+
+def proof_section(p, cls=""):
+    """The same as a section, with the way to the scorecard's page."""
+    t = T[p.lang]
+    more = f' <a href="{p.href("en", SCORE_KEY)}">{esc(t["proof_link"])}</a>' if MARKET and SCORE else ""
+    lines = [esc(x) for x in proof_text(p.lang)]
+    lines[-1] += more
+    return f"""
+<section class="section{cls}" id="proof">
+  <div class="wrap col prose">
+    <h2>{esc(t['proof_title'])}</h2>
+    {"".join(f"<p>{x}</p>" for x in lines)}
+  </div>
+</section>"""
+
+
+def proof_md(lang):
+    t = T[lang]
+    return "\n\n".join([f"## {t['proof_title']}"] + proof_text(lang) + ([f"{t['proof_link']}: {url('en', SCORE_KEY)}"] if MARKET and SCORE else []))
+
+
 def addon_page(lang, guides):
     t = T[lang]
     key = "addon/"
@@ -1381,7 +1418,7 @@ def addon_page(lang, guides):
     {section_head(t['addon_features_title'])}
     <div class="feats">{groups}</div>
   </div>
-</section>
+</section>{proof_section(p)}
 <section class="section alt">
   <div class="wrap col">
     {section_head(t['alone_title'])}
@@ -1407,6 +1444,7 @@ def addon_page(lang, guides):
         f"## {t['addon_features_title']}\n\n" + "\n\n".join(
             f"### {head}\n\n{intro}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in (t["addon_features"][i] for i in members))
             for _n, head, intro, _l, members in t["addon_groups"]),
+        proof_md(lang),
         f"## {t['alone_title']}\n\n" + "\n\n".join(f"### {a}\n\n{md_list(items)}" for a, items in t["alone"]),
         f"## {t['addon_rules_title']}\n\n{md_list(t['addon_rules'])}",
         f"## {t['addon_commands_title']}\n\n" + "\n".join(f"- `{c}`: {d}" for c, d in t["addon_commands"]),
@@ -1438,7 +1476,7 @@ def app_page(lang):
     {ctas(("primary", p.href(lang, "download/"), t["cta"]))}
   </div>
 </section>
-{video_html(p, lang, "video-band")}
+{video_html(p, lang, "video-band")}{proof_section(p)}
 <section class="section alt">
   <div class="wrap col">
     {section_head(t['app_more_title'])}
@@ -1457,6 +1495,7 @@ def app_page(lang):
     p.md = "\n\n".join([
         f"# {t['app_h1']}", t["app_lead"], f"## {t['story_title']}\n\n{t['showcase_sub']}", showcase_md(items),
         f"## {t['video_title']}\n\n{t['video_sub']}\n\n{SITE}assets/video/promo-{lang}.mp4",
+        proof_md(lang),
         f"## {t['app_more_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["app_more"]),
         f"## {t['platforms_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["platforms"]),
         f"## {t['never_title']}\n\n{md_list(t['app_never'])}",

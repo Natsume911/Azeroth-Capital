@@ -27,7 +27,7 @@ const SALES_SCAN_INTERVAL: i64 = 50 * 60;
 /// Hours of own scans below which they are not used at all.
 const OWN_SALES_MIN_HOURS: f64 = 6.0;
 /// After a failure, wait this long before trying again.
-const FAILURE_BACKOFF: i64 = 5 * 60;
+pub(crate) const FAILURE_BACKOFF: i64 = 5 * 60;
 /// Catalogue downloads (recipes, history backfill) at most daily.
 pub(crate) const DAILY: i64 = DAY;
 /// Item lookups per refresh, to stay far below Blizzard's rate limits.
@@ -723,10 +723,12 @@ impl Engine {
 
     /// Downloads the community recipe catalogue (at most once a day), and on
     /// the same round the items' names in the other languages
-    /// ([`Engine::refresh_item_names`]) and the shared results
+    /// ([`Engine::refresh_item_names`]), how the bargains turned out
+    /// ([`Engine::refresh_scorecard`]) and the shared results
     /// ([`Engine::share_daily`]), their own failures left aside.
     pub fn refresh_recipes(&self, now: Timestamp, force: bool) -> Result<u32> {
         let _ = self.refresh_item_names(now, force);
+        let _ = self.refresh_scorecard(now, force);
         let _ = self.share_daily(now);
         let log = self.db().fetch_log("umbral", "recipes")?;
         // A catalogue stored by a version that read less of it (the items

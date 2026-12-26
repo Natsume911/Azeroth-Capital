@@ -382,6 +382,10 @@ pub struct TradingView {
     /// also from your in-game scans, 6 days of 14").
     #[serde(default)]
     pub history_origin: Option<String>,
+    /// How the bargains found at this house lately turned out, in a
+    /// sentence ([`crate::proof`]); none without enough results.
+    #[serde(default)]
+    pub proof: Option<String>,
 }
 
 /// Prices older than this make no deal to disenchant: the age past which
@@ -1094,6 +1098,7 @@ impl Engine {
                 enchanting,
                 history_backed: false,
                 history_origin: None,
+                proof: None,
             });
         };
         let refs = references(&db, market, now)?;
@@ -1169,6 +1174,7 @@ impl Engine {
             enchanting,
             history_backed: !refs.is_empty(),
             history_origin: history_origin.filter(|_| !refs.is_empty()),
+            proof: self.bargains_proof(&settings, market, now)?,
         })
     }
 

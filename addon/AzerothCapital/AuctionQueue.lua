@@ -354,7 +354,7 @@ function Q.BuyList()
 			if want > 0 and need <= 0 then unpaid = unpaid + 1 end
 			if need > 0 then
 				list[#list + 1] = { kind = "deal", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, sell = l.sell, k = tonumber(l.k), de = l.de and true or nil,
-					n = l.n, p = tonumber(l.p), u = tonumber(l.u), vendor = l.vendor and true or nil }
+					sold = tonumber(l.sold), n = l.n, p = tonumber(l.p), u = tonumber(l.u), vendor = l.vendor and true or nil }
 			end
 		end
 	end

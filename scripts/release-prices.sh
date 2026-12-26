@@ -35,6 +35,11 @@ for try in 1 2 3 4 5; do
 done
 # (On Windows python3 is a stub of the store.)
 PYTHON="$(command -v python || command -v python3)"
+# With them how the bargains turned out (the scorecard's record), for the
+# proof beside a bargain in game: without it the addon only says nothing.
+rm -f "$DIR/scorecard.json.gz"
+gh release download market-data --repo "${GITHUB_REPOSITORY:-Natsume911/Azeroth-Capital}" --dir "$DIR" --clobber \
+  --pattern scorecard.json.gz 2>/dev/null || echo "The bargains' results could not be read: left out."
 # With them the paces measured by the players who share their results
 # (docs/SHARED-RESULTS.md), once there are any.
 rm -f "$DIR/learned.json"

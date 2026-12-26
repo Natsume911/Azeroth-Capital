@@ -124,6 +124,35 @@ class Pack(unittest.TestCase):
         self.assertIn(f"day={(self.now.date() - datetime.date(1970, 1, 1)).days},date=\"{self.now.date().isoformat()}\"", text)
         self.assertIn("Blizzard's\n-- official Game Data API", text, "the source is named in the file")
 
+    def scorecard(self, days):
+        """A scorecard's record `days` days of results old: at one house 40
+        that sell a lot, 36 back at their price; one bargain elsewhere."""
+        sc = pp.scorecard
+        now = int(self.now.timestamp())
+        since = now - days * sc.DAY - (sc.WINDOW + 1) * sc.HOUR
+        def rec(item, worked, sales):
+            shown = now - 2 * sc.DAY - (sc.WINDOW + 1) * sc.HOUR + item
+            return [item, shown, 100, 2, 150, sales, worked, sc.FULL, shown + sc.WINDOW * sc.HOUR, 9.0, 5 if worked else 0]
+        doc = sc.empty()
+        doc["since"], doc["updated"] = since, now
+        doc["app"] = {"since": since, "houses": {"eu-normal-horde": [rec(i, 1 if i <= 36 else 0, 80.0) for i in range(1, 41)], "eu-normal-alliance": [rec(1, 0, 6.0)]}}
+        sc.write(os.path.join(self.tmp.name, "scorecard.json.gz"), doc)
+        return since
+
+    def test_how_the_bargains_turned_out(self):
+        docs = files(self.now)
+        self.assertNotIn("proof=", self.run_script(docs), "no record: nothing")
+        self.scorecard(2)
+        self.assertNotIn("proof=", self.run_script(docs), "two days of results: nothing yet")
+        since = self.scorecard(4)
+        text = self.run_script(docs)
+        # The house's own; elsewhere every house's of the group, or of all.
+        self.assertIn(f'proof={{since={since},houses={{["eu/normal/alliance"]={{fast={{90,40,false}},steady={{88,41,false}}}},["eu/normal/horde"]={{fast={{90,40,true}},steady={{88,41,false}}}},'
+                      '["eu/normal/neutral"]={fast={90,40,false},steady={88,41,false}}}},', text)
+        self.assertEqual(set(read(text)), {"eu/normal/alliance", "eu/normal/horde", "eu/normal/neutral"}, "the prices as before")
+        self.scorecard(8)
+        self.assertIn("proof={houses=", self.run_script(docs), "a week of results: no first day to say")
+
     def test_a_hotfix_starts_the_price_again(self):
         """An item a hotfix moved four days ago counts the three days since."""
         hot = [{"id": "x", "date": (self.now.date() - DAY * 4).isoformat(), "from": (self.now.date() - DAY * 3).isoformat(), "regions": ["eu"],

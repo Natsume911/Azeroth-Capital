@@ -737,7 +737,10 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	-- the days since (History.lua H.LevelNote).
 	local level = (min or verdict or de) and ns.History and ns.History.LevelNote and ns.History.LevelNote(itemID) or nil
 	add("level", level, COLORS.amber)
-	if head then add("head", head.context, head.contextColor) end
+	if head then
+		add("head", head.context, head.contextColor)
+		add("proof", head.proof)
+	end
 	-- A better piece for you that could also be disenchanted: the other way.
 	if from == "verdict" and verdict.kind == "gear" and deHead then
 		local f = N.Figure(deHead.figure, deHead.fig)

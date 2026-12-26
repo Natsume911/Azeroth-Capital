@@ -1071,6 +1071,7 @@ impl AzerothEngine {
             enchanting: t.enchanting,
             history_backed: t.history_backed,
             history_origin: t.history_origin,
+            proof: t.proof,
         })
     }
 

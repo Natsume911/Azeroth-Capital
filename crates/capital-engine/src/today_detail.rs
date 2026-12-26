@@ -288,8 +288,9 @@ fn kind_sentence(settings: &Settings, l: &TodayLine) -> String {
 }
 
 /// The panel behind a line ([`LineExplain`]): `next` when it is the next
-/// move, `data` the plan's data.
-pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability: Reliability, data: &DataQuality) -> LineExplain {
+/// move, `data` the plan's data, `proof` how the bargains like it turned
+/// out ([`crate::proof`]).
+pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability: Reliability, data: &DataQuality, proof: Option<&str>) -> LineExplain {
     let t = |it: &str, en: &str| tr(settings, it, en);
     let o = &l.outcome;
     let sentence = |s: &str| {
@@ -372,6 +373,7 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
         _ => text.to_string(),
     };
     let mut reliable = vec![trf(settings, "Affidabilità {word}: {because}.", "Reliability {word}: {because}.", &[("word", &word), ("because", &because)])];
+    reliable.extend(proof.map(str::to_string));
     match (o.evidence, o.own.level) {
         // Tuned on, or checked against, the player's own results.
         (Evidence::Market, level) if level != OwnLevel::None => reliable.push(sentence(&crate::today::own_words(settings, &o.own))),

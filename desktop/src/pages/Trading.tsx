@@ -6,7 +6,8 @@
 
 import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Badge, History, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
+import { Badge, BadgeCheck, History, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
+import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
@@ -14,6 +15,9 @@ import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type M
 import { BudgetField, byNum, byText, Coins, EmptyState, Money, OutcomeFigure, Spinner, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
 import { NoRows } from "../components/NoRows";
 import "./Trading.css";
+
+/** The page that says how each bargain is followed and scored. */
+const SCORECARD = "https://azerothcapital.com/markets/bargain-scorecard/";
 
 type Tab = "vendor" | "flips" | "resale" | "disenchant" | "favor";
 
@@ -490,6 +494,15 @@ export function TradingPage() {
               "Storico locale ancora scarso: il riferimento è la mediana attuale, meno affidabile. Lascia l'app aggiornare per qualche giorno.",
               "Little local history yet: the reference is the current median, less reliable. Let the app refresh for a few days.",
             )}
+          </span>
+        </div>
+      )}
+      {tab === "flips" && data?.proof && (
+        // How the bargains of this rule turned out, in both levels of detail.
+        <div class="row small tr-warning tr-proof">
+          <BadgeCheck size={14} class="profit" style={{ flex: "none" }} />
+          <span>
+            {data.proof} <a {...link(() => void call("app.open_url", { url: SCORECARD }))}>{L("Come li contiamo", "How we count them")}</a>
           </span>
         </div>
       )}

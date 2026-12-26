@@ -43,6 +43,13 @@ if given then
 		check(rest == "", market .. " reads to its end: " .. rest:sub(1, 20))
 	end
 	check(houses > 0 and lines > 0, "houses and prices in it")
+	-- How the bargains turned out, when it says it.
+	for market, p in pairs(d.proof and d.proof.houses or {}) do
+		check(d.houses[market] ~= nil, "a proof for a house with prices: " .. market)
+		for group, l in pairs(p) do
+			check((group == "steady" or group == "fast") and l[1] >= 0 and l[1] <= 100 and l[2] >= 20 and type(l[3]) == "boolean", market .. ": a share of a hundred, of twenty at least")
+		end
+	end
 	-- Read by the addon, on the pack's own day.
 	mock.now = d.day * DAY + 12 * HOUR
 	local ns = mock.loadAddon("../AzerothCapital")
@@ -284,6 +291,41 @@ do
 	P.Reset()
 	AzerothCapitalWorldPrices = { format = 9 }
 	check(P.Load() == false and P.state == "invalid" and P.Price(HERB, ALLIANCE) == nil, "a file it cannot read: nothing")
+end
+
+-- ------------------------------------------ how the bargains turned out
+do
+	local E = ns.Proof
+	P.Reset()
+	AzerothCapitalAppData = nil
+	mock.now = TODAY * DAY + 10 * HOUR
+	local file = pack()
+	file.proof = { since = (TODAY - 6) * DAY + 100, houses = { [ALLIANCE] = { steady = { 89, 581, false }, fast = { 93, 120, true } }, ["us/normal/alliance"] = { fast = { 50, 50, true } } } }
+	AzerothCapitalWorldPrices = file
+	check(P.Load() and P.Proof("us/normal/alliance") == nil, "this region's alone")
+	local day, upTo = H.DayText(TODAY - 6), H.DayText(file.day)
+	check(E.Text({ i = SWORD, sold = 60 }) == "Occasioni come questa in questa casa d'aste dal " .. day .. ": 93 su 100 sono tornate al prezzo di rivendita entro 3 giorni (120 seguite fino al " .. upTo .. ").", "the record's start and the day it is of: " .. tostring(E.Text({ i = SWORD, sold = 60 })))
+	check(E.Short({ i = SWORD, sold = 6 }) == "89 su 100 riuscite", "by its sales a day: " .. tostring(E.Short({ i = SWORD, sold = 6 })))
+	mock.now = (TODAY + 31) * DAY
+	check(E.Text({ i = SWORD, sold = 60 }) == nil, "gone with the prices, after thirty days")
+	mock.now = TODAY * DAY + 10 * HOUR
+	-- With the app's data, the app's numbers; old ones say nothing.
+	AzerothCapitalAppData = { version = 3, generated = mock.now, market = ALLIANCE, prices = { [SWORD] = { 1, 1, 70 }, [HERB] = { 1, 1, 9000 } }, deals = {}, proof = { at = mock.now - DAY, steady = { 88, 581, false }, fast = { 91, 120, true } } }
+	ns.Touch()
+	check(E.Short({ i = SWORD }) == "88 su 100 riuscite" and E.Short({ i = HERB }) == "91 su 100 riuscite", "the item's sales a day, when the line has none")
+	check(E.Of(nil).p == 88, "sales not known: the lower of the two")
+	check(E.Text({ i = HERB }) == "Occasioni come questa in questa casa d'aste negli ultimi 7 giorni: 91 su 100 sono tornate al prezzo di rivendita entro 3 giorni (120 seguite).", tostring(E.Text({ i = HERB })))
+	check(has(E.Text({ i = SWORD }), "in tutte le case d'asta"), "too few at this house: every house's")
+	check(E.Text({ i = HERB, vendor = true }) == nil and E.Text({ i = HERB, de = true }) == nil, "not for a merchant's price, nor for what is disenchanted")
+	AzerothCapitalAppData.proof.fast[2] = 19
+	check(E.Text({ i = HERB }) == nil, "too few followed: nothing")
+	AzerothCapitalAppData.proof = { at = mock.now - 15 * DAY, fast = { 91, 120, true } }
+	check(E.Text({ i = HERB }) == nil, "two weeks old: nothing")
+	AzerothCapitalAppData.proof = { fast = "x" }
+	check(E.Text({ i = HERB }) == nil, "a shape it does not know: nothing")
+	AzerothCapitalAppData.proof = nil
+	check(E.Text({ i = HERB }) == nil and E.Short({ i = HERB }) == nil, "an older app: nothing")
+	AzerothCapitalAppData = nil
 end
 
 io.write(string.format("pack tests: %d passed, %d failed\n", passed, failures))

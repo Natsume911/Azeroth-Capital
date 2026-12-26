@@ -1156,8 +1156,11 @@ impl Engine {
         // How good the data are, and the panel behind every line.
         let sold_items: Vec<ItemId> = lines.iter().filter(|l| l.sold_per_day.is_some()).map(|l| l.item_id).collect();
         let data = self.data_quality(&settings, market, character.as_ref(), &origin, book.as_deref(), &sold_items, now)?;
+        // (A bargain says how the ones like it turned out.)
+        let scorecard = if lines.iter().any(|l| l.kind == "flip") { self.scorecard()? } else { None };
         for (i, l) in lines.iter_mut().enumerate() {
-            l.explain = explain_line(&settings, l, next == Some(i), trusts[i], &data);
+            let proof = scorecard.as_ref().filter(|_| l.kind == "flip").and_then(|c| c.like(market, l.sold_per_day, now)).map(|s| crate::proof::words(&settings, &s, true));
+            l.explain = explain_line(&settings, l, next == Some(i), trusts[i], &data, proof.as_deref());
         }
         let headline = headline(&settings, &outcome, lines.len());
         let evidence_text = if lines.is_empty() {

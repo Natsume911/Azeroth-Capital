@@ -45,6 +45,7 @@ Vendor.lua
 HotfixData.lua
 Pack.lua
 History.lua
+Proof.lua
 Guard.lua
 Anomaly.lua
 Crafting.lua

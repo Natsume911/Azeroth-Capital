@@ -135,7 +135,7 @@ class StartingPrices(unittest.TestCase):
     """scripts/release-prices.sh as a job runs it, with a gh and a python of
     its own: what each download finds on the release."""
 
-    def run_script(self, finds, learned=True):
+    def run_script(self, finds, learned=True, scored=True):
         """`finds`: the files of each download of the prices, in order (the
         last one again after those). Returns the script's end, what the pack
         was built from and how many downloads it took."""
@@ -150,7 +150,8 @@ class StartingPrices(unittest.TestCase):
                 "gh": f"""cd "{tmp}"
 dir= ; asked=" "
 while [ $# -gt 0 ]; do case "$1" in --dir) dir="$2"; shift;; --pattern) asked="$asked$2 "; shift;; esac; shift; done
-case "$asked" in *learned.json*) [ "{int(learned)}" = 1 ] && echo '{{}}' > "$dir/learned.json" && exit 0; echo "no assets match the file pattern" >&2; exit 1;; esac
+case "$asked" in *learned.json*) [ "{int(learned)}" = 1 ] && echo '{{}}' > "$dir/learned.json" && exit 0; echo "no assets match the file pattern" >&2; exit 1;;
+*scorecard.json.gz*) [ "{int(scored)}" = 1 ] && echo x > "$dir/scorecard.json.gz" && exit 0; echo "no assets match the file pattern" >&2; exit 1;; esac
 n=$(( $(cat tries 2>/dev/null || echo 0) + 1 )); echo $n > tries
 [ -f finds.$n ] || n={len(finds)}
 found=1
@@ -178,16 +179,17 @@ exit $found
     WHOLE = ("index.json.gz", "current.json.gz", "history.json.gz", "state.json.gz")
 
     def test_all_there(self):
-        self.assertEqual(self.run_script([self.WHOLE]), (0, ["current.json.gz", "history.json.gz", "index.json.gz", "learned.json"], 1))
+        self.assertEqual(self.run_script([self.WHOLE]), (0, ["current.json.gz", "history.json.gz", "index.json.gz", "learned.json", "scorecard.json.gz"], 1))
 
     def test_nothing_learned_stops_nothing(self):
-        self.assertEqual(self.run_script([self.WHOLE], learned=False), (0, ["current.json.gz", "history.json.gz", "index.json.gz"], 1))
+        self.assertEqual(self.run_script([self.WHOLE], learned=False), (0, ["current.json.gz", "history.json.gz", "index.json.gz", "scorecard.json.gz"], 1))
+        self.assertEqual(self.run_script([self.WHOLE], scored=False), (0, ["current.json.gz", "history.json.gz", "index.json.gz", "learned.json"], 1), "nor do the bargains' results")
 
     def test_a_download_while_the_hour_is_published_is_asked_again(self):
         """The collector replaces its files every hour: for a while one of
         them is not on the release (market.yml, "Publish the files")."""
         code, built, tries = self.run_script([("index.json.gz", "current.json.gz"), (), self.WHOLE])
-        self.assertEqual((code, built, tries), (0, ["current.json.gz", "history.json.gz", "index.json.gz", "learned.json"], 3))
+        self.assertEqual((code, built, tries), (0, ["current.json.gz", "history.json.gz", "index.json.gz", "learned.json", "scorecard.json.gz"], 3))
 
     def test_without_the_files_there_is_no_release(self):
         code, built, tries = self.run_script([("index.json.gz", "current.json.gz")])

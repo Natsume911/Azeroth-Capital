@@ -1186,6 +1186,11 @@ pub struct TradingView {
     /// days the app had none of ("Usual prices: also from your in-game
     /// scans (6 days of 14).").
     pub history_origin: Option<String>,
+    /// How the bargains found at this house lately turned out ("Bargains
+    /// found at this auction house in the last 7 days: 94 in 100 were back
+    /// at their resale price within 3 days (142 followed)."); none without
+    /// enough results.
+    pub proof: Option<String>,
 }
 
 /// Goods to buy from a merchant and sell at auction: a unit's price at

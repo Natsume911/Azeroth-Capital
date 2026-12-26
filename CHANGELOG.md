@@ -6,6 +6,7 @@ The addon's section is also its release notes on CurseForge.
 ## Unreleased
 
 ### Added
+- **The proof, beside every bargain.** *93 in 100 worked*: every bargain the app's rule finds is followed for three days, at every auction house, and counted by whether the item came back to its resale price. Now the result stands beside the advice, for bargains that sell as much as the one you are looking at, at your house when it has enough of them: in the tooltip, on the auction house's chips, in *Today* and in *Trade*, in the app and in game, with or without the app. Too few to say, and it says nothing.
 - **Website: the market index.** Are prices rising or falling? *azerothcapital.com/markets/market-index/* answers with one number a day for each auction house and one for all of them, from the 200 goods that move the most gold, by kind (herbs, metal, cloth, leather, enchanting, elemental, consumables). An absurd listing does not move it, and a day once over is never rewritten, so a number you quote stays true. The whole record is one file anyone can use.
 - **Website: the week on the market, every Monday.** One page a week: what rose, what fell, whether there was more or less of it on sale, the hotfix behind it if there was one, how our bargains did, and a text ready to paste to your guild. The first, for 21-27 December, comes out on 28 December.
 

@@ -656,7 +656,7 @@ local function bargains(out)
 				where = string.format(ns.T("casa d'aste · fino a %s l'uno", "auction house · up to %s each"), ns.Coins(max)),
 				why = own and (why .. ns.T(" · dalle tue scansioni", " · from your scans")) or why,
 				gold = ns.Queue.DealProfit(l, n, cut), sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n, de = l.de or nil,
-				n = n, max = max,
+				n = n, max = max, proof = ns.Proof and ns.Proof.Text(l) or nil,
 			}
 		end
 	end
@@ -1844,7 +1844,9 @@ function H.Tip(o)
 	local where = o.where and o.where ~= "" and o.where or nil
 	local why = o.why and o.why ~= "" and ns.T("Perché ora: ", "Why now: ") .. o.why or nil
 	if where or why then tip[#tip + 1] = (where or "") .. (where and why and ". " or "") .. (why or "") end
-	-- What the player's own results changed, in their words (Learn.lua).
+	-- What the player's own results changed, in their words (Learn.lua);
+	-- where there is room, how the bargains like it turned out.
 	tip[#tip + 1] = H.LearnText(o)
+	if #tip < H.TIP then tip[#tip + 1] = o.proof end
 	return tip
 end
