@@ -12,6 +12,7 @@ function print(...)
 	M.printed[#M.printed + 1] = table.concat(parts, " ")
 end
 
+date = os.date
 function GetServerTime() return M.now end
 function GetLocale() return "itIT" end
 function GetBuildInfo() return "1.60.1", "71309", "Dec 5 2026", 16001 end

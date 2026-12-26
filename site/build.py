@@ -1556,13 +1556,19 @@ def crafters_page(lang):
   </div>
 </section>
 <section class="section">
+  <div class="wrap col prose">
+    <h2>{esc(t['crafters_order_title'])}</h2>
+    {facts_list(t['crafters_order'])}
+  </div>
+</section>
+<section class="section alt">
   <div class="wrap col">
     {section_head(t['crafters_two_title'], t['crafters_two_text'])}
     <div class="table-wrap"><table class="guide-table">
       <thead><tr>{cols}</tr></thead><tbody>{two}</tbody></table></div>
   </div>
 </section>
-<section class="section alt">
+<section class="section">
   <div class="wrap split">
     <div class="split-text">
       <h2>{esc(t['crafters_you_title'])}</h2>
@@ -1576,7 +1582,7 @@ def crafters_page(lang):
     </div>
   </div>
 </section>
-<section class="section">
+<section class="section alt">
   <div class="wrap col prose">
     <h2>{esc(t['crafters_share_title'])}</h2>
     {facts_list(t['crafters_share'])}
@@ -1590,6 +1596,7 @@ def crafters_page(lang):
     p.md = "\n\n".join([
         f"# {t['crafters_h1']}", t["crafters_lead"],
         f"## {t['crafters_steps_title']}\n\n" + "\n".join(f"{i + 1}. **{a}**: {b}" for i, (a, b) in enumerate(t["crafters_steps"])),
+        f"## {t['crafters_order_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["crafters_order"]),
         f"## {t['crafters_two_title']}\n\n{t['crafters_two_text']}\n\n" + "\n".join(
             f"- **{a}**: {t['crafters_two_cols'][1]}: {b}. {t['crafters_two_cols'][2]}: {c}." for a, b, c in t["crafters_two"]),
         f"## {t['crafters_you_title']}\n\n{md_list(t['crafters_you'])}",
@@ -5010,7 +5017,7 @@ def short_answers(guides):
                    f"Yes: TSM 4.15 added WoW Forever support, with a desktop app for Windows, Mac and Linux that keeps its prices up to date and needs a free TSM account. {url('en', 'guides/tsm-wow-forever/')}"))
     qa.append(("How do I find someone to craft an item in WoW Forever?",
                "In game, /ac crafters and the item: what the materials are worth, what it costs already made at the auction house, and who can make it, from the "
-               "players seen offering a profession in chat; with the opt-in crafters' network on, players online with the addon who can make it answer by themselves. "
+               "players seen offering a profession in chat; with the opt-in crafters' network on, players online with the addon who can make it answer by themselves and can be sent an order with its price. "
                f"{url('en', 'crafters/')}"))
     qa += [
         ("Is Azeroth Capital free?", "Yes: the addon and the app are free, with no paid features, no subscription, no account and no ads."),

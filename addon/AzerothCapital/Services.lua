@@ -203,13 +203,16 @@ local function clean(s)
 	return (tostring(s or ""):gsub("|", ""):gsub("%c", " "))
 end
 
--- A chat message as it reads: links as their shown text, no colours,
--- pictures, name tokens or line breaks, read up to MAX_READ bytes.
-function S.Readable(msg)
-	local s = cut(tostring(msg or ""), S.MAX_READ)
-	s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|n", " ")
+-- A text without what the game would draw in it: links as their shown
+-- text, no colours, pictures, name tokens or line breaks.
+function S.Bare(s)
+	s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|r", ""):gsub("|n", " ")
 	s = s:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", " "):gsub("|A.-|a", " "):gsub("|K.-|k", " ")
-	s = clean(s):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
+	return clean(s)
+end
+-- A chat message as it reads, on one line, up to MAX_READ bytes.
+function S.Readable(msg)
+	local s = S.Bare(cut(tostring(msg or ""), S.MAX_READ)):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", "")
 	return cut(s, 255)
 end
 
@@ -1711,12 +1714,31 @@ function S.Dismiss(row)
 	S.Refresh()
 end
 
+-- Whether two names are the same player's: without the realm, and by the
+-- first name alone when one of the two has no surname (the game gives a
+-- player's name whole in the chat, in two parts for a unit).
+function S.Same(a, b)
+	if type(a) ~= "string" or type(b) ~= "string" then return false end
+	a, b = shortName(a), shortName(b)
+	if a == b then return true end
+	local first, other = a:match("^(%S+) "), b:match("^(%S+) ")
+	return not (first and other) and (first or a) == (other or b)
+end
+
+-- A unit's name, with its surname; nil when the game does not say it.
+function S.UnitName(unit)
+	if not UnitName then return nil end
+	local ok, first, surname = pcall(UnitName, unit)
+	if not ok or type(first) ~= "string" or ns.Secret(first) or first == "" then return nil end
+	if type(surname) == "string" and not ns.Secret(surname) and surname ~= "" then return first .. " " .. surname end
+	return first
+end
+
 -- The newest request of a player (their specific ask before a generic one).
 function S.RowOf(name)
-	name = shortName(name)
 	local best
 	for _, r in ipairs(S.list) do
-		if r.name == name and (not best or (best.generic and not r.generic) or (best.generic == r.generic and r.last > best.last)) then best = r end
+		if S.Same(r.name, name) and (not best or (best.generic and not r.generic) or (best.generic == r.generic and r.last > best.last)) then best = r end
 	end
 	return best
 end
@@ -4264,8 +4286,8 @@ end
 -- What the other player has put in the trade window now: { items = {
 -- [itemID] = count } (slots 1-6), money (theirs less the player's), item
 -- (an item in the slot that is not traded), ench (the enchantment it
--- carries, as the window says it), got (their money), gave (the
--- player's), mine = { [itemID] = count } (what the player put in, slots
+-- carries, as the window says it), enchMine (the one the player's own item
+-- gets), got (their money), gave (the player's), mine = { [itemID] = count } (what the player put in, slots
 -- 1-6) }.
 function S.TradeRead()
 	if type(GetTradeTargetItemInfo) ~= "function" then return nil end
@@ -4295,6 +4317,10 @@ function S.TradeRead()
 	local ok, name, _, _, _, _, ench = pcall(GetTradeTargetItemInfo, slot)
 	if ok and type(name) == "string" and not ns.Secret(name) and name ~= "" then snap.item = true end
 	if ok and type(ench) == "string" and not ns.Secret(ench) and ench ~= "" then snap.ench = cut(clean(ench), 80) end
+	if type(GetTradePlayerItemInfo) == "function" then
+		local ok2, _, _, _, _, on = pcall(GetTradePlayerItemInfo, slot)
+		if ok2 and type(on) == "string" and not ns.Secret(on) and on ~= "" then snap.enchMine = cut(clean(on), 80) end
+	end
 	local got = type(GetTargetTradeMoney) == "function" and num(GetTargetTradeMoney()) or 0
 	local gave = type(GetPlayerTradeMoney) == "function" and num(GetPlayerTradeMoney()) or 0
 	snap.got, snap.gave = math.max(0, got or 0), math.max(0, gave or 0)
@@ -4393,8 +4419,10 @@ function S.TradeText()
 end
 
 function S.TradeRefresh()
-	local text = S.TradeText()
 	local f = S.tradeFrame
+	-- An order of the crafters' network with this player says it all.
+	local ordered = ns.OrdersUI and ns.OrdersUI.AtTrade(S.trade)
+	local text = not ordered and S.TradeText() or nil
 	if not text then
 		if f then f:Hide() end
 		return nil
@@ -4438,11 +4466,7 @@ function S.OnTradeShow()
 	-- now, as at the end of its wait: the new one takes its place.
 	local c = S.closed
 	if c and c.wait then S.Settle(c.t, true) end
-	local partner
-	if UnitName then
-		local ok, n = pcall(UnitName, "NPC")
-		if ok and type(n) == "string" and not ns.Secret(n) and n ~= "" then partner = n end
-	end
+	local partner = S.UnitName("NPC")
 	S.trade = { partner = partner, accept = { 0, 0 }, gold = goldNow() }
 	S.closed = nil
 	-- A trade with a player who asked: their request's row is marked.
@@ -4894,6 +4918,8 @@ function S.Complete(t, how)
 	local ench = snap.ench
 	if not ench and t.cast and snap.item then ench = S.Recipe(t.cast) and S.Recipe(t.cast).name end
 	local presumed = how == "accepts" or nil
+	-- (An order of the crafters' network: only a trade known to be through.)
+	if ns.Orders and not presumed then ns.Safe(ns.Orders.Traded, t.partner, snap, spell) end
 	local x = S.NoteTrade(t.partner, snap, now)
 	if x then x.presumed = presumed end
 	local e
@@ -4913,9 +4939,8 @@ function S.Complete(t, how)
 	end
 	local row
 	if t.partner and spell then
-		local name = shortName(t.partner)
 		for _, r in ipairs(S.list) do
-			if r.name == name and r.spell == spell then row = r end
+			if S.Same(r.name, t.partner) and r.spell == spell then row = r end
 		end
 	end
 	row = row or t.row or (t.partner and S.RowOf(t.partner))
@@ -5080,6 +5105,7 @@ function S.OnTradeClosed()
 	local t = S.trade
 	S.trade = nil
 	if S.tradeFrame then S.tradeFrame:Hide() end
+	if ns.OrdersUI then ns.OrdersUI.AtTrade(nil) end
 	if not t or t.done then return end
 	local both = bothAccepted(t)
 	-- (A message that the trade failed may come before the window closes.)

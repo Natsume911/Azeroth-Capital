@@ -159,11 +159,16 @@ function U.CrafterLines(limit, m)
 			or c.online and ns.T("In linea adesso, con questo addon.", "Online now, with this addon.")
 			or c.heard and string.format(ns.T("Sentito sulla rete: %s. Forse è ancora in linea: «Chiedi alla rete» lo conferma.", "Heard on the network: %s. Maybe still online: “Ask the network” tells for sure."), ago(ns.Now() - c.heard))
 			or string.format(tonumber(c.r.n) and c.r.n >= (tonumber(c.r.t) or 0) - A.FRESH and ns.T("Incontrato sulla rete: %s.", "Met on the network: %s.") or ns.T("Visto in chat: %s.", "Seen in chat: %s."), ago(c.r.t))
-		tip[#tip + 1] = w.GREY .. ns.T("Clic: scrive un sussurro nella chat. Lo mandi tu, con Invio.", "Click: writes a whisper in the chat box. You send it, with Enter.") .. "|r"
+		-- On the network now, and a thing to make: the order is a click away.
+		local order = ns.Orders and ns.OrdersUI and ns.Orders.On() and (c.heard or c.answered) and true or false
+		local good = ns.Orders and ns.Orders.Good(c.name) or 0
+		if good > 0 then tip[#tip + 1] = string.format(ns.T("Ordini andati a buon fine con lui: %d.", "Orders that went well with them: %d."), good) end
+		tip[#tip + 1] = w.GREY .. (order and (e and e.spell and ns.T("Clic: l'ordine pronto, con il prezzo. Lo mandi tu.", "Click: the order ready, with its price. You send it.") or ns.T("Clic: la chat con questo artigiano.", "Click: the chat with this crafter."))
+			or ns.T("Clic: scrive un sussurro nella chat. Lo mandi tu, con Invio.", "Click: writes a whisper in the chat box. You send it, with Enter.")) .. "|r"
 		tip[#tip + 1] = w.GREY .. ns.T("Clic destro: toglilo dalla rubrica.", "Right click: take them off the book.") .. "|r"
 		lines[#lines + 1] = { c.name .. "  " .. what, c.answered and (w.GREEN .. ns.T("ha risposto", "has answered") .. "|r") or c.online and (w.GREEN .. ns.T("in linea", "online") .. "|r")
 			or c.heard and ago(ns.Now() - c.heard) or (w.GREY .. ago(c.r.t) .. "|r"), false, tip,
-			function() A.Whisper(c.name, e or {}, m) end, function()
+			function() if order then ns.Orders.Open(c.name, e) else A.Whisper(c.name, e or {}, m) end end, function()
 				A.Hide(c.name)
 				if e and e.who then U.Choose(nil) end
 			end }
@@ -183,17 +188,29 @@ end
 
 -- The requests of other players the account can fulfil.
 function U.AskLines(limit)
-	local list, lines, w = A.Asks(), {}, W()
+	local list, lines, w = {}, {}, W()
+	-- The orders open first (Orders.lua), then who asked.
+	for _, o in ipairs(ns.Orders and ns.OrdersUI and ns.Orders.List() or {}) do if ns.Orders.IsOpen(o) then list[#list + 1] = { order = o } end end
+	for _, a in ipairs(A.Asks()) do list[#list + 1] = a end
 	U.at.asks = math.max(0, math.min(U.at.asks, #list - limit))
-	for k = U.at.asks + 1, math.min(#list, U.at.asks + limit) do
-		local a = list[k]
-		local tip = { A.AskText(a), a.text }
+	local function orderLine(o)
+		local v = ns.Orders.Where(o)
+		local text = string.format(o.mine and ns.T("Ordine a %s: %s", "Order to %s: %s") or ns.T("Ordine da %s: %s", "Order from %s: %s"), o.who, ns.Orders.What(o))
+		local answer = o.state == "new" and not o.mine or o.state == "price" and o.mine
+		return { answer and (w.GOLD_TEXT .. text .. "|r") or text, ns.Coins(o.ask or o.pay), false,
+			{ text, ns.Orders.Terms(o), v.text, w.GREY .. ns.T("Clic: apre l'ordine.", "Click: opens the order.") .. "|r" }, function() ns.Orders.Show(o.who) end }
+	end
+	local function askLine(a)
+		local text = A.AskText(a)
+		local tip = { text, a.text }
 		if not a.me then tip[#tip + 1] = string.format(ns.T("Lo sa fare %s, non questo personaggio.", "%s can make it, not this character."), table.concat(a.can, ", ")) end
 		tip[#tip + 1] = w.GREY .. ns.T("Clic: scrive la risposta nella chat. La mandi tu, con Invio.", "Click: writes the reply in the chat box. You send it, with Enter.") .. "|r"
 		tip[#tip + 1] = w.GREY .. ns.T("Clic destro: togli la richiesta.", "Right click: remove the request.") .. "|r"
-		local text = A.AskText(a)
-		lines[#lines + 1] = { a.me and text or (w.GREY .. text .. "|r"), a.answered and (ns.TICK .. " " .. ns.T("risposto", "answered")) or (w.GREY .. ago(a.last) .. "|r"), a.item or false, tip,
+		return { a.me and text or (w.GREY .. text .. "|r"), a.answered and (ns.TICK .. " " .. ns.T("risposto", "answered")) or (w.GREY .. ago(a.last) .. "|r"), a.item or false, tip,
 			function() A.Reply(a) end, function() A.Dismiss(a) end }
+	end
+	for k = U.at.asks + 1, math.min(#list, U.at.asks + limit) do
+		lines[#lines + 1] = list[k].order and orderLine(list[k].order) or askLine(list[k])
 	end
 	return lines, string.format(ns.T("Cercano te · %d", "Looking for you · %d"), #list),
 		ns.T("Nessuna richiesta che i tuoi personaggi sanno esaudire negli ultimi 15 minuti.", "No request your characters can fulfil in the last 15 minutes.")
@@ -254,11 +271,16 @@ function U.Build(p)
 	wheel(p.list, "list")
 
 	-- The network's card (Network.lua).
-	p.netTitle = w.text(p, "GameFontNormalSmall", P.w - 110)
+	p.netTitle = w.text(p, "GameFontNormalSmall", P.w - 176)
 	p.net = wrapped(p, 3)
 	p.net:SetWidth(P.w)
 	p.netRule = w.hairline(p, P.x, -300, P.w)
-	p.netButton = button(p, 100, 20, function() if ns.Network then ns.Network.Press() end end, function() return ns.Network and ns.Network.CardTip() end)
+	p.netButton = button(p, 76, 20, function() if ns.Network then ns.Network.Press() end end, function() return ns.Network and ns.Network.CardTip() end)
+	-- Everybody's chat and the orders, in their own window (OrdersUI.lua).
+	p.netChat = button(p, 86, 20, function() if ns.OrdersUI then ns.Orders.Show() end end, function()
+		return { ns.T("Chat e ordini", "Chat and orders"), ns.T("La finestra della rete: la chat di chi ha questo addon, a parte da quella del gioco, e gli ordini con gli artigiani: prezzo, risposta e dove trovarvi.",
+			"The network's window: the chat of those with this addon, apart from the game's, and the orders with the crafters: the price, the answer and where to meet.") }
+	end)
 
 	p.name = w.text(p, "GameFontNormalLarge", 372)
 	p.name:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -8)
@@ -317,7 +339,9 @@ function U.Layout(p, w, h)
 	p.netTitle:ClearAllPoints()
 	p.netTitle:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net) - 11)
 	p.netButton:ClearAllPoints()
-	p.netButton:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + P.w - 100, -(h - net) - 7)
+	p.netButton:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + P.w - 76, -(h - net) - 7)
+	p.netChat:ClearAllPoints()
+	p.netChat:SetPoint("RIGHT", p.netButton, "LEFT", -4, 0)
 	local rw = math.max(240, w - P.rx - 12)
 	p.name:SetWidth(rw)
 	p.cost:SetWidth(rw)
@@ -397,6 +421,9 @@ function U.Fill(p)
 		p.net:SetText(w.GREY .. text .. "|r")
 	end
 	for _, x in ipairs({ p.net, p.netTitle, p.netButton, p.netRule }) do if N then x:Show() else x:Hide() end end
+	local unread = ns.Orders and ns.Orders.Unread() + ns.Orders.Waiting() or 0
+	p.netChat:SetText(unread > 0 and string.format(ns.T("Chat (%d)", "Chat (%d)"), math.min(99, unread)) or ns.T("Chat", "Chat"))
+	if N and N.On() and ns.OrdersUI then p.netChat:Show() else p.netChat:Hide() end
 end
 
 if T and T.TABS then

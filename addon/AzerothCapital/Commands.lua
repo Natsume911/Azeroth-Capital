@@ -69,6 +69,7 @@ local function help(all)
 	print("  /ac crafters [" .. T("oggetto", "item") .. "] — " .. T("chi sa creare una cosa, quanto valgono i materiali e a quanto si compra già fatta; la richiesta e il sussurro pronti nella chat (li mandi tu)",
 		"who can make a thing, what its materials are worth and what it costs already made; the request and the whisper ready in the chat box (you send them)"))
 	print("  /ac network [on|off|status] — " .. T("chi ha questo addon si trova da solo: chi è in linea e sa fare ciò che cerchi. Spenta finché non la accendi", "players with this addon find each other: who is online and can make what you need. Off until you turn it on"))
+	print("  /ac chat — " .. T("la finestra della rete: la chat di chi ha questo addon, e i tuoi ordini", "the network's window: the chat of those with this addon, and your orders"))
 	heading("Addon", "Addon")
 	print("  /ac start — " .. T("apre Oggi: i passi per cominciare finché non ci sono prezzi, poi cosa fare adesso", "opens Today: the steps to start while there are no prices, then what to do now"))
 	print("  /ac tooltip — " .. T("cosa fare nei tooltip on/off", "what to do in tooltips on/off") .. OPT)
@@ -476,6 +477,9 @@ local function handler(msg)
 			N.SetOn(not N.On())
 		end
 		ns.Print(string.format(ns.T("Rete degli artigiani: %s.", "Crafters' network: %s."), N.Status()) .. " " .. N.Shares())
+	elseif cmd == "chat" then
+		-- The network's window: everybody's chat, the orders.
+		if not (ns.Waits("Orders") or ns.Waits("OrdersUI")) then ns.OrdersUI.Toggle() end
 	elseif cmd == "debug" and (rest or ""):lower() == "pseudo" then
 		-- The pseudo-locale for this session (docs/TRANSLATING.md): every
 		-- text that goes through a catalogue shows accented and longer.
@@ -586,6 +590,9 @@ ns.COMMAND_GROUPS = {
 			tip = { "Chi sa creare una cosa, quanto valgono i materiali e a quanto si compra già fatta. La richiesta e il sussurro pronti nella chat: li mandi tu.",
 				"Who can make a thing, what its materials are worth and what it costs already made. The request and the whisper ready in the chat box: you send them." } },
 		{ cmd = "network", option = "network", label = { "Rete degli artigiani", "Crafters' network" } },
+		{ cmd = "chat", label = { "Chat e ordini", "Chat and orders" },
+			tip = { "La finestra della rete: la chat di chi ha questo addon, a parte da quella del gioco, e gli ordini con gli artigiani: prezzo, risposta e dove trovarvi.",
+				"The network's window: the chat of those with this addon, apart from the game's, and the orders with the crafters: the price, the answer and where to meet." } },
 		{ cmd = "ench fee", usage = { "ench fee <incantamento> <importo>", "ench fee <enchant> <amount>" }, label = { "La tua tariffa", "Your fee" }, arg = { hint = { "incantamento importo", "enchant amount" } },
 			tip = { "La tua tariffa per un incantamento che sai fare, per nome, parte del nome o link (crusader 3g). Senza importo, o 0, la togli.", "Your fee for an enchant you know, by its name, part of it or its link (crusader 3g). No amount, or 0, clears it." } },
 	} },
@@ -666,7 +673,7 @@ local SAME = {
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
 	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errori = "errors", prestazioni = "perf",
-	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network",
+	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
 }
 
 -- The name of what a typed command answers, for its result's title: the

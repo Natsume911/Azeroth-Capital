@@ -75,21 +75,22 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 *Professions*, *Trade*, *Services* with the crafters, and every command as a button. Two looks: *Obsidian*, dark and gold, or
 *Classic*, with the game's own frames.
 
-## New in 0.23: a sturdier crafters' network
+## New in 0.23: order from a crafter, in the game
 
-- **We attacked our own network, and closed what we found.** One player can no longer fill the requests on your page,
-  always come first by saying yes to everything, or set off your alert with a line nobody else sees. The crafters'
-  network (`/ac network`) lets players with the addon ask each other who can make a thing. It is off until you turn it
-  on; the others then see your name, your professions with their skill, what you ask for and whether you can make a
-  thing, nothing else.
-- **It finds its way back.** After a busy login your copy could stay alone for hours on a spare channel: it now goes back
-  to where the others are by itself. *Online* is said only of who was heard in the last two minutes.
-- **The news name nobody.** They say that somebody looks for a thing you make, or how many can make yours. The names
-  are on the crafters' page, and are not in the saved news.
+- **Send an order, with a price.** Search a thing in *Services › Crafters* (`/ac crafters`), ask the crafters' network,
+  click who answers: the order is ready, with whose materials, how many and a fair fee, beside what the thing costs
+  already made. They accept with a click, or ask another price. The network is off until you turn it on (`/ac network`);
+  the others then see that you are online, your name, your professions with their skill, what you ask for and whether you
+  can make a thing. Your zone is seen only by whom you order from, or whose order you accept.
+- **A chat apart.** `/ac chat` opens a room for everyone on the network and a line for each player you have an order with,
+  away from Trade. It is an open channel, like Trade: whoever joins it reads it. You write in the game's chat box and
+  press Enter; nothing said is saved.
+- **The trade window remembers.** Under the game's trade you read what you agreed beside what is there, and one click puts
+  your materials in. Gold never moves by itself, and you accept.
+- **We attacked our own network, and closed what we found.** One player can no longer fill the requests on your page or
+  always come first by saying yes to everything, and your copy no longer stays alone for hours on a spare channel.
 - **Is that formula worth buying?** On an enchanter's formula the tooltip says how often the enchant was asked for in
   the chat you heard, and in how many services its price comes back.
-- **Find a crafter by name** in *Services › Crafters* (`/ac crafters`), the book that fills by itself from chat; and
-  nobody is sent to someone who has given the profession up.
 
 ## Start in one minute
 

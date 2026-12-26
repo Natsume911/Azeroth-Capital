@@ -26,13 +26,13 @@
 
 ---
 
-## New in 0.23: a sturdier crafters' network
+## New in 0.23: order from a crafter, in the game
 
-- **We attacked our own network, and closed what we found.** One player can no longer fill the requests on your page, always come first by saying yes to everything, or set off your alert with a line nobody else sees. The crafters' network came with 0.22 and is off until you turn it on.
-- **It finds its way back.** After a busy login your copy could stay alone for hours on a spare channel: it now goes back to where the others are by itself. *Online* is said only of who was heard in the last two minutes.
-- **The news name nobody.** They say that somebody looks for a thing you make, or how many can make yours. The names are on the crafters' page, and are not in the saved news.
+- **Send an order, with a price.** Search a thing, ask the crafters' network, click who answers: the order is ready, with whose materials, how many and a fair fee. They accept with a click, or ask another price. The network came with 0.22 and is off until you turn it on.
+- **A chat apart.** `/ac chat` opens a room for everyone on the network and a line for each player you have an order with, away from Trade. You write and press Enter; nothing said is saved.
+- **The trade window remembers.** Under the game's trade you read what you agreed beside what is there, and one click puts your materials in. Gold never moves by itself.
+- **We attacked our own network, and closed what we found.** One player can no longer fill the requests on your page or always come first by saying yes to everything, and your copy no longer stays alone for hours on a spare channel.
 - **Is that formula worth buying?** On an enchanter's formula the tooltip says how often the enchant was asked for in the chat you heard, and in how many services its price comes back.
-- **Find a crafter by name**, and nobody is sent to someone who has given the profession up.
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 
@@ -54,7 +54,7 @@ Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 - **It advises, you decide.** The price check when you sell, the margins check and the plan say what they see and why; the game's own buttons stay yours.
 - **No fast buying.** There is no sniper: purchases stay within the price ceiling and the spending limit of your plan.
 - **Free, no account.** No subscription, no paid features, no ads, no sign-up.
-- **Nothing leaves your computer unless you say yes.** The app asks once whether you want to share your results, with two equal buttons; without a yes it sends nothing about you, and a yes can be taken back, with everything sent deleted ([what is sent and why](docs/SHARED-RESULTS.md)). The addon has no internet access (no addon does). By itself it says only its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. If you turn on the crafters' network, and only then, it also tells your name, your professions and the recipes you ask for, on a hidden channel of the game that anyone can read, like Trade. The names of sellers the auction house shows and of crafters who offer in chat (public in the game) are kept on your computer for 30 days; two more switches turn that off and clear them.
+- **Nothing leaves your computer unless you say yes.** The app asks once whether you want to share your results, with two equal buttons; without a yes it sends nothing about you, and a yes can be taken back, with everything sent deleted ([what is sent and why](docs/SHARED-RESULTS.md)). The addon has no internet access (no addon does). By itself it says only its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. If you turn on the crafters' network, and only then, it also tells your name, your professions and the recipes you ask for, on a hidden channel of the game that anyone can read, like Trade, and the zone you are in to whom you order from or whose order you accept. The names of sellers the auction house shows and of crafters who offer in chat (public in the game) are kept on your computer for 30 days; two more switches turn that off and clear them.
 
 ## Features
 
@@ -163,6 +163,7 @@ In game: the terminal's *Services* tab (`/ac services`), or the requests panel (
 - **What it is worth.** Search a thing (`/ac crafters`, or *Who makes it* on an item's page): its materials at today's prices, the price already made, and so the most a fee can be before buying it is better.
 - **Looking for you.** The requests in chat that one of your characters can fulfil, for the last 15 minutes, with a reply ready to send.
 - **The crafters' network** (`/ac network`), off until you turn it on: copies of the addon find each other with hidden messages made of numbers. The others see that you are online, your name, your professions with their skill, what you ask for and, when they ask, whether you can make a recipe; the channel is open, like Trade ([how it works](docs/ADDON.md#the-crafters-network)).
+- **Orders and a chat of its own** (`/ac chat`): send a crafter of the network an order with its price, read the answer, agree on where to meet, and see at the trade window what you agreed beside what is there.
 
 <p align="center">
   <picture>
@@ -272,6 +273,7 @@ The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capit
 /ac price <item>      the item's price, from your scan (or the app)
 /ac crafters [item]   who can make it for you, and whether it costs less than buying it made
 /ac network           the crafters' network between players with the addon, off until you turn it on
+/ac chat              the network's window: the chat of who has it on, and your orders
 /ac close             closes every window of the addon; again, reopens them
 /ac share             the week's results as a card with no names, to copy and send if you want
 /ac feedback          a problem or an idea: the link to tell us, and the Discord

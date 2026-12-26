@@ -616,6 +616,7 @@ function ns.Blocked(addon, fn, what)
 	if ns.Errands and ns.Errands.OnBlocked then
 		for _, name in ipairs(ns.Errands.OnBlocked(open) or {}) do off[#off + 1] = name end
 	end
+	local put = ns.Orders and ns.Orders.OnBlocked and ns.Orders.OnBlocked(fn, open)
 	local s = ns.db and ns.db.settings
 	if s and (open.auction or open.profession) and s.writeBoxes ~= false then
 		s.writeBoxes = false
@@ -626,6 +627,7 @@ function ns.Blocked(addon, fn, what)
 		if #off > 0 then
 			text = text .. " " .. string.format(ns.T("Ho spento %s: lo riaccendi in Opzioni › Avanzate.", "Turned off: %s (back on in Options › Advanced)."), table.concat(off, ", "))
 		end
+		if put then text = text .. " " .. put end
 		text = text .. " " .. ns.T("Scrivicelo con /ac feedback: ci serve per correggerlo.", "Tell us with /ac feedback: it helps us fix it.")
 		ns.Notify("alert", text, { key = "blocked:" .. tostring(fn), action = "options" })
 	end

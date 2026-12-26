@@ -52,6 +52,8 @@ N.ACTIONS = {
 	end,
 	services = function() return ns.Terminal and ns.Terminal.ShowTab("services") end,
 	crafters = function() return ns.Terminal and ns.Terminal.ShowTab("crafters") end,
+	-- The network's window, on the order that waits (Orders.lua).
+	orders = function() return ns.Orders and ns.Orders.Show() end,
 	options = function() return ns.Options and ns.Options.Open() ~= "none" end,
 	-- The next-step bar turned on (Hud.lua).
 	bar = function() return ns.Hud and ns.Hud.SetOn(true) end,

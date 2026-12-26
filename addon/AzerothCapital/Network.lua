@@ -11,6 +11,9 @@
 --   1Q<id>;<spell>          who can make this recipe?
 --   1A<id>;<spell>;<list>   I can (whispered to who asked, nobody else)
 --   1E<number>              one's own echo: does the hidden channel work?
+-- and, from one player to one other, on their clicks, the orders: 1O, 1Y,
+-- 1P, 1R, 1S (Orders.lua says them; the zone the player is in travels only
+-- there). A copy that does not know a letter leaves the message alone.
 -- The name is the one the game puts on the message: none is written in it,
 -- none is passed on.
 --
@@ -23,7 +26,8 @@
 -- whoever joins it reads it, and a modified copy may say what it likes. So
 -- nothing said here is taken as proof, one player can take only a little
 -- of the list and of the line, and what people type in the channel by hand
--- is not read at all (N.OwnChannel).
+-- goes in the window that shows it (OrdersUI.lua) and nowhere else: not in
+-- the crafter book, not in the requests (N.OwnChannel).
 --
 -- Its answers go in the crafter book (Artisans.lua), its questions to the
 -- account in the book's requests. What is heard here is kept in memory.
@@ -72,7 +76,10 @@ local function clock() return GetTime and GetTime() or ns.Now() end
 local function after(seconds, fn)
 	if C_Timer and C_Timer.After then C_Timer.After(seconds, function() ns.Safe(fn) end) end
 end
-local function changed() if ns.Artisans and ns.Artisans.Changed then ns.Artisans.Changed() end end
+local function changed()
+	if ns.Artisans and ns.Artisans.Changed then ns.Artisans.Changed() end
+	if ns.OrdersUI and ns.OrdersUI.Refresh then ns.OrdersUI.Refresh() end
+end
 
 -- Turned on by the player, and the book with it.
 function N.On()
@@ -116,7 +123,10 @@ function N.Professions(list)
 end
 
 -- A message as it came: { op = "H", kind, profs }, { op = "Q", id, spell },
--- { op = "A", id, spell, profs }, { op = "E", id }; nil for anything else.
+-- { op = "A", id, spell, profs }, { op = "E", id }, and an order's { op =
+-- "O", id, spell, n, side, pay, map }, { op = "Y", id, pay, map }, { op =
+-- "P", id, pay }, { op = "R", id, code }, { op = "S", id, k, map, x, y };
+-- nil for anything else.
 function N.Parse(text)
 	if type(text) ~= "string" or #text > 80 then return nil end
 	local op, rest = text:match("^" .. N.PROTO .. "(%u)(.*)$")
@@ -134,6 +144,25 @@ function N.Parse(text)
 		local id, spell, list = rest:match("^(%d%d?%d?%d?);([1-9]%d*);(.*)$")
 		local profs = id and #spell <= 7 and N.Professions(list)
 		if profs then return { op = "A", id = tonumber(id), spell = tonumber(spell), profs = profs } end
+	elseif op == "O" then
+		local id, spell, n, side, pay, map = rest:match("^(%d%d?%d?%d?);([1-9]%d*);([1-9]%d?);([bc]);(%d+);(%d+)$")
+		if id and #spell <= 7 and tonumber(n) <= 20 and #pay <= 9 and #map <= 5 then
+			return { op = "O", id = tonumber(id), spell = tonumber(spell), n = tonumber(n), side = side, pay = tonumber(pay), map = tonumber(map) }
+		end
+	elseif op == "Y" then
+		local id, pay, map = rest:match("^(%d%d?%d?%d?);(%d+);(%d+)$")
+		if id and #pay <= 9 and #map <= 5 then return { op = "Y", id = tonumber(id), pay = tonumber(pay), map = tonumber(map) } end
+	elseif op == "P" then
+		local id, pay = rest:match("^(%d%d?%d?%d?);(%d+)$")
+		if id and #pay <= 9 then return { op = "P", id = tonumber(id), pay = tonumber(pay) } end
+	elseif op == "R" then
+		local id, code = rest:match("^(%d%d?%d?%d?);([raunxd])$")
+		if id then return { op = "R", id = tonumber(id), code = code } end
+	elseif op == "S" then
+		local id, k, map, x, y = rest:match("^(%d%d?%d?%d?);([1-9]);(%d+);(%d+);(%d+)$")
+		if id and #map <= 5 and #x <= 4 and #y <= 4 and tonumber(x) <= 1000 and tonumber(y) <= 1000 then
+			return { op = "S", id = tonumber(id), k = tonumber(k), map = tonumber(map), x = tonumber(x), y = tonumber(y) }
+		end
 	end
 	return nil
 end
@@ -246,8 +275,8 @@ function pump()
 			m.done(false)
 		end
 	else
-		if r == "gone" then N.heard[m.target] = nil end
-		if m.done then m.done(false) end
+		if r == "gone" then N.gone(m.target) end
+		if m.done then m.done(false, r == "gone") end
 	end
 	wake()
 end
@@ -255,7 +284,8 @@ end
 -- A message put in the line, `delay` seconds from now; the same one to the
 -- same place waits once. The player's own question (`own`) goes before the
 -- answers to the others, and with the line full it takes the last one's place.
--- `done` hears whether it left.
+-- `done` hears whether it left, and, if not, whether the player is not in
+-- the game.
 local function post(to, text, target, delay, own, done)
 	local theirs = 0
 	for _, m in ipairs(N.queue) do
@@ -275,6 +305,14 @@ local function post(to, text, target, delay, own, done)
 	N.queue[#N.queue + 1] = { to = to, text = text, target = target, at = at, own = own, done = done }
 	wake()
 	return true
+end
+
+-- A message to one player on the player's click (Orders.lua): it goes
+-- before the answers to the others; `done` hears whether it left. False
+-- with the network off.
+function N.To(name, text, done)
+	if not N.On() or N.state == "off" then return false end
+	return post("WHISPER", N.PROTO .. text, name, 0, true, done)
 end
 
 -- To every copy that can hear: the hidden channel, the guild, the group.
@@ -323,6 +361,17 @@ function N.Count()
 	return n
 end
 
+-- At once and past the line: the last word before the network goes off.
+function N.Straight(name, text)
+	if N.On() and N.state ~= "off" then send({ to = "WHISPER", text = N.PROTO .. text, target = name }) end
+end
+
+-- A player is not in the game.
+function N.gone(name)
+	N.heard[name] = nil
+	if ns.Orders and ns.Orders.Gone then ns.Orders.Gone(name) end
+end
+
 local rates = {} -- name → { from, n, muted }
 
 -- Whether a sender may be listened to: not one the player ignores or took
@@ -352,6 +401,7 @@ local function allowed(name)
 	end
 	return true
 end
+N.Allowed = allowed
 
 -- A copy heard: online, and in the book with its professions (while the
 -- book has room: an answer always has).
@@ -387,18 +437,24 @@ local function spare(name)
 	return g.n <= N.ANSWERS
 end
 
+-- The addon's own answer to a player's message (an order received), counted
+-- with the others.
+function N.Back(name, text) return spare(name) and post("WHISPER", N.PROTO .. text, name, 0) or false end
+
 local function isMe(name)
 	local first, surname = nil, nil
 	if UnitName then first, surname = UnitName("player") end
 	if first and (name == first or type(surname) == "string" and name == first .. " " .. surname) then return true end
 	return ns.Artisans.IsMine(name)
 end
+N.IsMe = isMe
 
+local ORDER = { O = true, Y = true, P = true, R = true, S = true }
 local last = {} -- name → { text, at }: the message heard last from a player
 local answered = {} -- name .. id .. spell → when, so a question heard twice is answered once
 
 -- A message of the hidden kind.
-function N.Heard(prefix, text, channel, sender)
+local function hear(prefix, text, channel, sender)
 	if ns.Secret(prefix) or prefix ~= N.PREFIX or not N.On() then return end
 	if ns.Secret(text) or ns.Secret(channel) or ns.Secret(sender) or type(sender) ~= "string" then return end
 	local name = ns.Rivals.Clean(Ambiguate and Ambiguate(sender, "none") or sender)
@@ -422,7 +478,7 @@ function N.Heard(prefix, text, channel, sender)
 	if m.op == "H" then
 		if m.kind == "o" then
 			if N.heard[name] then
-				N.heard[name] = nil
+				N.gone(name)
 				changed()
 			end
 			return
@@ -444,7 +500,7 @@ function N.Heard(prefix, text, channel, sender)
 		if answered[key] and now - answered[key] < N.AGAIN / 2 then return end
 		-- Whom the account cannot help is no news to anybody.
 		local can, me = A.Own(m.spell)
-		if #can == 0 then return end
+		if #can == 0 or ns.Orders and not ns.Orders.Taking() then return end
 		answered[key] = now
 		A.Asked(name, m.spell)
 		if me and spare(name) then
@@ -465,7 +521,16 @@ function N.Heard(prefix, text, channel, sender)
 		-- is no better than the others, and the news are saved.
 		if first then after(N.TELL, function() if N.On() and N.open[q.spell] == q then N.Tell(q) end end) end
 		changed()
+	elseif ORDER[m.op] and channel == "WHISPER" and ns.Orders then
+		note(name, nil, false)
+		ns.Orders.Heard(name, m)
 	end
+	return name
+end
+function N.Heard(...)
+	local name = hear(...)
+	-- (They are there: an order's word that they missed goes again.)
+	if name and ns.Orders and ns.Orders.Seen then ns.Orders.Seen(name) end
 end
 
 function N.Tell(q)
@@ -516,8 +581,9 @@ end
 
 local run = 0 -- turned off and on again: what the old one had pending stops
 
--- Whether a chat channel is one of the network's: nobody sees what is typed
--- there, so nobody could report it, and the addon does not read it.
+-- Whether a chat channel is one of the network's: what is typed there shows
+-- only in the network's window (OrdersUI.lua), and the crafter book and the
+-- requests never read it.
 function N.OwnChannel(name)
 	if ns.Secret(name) or type(name) ~= "string" then return false end
 	name = name:lower()
@@ -665,12 +731,13 @@ local registered, ticking, filtering = false, false, false
 -- The game's line «no player named …» for a hidden whisper of the addon's
 -- own is noise: only that one is held back.
 local function quiet(_, _, text)
-	if ns.Secret(text) or type(text) ~= "string" or not N.On() then return end
+	if ns.Secret(text) or type(text) ~= "string" then return end
 	for name, w in pairs(whispered) do
 		-- (One line for one whisper, in every chat window that shows it: the
 		-- next one answers the player's own.)
 		if clock() < w.till and (not w.done or w.done == clock()) and type(ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" and text == string.format(ERR_CHAT_PLAYER_NOT_FOUND_S, name) then
-			N.heard[name], w.done = nil, clock()
+			w.done = clock()
+			N.gone(name)
 			return true
 		end
 	end
@@ -718,8 +785,13 @@ function N.Stop()
 	if ns.News and ns.News.Forget then ns.News.Forget("craftanswer") end
 	N.state, N.channel, N.echo, N.probe, N.hello, N.said, N.count = "off", nil, nil, nil, nil, nil, 0
 	N.heard, N.open = {}, {}
+	if ns.Orders and ns.Orders.Forget then ns.Orders.Forget() end
 	changed()
 end
+
+-- The hidden channel's number in the chat («/5 …»); nil when the network is
+-- not on it.
+function N.ChannelNumber() return N.state == "channel" and channelNumber() or nil end
 
 -- On or off, on the player's word; on turns the crafter book on too.
 function N.SetOn(on)
@@ -740,8 +812,8 @@ end
 
 -- What the others see, in a sentence.
 function N.Shares()
-	return T("Gli altri sulla rete vedono che sei in linea, il tuo nome, le tue professioni con il livello, cosa chiedi e, se lo chiedono loro, se sai fare una ricetta. Nient'altro.",
-		"The others on the network see that you are online, your name, your professions with their skill, what you ask for and, when they ask, whether you can make a recipe. Nothing else.")
+	return T("Gli altri sulla rete vedono che sei in linea, il tuo nome, le tue professioni con il livello, cosa chiedi e, se lo chiedono loro, se sai fare una ricetta. La zona in cui sei la vede solo chi riceve un tuo ordine o quello che accetti. Nient'altro.",
+		"The others on the network see that you are online, your name, your professions with their skill, what you ask for and, when they ask, whether you can make a recipe. The zone you are in is seen only by whom you order from, or whose order you accept. Nothing else.")
 end
 
 -- The card of the Crafters view: its title, its button and what it says.
@@ -753,7 +825,7 @@ function N.Card()
 	end
 	local n = N.Count()
 	return n == 0 and T("Rete: nessun altro in linea", "Network: nobody else online") or string.format(T("Rete: circa %d in linea", "Network: about %d online"), n), label,
-		N.state == "channel" and T("Cerca una cosa e premi «Chiedi alla rete»: chi la sa fare ed è in linea risponde da solo.", "Search a thing and press “Ask the network”: those online who can make it answer by themselves.")
+		N.state == "channel" and T("Cerca una cosa, premi «Chiedi alla rete» e clicca chi risponde: l'ordine è già pronto.", "Search a thing, press “Ask the network” and click who answers: the order is ready.")
 		or T("Il canale nascosto non risponde: passa dalla gilda, dal gruppo e da chi hai già incontrato.", "The hidden channel does not answer: it goes through the guild, the group and those you met before.")
 end
 

@@ -72,6 +72,7 @@ Sessions.lua
 Services.lua
 Artisans.lua
 Network.lua
+Orders.lua
 Learn.lua
 Share.lua
 Calendar.lua
@@ -83,6 +84,7 @@ Recap.lua
 Goal.lua
 Want.lua
 VendorUI.lua
+OrdersUI.lua
 ArtisansUI.lua
 Results.lua
 Welcome.lua

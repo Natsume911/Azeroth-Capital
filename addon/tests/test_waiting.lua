@@ -20,7 +20,9 @@ end
 
 -- The files 0.22 added: 0.23 has no new ones, and who comes from 0.21 still
 -- waits for these. A version that adds files puts them here.
-local NEW = { "Artisans.lua", "Network.lua", "ArtisansUI.lua" }
+-- (Updated from 0.21 or before; run again, at the end, as from 0.22.)
+local FROM_22 = arg and arg[1] == "0.22"
+local NEW = FROM_22 and { "Orders.lua", "OrdersUI.lua" } or { "Artisans.lua", "Network.lua", "ArtisansUI.lua", "Orders.lua", "OrdersUI.lua" }
 local skip = {}
 for _, name in ipairs(NEW) do
 	local f = io.open("../AzerothCapital/" .. name)
@@ -62,7 +64,7 @@ end
 clean("the pages")
 local ok, err = pcall(T.ShowItem or function() end, 2447)
 check(ok, "an item's page: " .. tostring(err))
-for _, key in ipairs({ "crafters", "network" }) do
+for _, key in ipairs(FROM_22 and {} or { "crafters", "network" }) do
 	mock.printed = {}
 	local good, e = pcall(function()
 		check(not ns.Options.State(key), "the option " .. key .. " is off")
@@ -83,13 +85,34 @@ for _, cmd in ipairs(commands) do
 end
 clean("the commands")
 mock.printed = {}
-ns.Command("network on")
-local answer = table.concat(mock.printed, "\n")
-check(answer:find("Network.lua", 1, true) ~= nil and answer:find("riapri il gioco", 1, true) ~= nil, "/ac network says what to do: " .. answer)
-mock.printed = {}
-ns.Command("crafters")
-check(table.concat(mock.printed, "\n"):find("riapri il gioco", 1, true) ~= nil, "so does /ac crafters")
-check(ns.db.settings.network == nil, "and turns nothing on")
+ns.Command("chat")
+check(table.concat(mock.printed, "\n"):find("riapri il gioco", 1, true) ~= nil, "/ac chat says what to do")
+if FROM_22 then
+	-- The network without the orders: it answers, and a letter it cannot
+	-- follow is left alone.
+	ns.Command("network on")
+	check(ns.Network.On(), "the network works without the orders")
+	mock.fire("CHAT_MSG_ADDON", "AzCapNet", "1O12;18456;1;b;50000;1453", "WHISPER", "Some Buyer")
+	mock.fire("CHAT_MSG_ADDON", "AzCapNet", "1Q3;18456", "WHISPER", "Some Buyer")
+	mock.fire("CHAT_MSG_CHANNEL", "hello", "Some Buyer", "", "5. AzCapNet", "", "", 0, 5, "AzCapNet", 0, 1, "Player-1-00000008")
+	T.ShowTab("crafters")
+	mock.npc = { guid = "Player-1-00000008", name = "Some Buyer" }
+	mock.fire("TRADE_SHOW")
+	mock.fire("TRADE_CLOSED")
+	ns.Command("network off")
+	clean("the network without the orders")
+else
+	mock.printed = {}
+	ns.Command("network on")
+	local answer = table.concat(mock.printed, "\n")
+	check(answer:find("Network.lua", 1, true) ~= nil and answer:find("riapri il gioco", 1, true) ~= nil, "/ac network says what to do: " .. answer)
+	mock.printed = {}
+	ns.Command("crafters")
+	check(table.concat(mock.printed, "\n"):find("riapri il gioco", 1, true) ~= nil, "so does /ac crafters")
+	check(ns.db.settings.network == nil, "and turns nothing on")
+	local again = os.execute("lua5.1 test_waiting.lua 0.22")
+	check(again == 0 or again == true, "the same, updated from 0.22")
+end
 
 io.write(string.format("waiting files tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

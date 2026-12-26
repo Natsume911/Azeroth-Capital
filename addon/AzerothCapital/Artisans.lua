@@ -305,7 +305,10 @@ function A.SetOn(on)
 	if on then
 		ns.db.settings.crafters = nil
 	else
-		if ns.Network then ns.Network.SetOn(false) end -- (its names live in the book)
+		-- (The orders open are called off while the network can still say it;
+		-- its names live in the book.)
+		if ns.Orders then ns.Orders.Drop() end
+		if ns.Network then ns.Network.SetOn(false) end
 		ns.db.settings.crafters = false
 		ns.db.crafters, ns.db.craftersHidden = nil, nil
 		A.asks = {}
@@ -358,7 +361,7 @@ function A.Trim(now)
 			else
 				-- (What a damaged file has in place of numbers.)
 				n = n + 1
-				r.t, r.n = t, tonumber(r.n)
+				r.t, r.n, r.d = t, tonumber(r.n), tonumber(r.d)
 				if type(r.p) ~= "table" then r.p = {} end
 				for slug, skill in pairs(r.p) do r.p[slug] = tonumber(skill) or 0 end
 			end
@@ -395,6 +398,7 @@ function A.Hide(name)
 	for i = #A.asks, 1, -1 do
 		if A.asks[i].name == name then table.remove(A.asks, i) end
 	end
+	if ns.Orders then ns.Orders.Drop(name) end
 	A.Changed()
 end
 
