@@ -23,7 +23,9 @@ U.PROTO = "v1"
 local OLD = 35 * 86400 -- a release this old reminds
 local NAG = 7 * 86400 -- at most once in this time
 local APP_FRESH = 7 * 86400 -- an app export this recent checked for us
-local PEER_KEEP = 60 * 86400 -- a version heard from players, kept this long
+local PEER_KEEP = 60 * 86400 -- a version heard from two players or more, kept this long
+local PEER_ONE = 7 * 86400 -- and from one alone: anybody can say a number
+local PEER_LINES = 3 -- lines a session about versions only players say
 local PATCHES = 20 -- patch numbers believed past this copy's
 local GAP = 90 -- seconds between two sends on one channel
 local CHANNELS = { GUILD = true, PARTY = true, RAID = true, INSTANCE_CHAT = true }
@@ -91,7 +93,7 @@ function U.Latest()
 	local app = d and d.latest
 	if U.Newer(ns.version, app) then best, from = app, "app" end
 	local peer = kept().peer
-	if type(peer) == "table" and U.Plausible(peer.v) and ns.Now() - (tonumber(peer.at) or 0) < PEER_KEEP
+	if type(peer) == "table" and U.Plausible(peer.v) and ns.Now() - (tonumber(peer.at) or 0) < (peer.sure and PEER_KEEP or PEER_ONE)
 		and (not best or U.Newer(best, peer.v)) then
 		best, from = peer.v, "players"
 	end
@@ -152,13 +154,14 @@ end
 -- A newer version heard while playing: once, in the news feed, after
 -- combat.
 local pending
+local lines = 0
 local function say(v)
-	if told[v] or not U.On() then return end
+	if told[v] or not U.On() or lines >= PEER_LINES then return end
 	if InCombatLockdown and InCombatLockdown() then
 		pending = v
 		return
 	end
-	told[v] = true
+	told[v], lines = true, lines + 1
 	ns.Notify("update", outLine(v), { key = "update" })
 end
 
@@ -211,6 +214,8 @@ function U.Announce()
 	if g then U.Send(g) end
 end
 
+local saidBy = {} -- version → who said it first, this session (in memory only)
+
 -- A message on the addon channel: another copy's version. Only from the
 -- guild and the group: anyone can whisper an addon.
 function U.Heard(prefix, text, channel, sender)
@@ -223,10 +228,18 @@ function U.Heard(prefix, text, channel, sender)
 	if UnitName and who == UnitName("player") then return end
 	if U.Plausible(v) then
 		-- Kept: the newest heard lately (an older one does not replace it).
+		-- One said by two players is sure; one said by a single player never
+		-- takes the place of a sure one.
 		local s = keep()
 		local old = type(s.peer) == "table" and s.peer or nil
-		local fresh = old and ns.Now() - (tonumber(old.at) or 0) < PEER_KEEP
-		if not fresh or old.v == v or U.Newer(old.v, v) then s.peer = { v = v, at = ns.Now() } end
+		local fresh = old and ns.Now() - (tonumber(old.at) or 0) < (old.sure and PEER_KEEP or PEER_ONE)
+		if saidBy[v] == nil then
+			local n = 0
+			for _ in pairs(saidBy) do n = n + 1 end
+			if n < 50 then saidBy[v] = who or "" end
+		end
+		local sure = saidBy[v] ~= nil and saidBy[v] ~= (who or "") or fresh and old.v == v and old.sure or nil
+		if not fresh or old.v == v or U.Newer(old.v, v) and (sure or not old.sure) then s.peer = { v = v, at = ns.Now(), sure = sure } end
 		say(v)
 	elseif U.Newer(v, ns.version) then
 		-- An older copy: tell it ours, on the same channel (at most once

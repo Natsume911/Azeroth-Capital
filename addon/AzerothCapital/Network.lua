@@ -19,6 +19,12 @@
 -- hidden, to the crafters met on the network before. If the channel does
 -- not answer, the others still work, and it is tried again later.
 --
+-- What it cannot be: secret or certain. The channel is open like Trade:
+-- whoever joins it reads it, and a modified copy may say what it likes. So
+-- nothing said here is taken as proof, one player can take only a little
+-- of the list and of the line, and what people type in the channel by hand
+-- is not read at all (N.OwnChannel).
+--
 -- Its answers go in the crafter book (Artisans.lua), its questions to the
 -- account in the book's requests. What is heard here is kept in memory.
 
@@ -33,12 +39,18 @@ N.PROTO = "1"
 -- The channel's names, tried in this order (one can be locked by whoever
 -- opened it first).
 N.NAMES = { "AzCapNet", "AzCapNet2", "AzCapNet3" }
-N.LOGIN, N.JOIN, N.ECHO, N.RETRY = 12, 3, 10, 600 -- seconds: before joining, for the join, for the echo, before trying again
+N.LOGIN, N.JOIN, N.ECHO, N.RETRY = 12, 3, 10, 600 -- seconds: before joining, for the join (three times), for the echo, before trying again
+N.HOME = 7200 -- on a spare channel the first one is tried again after RETRY, then each time later, up to this
 N.BEAT, N.PER_USER = 600, 2 -- a hello every ten minutes, or two seconds for each copy heard
 N.OPEN, N.AGAIN = 1800, 120 -- a question stays open half an hour; asked again after two minutes
 N.GAP, N.QUEUE, N.TRIES = 1.2, 40, 5 -- seconds between two messages, how many wait, how often one is tried
 N.FIRST = 3600 -- the player's own question goes before what waited less than this
-N.FLOOD, N.MUTE = 20, 600 -- messages a minute from one sender, and for how long more are ignored
+N.FLOOD, N.MUTE = 30, 600 -- messages a minute from one sender, and for how long more are ignored
+N.COPY = 10 -- the same words from the same player in so many seconds are one message (channel, guild and group bring each its copy)
+N.ANSWERS, N.WAITING = 10, 3 -- answers a minute to one player, the hello back among them; how many of them wait together
+N.TELL = 4 -- seconds after the first answer before it is said: the others answer too
+N.LOCKED = 86400 -- a channel somebody locked with a password is left alone this long
+N.SKILL = 300 -- the game's highest: more than this is not written
 N.HELLOS = 25 -- up to this many copies, each answers a newcomer's hello
 N.KNOWN = 15 -- whispers to crafters met before, for one question
 N.MOST = 2000 -- names in memory
@@ -98,7 +110,7 @@ function N.Professions(list)
 		local c, skill = part:match("^(%l)(%d%d?%d?)$")
 		n = n + 1
 		if not (c and SLUG[c]) or n > 7 then return nil end
-		out[SLUG[c]] = tonumber(skill)
+		out[SLUG[c]] = min(N.SKILL, tonumber(skill))
 	end
 	return out
 end
@@ -144,7 +156,8 @@ local function channelNumber(name)
 	return id > 0 and id or nil
 end
 
-local whispered = {} -- name → when an addon whisper last left for them
+local whispered = {} -- name → { till (an addon whisper just left for them: its «no player named …» may come until then), done (it came) }
+local given = {} -- name → { from, n }: what this copy sent one player in a minute
 
 -- One message to the game: "sent", "wait" (its limits, the lockdown: later),
 -- "gone" (the player is not there), "no" (it cannot go).
@@ -161,14 +174,17 @@ local function send(m)
 		m.group = groupChannel()
 		if not m.group then return "no" end
 	elseif m.to == "WHISPER" then
-		whispered[target] = clock()
+		whispered[target] = { till = clock() + 10 }
 	end
 	local ok, r = pcall(C.SendAddonMessage, N.PREFIX, m.text, m.group or m.to, target)
 	if not ok then return "no" end
 	local R = Enum and Enum.SendAddonMessageResult or {}
 	if r == nil or r == true or r == (R.Success or 0) then return "sent" end
 	if r == false or r == (R.AddonMessageThrottle or 3) or r == (R.ChannelThrottle or 8) or r == (R.AddOnMessageLockdown or 11) then return "wait" end
-	if r == (R.TargetOffline or 12) then return "gone" end
+	if r == (R.TargetOffline or 12) then
+		if whispered[target] then whispered[target].till = clock() + 3 end
+		return "gone"
+	end
 	return "no"
 end
 
@@ -192,10 +208,22 @@ local function wake()
 	end)
 end
 
+-- Which of two goes first: the player's own, then the answer to who was
+-- sent less in this minute, then the first due.
+local function ahead(a, b)
+	if (a.own or false) ~= (b.own or false) then return a.own or false end
+	if a.to == "WHISPER" and b.to == "WHISPER" then
+		local x, y = given[a.target], given[b.target]
+		x, y = x and x.n or 0, y and y.n or 0
+		if x ~= y then return x < y end
+	end
+	return a.at < b.at
+end
+
 function pump()
 	local now, best = clock(), nil
 	for i, m in ipairs(N.queue) do
-		if m.at <= now and (not best or m.at < N.queue[best].at) then best = i end
+		if m.at <= now and (not best or ahead(m, N.queue[best])) then best = i end
 	end
 	if not best then return wake() end
 	if blocked() then
@@ -207,15 +235,19 @@ function pump()
 	free = now + N.GAP
 	if r == "sent" then
 		N.stats.sent = N.stats.sent + 1
+		if m.done then m.done(true) end
 	elseif r == "wait" then
 		m.tries = (m.tries or 0) + 1
 		free = now + 2 ^ m.tries
 		if m.tries < N.TRIES then
 			if not m.own then m.at = free end
 			N.queue[#N.queue + 1] = m
+		elseif m.done then
+			m.done(false)
 		end
-	elseif r == "gone" then
-		N.heard[m.target] = nil
+	else
+		if r == "gone" then N.heard[m.target] = nil end
+		if m.done then m.done(false) end
 	end
 	wake()
 end
@@ -223,10 +255,16 @@ end
 -- A message put in the line, `delay` seconds from now; the same one to the
 -- same place waits once. The player's own question (`own`) goes before the
 -- answers to the others, and with the line full it takes the last one's place.
-local function post(to, text, target, delay, own)
+-- `done` hears whether it left.
+local function post(to, text, target, delay, own, done)
+	local theirs = 0
 	for _, m in ipairs(N.queue) do
-		if m.to == to and m.target == target and m.text == text then return false end
+		if m.to == to and m.target == target then
+			if m.text == text then return false end
+			theirs = theirs + 1
+		end
 	end
+	if to == "WHISPER" and not own and theirs >= N.WAITING then return false end
 	local at = clock() + (delay or 0) - (own and N.FIRST or 0)
 	if #N.queue >= N.QUEUE then
 		local last = 1
@@ -234,14 +272,14 @@ local function post(to, text, target, delay, own)
 		if not own or N.queue[last].at <= at then return false end
 		table.remove(N.queue, last)
 	end
-	N.queue[#N.queue + 1] = { to = to, text = text, target = target, at = at, own = own }
+	N.queue[#N.queue + 1] = { to = to, text = text, target = target, at = at, own = own, done = done }
 	wake()
 	return true
 end
 
 -- To every copy that can hear: the hidden channel, the guild, the group.
-local function broadcast(text, all, own)
-	if N.state == "channel" then post("CHANNEL", text, nil, 0, own) end
+local function broadcast(text, all, own, done)
+	if N.state == "channel" then post("CHANNEL", text, nil, 0, own, done) end
 	if all or N.state ~= "channel" then
 		if IsInGuild and IsInGuild() then post("GUILD", text, nil, 0, own) end
 		if groupChannel() then post("GROUP", text, nil, 0, own) end
@@ -291,7 +329,10 @@ local rates = {} -- name → { from, n, muted }
 -- off the book, nor one that floods.
 local function allowed(name)
 	local A = ns.Artisans
-	if A.Hidden(name) then return false end
+	if A.Hidden(name) then
+		ns.db.craftersHidden[name] = ns.Now() -- (still seen: still hidden)
+		return false
+	end
 	local F = C_FriendList
 	if F and type(F.IsIgnored) == "function" then
 		local ok, on = pcall(F.IsIgnored, name)
@@ -333,6 +374,19 @@ end
 
 local function random(a, b) return a + math.random() * (b - a) end
 
+-- Whether one more message may go to a player who asks: nobody can keep the
+-- line busy for the others.
+local function spare(name)
+	local now = clock()
+	local g = given[name]
+	if not g or now - g.from >= 60 then
+		g = { from = now, n = 0 }
+		given[name] = g
+	end
+	g.n = g.n + 1
+	return g.n <= N.ANSWERS
+end
+
 local function isMe(name)
 	local first, surname = nil, nil
 	if UnitName then first, surname = UnitName("player") end
@@ -340,6 +394,7 @@ local function isMe(name)
 	return ns.Artisans.IsMine(name)
 end
 
+local last = {} -- name → { text, at }: the message heard last from a player
 local answered = {} -- name .. id .. spell → when, so a question heard twice is answered once
 
 -- A message of the hidden kind.
@@ -354,7 +409,13 @@ function N.Heard(prefix, text, channel, sender)
 		if channel == "CHANNEL" and m.id == N.probe then N.probe, N.echo = nil, true end
 		return
 	end
-	if isMe(name) or not allowed(name) or not m then return end
+	-- (And the hello of every ten minutes: it still does.)
+	if channel == "CHANNEL" and text == N.said then N.back = true end
+	if isMe(name) then return end
+	local l = last[name]
+	if l and l.text == text and clock() - l.at < N.COPY then return end
+	last[name] = { text = text, at = clock() }
+	if not allowed(name) or not m then return end
 	N.stats.heard = N.stats.heard + 1
 	local shared = channel ~= "WHISPER"
 	local A = ns.Artisans
@@ -369,10 +430,10 @@ function N.Heard(prefix, text, channel, sender)
 		local new = N.heard[name] == nil
 		note(name, m.profs, shared)
 		if m.kind == "n" then
-			if (N.count or 0) <= N.HELLOS then post("WHISPER", hello("k"), name, random(1, 15)) end
+			if (N.count or 0) <= N.HELLOS and spare(name) then post("WHISPER", hello("k"), name, random(1, 15)) end
 			-- What the player still looks for, and this crafter may make.
 			for _, q in pairs(N.open) do
-				if q.slug and m.profs[q.slug] and not q.who[name] then post("WHISPER", string.format("%sQ%d;%d", N.PROTO, q.id, q.spell), name, random(1, 5)) end
+				if q.slug and m.profs[q.slug] and not q.who[name] and spare(name) then post("WHISPER", string.format("%sQ%d;%d", N.PROTO, q.id, q.spell), name, random(1, 5)) end
 			end
 		end
 		if new then changed() end
@@ -386,23 +447,31 @@ function N.Heard(prefix, text, channel, sender)
 		if #can == 0 then return end
 		answered[key] = now
 		A.Asked(name, m.spell)
-		if me then
+		if me and spare(name) then
 			N.stats.answers = N.stats.answers + 1
 			-- (Spread over more seconds when many may answer.)
 			post("WHISPER", string.format("%sA%d;%d;%s", N.PROTO, m.id, m.spell, N.Mine()), name, random(0.3, max(3, min(30, (N.count or 0) / 5))))
 		end
 	elseif m.op == "A" and channel == "WHISPER" then
 		local q = N.open[m.spell]
-		if not q or q.id ~= m.id then return end
+		-- (Who can make it has the profession: no list, no answer.)
+		if not q or q.id ~= m.id or q.slug and not m.profs[q.slug] then return end
 		local first = q.n == 0
 		if not q.who[name] then q.n = q.n + 1 end
-		q.who[name] = clock()
+		-- (One answer to each asking: said again, it is no newer.)
+		if q.got[name] ~= q.id then q.who[name], q.got[name] = clock(), q.id end
 		note(name, m.profs, false, m.spell)
-		if first and ns.Notify and not (ns.ArtisansUI and ns.ArtisansUI.Showing and ns.ArtisansUI.Showing(m.spell)) then
-			ns.Notify("crafters", string.format(T("%s è in linea e sa fare %s.", "%s is online and can make %s."), name, q.name), { key = "craftanswer", action = "crafters" })
-		end
+		-- Said a little later, with how many and no name: the first to answer
+		-- is no better than the others, and the news are saved.
+		if first then after(N.TELL, function() if N.On() and N.open[q.spell] == q then N.Tell(q) end end) end
 		changed()
 	end
+end
+
+function N.Tell(q)
+	if not ns.Notify or ns.ArtisansUI and ns.ArtisansUI.Showing and ns.ArtisansUI.Showing(q.spell) then return end
+	ns.Notify("crafters", q.n == 1 and string.format(T("Sulla rete uno in linea dice di saper fare %s.", "On the network one player online says they can make %s."), q.name)
+		or string.format(T("Sulla rete %d in linea dicono di saper fare %s.", "On the network %d players online say they can make %s."), q.n, q.name), { key = "craftanswer", action = "crafters" })
 end
 
 -- ---------------------------------------------------------- the question
@@ -415,7 +484,7 @@ function N.Ask(e)
 	local q = N.open[e.spell]
 	if q and now - q.at < N.AGAIN then return q, false end
 	if not q then
-		q = { spell = e.spell, name = e.name or "", slug = e.slug, who = {}, n = 0 }
+		q = { spell = e.spell, name = e.name or "", slug = e.slug, who = {}, got = {}, n = 0 }
 		N.open[e.spell] = q
 	end
 	q.id, q.at = math.random(1, 9999), now
@@ -447,6 +516,59 @@ end
 
 local run = 0 -- turned off and on again: what the old one had pending stops
 
+-- Whether a chat channel is one of the network's: nobody sees what is typed
+-- there, so nobody could report it, and the addon does not read it.
+function N.OwnChannel(name)
+	if ns.Secret(name) or type(name) ~= "string" then return false end
+	name = name:lower()
+	for _, own in ipairs(N.NAMES) do if name == own:lower() then return true end end
+	return false
+end
+
+-- The names somebody locked: { [name] = when } in the saved data, so that a
+-- new login does not ask for the password again.
+local function lockedNow(name)
+	local locked = ns.db and ns.db.networkLocked
+	local t = type(locked) == "table" and tonumber(locked[name])
+	return t and ns.Now() - t >= 0 and ns.Now() - t < N.LOCKED or false
+end
+
+-- The game asks for a channel's password: one of the network's was locked
+-- by whoever opened it. The question the player never asked for is closed,
+-- and that name left alone for a day.
+function N.PasswordAsked(name)
+	if not N.joining or ns.Secret(name) or type(name) ~= "string" or name:lower() ~= N.joining:lower() then return end
+	local locked = type(ns.db.networkLocked) == "table" and ns.db.networkLocked or {}
+	locked[N.joining] = ns.Now()
+	ns.db.networkLocked = locked
+	-- (After the game's own code has opened it.)
+	after(0, function() if StaticPopup_Hide then StaticPopup_Hide("CHAT_CHANNEL_PASSWORD", name) end end)
+end
+
+-- Leaves the network's channels, all but `keep`: a join the game finished
+-- late, or the ones tried before the good one.
+local function leave(keep)
+	for _, name in ipairs(N.NAMES) do
+		if name ~= keep and LeaveChannelByName and channelNumber(name) then pcall(LeaveChannelByName, name) end
+	end
+end
+
+-- The hello just sent must come back like every word said in the channel:
+-- when it does not (the channel was silenced, or the player in it), the
+-- network looks for another way.
+function N.Watch(text)
+	local mine = run
+	N.said, N.back = text, false
+	after(N.ECHO, function()
+		if run ~= mine or N.said ~= text then return end
+		N.said = nil
+		if N.back or not N.On() or N.state ~= "channel" then return end
+		leave()
+		N.channel = nil
+		N.Connect()
+	end)
+end
+
 local function fallback()
 	N.state, N.channel, N.hello = "fallback", nil, clock()
 	broadcast(hello("n"), true)
@@ -470,27 +592,44 @@ function N.Connect(k, waited)
 	if waited < 6 and GetChannelList and select("#", GetChannelList()) == 0 then
 		return later(5, function() N.Connect(k, waited + 1) end)
 	end
+	while N.NAMES[k] and lockedNow(N.NAMES[k]) do k = k + 1 end
 	local name = N.NAMES[k]
 	if not (name and JoinTemporaryChannel) then return fallback() end
-	if not channelNumber(name) then pcall(JoinTemporaryChannel, name) end
-	later(N.JOIN, function()
-		if not channelNumber(name) then return N.Connect(k + 1, waited) end
+	if not channelNumber(name) then
+		N.joining = name
+		pcall(JoinTemporaryChannel, name)
+	end
+	local tries = 0
+	local function joined()
+		if not channelNumber(name) then
+			tries = tries + 1
+			if tries < 3 and not lockedNow(name) then return later(N.JOIN, joined) end
+			return N.Connect(k + 1, waited)
+		end
 		N.channel, N.echo, N.probe = name, nil, math.random(100000, 999999)
-		post("CHANNEL", string.format("%sE%d", N.PROTO, N.probe))
-		later(N.ECHO, function()
+		local function heard()
 			if N.echo then
-				N.state, N.hello = "channel", clock()
+				N.state, N.hello, N.joining = "channel", clock(), nil
+				leave(name)
+				-- (Everybody meets on the first one: from another the way back
+				-- is looked for, more and more seldom.)
+				N.pause = k > 1 and min(N.HOME, (N.pause or N.RETRY / 2) * 2) or nil
+				N.home = N.pause and clock() + N.pause or nil
 				-- (In the guild and the group too: they may be in another
 				-- room of the channel.)
 				broadcast(hello("n"), true)
 				changed()
 			else
-				if LeaveChannelByName then pcall(LeaveChannelByName, name) end
+				leave()
 				N.channel = nil
 				N.Connect(k + 1, waited)
 			end
-		end)
-	end)
+		end
+		-- (Before every answer to the others, and the time runs from when it
+		-- leaves: a busy or a silent minute is no sign that it does not work.)
+		post("CHANNEL", string.format("%sE%d", N.PROTO, N.probe), nil, 0, true, function(left) later(left and N.ECHO or 0.1, heard) end)
+	end
+	later(N.JOIN, joined)
 end
 
 -- Every minute: who left is forgotten, the hello when due, the channel
@@ -503,12 +642,20 @@ function N.Tick()
 	for spell, q in pairs(N.open) do if now - q.at > N.OPEN then N.open[spell] = nil end end
 	for key, at in pairs(answered) do if now - at > N.AGAIN then answered[key] = nil end end
 	for name, r in pairs(rates) do if now - r.from > 60 and not (r.muted and now < r.muted) then rates[name] = nil end end
-	for name, at in pairs(whispered) do if now - at > 60 then whispered[name] = nil end end
+	for name, w in pairs(whispered) do if now > w.till then whispered[name] = nil end end
+	for name, l in pairs(last) do if now - l.at > N.COPY then last[name] = nil end end
+	for name, g in pairs(given) do if now - g.from > 60 then given[name] = nil end end
+	if N.state ~= "joining" then leave(N.channel) end
 	if N.state == "channel" and not channelNumber() then
+		N.Connect()
+	elseif N.state == "channel" and N.home and now >= N.home then
+		leave()
+		N.channel, N.home = nil, nil
 		N.Connect()
 	elseif N.state ~= "joining" and now - (N.hello or now) >= N.Interval() then
 		N.hello = now
-		broadcast(hello("k"))
+		local text = hello("k")
+		broadcast(text, nil, nil, function(left) if left then N.Watch(text) end end)
 	end
 	if before ~= N.count then changed() end
 end
@@ -519,9 +666,11 @@ local registered, ticking, filtering = false, false, false
 -- own is noise: only that one is held back.
 local function quiet(_, _, text)
 	if ns.Secret(text) or type(text) ~= "string" or not N.On() then return end
-	for name, at in pairs(whispered) do
-		if clock() - at < 10 and type(ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" and text == string.format(ERR_CHAT_PLAYER_NOT_FOUND_S, name) then
-			N.heard[name] = nil
+	for name, w in pairs(whispered) do
+		-- (One line for one whisper, in every chat window that shows it: the
+		-- next one answers the player's own.)
+		if clock() < w.till and (not w.done or w.done == clock()) and type(ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" and text == string.format(ERR_CHAT_PLAYER_NOT_FOUND_S, name) then
+			N.heard[name], w.done = nil, clock()
 			return true
 		end
 	end
@@ -562,8 +711,12 @@ function N.Stop()
 	if N.state == "off" then return end
 	run = run + 1
 	N.Bye()
-	if N.channel and LeaveChannelByName then pcall(LeaveChannelByName, N.channel) end
-	N.state, N.channel, N.echo, N.probe, N.hello, N.count = "off", nil, nil, nil, nil, 0
+	leave()
+	-- (A join still on its way comes after: it is left too.)
+	for _, seconds in ipairs({ 5, 15, 30 }) do after(seconds, function() if N.state == "off" then leave() end end) end
+	N.pause, N.home = nil, nil
+	if ns.News and ns.News.Forget then ns.News.Forget("craftanswer") end
+	N.state, N.channel, N.echo, N.probe, N.hello, N.said, N.count = "off", nil, nil, nil, nil, nil, 0
 	N.heard, N.open = {}, {}
 	changed()
 end
@@ -572,7 +725,7 @@ end
 function N.SetOn(on)
 	if not ns.db then return false end
 	if on then
-		ns.db.settings.network = true
+		ns.db.settings.network, ns.db.networkLocked = true, nil
 		if not ns.Artisans.On() then ns.Artisans.SetOn(true) end
 		N.Start()
 	else
@@ -587,8 +740,8 @@ end
 
 -- What the others see, in a sentence.
 function N.Shares()
-	return T("Chi l'ha accesa vede il tuo nome, le tue professioni con il livello e, se lo chiede, se sai fare una ricetta. Nient'altro.",
-		"Those who have it on see your name, your professions with their skill and, when they ask, whether you can make a recipe. Nothing else.")
+	return T("Gli altri sulla rete vedono che sei in linea, il tuo nome, le tue professioni con il livello, cosa chiedi e, se lo chiedono loro, se sai fare una ricetta. Nient'altro.",
+		"The others on the network see that you are online, your name, your professions with their skill, what you ask for and, when they ask, whether you can make a recipe. Nothing else.")
 end
 
 -- The card of the Crafters view: its title, its button and what it says.
@@ -609,6 +762,8 @@ function N.CardTip()
 		T("Chi ha questo addon con la rete accesa si trova da solo: cerchi una cosa, chi la sa fare ed è in linea risponde; e chi cerca ciò che sai fare compare qui.",
 			"Players with this addon and the network on find each other: search a thing, those online who can make it answer; and those looking for what you can make show up here."),
 		N.Shares(),
+		T("Il canale è aperto come Commercio: chi ci entra lo legge, e una risposta può essere falsa. Concorda il prezzo e dai i materiali solo a chi ti fidi.",
+			"The channel is open like Trade: whoever joins it reads it, and an answer may be false. Agree on the price, and give materials only to someone you trust."),
 		T("I messaggi sono nascosti, solo numeri: niente compare in chat e nessun sussurro parte da solo. Spenta, non manda e non ascolta niente.",
 			"The messages are hidden, numbers only: nothing shows in the chat and no whisper leaves by itself. Off, it sends nothing and listens to nothing.") }
 	return out
@@ -628,5 +783,6 @@ function N.SelftestRow()
 end
 
 ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender) N.Heard(prefix, text, channel, sender) end)
+ns.On("CHANNEL_PASSWORD_REQUEST", function(_, name) N.PasswordAsked(name) end)
 ns.On("PLAYER_LOGIN", function() if N.On() then N.Start(N.LOGIN) end end)
 ns.On("PLAYER_LOGOUT", function() ns.Safe(N.Bye) end)

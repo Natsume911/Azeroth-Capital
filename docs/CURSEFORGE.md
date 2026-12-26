@@ -84,8 +84,8 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 - **Customers for every profession.** Someone in chat looks for what you can make: the request is on your page with a
   reply ready. It was for enchanters only.
 - **The crafters' network, off until you turn it on.** Players with the addon who turn it on find each other: ask who
-  can make a thing, and those online answer by themselves. They see your name, your professions with their skill and
-  whether you can make it, nothing else.
+  can make a thing, and those online answer by themselves. They see your name, your professions with their skill, what
+  you ask for and whether you can make a thing, nothing else.
 - **An event says what it means** for the item under your mouse, and a fair no longer takes the credit of a raid.
 
 ## Start in one minute

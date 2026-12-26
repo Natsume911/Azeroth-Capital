@@ -155,7 +155,7 @@ function U.CrafterLines(limit, m)
 		end
 		local tip = { c.name }
 		if #skills > 0 then tip[#tip + 1] = table.concat(skills, ", ") end
-		tip[#tip + 1] = c.answered and ns.T("Ha risposto alla tua domanda: lo sa fare ed è in linea.", "Answered your question: they can make it and are online.")
+		tip[#tip + 1] = c.answered and ns.T("Ha risposto alla tua domanda: è in linea e dice di saperlo fare.", "Answered your question: they are online and say they can make it.")
 			or c.online and ns.T("In linea adesso, con questo addon.", "Online now, with this addon.")
 			or c.heard and string.format(ns.T("Sentito sulla rete: %s. Forse è ancora in linea: «Chiedi alla rete» lo conferma.", "Heard on the network: %s. Maybe still online: “Ask the network” tells for sure."), ago(ns.Now() - c.heard))
 			or string.format(tonumber(c.r.n) and c.r.n >= (tonumber(c.r.t) or 0) - A.FRESH and ns.T("Incontrato sulla rete: %s.", "Met on the network: %s.") or ns.T("Visto in chat: %s.", "Seen in chat: %s."), ago(c.r.t))

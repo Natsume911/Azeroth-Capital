@@ -171,6 +171,13 @@ local function say(msg, who, o)
 	mock.chat(o.event or "CHAT_MSG_CHANNEL", msg, who, o)
 	settle()
 end
+local function holds(t, word, depth)
+	for k, v in pairs(t) do
+		if type(k) == "string" and k:find(word, 1, true) or type(v) == "string" and v:find(word, 1, true) then return true end
+		if type(v) == "table" and depth < 8 and holds(v, word, depth + 1) then return true end
+	end
+	return false
+end
 local function book(name) return A.Book()[name] end
 
 say(trade("Tailoring", 197) .. " 300 LFW, " .. VEST .. " your mats", "Varek Stonehand")
@@ -219,7 +226,24 @@ A.Hide("Varek Stonehand")
 settle()
 say("Tailor LFW", "Varek Stonehand")
 check(not book("Varek Stonehand") and A.Hidden("Varek Stonehand"), "a name hidden does not come back")
+-- (Still seen, still hidden: the thirty days run from the last time.)
+ns.db.craftersHidden["Varek Stonehand"] = mock.now - 29 * 86400
+say("Tailor LFW", "Varek Stonehand")
+check(ns.db.craftersHidden["Varek Stonehand"] == mock.now, "and the day is the last they were seen")
 ns.db.craftersHidden = nil
+-- What a damaged file holds in place of numbers does not stop the page.
+do
+	local b = A.Book(true)
+	b["Broken Entry"] = { t = "1", p = {} }
+	b["Broken Time"] = { t = {}, p = {} }
+	b["Text Time"] = { t = tostring(mock.now - 60), p = { tailoring = "250" }, n = "x" }
+	b["No Trades"] = { t = mock.now - 50, p = "tailor" }
+	A.Trim()
+	check(not b["Broken Entry"] and not b["Broken Time"], "a time that is none: forgotten")
+	check(b["Text Time"].t == mock.now - 60 and b["Text Time"].p.tailoring == 250 and b["Text Time"].n == nil and next(b["No Trades"].p) == nil, "the rest is put right")
+	check(#A.Latest() >= 2, "and the page draws")
+	b["Text Time"], b["No Trades"] = nil, nil
+end
 
 -- Thirty days, MAX names, the switch.
 local t0 = mock.now
@@ -407,6 +431,7 @@ say("LF tailor to craft " .. VEST .. " have mats", "Asker One")
 local asks = A.Asks()
 check(#asks == 1 and asks[1].name == "Asker One" and asks[1].kind == "make" and asks[1].me and asks[1].spell == 18456, "a request the character can fulfil is listed")
 check(#ns.News.session == news + 1 and ns.News.session[#ns.News.session].action == "crafters", "and said once in the news")
+check(not holds(ns.db, "Asker", 0) and has(ns.News.session[#ns.News.session].text, "Truefaith"), "without who asks: the news are saved")
 say("LF tailor to craft " .. VEST .. " have mats", "Asker One")
 eq(#A.Asks(), 1, "the same again is the same")
 say("LF " .. REAPER .. " crafter", "Asker Two")
@@ -596,14 +621,6 @@ do
 end
 
 -- Nothing of a request is kept in the saved data: names only in the book.
-local function holds(t, word, depth)
-	for k, v in pairs(t) do
-		if type(k) == "string" and k:find(word, 1, true) or type(v) == "string" and v:find(word, 1, true) then return true end
-		if type(v) == "table" and depth < 8 and holds(v, word, depth + 1) then return true end
-	end
-	return false
-end
-ns.db.news = nil
 check(not holds(ns.db, "Asker", 0) and not holds(ns.db, "Flood", 0), "who asks is not kept in the saved data")
 check(A.SelftestRow().ok and has(A.SelftestRow().x, "crafters"), "the self-test's row")
 check(#(ns.db.errors or {}) == 0, "no error recorded: " .. tostring(ns.db.errors and ns.db.errors[1] and (ns.db.errors[1].msg or ns.db.errors[1])))

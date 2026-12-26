@@ -170,7 +170,12 @@ mock.fire("PLAYER_REGEN_ENABLED")
 check(#saidSince(n) == 1 and has(saidSince(n)[1], twoAhead), "said after the fight")
 InCombatLockdown = function() return false end
 
--- The next login: the newest heard lately is said with the others.
+-- The next login: the newest heard lately is said with the others; one that
+-- a single player said does not hide one that two did, until another says it.
+check(has(U.LoginLine(), nextMinor) and not has(U.LoginLine(), twoAhead), "one player alone does not take the place of a version two said")
+mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. twoAhead, "RAID", "Healer")
+check(not has(U.LoginLine(), twoAhead), "nor by saying it twice")
+mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. twoAhead, "RAID", "Tank")
 check(has(U.LoginLine(), twoAhead), "the login line names the newest version heard")
 
 -- The app's word: AppData `latest`.

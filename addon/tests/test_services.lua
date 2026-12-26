@@ -2137,6 +2137,29 @@ do
 	check(saw(S.AlertText(rowOf("Third2"))) == "Crusader: Third2 is looking for it · you have the mats", "with the mats")
 	bags[SHARD], bags[ORB] = nil, nil
 	ns.SetLanguage("it")
+	-- One player who asks for one thing after the other: a few alerts an hour,
+	-- and none for a line typed in the network's own hidden channel.
+	do
+		S.frame:Hide()
+		mock.now = mock.now + 30
+		local before = mock.sounds
+		trade("LF crusader", "Unseen Voice", { base = "AzCapNet", channel = 0, index = 5 })
+		check(mock.sounds == before and not rowOf("Unseen Voice"), "a line in the hidden channel is not read")
+		local asked = { "LF crusader", "LF +7 agi boots", "LF +4 stats chest" }
+		for i = 1, 24 do
+			mock.now = mock.now + 130
+			S.list = {}
+			S.frame:Hide()
+			trade(asked[i % 3 + 1], "Greedy Voice")
+		end
+		check(mock.sounds - before == S.ALERTS_EACH, "one player: at most " .. S.ALERTS_EACH .. " alerts an hour (" .. mock.sounds - before .. ")")
+		mock.now = mock.now + 130
+		S.list = {}
+		S.frame:Hide()
+		trade("LF crusader", "Another Voice")
+		check(mock.sounds - before == S.ALERTS_EACH + 1, "another player's still rings")
+		S.list = {}
+	end
 	-- The visual alert off: the sound alone.
 	ns.Options.Toggle("enchAlert")
 	check(AzerothCapitalDB.settings.enchAlert == false and not S.AlertOn(), "the visual alert turned off")

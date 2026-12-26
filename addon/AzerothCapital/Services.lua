@@ -2514,7 +2514,11 @@ end
 -- buyer's tab (any character). Returns the requests added or refreshed
 -- (for the tests).
 function S.OnChat(event, msg, sender, _, _, _, _, zoneChannelID, channelIndex, channelBase, _, _, guid)
-	if event == "CHAT_MSG_CHANNEL" then S.NoteChannel(zoneChannelID, channelBase, channelIndex) end
+	if event == "CHAT_MSG_CHANNEL" then
+		-- (The network's own channel is not for people: nobody sees it.)
+		if ns.Network and ns.Network.OwnChannel(channelBase) then return nil end
+		S.NoteChannel(zoneChannelID, channelBase, channelIndex)
+	end
 	local why = S.Blocked()
 	if why then
 		S.skipped, S.skipWhy = S.skipped + 1, why
@@ -3155,6 +3159,7 @@ end
 -- message and the sound, as chosen, at most once in ALERT_GAP seconds,
 -- never in combat (as it ends) and not while the panel shows the requests
 -- (`focused`). Returns what it did.
+S.ALERTS_EACH, S.alertsOf = 5, {}
 function S.Alert(row, focused, now)
 	if not (row and row.spell) then return "none" end
 	local alert, sound = S.AlertOn(), S.SoundOn()
@@ -3166,6 +3171,16 @@ function S.Alert(row, focused, now)
 	end
 	now = now or ns.Now()
 	if S.alertAt and now - S.alertAt < S.ALERT_GAP then return "soon" end
+	-- (One player who asks for one thing after the other: a few times an hour.)
+	local by = row.name or ""
+	local t = S.alertsOf[by]
+	if not t or now - t.from >= 3600 or now < t.from then
+		for name, x in pairs(S.alertsOf) do if now - x.from >= 3600 then S.alertsOf[name] = nil end end
+		t = { from = now, n = 0 }
+		S.alertsOf[by] = t
+	end
+	if t.n >= S.ALERTS_EACH then return "enough" end
+	t.n = t.n + 1
 	S.alertAt = now
 	if sound and PlaySound and SOUNDKIT then
 		local id = SOUNDKIT.UI_BNET_TOAST or SOUNDKIT.TELL_MESSAGE

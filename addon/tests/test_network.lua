@@ -109,6 +109,11 @@ local function sendFor(c)
 				end
 			end
 			W.system[#W.system + 1] = target
+			-- (The game's line, in two chat windows.)
+			at(0.2, function()
+				local line = "No player named '" .. target .. "' is currently playing."
+				if c.filter then c.held = { c.filter(nil, "CHAT_MSG_SYSTEM", line) == true, c.filter(nil, "CHAT_MSG_SYSTEM", line) == true } end
+			end)
 			return c.oldClient and R.Success or R.TargetOffline
 		end
 		return R.InvalidChatType
@@ -140,16 +145,25 @@ local function player(name, o)
 		IsInGuild = function() return c.guild ~= nil end,
 		IsInGroup = function() return false end,
 		IsInRaid = function() return false end,
-		Ambiguate = function(x) return x end,
+		Ambiguate = function(x) return (x:gsub("%-Our Realm$", "")) end,
 		GetChannelList = function() return 1, "General", false end,
 		GetChannelName = function(x) return c.numbers[x] or 0, x end,
 		JoinTemporaryChannel = function(x)
 			c.joined = (c.joined or 0) + 1
+			-- (Locked with a password: the game asks for it in a window.)
+			if W.password and W.password[x] then
+				return at(0.5, function()
+					c.popup = x
+					c.asked = (c.asked or 0) + 1
+					if c.on.CHANNEL_PASSWORD_REQUEST then c.on.CHANNEL_PASSWORD_REQUEST(nil, x) end
+				end)
+			end
 			if not W.custom or W.locked == x then return end
-			at(1, function() local n = #c.channels + 1 c.channels[n], c.numbers[x] = x, n end)
+			at(W.joinDelay or 1, function() local n = #c.channels + 1 c.channels[n], c.numbers[x] = x, n end)
 		end,
 		LeaveChannelByName = function(x) if c.numbers[x] then c.channels[c.numbers[x]] = false c.numbers[x] = nil end end,
 		C_ChatInfo = { SendAddonMessage = sendFor(c), RegisterAddonMessagePrefix = function(p) c.registered[p] = true return true end },
+		StaticPopup_Hide = function(which, data) if which == "CHAT_CHANNEL_PASSWORD" and data == c.popup then c.popup = nil end end,
 		C_FriendList = { IsIgnored = function(x) return c.ignored[x] == true end },
 		C_Timer = { After = function(s, f) at(s, function() if c.online then f() end end) end,
 			NewTicker = function(s, f)
@@ -201,7 +215,7 @@ do
 	check(off.N.Ask(E(REAPER)) == nil and off.sent == 0, "off: no question leaves")
 	eq(on.N.Count(), 0, "who is off is not seen")
 	local title, label, text = off.N.Card()
-	check(has(title, "off") and label == "Turn on" and has(text, "Those who have it on see your name"), "its card says what is shared before it is turned on")
+	check(has(title, "off") and label == "Turn on" and has(text, "see that you are online, your name"), "its card says what is shared before it is turned on")
 	check(off.N.Press() == true and off.db.settings.network == true, "its button turns it on")
 	run(60)
 	eq(off.N.state, "channel", "and it connects")
@@ -232,7 +246,8 @@ do
 	run(90)
 	for _, c in ipairs(W.clients) do eq(c.N.state, "channel", c.name .. " is on the hidden channel") end
 	eq(buyer.N.Count(), 3, "three online")
-	eq(names(buyer.A.For(E(VEST))), "Sews Little, Sews Well", "two tailors, neither sure yet")
+	local two = names(buyer.A.For(E(VEST)))
+	check((two == "Sews Little, Sews Well" or two == "Sews Well, Sews Little") and two == names(buyer.A.For(E(VEST))), "two tailors, neither sure yet: by lot, the same all evening")
 	check(buyer.A.For(E(VEST))[1].online, "online")
 	eq(tailor.N.Mine(), "e285,t300", "the professions as they travel")
 	local q, new = buyer.N.Ask(E(VEST))
@@ -242,9 +257,9 @@ do
 	check(buyer.A.For(E(VEST))[1].sure and not buyer.A.For(E(VEST))[2].sure, "sure")
 	eq(select(2, buyer.N.Asked(VEST)), 1, "one answer")
 	eq(#buyer.notes, 1, "said once")
-	check(has(buyer.notes[1].text, "Sews Well is online and can make Truefaith Vestments"), "who and what: " .. tostring(buyer.notes[1].text))
+	check(has(buyer.notes[1].text, "one player online says they can make Truefaith Vestments") and not has(buyer.notes[1].text, "Sews"), "what, and no name in the saved news: " .. tostring(buyer.notes[1].text))
 	eq(#tailor.A.Asks(), 1, "the tailor has the request")
-	check(tailor.A.Asks()[1].name == "Asks Around" and tailor.A.Asks()[1].net and has(tailor.notes[1].text, "Asks Around wants Truefaith Vestments made"), "with who asks")
+	check(tailor.A.Asks()[1].name == "Asks Around" and tailor.A.Asks()[1].net and has(tailor.A.AskText(tailor.A.Asks()[1]), "Asks Around wants Truefaith Vestments made") and tailor.notes[1].text == "Somebody wants Truefaith Vestments made.", "with who asks, on the page only")
 	tailor.A.Reply(tailor.A.Asks()[1])
 	check(tailor.box and tailor.box.to == "Asks Around" and has(tailor.box.text, "Truefaith Vestments"), "the reply is written in the chat box, not sent")
 	eq(#novice.A.Asks() + #smith.A.Asks(), 0, "who cannot is not bothered")
@@ -327,7 +342,8 @@ do
 	end
 	check(not chat, "never one only seen in chat: they may not have the addon")
 	eq(gone, 1, "one offline is tried once")
-	check(a.filter(nil, "CHAT_MSG_SYSTEM", "No player named 'Gone Tailor' is currently playing.") == true, "the game's «no player named» line of the addon's own whisper is held back")
+	check(a.held and a.held[1] and a.held[2], "the game's «no player named» line of the addon's own whisper is held back, in every chat window")
+	check(not a.filter(nil, "CHAT_MSG_SYSTEM", "No player named 'Gone Tailor' is currently playing."), "the next one answers the player's own whisper: shown")
 	check(not a.filter(nil, "CHAT_MSG_SYSTEM", "No player named 'Somebody Else' is currently playing."), "nobody else's")
 	run(30)
 	check(not a.filter(nil, "CHAT_MSG_SYSTEM", "No player named 'Gone Tailor' is currently playing."), "nor later the player's own")
@@ -476,6 +492,229 @@ do
 	eq(a.N.Count(), 0, "secret values: ignored")
 end
 
+-- ------------------------------------------------ who wants to do harm
+
+-- The channels locked with a password by whoever opened them: the game's
+-- window for it is closed at once, and none is tried again for a day.
+newWorld()
+do
+	W.password = { AzCapNet = true, AzCapNet2 = true }
+	local a = player("Locked One", { profs = { tailoring = 300 }, recipes = { VEST } })
+	run(60)
+	check(a.popup == nil and a.asked == 2, "a password asked for: the window the player never asked for is closed")
+	eq(a.N.channel, "AzCapNet3", "and the third name serves")
+	W.password.AzCapNet3 = true
+	a.channels[a.numbers.AzCapNet3], a.numbers.AzCapNet3 = false, nil
+	run(4 * 3600)
+	eq(a.N.state, "fallback", "all three locked: the guild, the group, those met before")
+	check(a.asked == 3 and a.popup == nil, "in four hours nobody asks for the password again (" .. a.asked .. ")")
+	a.N.Connect()
+	run(60)
+	eq(a.asked, 3, "nor at the next login")
+	W.password = nil
+	run(86400)
+	eq(a.N.state, "channel", "a day later it is tried again")
+	-- Another channel's password is the player's own business.
+	a.popup = "Friends"
+	a.on.CHANNEL_PASSWORD_REQUEST(nil, "Friends")
+	run(5)
+	eq(a.popup, "Friends", "the window of another channel is not touched")
+end
+
+-- A channel silenced after it worked: its own hello no longer comes back.
+newWorld()
+do
+	local a = player("Silenced One", { profs = { tailoring = 300 }, recipes = { VEST } })
+	run(60)
+	eq(a.N.channel, "AzCapNet", "it works")
+	local joined = a.joined
+	run(3600)
+	check(a.N.channel == "AzCapNet" and a.joined == joined, "and is left alone while it does")
+	W.broken.AzCapNet = true
+	run(700)
+	check(a.N.state == "channel" and a.N.channel == "AzCapNet2", "silenced: the next one serves")
+end
+
+-- Everybody meets on the first channel: a busy or a silent minute at login
+-- does not leave a copy alone on another one.
+newWorld()
+do
+	local tailor = player("Busy Tailor", { profs = { tailoring = 300 }, recipes = { VEST } })
+	local buyer = player("Some Buyer", {})
+	at(15.5, function() for i = 1, 20 do tailor.N.Heard("AzCapNet", "1Q" .. i .. ";" .. VEST, "WHISPER", "Lone Attacker") end end)
+	run(90)
+	eq(tailor.N.channel, "AzCapNet", "twenty questions while it connects: on the first channel all the same")
+	check(buyer.N.Online("Busy Tailor"), "with the others")
+	newWorld()
+	local a, b = player("Raider One", {}), player("Raider Two", {})
+	at(14, function() a.locked = true end)
+	at(134, function() a.locked = false end)
+	run(200)
+	check(a.N.channel == "AzCapNet" and b.N.Online("Raider One"), "a boss fight just after the login: the same")
+	-- Put out of the first one (its owner can), back when it can be.
+	W.locked = "AzCapNet"
+	a.channels[a.numbers.AzCapNet], a.numbers.AzCapNet = false, nil
+	run(180)
+	eq(a.N.channel, "AzCapNet2", "put out of the first: on the second")
+	local joined = a.joined
+	run(3 * 3600)
+	check(a.joined - joined <= 20, "the way back is tried more and more seldom (" .. a.joined - joined .. " joins in three hours)")
+	W.locked = nil
+	run(2 * 3600 + 60)
+	check(a.N.channel == "AzCapNet" and b.N.Online("Raider One") and a.N.Online("Raider Two"), "and found")
+	check(not a.numbers.AzCapNet2, "the other one left")
+end
+
+-- A slow game: a join that ends late is waited for, and off is off.
+newWorld()
+do
+	W.joinDelay = 5
+	local a = player("Slow Joiner", {})
+	run(60)
+	check(a.N.channel == "AzCapNet" and not a.numbers.AzCapNet2 and not a.numbers.AzCapNet3, "waited for: one channel, not three")
+	a.N.SetOn(false)
+	check(not a.numbers.AzCapNet, "off: left")
+	a.N.SetOn(true)
+	run(1.5)
+	a.N.SetOn(false)
+	run(60)
+	check(not (a.numbers.AzCapNet or a.numbers.AzCapNet2 or a.numbers.AzCapNet3), "off while it joins: left as soon as it is in")
+end
+
+-- A question brings its copies (channel, guild): they count once.
+newWorld()
+do
+	local many = {}
+	for i = 1, 25 do
+		many[i] = 31000 + i
+		NAMES[many[i]], MAKES[many[i]] = "Belt " .. i, "tailoring"
+	end
+	local a = player("Guild Tailor", { guild = "G", profs = { tailoring = 300 }, recipes = many })
+	local b = player("Guild Buyer", { guild = "G" })
+	run(120)
+	for i = 1, 20 do
+		b.N.Ask(E(many[i]))
+		run(2.9)
+	end
+	run(60)
+	b.N.Ask(E(many[25]))
+	run(30)
+	eq(select(2, b.N.Asked(many[25])), 1, "twenty questions in a minute from a guildmate: still heard")
+	for i = 1, 25 do NAMES[many[i]], MAKES[many[i]] = nil, nil end
+end
+
+-- A name with this realm's own is the same player.
+newWorld()
+do
+	local b = player("Same Realm", {})
+	run(60)
+	b.A.OnChat("CHAT_MSG_CHANNEL", "tailor 300 LFW your mats", "Stitch-Our Realm")
+	b.N.Heard("AzCapNet", "1Hk;t300", "CHANNEL", "Stitch")
+	eq(names(b.A.For({ slug = "tailoring" })), "Stitch", "one line, not two")
+	b.A.Hide("Stitch")
+	b.N.Heard("AzCapNet", "1Hk;t300", "CHANNEL", "Stitch-Our Realm")
+	eq(names(b.A.For({ slug = "tailoring" })), "", "and hidden under both")
+end
+
+-- What a liar says: without the profession it is no answer, and being the
+-- first to say it gives no place of honour.
+newWorld()
+do
+	local b = player("Trusting Buyer", {})
+	run(60)
+	local q = b.N.Ask(E(REAPER))
+	b.N.Heard("AzCapNet", "1A" .. q.id .. ";" .. REAPER .. ";", "WHISPER", "Aa Liar")
+	b.N.Heard("AzCapNet", "1A" .. q.id .. ";" .. REAPER .. ";c300", "WHISPER", "Bb Liar")
+	run(10)
+	check(q.n == 0 and #b.notes == 0, "«I can» without the profession is no answer")
+	for i = 1, 3 do b.N.Heard("AzCapNet", "1A" .. q.id .. ";" .. REAPER .. ";b300", "WHISPER", "Smith Num" .. i) end
+	run(10)
+	check(#b.notes == 1 and has(b.notes[1].text, "3 players online say they can make Arcanite Reaper"), "said once, with how many")
+	b.N.SetOn(false)
+end
+
+-- What people type in the hidden channel nobody sees: it is not read.
+newWorld()
+do
+	local a = player("Reading Smith", { profs = { blacksmithing = 300 }, recipes = { REAPER } })
+	run(60)
+	local function line(base) return a.on.CHAT_MSG_CHANNEL(nil, "WTB [Arcanite Reaper]", "Some Body", "", "5. " .. base, "", "", 0, 5, base, 0, 1, "Player-1-X") end
+	line("AzCapNet")
+	line("azcapnet2")
+	eq(#a.A.Asks() + #a.notes, 0, "a line typed in the network's channel is no request")
+	line("Trade")
+	eq(#a.A.Asks(), 1, "the same one in Trade is")
+end
+
+-- One player, however busy, takes a little of the list and of the line.
+newWorld()
+do
+	local many = {}
+	for i = 1, 40 do
+		many[i] = 30000 + i
+		NAMES[many[i]], MAKES[many[i]] = "Robe " .. i, "tailoring"
+	end
+	local a = player("Popular Tailor", { profs = { tailoring = 300 }, recipes = many })
+	local b = player("Honest Buyer", { profs = { alchemy = 100 } })
+	run(60)
+	b.N.Ask(E(many[40]))
+	run(10)
+	local sent = a.sent
+	for i = 1, 39 do
+		a.N.Heard("AzCapNet", string.format("1Q%d;%d", i, many[i]), "CHANNEL", "Greedy Asker")
+		run(1.5)
+	end
+	local of = {}
+	for _, x in ipairs(a.A.Asks()) do of[x.name] = (of[x.name] or 0) + 1 end
+	eq(of["Greedy Asker"], a.A.ASKS_EACH, "39 questions of one player: five in the list")
+	eq(of["Honest Buyer"], 1, "and who asked before is still there")
+	check(a.sent - sent <= 2 * a.N.ANSWERS + 1, "and few answers leave for them (" .. a.sent - sent .. ")")
+	sent = a.sent
+	run(120)
+	for i = 1, 30 do
+		a.N.Heard("AzCapNet", "1Hn;c1", "CHANNEL", "Greedy Asker")
+		run(1.5)
+	end
+	check(a.sent - sent <= a.N.ANSWERS + 1, "nor does saying hello again and again get more (" .. a.sent - sent .. ")")
+	-- An answer said again is no newer, and nobody is above the highest skill.
+	local q = b.N.Ask(E(VEST))
+	b.N.Heard("AzCapNet", "1A" .. q.id .. ";" .. VEST .. ";t999", "WHISPER", "Greedy Asker")
+	run(500)
+	b.N.Heard("AzCapNet", "1A" .. q.id .. ";" .. VEST .. ";t999", "WHISPER", "Greedy Asker")
+	check((b.N.Answered("Greedy Asker", VEST) or 0) >= 499, "an answer repeated keeps its first time")
+	eq(b.A.Book()["Greedy Asker"].p.tailoring, 300, "a skill over the game's highest is not written")
+	run(200)
+	b.N.Ask(E(VEST))
+	b.N.Heard("AzCapNet", "1A" .. q.id .. ";" .. VEST .. ";t300", "WHISPER", "Greedy Asker")
+	check((b.N.Answered("Greedy Asker", VEST) or 999) < 5, "asked again and answered again: that is new")
+	for i = 1, 40 do NAMES[many[i]], MAKES[many[i]] = nil, nil end
+end
+
+-- Three who ask without end, and an honest one: the honest one is answered.
+newWorld()
+do
+	local many = {}
+	for i = 1, 60 do
+		many[i] = 32000 + i
+		NAMES[many[i]], MAKES[many[i]] = "Cloak " .. i, "tailoring"
+	end
+	local a = player("Wanted Tailor", { profs = { tailoring = 300 }, recipes = many })
+	local got, asked = 0, 0
+	run(60)
+	for i = 1, 240 do
+		for k = 1, 4 do a.N.Heard("AzCapNet", string.format("1Q%d;%d", i * 4 + k, many[i % 59 + 1]), "WHISPER", "Greedy Num" .. k) end
+		if i % 20 == 0 then
+			asked = asked + 1
+			a.N.Heard("AzCapNet", string.format("1Q%d;%d", 9000 + i, many[60]), "CHANNEL", "Honest Num" .. i)
+		end
+		run(2.5)
+	end
+	run(30)
+	for _, x in ipairs(W.sent) do if x.chat == "WHISPER" and x.target:find("^Honest") and x.text:find("^1A") then got = got + 1 end end
+	eq(got, asked, "with four who ask without end, the honest ones are all answered")
+	for i = 1, 60 do NAMES[many[i]], MAKES[many[i]] = nil, nil end
+end
+
 -- ------------------------------------------------------ a crowded evening
 
 newWorld()
@@ -538,11 +777,11 @@ do
 		return table.concat(mock.printed, "\n")
 	end
 	local status = said("network status")
-	check(has(status, "Crafters' network: off.") and has(status, "Those who have it on"), "/ac network status: off, and what it would share: " .. status)
+	check(has(status, "Crafters' network: off.") and has(status, "The others on the network see"), "/ac network status: off, and what it would share: " .. status)
 	check(not N.On(), "asking does not turn it on")
 	U.Open("")
 	local p = T.panes.crafters
-	check(T.tab == "crafters" and p.netButton:IsShown() and p.netButton:GetText() == "Turn on" and has(p.net:GetText(), "Those who have it on see your name"), "the page's card, off")
+	check(T.tab == "crafters" and p.netButton:IsShown() and p.netButton:GetText() == "Turn on" and has(p.net:GetText(), "see that you are online, your name"), "the page's card, off")
 	U.Choose(E(VEST))
 	run(1)
 	check(not p.askNet:IsShown() and p.ask:IsShown(), "off: no «Ask the network» button, the chat's is there")

@@ -31,7 +31,7 @@
 - **A book of crafters that fills by itself.** While you stand in a city the addon notes who offers a profession in chat, in five languages, and keeps them for 30 days, on your computer only.
 - **Made or bought?** Search the thing you want: what its materials cost today, what it costs already made at your auction house, up to what fee having it made pays, and who can make it. One click writes the whisper. You press Enter.
 - **Customers for every profession.** Someone in chat looks for what you can make: the request is on your page with a reply ready. It was for enchanters only.
-- **The crafters' network, off until you turn it on.** Players with the addon who turn it on find each other: ask who can make a thing, and those online answer by themselves. They see your name, your professions and whether you can make it, nothing else.
+- **The crafters' network, off until you turn it on.** Players with the addon who turn it on find each other: ask who can make a thing, and those online answer by themselves. They see your name, your professions, what you ask for and whether you can make a thing, nothing else.
 - **A fair no longer takes the credit of a raid.** The forecasts learn only from events that stand alone, and the tooltip says in a sentence what an event means for the item.
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
@@ -54,7 +54,7 @@ Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 - **It advises, you decide.** The price check when you sell, the margins check and the plan say what they see and why; the game's own buttons stay yours.
 - **No fast buying.** There is no sniper: purchases stay within the price ceiling and the spending limit of your plan.
 - **Free, no account.** No subscription, no paid features, no ads, no sign-up.
-- **Nothing leaves your computer unless you say yes.** The app asks once whether you want to share your results, with two equal buttons; without a yes it sends nothing about you, and a yes can be taken back, with everything sent deleted ([what is sent and why](docs/SHARED-RESULTS.md)). The addon has no internet access (no addon does). By itself it says only its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. If you turn on the crafters' network, and only then, it also tells your name and professions to the players who have it on. The names of sellers the auction house shows and of crafters who offer in chat (public in the game) are kept on your computer for 30 days; two more switches turn that off and clear them.
+- **Nothing leaves your computer unless you say yes.** The app asks once whether you want to share your results, with two equal buttons; without a yes it sends nothing about you, and a yes can be taken back, with everything sent deleted ([what is sent and why](docs/SHARED-RESULTS.md)). The addon has no internet access (no addon does). By itself it says only its version number, on the game's hidden addon channel to your guild and group, so it can tell you when a new version is out; one switch in its options turns that off. If you turn on the crafters' network, and only then, it also tells your name, your professions and the recipes you ask for, on a hidden channel of the game that anyone can read, like Trade. The names of sellers the auction house shows and of crafters who offer in chat (public in the game) are kept on your computer for 30 days; two more switches turn that off and clear them.
 
 ## Features
 
@@ -162,7 +162,7 @@ In game: the terminal's *Services* tab (`/ac services`), or the requests panel (
 - **The book fills by itself**, for alchemy, blacksmithing, cooking, enchanting, engineering, leatherworking and tailoring: who offers in the chat channels, with their skill and the recipes they showed. Open the profession another player linked and every recipe of theirs is noted.
 - **What it is worth.** Search a thing (`/ac crafters`, or *Who makes it* on an item's page): its materials at today's prices, the price already made, and so the most a fee can be before buying it is better.
 - **Looking for you.** The requests in chat that one of your characters can fulfil, for the last 15 minutes, with a reply ready to send.
-- **The crafters' network** (`/ac network`), off until you turn it on: copies of the addon find each other with hidden messages made of numbers. The others see your name, your professions with their skill and, when they ask, whether you can make a recipe ([how it works](docs/ADDON.md#the-crafters-network)).
+- **The crafters' network** (`/ac network`), off until you turn it on: copies of the addon find each other with hidden messages made of numbers. The others see that you are online, your name, your professions with their skill, what you ask for and, when they ask, whether you can make a recipe; the channel is open, like Trade ([how it works](docs/ADDON.md#the-crafters-network)).
 
 <p align="center">
   <picture>

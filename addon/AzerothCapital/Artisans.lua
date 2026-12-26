@@ -45,6 +45,7 @@ end
 -- a news item for one at most every ALERT seconds.
 A.KEEP, A.MAX, A.MAX_R, A.MAX_I, A.LINKS = 30 * 86400, 400, 700, 60, 12
 A.DEDUPE, A.EXPIRE, A.ASKS, A.ALERT = 300, 900, 30, 60
+A.ASKS_EACH = 5 -- requests of one player in the list: the sixth takes the place of their first
 -- The crafter's «seen» is moved on at most once in this time.
 A.FRESH = 60
 
@@ -308,7 +309,10 @@ function A.SetOn(on)
 		ns.db.settings.crafters = false
 		ns.db.crafters, ns.db.craftersHidden = nil, nil
 		A.asks = {}
-		if ns.News and ns.News.Forget then ns.News.Forget("craftask") end
+		if ns.News and ns.News.Forget then
+			ns.News.Forget("craftask")
+			ns.News.Forget("craftanswer")
+		end
 	end
 	A.Changed()
 	return A.On()
@@ -348,7 +352,16 @@ function A.Trim(now)
 	for key, book in pairs(books or NONE) do
 		local n = 0
 		for name, r in pairs(type(book) == "table" and book or NONE) do
-			if type(name) ~= "string" or type(r) ~= "table" or now - (tonumber(r.t) or 0) > A.KEEP then book[name] = nil else n = n + 1 end
+			local t = type(r) == "table" and tonumber(r.t)
+			if type(name) ~= "string" or not t or now - t > A.KEEP then
+				book[name] = nil
+			else
+				-- (What a damaged file has in place of numbers.)
+				n = n + 1
+				r.t, r.n = t, tonumber(r.n)
+				if type(r.p) ~= "table" then r.p = {} end
+				for slug, skill in pairs(r.p) do r.p[slug] = tonumber(skill) or 0 end
+			end
 		end
 		if n > A.MAX then
 			local list = {}
@@ -689,11 +702,19 @@ local function shown(name, r, sure, spell)
 	return { name = name, r = r, sure = sure, heard = heard, online = heard ~= nil and heard <= N.SURE, answered = spell and N and N.Answered and N.Answered(name, spell) or nil }
 end
 
+local lots = {} -- name → a number drawn once a session
+local function lot(name)
+	lots[name] = lots[name] or math.random()
+	return lots[name]
+end
+
 -- Whether one comes before the other: who answered, who is there now, the
--- last seen.
+-- last seen. Among those who answered, or are there, by lot: whoever says
+-- hello every minute is no better a crafter.
 local function sooner(a, b)
 	if (a.answered ~= nil) ~= (b.answered ~= nil) then return a.answered ~= nil end
 	if a.online ~= b.online then return a.online end
+	if (a.answered or a.online) and lot(a.name) ~= lot(b.name) then return lot(a.name) < lot(b.name) end
 	if a.r.t ~= b.r.t then return a.r.t > b.r.t end
 	return a.name < b.name
 end
@@ -978,7 +999,7 @@ local function fulfil(ask)
 		if #can > 0 then
 			e = A.Entry(e.spell) or e
 			if e.slug == "enchanting" and me and not ask.net and S.Enchanter and S.Enchanter() then return nil end
-			return { kind = ask.kind, spell = e.spell, item = e.out or ask.item, slug = e.slug, label = e.name or ask.name, can = can, me = me, key = tostring(e.spell) }
+			return { kind = ask.kind, spell = e.spell, item = e.out or ask.item, slug = e.slug, label = e.name or ask.name or tostring(e.spell), can = can, me = me, key = tostring(e.spell) }
 		end
 	end
 	return nil
@@ -1036,6 +1057,11 @@ local function addAsk(row, now)
 			return x, false
 		end
 	end
+	local theirs, first = 0, nil
+	for i, x in ipairs(A.asks) do
+		if x.name == row.name then theirs, first = theirs + 1, first or i end
+	end
+	if theirs >= A.ASKS_EACH then table.remove(A.asks, first) end
 	made = made + 1
 	row.n, row.at, row.last = made, now, now
 	A.asks[#A.asks + 1] = row
@@ -1045,12 +1071,16 @@ end
 
 -- A new request to make something: one item of the news feed, replaced by
 -- the next (never a sound, never in the middle of the screen); a purchase
--- only stays in the list.
+-- only stays in the list. Without the name, which the page has and the
+-- saved news must not, and once in a quarter of an hour for each player.
+local toldOf = {}
 local function tell(row, now)
 	if row.kind == "buy" or not row.me or not ns.Notify then return end
-	if alertAt and now >= alertAt and now - alertAt < A.ALERT then return end
-	alertAt = now
-	ns.Notify("crafters", A.AskText(row), { key = "craftask", action = "crafters" })
+	for name, at in pairs(toldOf) do if now - at > A.EXPIRE or now < at then toldOf[name] = nil end end
+	if toldOf[row.name] or alertAt and now >= alertAt and now - alertAt < A.ALERT then return end
+	alertAt, toldOf[row.name] = now, now
+	ns.Notify("crafters", string.format(row.kind == "prof" and T("Qualcuno cerca chi ha %s.", "Somebody is looking for %s.") or T("Qualcuno cerca chi faccia %s.", "Somebody wants %s made."), row.label),
+		{ key = "craftask", action = "crafters" })
 end
 
 -- The answer to a request, written in the chat box: with their materials a
@@ -1091,13 +1121,14 @@ A.CHAT_EVENTS = { "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG
 
 -- A line of chat: an offer goes in the book, a request the account can
 -- fulfil in the list. Returns what it was: "offer", "ask", nil.
-function A.OnChat(_, msg, sender, _, _, _, _, _, _, _, _, _, guid)
-	if not A.On() then return nil end
+function A.OnChat(_, msg, sender, _, _, _, _, _, _, channelBase, _, _, guid)
+	if not A.On() or ns.Network and ns.Network.OwnChannel(channelBase) then return nil end
 	local S = ns.Services
 	if ns.Secret(msg) or ns.Secret(sender) or type(msg) ~= "string" or type(sender) ~= "string" then return nil end
 	if not mayMatter(msg) or S.Blocked() then return nil end
 	if ns.Secret(guid) then guid = nil end
-	local name = ns.Rivals.Clean(sender)
+	-- (Written as the network writes it: one player, one entry.)
+	local name = ns.Rivals.Clean(Ambiguate and Ambiguate(sender, "none") or sender)
 	if not name or mine(name) or type(guid) == "string" and guid ~= "" and guid == (UnitGUID and UnitGUID("player")) then return nil end
 	A.stats.read = A.stats.read + 1
 	local read = A.Read(msg, guid, A.KnownNames())
