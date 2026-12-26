@@ -541,6 +541,22 @@ export interface ItemDetail {
   sales_week: SalesWeek | null;
   /** Its whole offer at the house was bought out and listed again far above its usual price lately: the new level and whether it sells. */
   market_reset: MarketResetInfo | null;
+  /** Its price against its usual one, in words; none without a usual price, and in a market reset. */
+  moved: MoveInfo | null;
+}
+
+/** Where a price stands (capital_engine::why): how far from the usual one, what the market shows beside it, and how often such a price comes back. */
+export interface MoveInfo {
+  /** A tenth or more away from its usual price, and by how much: 0.25, a quarter above it. */
+  away: boolean;
+  change: number;
+  /** "The market price is 24% below the usual: 91s, usually 1g 20s." */
+  headline: string;
+  /** The units on sale against the usual ones, the rest of its kind. */
+  facts: string[];
+  /** Of ten prices that moved so, how many came at least half way back in two days; and what follows for who has some or needs some. */
+  outlook: string | null;
+  so: string | null;
 }
 
 /** A market reset (capital_core::anomaly): the whole offer of an item bought out and listed again at three times its usual price or more. */
@@ -2111,10 +2127,11 @@ export interface PlanLineInfo {
   explain: LineExplainInfo;
 }
 
-/** Why a line of today's plan is advised, what it can earn, how reliable the estimate is and how fresh the data are: sentences in the app's language, in that order. */
+/** Why a line of today's plan is advised, what it can earn, what would change the advice, how reliable the estimate is and how fresh the data are: sentences in the app's language, in that order. */
 export interface LineExplainInfo {
   why: string[];
   earn: string[];
+  change: string[];
   reliable: string[];
   fresh: string[];
 }

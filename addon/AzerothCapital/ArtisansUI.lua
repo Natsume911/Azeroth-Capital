@@ -117,6 +117,22 @@ function U.Open(what)
 	return shown
 end
 
+-- The page on the crafter who is back (a click on the news): the thing
+-- they are wanted for, else them.
+function U.Back()
+	local b = A.back
+	local e = b and b.spell and A.Entry(b.spell) or b and { who = b.name, name = b.name }
+	if e then
+		U.text, U.entry, U.asked = e.name or "", e, nil
+		U.at.list, U.at.crafters = 0, 0
+		look(true)
+	end
+	local shown = T.ShowTab("crafters")
+	local p = T.panes and T.panes.crafters
+	if p and p.search and p.search:GetText() ~= U.text then p.search:SetText(U.text) end
+	return shown
+end
+
 -- The page with the network's question open (a click on the news).
 function U.Propose()
 	local shown = U.Open()
@@ -205,10 +221,19 @@ function U.CrafterLines(limit, m)
 		if good > 0 then tip[#tip + 1] = string.format(ns.T("Ordini andati a buon fine con lui: %d.", "Orders that went well with them: %d."), good) end
 		tip[#tip + 1] = w.GREY .. (order and (e and e.spell and ns.T("Clic: l'ordine pronto, con il prezzo. Lo mandi tu.", "Click: the order ready, with its price. You send it.") or ns.T("Clic: la chat con questo artigiano.", "Click: the chat with this crafter."))
 			or ns.T("Clic: scrive un sussurro nella chat. Lo mandi tu, con Invio.", "Click: writes a whisper in the chat box. You send it, with Enter.")) .. "|r"
+		local here = c.answered or c.online
+		local waits = not here and A.Waits(c.name)
+		if waits then tip[#tip + 1] = U.WaitText() end
+		if not here then tip[#tip + 1] = w.GREY .. (waits and ns.T("Maiusc-clic: non avvisarmi più.", "Shift-click: no longer tell me.") or ns.T("Maiusc-clic: avvisami quando torna.", "Shift-click: tell me when they are back.")) .. "|r" end
 		tip[#tip + 1] = w.GREY .. ns.T("Clic destro: toglilo dalla rubrica.", "Right click: take them off the book.") .. "|r"
 		lines[#lines + 1] = { c.name .. "  " .. what, c.answered and (w.GREEN .. ns.T("ha risposto", "has answered") .. "|r") or c.online and (w.GREEN .. ns.T("in linea", "online") .. "|r")
-			or c.heard and ago(ns.Now() - c.heard) or (w.GREY .. ago(c.r.t) .. "|r"), false, tip,
-			function() if order then ns.Orders.Open(c.name, e) else A.Whisper(c.name, e or {}, m) end end, function()
+			or waits and (w.GOLD_TEXT .. ns.T("ti avviso", "I'll tell you") .. "|r") or c.heard and ago(ns.Now() - c.heard) or (w.GREY .. ago(c.r.t) .. "|r"), false, tip,
+			function()
+				if not here and IsShiftKeyDown and IsShiftKeyDown() then
+					A.Wait(c.name, e and e.spell)
+					U.Refresh()
+				elseif order then ns.Orders.Open(c.name, e) else A.Whisper(c.name, e or {}, m) end
+			end, function()
 				A.Hide(c.name)
 				if e and e.who then U.Choose(nil) end
 			end }
@@ -238,6 +263,18 @@ function U.CrafterLines(limit, m)
 		or e and ns.T("Nessuno in rubrica, per ora: chiedi in chat col pulsante qui sopra.", "Nobody in the book yet: ask in chat with the button above.")
 		or ns.T("La rubrica si riempie da sola con chi offre i suoi servizi in chat: resta in città, nel canale Commercio.", "The book fills by itself with those who offer their services in chat: stay in a city, in the Trade channel.")
 	return lines, title, empty
+end
+
+-- How a crafter is known to be back.
+function U.WaitText()
+	return ns.T("Ti avviso una volta, quando scrive in chat o quando la rete degli artigiani lo sente.", "I tell you once, when they write in chat or when the crafters' network hears them.")
+		.. (ns.Network and not ns.Network.On() and " " .. ns.T("La rete è spenta: accesa, sente anche chi non scrive.", "The network is off: on, it also hears those who write nothing.") or "")
+end
+
+-- Whether a crafter is there now: nothing to wait for.
+local function here(name)
+	local s = ns.Network and ns.Network.Seen(name)
+	return s ~= nil and s <= ns.Network.SURE
 end
 
 -- The requests of other players the account can fulfil.
@@ -360,12 +397,16 @@ function U.Build(p)
 		if not A.On() then
 			A.SetOn(true)
 			U.Refresh()
+		elseif U.entry and U.entry.who then
+			A.Wait(U.entry.who)
+			U.Refresh()
 		elseif U.entry then
 			A.PrepareRequest(U.entry, p.m)
 		end
 	end, function()
 		if not A.On() then return { ns.T("Accendi la rubrica", "Turn the book on"), U.About() } end
 		if not U.entry then return nil end
+		if U.entry.who then return { ns.T("Avvisami quando torna", "Tell me when they're back"), U.WaitText() } end
 		return { ns.T("Chiedi in chat", "Ask in chat"), ns.T("Scrive la richiesta per il canale Commercio nella chat: la mandi tu, con Invio.", "Writes the request for the Trade channel in the chat box: you send it, with Enter."),
 			w.GREY .. "«" .. A.RequestText(U.entry, p.m) .. "»|r" }
 	end)
@@ -564,9 +605,10 @@ function U.Fill(p)
 		end
 	end
 	p.unnamed = price ~= nil and p.cost:GetText() ~= nil and p.cost:GetText():find("#%d") ~= nil
-	p.ask:SetText(on and ns.T("Chiedi in chat", "Ask in chat") or ns.T("Accendi la rubrica", "Turn the book on"))
+	p.ask:SetText(not on and ns.T("Accendi la rubrica", "Turn the book on") or e and e.who and (A.Waits(e.who) and ns.T("Non avvisarmi più", "No longer tell me") or ns.T("Avvisami quando torna", "Tell me when they're back"))
+		or ns.T("Chiedi in chat", "Ask in chat"))
 	local over = p.over or 1000 -- (the question's top, in a low window)
-	if on and (not e or e.who) or over < 112 then p.ask:Hide() else p.ask:Show() end
+	if on and (not e or e.who and (here(e.who) or not A.Book()[e.who])) or over < 112 then p.ask:Hide() else p.ask:Show() end
 	if over < 84 then p.verdict:Hide() else p.verdict:Show() end
 	if over < 56 then p.cost:Hide() else p.cost:Show() end
 	local N = ns.Network

@@ -43,6 +43,7 @@ pub mod lives;
 pub mod market;
 pub mod merchant;
 pub mod money;
+pub mod moves;
 pub mod outcome;
 pub mod planner;
 pub mod pool;

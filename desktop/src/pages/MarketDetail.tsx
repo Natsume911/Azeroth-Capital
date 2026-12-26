@@ -9,12 +9,12 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { BadgeCheck, ExternalLink, Flag, Star, TriangleExclamationPoint, X } from "lucide-preact";
+import { BadgeCheck, ExternalLink, Flag, Star, TrendingDown, TrendingUp, TriangleExclamationPoint, X } from "lucide-preact";
 import { call } from "../bridge";
 import { L, isOne, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad } from "../store";
-import { engine, type DisenchantInfo, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type MarketResetInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
+import { engine, type DisenchantInfo, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type MarketResetInfo, type MoveInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
 import { stockDetail, stockLine } from "./DashboardParts";
 import { Chip, Coins, Disclosure, HelpTip, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart, type Band, type Rule, type Series } from "../components/charts";
@@ -172,6 +172,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       <Verdict d={d} />
       {d.quote && d.quote.min_buyout > 0 && d.holdings.length === 0 && <WantItem itemId={id} price={d.quote.min_buyout} />}
       {d.market_reset && <ResetNote r={d.market_reset} />}
+      {d.moved && (d.moved.away || d.moved.facts.length > 0) && <MoveNote m={d.moved} />}
       {event && eventItem && <EventNote e={event} i={eventItem} />}
       <PriceChart d={d} horizon={horizon} setHorizon={setHorizon} event={event} lastTime={lastTime.data ?? null} />
       {refRows.length > 0 && <References refs={refRows} />}
@@ -354,6 +355,27 @@ function ResetNote(p: { r: MarketResetInfo }) {
         <div class="selectable">{r.text}</div>
         <div class="small muted">{facts.join(" · ")}</div>
         {r.own_sales && <div class="small muted">{r.own_sales}</div>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Why the price stands where it stands: how far from the usual one, what is
+ * on sale and what the rest of its kind did, then how often such a price
+ * comes back and what follows.
+ */
+function MoveNote(p: { m: MoveInfo }) {
+  const m = p.m;
+  const Icon = m.change < 0 ? TrendingDown : TrendingUp;
+  return (
+    <div class="row top mv-event mv-move">
+      <Icon size={16} color="var(--gold)" style={{ flex: "none", marginTop: "2px" }} />
+      <div class="col grow selectable" style={{ gap: "2px" }}>
+        <div class="strong">{m.headline}</div>
+        {m.facts.length > 0 && <div>{m.facts.join(" ")}</div>}
+        {m.outlook && <div class="small muted">{m.outlook}</div>}
+        {m.so && <div>{m.so}</div>}
       </div>
     </div>
   );

@@ -320,6 +320,8 @@ local function chipTooltip(self)
 			or (e.level and T("Per salire di professione.", "To level the profession."))
 			or T("Per il piano di oggi.", "For today's plan.")
 		GameTooltip:AddLine(why, 0.75, 0.75, 0.75, true)
+		-- Where its market price stands, and whether it lasts (Why.lua).
+		for _, l in ipairs((e.kind == "deal" or e.kind == "carry") and ns.Why and ns.Why.Lines(e.i) or {}) do GameTooltip:AddLine(l, 0.75, 0.75, 0.75, true) end
 		local proof = e.kind == "deal" and ns.Proof and ns.Proof.Text(e)
 		if proof then GameTooltip:AddLine(proof, 0.75, 0.75, 0.75, true) end
 		-- A line of the path: the step it is for; with Shift the longer

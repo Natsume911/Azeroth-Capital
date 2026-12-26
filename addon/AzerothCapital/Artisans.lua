@@ -288,6 +288,8 @@ end
 
 -- ------------------------------------------------------------- the book
 
+local marks -- whether a crafter of any book is waited for (A.Wait); nil: to look again
+
 -- The characters a crafter can meet: the region, the ruleset and the side
 -- (Blackwater's own house has both sides': the character's counts).
 function A.Key()
@@ -314,7 +316,9 @@ function A.SetOn(on)
 		ns.db.settings.crafters = false
 		ns.db.crafters, ns.db.craftersHidden = nil, nil
 		A.asks = {}
+		A.back, marks = nil, nil
 		if ns.News and ns.News.Forget then
+			ns.News.Forget("crafterback")
 			ns.News.Forget("craftask")
 			ns.News.Forget("craftanswer")
 		end
@@ -352,6 +356,7 @@ function A.Trim(now)
 	local db = ns.db
 	if not db then return 0 end
 	now = now or ns.Now()
+	marks = nil
 	local total = 0
 	local books = type(db.crafters) == "table" and db.crafters or nil
 	for key, book in pairs(books or NONE) do
@@ -364,13 +369,15 @@ function A.Trim(now)
 				-- (What a damaged file has in place of numbers.)
 				n = n + 1
 				r.t, r.n, r.d = t, tonumber(r.n), tonumber(r.d)
+				if type(r.b) ~= "table" then r.b = nil end
 				if type(r.p) ~= "table" then r.p = {} end
 				for slug, skill in pairs(r.p) do r.p[slug] = tonumber(skill) or 0 end
 			end
 		end
 		if n > A.MAX then
 			local list = {}
-			for name, r in pairs(book) do list[#list + 1] = { name, r.t } end
+			-- (Who is waited for stays, however long unseen.)
+			for name, r in pairs(book) do list[#list + 1] = { name, r.b and now + 1 or r.t } end
 			table.sort(list, function(a, b)
 				if a[2] ~= b[2] then return a[2] > b[2] end
 				return a[1] < b[1]
@@ -396,7 +403,11 @@ function A.Hide(name)
 	if not (db and type(name) == "string") then return end
 	if type(db.craftersHidden) ~= "table" then db.craftersHidden = {} end
 	db.craftersHidden[name] = ns.Now()
-	A.Book()[name] = nil
+	A.Book()[name], marks = nil, nil
+	if A.back and A.back.name == name then
+		A.back = nil
+		if ns.News and ns.News.Forget then ns.News.Forget("crafterback") end
+	end
 	for i = #A.asks, 1, -1 do
 		if A.asks[i].name == name then table.remove(A.asks, i) end
 	end
@@ -954,10 +965,94 @@ function A.PrepareRequest(e, m)
 	return S.OpenChat("/" .. S.TradeChannel() .. " " .. A.RequestText(e, m))
 end
 
+local sought -- the crafter written to last: { name, spell, at }
 function A.Whisper(name, e, m)
 	local r = A.Book()[name]
+	sought = { name = name, spell = e.spell, at = ns.Now() }
 	return ns.Services.OpenWhisper(name, A.WhisperText(e, m, type(r) == "table" and r.l or nil))
 end
+
+-- ----------------------------------------- «tell me when they are back»
+
+-- A crafter the player wants to know back in the game: a mark on their
+-- entry of the book (`b`: since when, and the recipe it is for), gone with
+-- the entry. They are back when the network hears them (Network.lua), when
+-- they write in a channel the book reads, or when the game says that a
+-- friend or a guildmate came online. Said once, and the mark goes. Nothing
+-- is asked of them and nothing is sent.
+local function waited()
+	if marks == nil then
+		marks = false
+		for _, book in pairs(ns.db and type(ns.db.crafters) == "table" and ns.db.crafters or NONE) do
+			for _, r in pairs(type(book) == "table" and book or NONE) do if type(r) == "table" and r.b then marks = true end end
+		end
+	end
+	return marks
+end
+
+-- Whether a crafter is waited for.
+function A.Waits(name)
+	local r = A.Book()[name]
+	return type(r) == "table" and type(r.b) == "table"
+end
+
+-- Waits for a crafter, or no longer. Returns whether they are waited for.
+function A.Wait(name, spell, on)
+	local r = A.Book()[name]
+	if type(r) ~= "table" then return false end
+	if on == nil then on = not A.Waits(name) end
+	r.b, marks = on and { t = ns.Now(), s = valid(spell) } or nil, nil
+	A.Changed()
+	return on
+end
+
+-- A crafter is there. The name goes in the middle of the screen, never in
+-- the news, which are saved (a click on them opens the page on who it is,
+-- A.back). Returns whether they were waited for.
+function A.Here(name)
+	if not (waited() and A.On() and A.Waits(name)) then return false end
+	local spell = valid(A.Book()[name].b.s)
+	A.Wait(name, nil, false)
+	local e = spell and A.Entry(spell)
+	local thing = e and nameOf(e) or nil
+	A.back = { name = name, spell = e and spell or nil }
+	A.back.news = ns.Notify and ns.Notify("crafters", thing and string.format(T("L'artigiano che aspettavi è in linea: %s.", "The crafter you were waiting for is online: %s."), thing)
+		or T("L'artigiano che aspettavi è in linea.", "The crafter you were waiting for is online."), { key = "crafterback", action = "back", urgent = true,
+		sound = ns.db.settings.alertSound ~= false, short = string.format(T("%s è in linea", "%s is online"), name) .. (thing and ": " .. thing or "") })
+	return true
+end
+
+-- A crafter left: the news that they were back are no longer true; not read
+-- yet, they are waited for again.
+function A.Left(name)
+	local b = A.back
+	if not b or b.name ~= name then return end
+	A.back = nil
+	if b.news and not b.news.seen then A.Wait(name, b.spell, true) end
+	if ns.News and ns.News.Forget then ns.News.Forget("crafterback") end
+end
+
+-- What the game says by itself: a friend or a guildmate is online; the
+-- crafter just written to is not in the game (then they are waited for).
+function A.OnSystem(_, text)
+	if not A.On() or ns.Secret(text) or type(text) ~= "string" then return end
+	local s = sought
+	if s and type(ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" and text == string.format(ERR_CHAT_PLAYER_NOT_FOUND_S, s.name) then
+		sought = nil
+		if ns.Now() - s.at <= 600 and type(A.Book()[s.name]) == "table" and not A.Waits(s.name) then
+			A.Wait(s.name, s.spell, true)
+			if ns.Flash then ns.Flash(string.format(T("%s non è in gioco: ti avviso quando torna", "%s is not in the game: I will tell you when they are back"), s.name)) end
+		end
+	elseif waited() and type(ERR_FRIEND_ONLINE_SS) == "string" then
+		for name, r in pairs(A.Book()) do
+			if type(r) == "table" and r.b and text == string.format(ERR_FRIEND_ONLINE_SS, name, name) then
+				A.Here(name)
+				return
+			end
+		end
+	end
+end
+ns.On("CHAT_MSG_SYSTEM", function(...) A.OnSystem(...) end)
 
 -- ---------------------------------------------------- the requests for you
 
@@ -1131,6 +1226,8 @@ function A.OnChat(_, msg, sender, _, _, _, _, _, _, channelBase, _, _, guid)
 	if not A.On() or ns.Network and ns.Network.OwnChannel(channelBase) then return nil end
 	local S = ns.Services
 	if ns.Secret(msg) or ns.Secret(sender) or type(msg) ~= "string" or type(sender) ~= "string" then return nil end
+	-- (Whatever they write, who is waited for is there.)
+	if waited() and not S.Blocked() then A.Here(ns.Rivals.Clean(Ambiguate and Ambiguate(sender, "none") or sender) or "") end
 	if not mayMatter(msg) or S.Blocked() then return nil end
 	if ns.Secret(guid) then guid = nil end
 	-- (Written as the network writes it: one player, one entry.)
@@ -1252,6 +1349,7 @@ ns.On("PLAYER_LOGIN", function()
 	if ns.News and ns.News.Forget then
 		ns.News.Forget("craftask")
 		ns.News.Forget("craftanswer")
+		ns.News.Forget("crafterback")
 	end
 	if C_Timer and C_Timer.NewTicker then
 		C_Timer.NewTicker(60, function() ns.Safe(function() if A.Expire() then A.Changed() end end) end)

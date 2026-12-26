@@ -175,8 +175,8 @@
   margin-left: auto;
 }
 
-/* The panel behind "Why?": four questions, two by two while there is
-   room. */
+/* The panel behind "Why?": its questions two by two while there is room,
+   the middle one of five across both. */
 .td-why-wrap {
   padding: 2px 0 8px 22px;
 }
@@ -195,6 +195,9 @@
   .td-why {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.td-why-part:nth-child(3):nth-last-child(3) {
+  grid-column: 1 / -1;
 }
 .td-why-title {
   font-weight: 600;

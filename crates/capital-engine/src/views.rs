@@ -141,6 +141,11 @@ pub struct ItemDetail {
     /// level, whether anyone was seen buying at it, in the app's language.
     #[serde(default)]
     pub market_reset: Option<crate::MarketResetView>,
+    /// Its price against its usual one: how far, what the market shows
+    /// beside it and how often such a price comes back ([`crate::why`]);
+    /// `None` without a usual price and in a market reset, which says why.
+    #[serde(default)]
+    pub moved: Option<crate::why::MoveView>,
 }
 
 /// An item's three options and the best ([`capital_core::disenchant`]),
@@ -372,6 +377,10 @@ impl Engine {
             Some(DisenchantView { value: c.value, skill: c.skill, names, observed: own, counted: c.expected, rules_dropped: c.dropped })
         });
         let sales_week = item_sales_week(&db, market, item_id, now)?;
+        let moved = match &book {
+            Some((s, b)) => crate::why::move_of(&db, market, b, s.taken_at, item_id)?.map(|m| crate::why::view(&settings, b, &m, item_id, &crate::why::kinds(b))),
+            None => None,
+        };
         // The house's check of the pull back toward the week, for the group
         // of its items by copper traded a day this one is in: where the pull
         // was significantly worse than the price staying on the last days
@@ -413,6 +422,7 @@ impl Engine {
             disenchant,
             price_level,
             sales_week,
+            moved: moved.filter(|_| market_reset.is_none()),
             market_reset,
         })
     }

@@ -584,6 +584,9 @@ pub struct AddonPayload {
     /// region (before 0.18: `house` for either of the first two). The
     /// addon says which.
     pub sales_from: String,
+    /// The prices away from their usual ones, with the units on sale and
+    /// their kind's own move ([`crate::why`]).
+    pub moves: Vec<crate::why::MoveExport>,
     /// How the bargains like the ones listed turned out ([`crate::proof`]).
     pub proof: Option<crate::proof::ProofLines>,
     /// Hours of sales observed at this house in the last week.
@@ -801,6 +804,11 @@ pub fn render(p: &AddonPayload) -> String {
     s.push_str("\t},\n\tunsettled = {\n");
     for id in p.unsettled.iter().take(MAX_PRICED_ITEMS) {
         let _ = writeln!(s, "\t\t[{id}] = true,");
+    }
+    // Prices that moved: [itemID] = { s = units on sale, u = usually, k = its kind's change in per cent }.
+    s.push_str("\t},\n\tmoves = {\n");
+    for m in p.moves.iter().take(MAX_PRICED_ITEMS) {
+        let _ = writeln!(s, "\t\t[{}] = {{ s = {}, u = {}{} }},", m.item_id, m.on_sale, m.usually, m.kind.map(|k| format!(", k = {k}")).unwrap_or_default());
     }
     // What the units held were bought for: [itemID] = { c = average price, n = units }.
     s.push_str("\t},\n\tpaid = {\n");
@@ -1486,6 +1494,7 @@ impl Engine {
         prices.sort_by_key(|x| x.0);
         let usual: Vec<(u32, i64)> = prices.iter().filter_map(|p| Some((p.0, book.usual(p.0)?))).collect();
         let unsettled: Vec<u32> = usual.iter().map(|u| u.0).filter(|id| book.level_price(*id).is_none()).collect();
+        let moves = crate::why::for_addon(&db, market, &book, snapshot.taken_at)?;
         // The player's auctions that expired one after the other: a price
         // is held over a dump for the first two.
         let tries = crate::own_auctions::expired_tries(&db, now)?;
@@ -1608,6 +1617,7 @@ impl Engine {
             prices,
             usual,
             unsettled,
+            moves,
             paid,
             shopping,
             deals,
@@ -2076,6 +2086,7 @@ mod tests {
             prices: vec![(2447, 10, 12, Some(3.25)), (765, 5, 6, None)],
             usual: vec![(2447, 11)],
             unsettled: vec![2447],
+            moves: vec![crate::why::MoveExport { item_id: 2447, on_sale: 480, usually: 250, kind: Some(-12) }, crate::why::MoveExport { item_id: 2448, on_sale: 90, usually: 200, kind: None }],
             paid: vec![(2447, 1_400, 60), (765, 0, 3)],
             shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false, advice: Some(3), used_for: vec![] }],
             deals: vec![
@@ -2294,6 +2305,10 @@ mod tests {
         assert!(paid.get_index(765).is_none());
         assert!(usual.get_index(765).is_none());
         assert_eq!(t.get("unsettled").unwrap().as_table().unwrap().get_index(2447).unwrap().as_bool(), Some(true));
+        let moves = t.get("moves").unwrap().as_table().unwrap();
+        let of = |id: i64, k: &str| moves.get_index(id).unwrap().as_table().unwrap().get(k).and_then(|v| v.as_i64());
+        assert_eq!((of(2447, "s"), of(2447, "u"), of(2447, "k")), (Some(480), Some(250), Some(-12)));
+        assert_eq!((of(2448, "s"), of(2448, "u"), of(2448, "k")), (Some(90), Some(200), None));
         let shop = t.get("shopping").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!(shop.get("max").unwrap().as_i64(), Some(23));
         assert_eq!(shop.get("name").unwrap().as_str(), Some("Vial\"x"));

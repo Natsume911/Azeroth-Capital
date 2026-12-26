@@ -281,7 +281,7 @@ do
 	row.tip = T.OpportunityTip(o)
 	GameTooltip = mock.newTooltip()
 	row.OnEnter(row)
-	check(#GameTooltip.lines == 5 and has(GameTooltip.lines[5], "Level with the one above."), "your results before it: " .. table.concat(GameTooltip.lines, " / "))
+	check(#GameTooltip.lines == 6 and has(GameTooltip.lines[5], "Level with the one above.") and has(GameTooltip.lines[6], "Right-click: never this item"), "your results before it: " .. table.concat(GameTooltip.lines, " / "))
 	row.o, row.tip = { item = PEACE, what = "x", where = "y", why = "z" }, T.OpportunityTip({ what = "x", where = "y", why = "z" })
 	GameTooltip = mock.newTooltip()
 	row.OnEnter(row)

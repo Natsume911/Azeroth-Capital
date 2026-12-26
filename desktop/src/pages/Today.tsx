@@ -332,20 +332,21 @@ function DataQualityPanel(p: { d: DataQualityInfo }) {
 
 /**
  * The panel behind a line's "Why?" (both levels): why it is advised, what it
- * can earn, how reliable the estimate is, how fresh the data are, in the
- * engine's sentences.
+ * can earn, what would change the advice, how reliable the estimate is, how
+ * fresh the data are, in the engine's sentences.
  */
 function WhyPanel(p: { l: PlanLineInfo }) {
   const x = p.l.explain;
   const parts: [string, string[]][] = [
     [L("Perché te la consiglio?", "Why do you advise it?"), x.why],
     [L("Quanto posso guadagnare?", "How much can I earn?"), x.earn],
+    [L("Cosa cambierebbe il consiglio?", "What would change this advice?"), x.change],
     [L("Quanto è affidabile la stima?", "How reliable is the estimate?"), x.reliable],
     [L("Quanto sono freschi i dati?", "How fresh are the data?"), x.fresh],
   ];
   return (
     <div class="td-why selectable">
-      {parts.map(([title, lines]) => (
+      {parts.filter(([, lines]) => lines.length > 0).map(([title, lines]) => (
         <div key={title} class="td-why-part">
           <div class="td-why-title">{title}</div>
           {lines.map((t, i) => (

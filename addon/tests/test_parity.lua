@@ -503,6 +503,27 @@ do
 	ns.SetLanguage(savedLang)
 end
 
+-- Where a price stands and whether it lasts, and the price a line breaks
+-- even at (Why.lua, the engine's moves.rs and today.rs).
+do
+	local W = ns.Why
+	for i, c in ipairs(Parity.moved) do
+		local m, want = W.Moved(c.value, c.usual, c.on_sale, c.before, c.sold), c.expect
+		if not want then
+			check(m == nil, string.format("moved %d: something, not nothing", i))
+		else
+			check(m and m.away == want.away and m.usually == want.usually and m.offer == want.offer and m.back == want.back,
+				string.format("moved %d: %s %s %s %s", i, tostring(m and m.away), tostring(m and m.usually), tostring(m and m.offer), tostring(m and m.back)))
+		end
+	end
+	check(#Parity.moved >= 20, "moved cases")
+	for i, c in ipairs(Parity.line_even) do
+		local even = W.Even(c.price, c.gain, c.units, c.cut / 100)
+		check(even == c.even, string.format("line_even %d: %s, not %s", i, tostring(even), tostring(c.even)))
+	end
+	check(#Parity.line_even >= 7, "line_even cases")
+end
+
 -- A market reset: the rule and its line (Anomaly.lua, the engine's
 -- anomaly.rs).
 do

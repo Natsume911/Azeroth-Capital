@@ -53,7 +53,7 @@ read_globals = {
 	"GameFontNormalSmall", "GameTooltip", "GetAddOnCPUUsage", "GetAddOnInfo", "GetAddOnMemoryUsage",
 	"GetAddOnMetadata", "GetBuildInfo", "GetCVar", "GetCVarBool", "GetChannelList", "GetChannelName", "JoinTemporaryChannel", "LeaveChannelByName",
 	"ClickTradeButton", "CursorHasItem", "ClearCursor", "InitiateTrade", "FriendsFrame_ShowDropdown", "SetItemRef", "DEFAULT_CHAT_FRAME",
-	"C_FriendList", "StaticPopup_Hide", "ChatFrame_AddMessageEventFilter", "ERR_CHAT_PLAYER_NOT_FOUND_S", "GetCoinTextureString",
+	"C_FriendList", "StaticPopup_Hide", "ChatFrame_AddMessageEventFilter", "ERR_CHAT_PLAYER_NOT_FOUND_S", "ERR_FRIEND_ONLINE_SS", "GetCoinTextureString",
 	"GetCritChance", "GetCurrentRegionName", "GetCursorInfo", "GetCursorPosition", "GetGameMessageInfo",
 	"GetHitModifier", "GetInboxHeaderInfo", "GetInboxInvoiceInfo", "GetInboxItem", "GetInboxNumItems",
 	"GetInstanceInfo", "GetInventoryItemID", "GetInventoryItemLink", "GetItemCount", "GetItemIcon",

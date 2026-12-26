@@ -43,6 +43,7 @@ use capital_core::{ItemId, Timestamp, DAY};
 
 use crate::analysis::{coins, tr};
 use crate::settings::Settings;
+use crate::why::MoveView;
 use crate::today::{times_in_ten, TodayLine};
 use crate::{Engine, Result};
 use crate::i18n::trf;
@@ -253,15 +254,29 @@ pub fn roi_words(settings: &Settings, roi: f64, measured: bool) -> String {
     }
 }
 
+/// A sentence after a colon: a small letter, but a German noun keeps its
+/// capital.
+fn uncapitalized(settings: &Settings, s: &str) -> String {
+    let mut rest = s.chars();
+    match rest.next() {
+        Some(first) if settings.language != "de" => first.to_lowercase().collect::<String>() + rest.as_str(),
+        _ => s.to_string(),
+    }
+}
+
 // ------------------------------------------------------------ explanation
 
-/// Why a line is advised, what it can earn, how reliable the estimate is
-/// and how fresh the data are, in sentences in the app's language: the
-/// panel behind a line's "Why?" in both modes.
+/// Why a line is advised, what it can earn, what would change the advice,
+/// how reliable the estimate is and how fresh the data are, in sentences in
+/// the app's language: the panel behind a line's "Why?" in both modes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LineExplain {
     pub why: Vec<String>,
     pub earn: Vec<String>,
+    /// The prices past which it is no longer good advice, and how often a
+    /// price that moved like its own comes back ([`change_words`]).
+    #[serde(default)]
+    pub change: Vec<String>,
     pub reliable: Vec<String>,
     pub fresh: Vec<String>,
 }
@@ -287,10 +302,38 @@ fn kind_sentence(settings: &Settings, l: &TodayLine) -> String {
     }
 }
 
+/// What would change a line's advice: the price it counts on and the one
+/// under which it brings nothing, the most a purchase may cost, how much
+/// dearer the materials may be, and how often a price that moved like its
+/// own comes back ([`crate::why`]).
+fn change_words(settings: &Settings, l: &TodayLine, moved: Option<&MoveView>) -> Vec<String> {
+    let c = |v: Copper| coins(&settings.language, v);
+    let mut out = Vec::new();
+    if let Some(max) = l.buy_max.filter(|m| *m > 0) {
+        out.push(match l.kind.as_str() {
+            "flip" => trf(settings, "Il prezzo d'acquisto: sopra {max} l'uno non è più un'occasione.", "The purchase price: above {max} each it is no longer a bargain.", &[("max", &c(max))]),
+            _ => trf(settings, "Il prezzo d'acquisto: sopra {max} l'uno non conviene più.", "The purchase price: above {max} each it no longer pays.", &[("max", &c(max))]),
+        });
+    }
+    if let (Some(price), Some(even)) = (l.sell_at, l.even) {
+        let args: &[(&str, &dyn std::fmt::Display)] = &[("price", &c(price)), ("even", &c(even))];
+        out.push(match l.kind.as_str() {
+            "sell" => trf(settings, "Il prezzo di vendita: conta su {price} l'uno; sotto circa {even} conviene darli al mercante.", "The sale price: it counts on {price} each; under about {even} a merchant pays as much.", args),
+            _ => trf(settings, "Il prezzo di vendita: conta su {price} l'uno; sotto circa {even} ci perdi.", "The sale price: it counts on {price} each; under about {even} you lose.", args),
+        });
+    }
+    if matches!(l.kind.as_str(), "craft" | "cooldown") && l.gold > 0 && l.outcome.mean > 0 {
+        out.push(trf(settings, "I materiali: se in tutto costano {more} in più, non rende più nulla.", "The materials: if they cost {more} more in all, it brings nothing.", &[("more", &c(l.outcome.mean))]));
+    }
+    out.extend(moved.and_then(|m| m.outlook.clone()));
+    out
+}
+
 /// The panel behind a line ([`LineExplain`]): `next` when it is the next
 /// move, `data` the plan's data, `proof` how the bargains like it turned
-/// out ([`crate::proof`]).
-pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability: Reliability, data: &DataQuality, proof: Option<&str>) -> LineExplain {
+/// out ([`crate::proof`]), `moved` where the price of what it sells here
+/// stands ([`crate::why`]).
+pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability: Reliability, data: &DataQuality, proof: Option<&str>, moved: Option<&MoveView>) -> LineExplain {
     let t = |it: &str, en: &str| tr(settings, it, en);
     let o = &l.outcome;
     let sentence = |s: &str| {
@@ -329,6 +372,15 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
     } else if !l.why.is_empty() {
         why.push(sentence(&l.why));
     }
+    // Where the price stands, and what the market shows beside it.
+    if let Some(m) = moved {
+        if m.moved.away() {
+            why.push(m.headline.clone());
+            why.extend(m.facts.iter().cloned());
+        } else if l.kind == "flip" {
+            why.push(t("Il prezzo di mercato è quello solito: a costare meno sono poche aste, non tutte.", "The market price is the usual one: a few auctions are cheaper, not all of them."));
+        }
+    }
     if let Some(d) = &l.doubt_text {
         why.push(trf(settings, "Da controllare in gioco prima di comprare: {d}.", "To check in game before you buy: {d}.", &[("d", &d)]));
     }
@@ -365,13 +417,7 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
 
     // How reliable is the estimate?
     let word = reliability_name(settings, reliability).to_lowercase();
-    // (After a colon: a small letter, but a German noun keeps its capital.)
-    let text = l.reliability_text.trim_end_matches('.');
-    let mut rest = text.chars();
-    let because = match rest.next() {
-        Some(first) if settings.language != "de" => first.to_lowercase().collect::<String>() + rest.as_str(),
-        _ => text.to_string(),
-    };
+    let because = uncapitalized(settings, l.reliability_text.trim_end_matches('.'));
     let mut reliable = vec![trf(settings, "Affidabilità {word}: {because}.", "Reliability {word}: {because}.", &[("word", &word), ("because", &because)])];
     reliable.extend(proof.map(str::to_string));
     match (o.evidence, o.own.level) {
@@ -413,7 +459,7 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
     if !data.own_text.is_empty() {
         fresh.push(sentence(&data.own_text));
     }
-    LineExplain { why, earn, reliable, fresh }
+    LineExplain { why, earn, change: change_words(settings, l, moved), reliable, fresh }
 }
 
 // ----------------------------------------------------------- data quality

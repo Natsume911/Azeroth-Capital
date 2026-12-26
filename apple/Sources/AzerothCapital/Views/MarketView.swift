@@ -219,6 +219,7 @@ struct ItemDetailView: View {
                         if let q = d.quote, q.minBuyout > 0, d.holdings.isEmpty { WantItem(itemId: d.item.id, price: q.minBuyout) }
                     }
                     if let r = d.marketReset { resetNote(r) }
+                    if let m = d.moved, m.away || !m.facts.isEmpty { moveNote(m) }
                     if let e = event, let i = eventItem { eventNote(e, i) }
                     chart(d)
                     if !refs.isEmpty { referencesPanel }
@@ -355,6 +356,31 @@ struct ItemDetailView: View {
         }
         .padding(10)
         .background(Color.caution.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// Why the price stands where it stands: how far from the usual one,
+    /// what is on sale and what the rest of its kind did, then how often
+    /// such a price comes back and what follows.
+    private func moveNote(_ m: MoveInfo) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: m.change < 0 ? "chart.line.downtrend.xyaxis" : "chart.line.uptrend.xyaxis").foregroundStyle(Color.gold)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(m.headline).font(.acCallout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                if !m.facts.isEmpty {
+                    Text(m.facts.joined(separator: " ")).font(.acCallout).fixedSize(horizontal: false, vertical: true)
+                }
+                if let outlook = m.outlook {
+                    Text(outlook).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                if let so = m.so {
+                    Text(so).font(.acCallout).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .textSelection(.enabled)
+            Spacer()
+        }
+        .padding(10)
+        .background(Color.gold.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func eventNote(_ e: GameEventInfo, _ i: EventItemInfo) -> some View {

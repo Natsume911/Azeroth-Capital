@@ -48,6 +48,7 @@ History.lua
 Proof.lua
 Guard.lua
 Anomaly.lua
+Why.lua
 Crafting.lua
 Leveling.lua
 Trainer.lua

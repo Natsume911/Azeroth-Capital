@@ -1038,4 +1038,32 @@ do
 	check(first() ~= nil, "the list drawn")
 end
 
+-- --------------------------------------- «tell me when they are back»
+
+do
+	newWorld()
+	local buyer = player("Looks Around", {})
+	local tailor = player("Sews Well", { profs = { tailoring = 300 }, recipes = { VEST } })
+	run(60)
+	local function told() local n = 0 for _, x in ipairs(buyer.notes) do if x.key == "crafterback" then n = n + 1 end end return n end
+	check(buyer.A.Book()["Sews Well"] ~= nil, "in the book")
+	tailor.N.Bye()
+	tailor.online = false
+	run(5)
+	buyer.A.Wait("Sews Well", VEST)
+	local sent = #W.sent
+	run(1200)
+	check(told() == 0 and buyer.A.Waits("Sews Well"), "not there: still waited for")
+	local asked = 0
+	for i = sent + 1, #W.sent do if W.sent[i].text:find("^1Q") or W.sent[i].text:find("^1K") then asked = asked + 1 end end
+	eq(asked, 0, "waiting asks nobody anything")
+	-- The game started again: a new copy, the same player.
+	W.clients[2] = nil
+	player("Sews Well", { profs = { tailoring = 300 }, recipes = { VEST } })
+	run(60)
+	check(told() == 1 and not buyer.A.Waits("Sews Well"), "back in the game: told, once")
+	run(1500)
+	eq(told(), 1, "and never again")
+end
+
 X.finish("network")

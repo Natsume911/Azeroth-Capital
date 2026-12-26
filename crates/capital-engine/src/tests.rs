@@ -2415,6 +2415,44 @@ fn bargains_earn_their_share_as_in_the_addon() {
     }
 }
 
+/// `fixtures/parity.lua`'s `moved` and `line_even`: where a price stands
+/// and how often such a one comes back, and the price a line breaks even
+/// at (Why.lua answers the same).
+#[test]
+fn a_price_that_moved_reads_as_in_the_addon() {
+    use capital_savedvars::lua::LuaTable;
+    let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let list = |k: &str| -> Vec<LuaTable> {
+        let l = parity.get(k).and_then(|v| v.as_table()).unwrap();
+        (1..=l.len() as i64).filter_map(|i| l.get_index(i).and_then(|v| v.as_table()).cloned()).collect()
+    };
+    let int = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_i64());
+    let cases = list("moved");
+    assert!(cases.len() >= 20);
+    for c in &cases {
+        let before = c.get("before").and_then(|v| v.as_table()).unwrap();
+        let before: Vec<u64> = (1..=before.len() as i64).filter_map(|i| before.get_index(i).and_then(|v| v.as_i64())).map(|v| v as u64).collect();
+        let m = capital_core::moves::moved(int(c, "value").unwrap(), int(c, "usual"), int(c, "on_sale").unwrap() as u64, &before, c.get("sold").and_then(|v| v.as_f64()));
+        let Some(want) = c.get("expect").and_then(|v| v.as_table()) else {
+            assert_eq!(m, None, "{c:?}");
+            continue;
+        };
+        let m = m.unwrap();
+        assert_eq!(m.away(), want.get("away").and_then(|v| v.as_bool()).unwrap(), "{c:?}");
+        assert_eq!(m.usually_on_sale, want.get("usually").and_then(|v| v.as_f64()), "{c:?}");
+        assert_eq!(m.offer.map(|o| o.as_str().to_string()), want.get("offer").and_then(|v| v.as_str()).map(str::to_string), "{c:?}");
+        assert_eq!(m.back.map(i64::from), int(want, "back"), "{c:?}");
+    }
+    let evens = list("line_even");
+    assert!(evens.len() >= 7);
+    for c in &evens {
+        let cut = int(c, "cut").unwrap();
+        let even = crate::today::break_even(int(c, "price").unwrap(), int(c, "gain").unwrap(), int(c, "units").unwrap() as u64, |g| g - g * cut / 100);
+        assert_eq!(even, int(c, "even"), "{c:?}");
+    }
+}
+
 /// `fixtures/parity.lua`'s `offers`: a merchant's offer of the newest
 /// build, at the character's own price (Resale.lua answers the same).
 #[test]
@@ -3673,6 +3711,59 @@ fn an_items_page_gives_the_median_day_of_its_measured_week() {
     e.db().record_hourly_sales(&m, capital_store::TK_SOURCE, &hours, &rows).unwrap();
     let w = e.item_detail(&m, 900_004, NOW).unwrap().sales_week.expect("an observed week");
     assert_eq!((w.median, w.low, w.high), (72.0, Some(72.0), Some(72.0)));
+}
+
+/// An item's page says where its price stands, what is on sale beside the
+/// usual, what its kind did and how often such a price comes back; the same
+/// facts go to the addon.
+#[test]
+fn an_items_page_says_why_its_price_moved_and_whether_it_lasts() {
+    use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
+    use capital_core::item::ItemInfo;
+    let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+    let mut settings = e.settings().unwrap();
+    settings.language = "en".into();
+    e.save_settings(&settings).unwrap();
+    let m = e.active_market().unwrap();
+    // Ten herbs, all sold 12 a day, at 1g with 250 on sale for five days;
+    // today the first stands at 1g 40s with 480 on sale, the others stay.
+    let herbs: Vec<ItemInfo> = (1..=10)
+        .map(|i| ItemInfo { class_name: Some("Tradeskill".into()), subclass_name: Some("Herb".into()), max_stack: Some(20), ..ItemInfo::named(i, format!("Herb {i}")) })
+        .collect();
+    e.db().upsert_items(&herbs, NOW).unwrap();
+    let put = |at: i64, first: (i64, u64)| {
+        let quote = |id: u32, (price, quantity): (i64, u64)| PriceQuote {
+            item_id: id,
+            variant: String::new(),
+            min_buyout: price,
+            market_value: price,
+            median: price,
+            quantity,
+            auctions: 30,
+            sold_per_day: Some(12.0),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: Vec::new(),
+        };
+        let quotes = (1..=10).map(|id| quote(id, if id == 1 { first } else { (10_000, 250) })).collect();
+        e.db().insert_snapshot(&MarketSnapshot { market: m.clone(), source: SourceKind::Umbral, taken_at: at, quotes }, at).unwrap();
+    };
+    for d in (1..=5).rev() {
+        put(NOW - d * capital_core::DAY, (10_000, 250));
+    }
+    put(NOW, (14_000, 480));
+    let moved = |id| e.item_detail(&m, id, NOW).unwrap().moved.expect("a usual price");
+    let v = moved(1);
+    assert_eq!(v.headline, "The market price is 40% above the usual: 1g 40s, usually 1g.");
+    assert_eq!(v.facts, ["More on sale than usual: 480, usually 250.", "It moved on its own: the rest (herbs) stands still."]);
+    assert_eq!(v.moved.back, Some(8));
+    assert!(v.outlook.unwrap().starts_with("Rises like this: 8 times in 10") && v.so.unwrap().starts_with("If you have some to sell, better now"));
+    let still = moved(2);
+    assert_eq!((still.headline.as_str(), still.facts.len(), still.outlook), ("The market price is the usual one: 1g.", 0, None));
+    // In game: the prices that moved alone.
+    let lua = e.addon_payload(&m, None, &[], NOW).unwrap();
+    assert_eq!(lua.moves, [crate::why::MoveExport { item_id: 1, on_sale: 480, usually: 250, kind: Some(0) }]);
 }
 
 #[test]
@@ -4985,6 +5076,15 @@ fn todays_lines_answer_in_words_and_say_why_a_figure_is_unknown() {
         if l.kind == "carry" || l.kind == "disenchant" {
             assert!(l.sold_per_day.is_none() && l.on_sale.is_none() && l.sell_24h.is_none(), "{at}");
         }
+        // What would change it: the price it counts on and where it stops
+        // paying, for what is sold here; the most to pay for a purchase.
+        assert_eq!(l.sell_at.is_some(), l.on_sale.is_some(), "{at}");
+        if let (Some(price), Some(even)) = (l.sell_at, l.even) {
+            let coins = |c| crate::analysis::coins("en", c);
+            assert!(0 < even && even < price, "{at}: {even} {price}");
+            assert!(x.change.iter().any(|c| c.contains(&format!("counts on {} each; under about {} ", coins(price), coins(even)))), "{at}: {:?}", x.change);
+        }
+        assert_eq!(l.buy_max.is_some(), x.change.iter().any(|c| c.starts_with("The purchase price: above ")), "{at}: {:?}", x.change);
         if l.kind == "flip" || l.kind == "resale" {
             assert!(l.buy_max.is_some() && l.advice.contains(&crate::analysis::coins("en", l.buy_max.unwrap())), "{at}: {}", l.advice);
         }

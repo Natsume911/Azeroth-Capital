@@ -374,6 +374,7 @@ end
 -- A player is not in the game.
 function N.gone(name)
 	N.heard[name] = nil
+	ns.Artisans.Left(name)
 	if ns.Orders and ns.Orders.Gone then ns.Orders.Gone(name) end
 end
 
@@ -427,6 +428,7 @@ local function note(name, profs, shared, spell)
 	if (spell or profs and next(profs)) and (spell or A.Book()[name] or A.Count() < A.MAX) then
 		A.Note(name, { offer = true, profs = profs, all = true, spells = spell and { spell } or nil, net = true })
 	end
+	A.Here(name)
 end
 
 local function random(a, b) return a + math.random() * (b - a) end

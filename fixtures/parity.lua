@@ -1653,4 +1653,40 @@ Parity = {
 		{ gold = 1200000, expect = { round = 2500000 } },
 		{ gold = 99999999, expect = { round = 100000000 } },
 	},
+	-- A price against its usual one (capital-core moves.rs `moved`, Why.lua
+	-- `W.Moved`): the units on sale beside those of the days before, and of
+	-- ten such prices how many are at least half way back in two days.
+	moved = {
+		{ value = 13000, usual = 10000, on_sale = 480, before = { 250, 240, 260, 255, 245 }, sold = 12, expect = { away = true, usually = 250, offer = "more", back = 8 } },
+		{ value = 12999, usual = 10000, on_sale = 480, before = { 250, 240, 260, 255, 245 }, sold = 12, expect = { away = true, usually = 250, offer = "more", back = 7 } },
+		{ value = 13000, usual = 10000, on_sale = 250, before = { 250, 240, 260 }, sold = 5, expect = { away = true, usually = 250, offer = "same", back = 7 } },
+		{ value = 14000, usual = 10000, on_sale = 100, before = { 250, 240, 260 }, sold = 12, expect = { away = true, usually = 250, offer = "fewer", back = 6 } },
+		{ value = 11500, usual = 10000, on_sale = 150, before = { 250, 250, 240, 260 }, sold = 12, expect = { away = true, usually = 250, offer = "fewer", back = 5 } }, -- 0.6 times: fewer
+		{ value = 11500, usual = 10000, on_sale = 151, before = { 250, 250, 240, 260 }, sold = 12, expect = { away = true, usually = 250, offer = "same", back = 6 } },
+		{ value = 8000, usual = 10000, on_sale = 400, before = { 240, 260, 230, 270 }, sold = 12, expect = { away = true, usually = 250, offer = "more", back = 3 } }, -- 1.6 times: more
+		{ value = 8000, usual = 10000, on_sale = 399, before = { 240, 260, 230, 270 }, sold = 12, expect = { away = true, usually = 250, offer = "same", back = 4 } },
+		{ value = 8000, usual = 10000, on_sale = 90, before = { 240, 260, 230, 270 }, sold = 12, expect = { away = true, usually = 250, offer = "fewer", back = 6 } },
+		{ value = 6900, usual = 10000, on_sale = 90, before = { 240, 260, 230, 270 }, sold = 12, expect = { away = true, usually = 250, offer = "fewer", back = 5 } },
+		{ value = 6900, usual = 10000, on_sale = 260, before = { 240, 260, 230, 270 }, sold = 12, expect = { away = true, usually = 250, offer = "same", back = 4 } },
+		{ value = 6900, usual = 10000, on_sale = 900, before = { 240, 260, 230, 270 }, sold = 12, expect = { away = true, usually = 250, offer = "more", back = 2 } },
+		{ value = 10900, usual = 10000, on_sale = 900, before = { 240, 260, 230 }, sold = 12, expect = { away = false, usually = 240, offer = "more" } }, -- at its usual price
+		{ value = 4, usual = 3, on_sale = 900, before = { 240, 260, 230 }, sold = 12, expect = { away = false, usually = 240, offer = "more" } }, -- a copper is no move
+		{ value = 20000, usual = 10000, on_sale = 260, before = { 240, 260, 230 }, sold = 4.9, expect = { away = true, usually = 240, offer = "same" } }, -- it hardly sells
+		{ value = 20000, usual = 10000, on_sale = 260, before = { 240, 260, 230 }, expect = { away = true, usually = 240, offer = "same" } },
+		{ value = 20000, usual = 10000, on_sale = 40, before = { 19, 19, 19 }, sold = 12, expect = { away = true, usually = 19, offer = "more" } }, -- a handful on sale
+		{ value = 20000, usual = 10000, on_sale = 260, before = { 240, 260 }, sold = 12, expect = { away = true } }, -- two days before
+		{ value = 0, usual = 10000, on_sale = 260, before = { 240, 260, 230 }, sold = 12 },
+		{ value = 10000, usual = 0, on_sale = 260, before = { 240, 260, 230 }, sold = 12 },
+	},
+	-- The price of a unit under which a line brings nothing (`break_even`
+	-- in today.rs, `W.Even`): `cut` in per cent.
+	line_even = {
+		{ price = 10000, gain = 19000, units = 10, cut = 5, even = 8000 },
+		{ price = 10000, gain = 19000, units = 10, cut = 15, even = 7765 },
+		{ price = 10000, gain = 0, units = 10, cut = 5 },
+		{ price = 10000, gain = 95000, units = 10, cut = 5 },
+		{ price = 10000, gain = 100, units = 0, cut = 5 },
+		{ price = 3, gain = 1, units = 100, cut = 5 },
+		{ price = 7190, gain = 33000, units = 15, cut = 5, even = 4875 },
+	},
 }

@@ -207,6 +207,13 @@ pub struct TodayLine {
     pub sell_24h: Option<f64>,
     #[serde(default)]
     pub sell_24h_why: Option<String>,
+    /// The price a unit it sells here is counted at, and the one under
+    /// which the line brings nothing (a sale from stock: no more than a
+    /// merchant pays): what would change the advice ([`break_even`]).
+    #[serde(default)]
+    pub sell_at: Option<Copper>,
+    #[serde(default)]
+    pub even: Option<Copper>,
     /// How far its figure can be trusted, in a word (`high`, `medium`,
     /// `low`; [`crate::today_detail::reliability`]), and why in words.
     #[serde(default)]
@@ -341,6 +348,20 @@ pub struct ActionMinutes {
 /// addon's hand-measured ones ([`ACTION_MINUTES`]: a purchase 1.5, a post
 /// 1, so 1.25 an action at the house; a craft's cast 0.05).
 pub const HAND_MINUTES: ActionMinutes = ActionMinutes { at_house: 1.25, craft: 0.05 };
+
+/// The price of a unit under which a line that sells `units` at `price`
+/// brings nothing: each copper less takes its part after the cut off the
+/// line's mean (the units that may not sell counted as sold, so the real
+/// one is this or a little lower). `None` for a line that brings nothing
+/// already, or that no price above nothing would stop.
+pub(crate) fn break_even(price: Copper, mean: Copper, units: u64, net_of_cut: impl Fn(Copper) -> Copper) -> Option<Copper> {
+    if price <= 0 || mean <= 0 || units == 0 {
+        return None;
+    }
+    let kept = net_of_cut(1_000_000) as f64 / 1_000_000.0;
+    let even = (price as f64 - mean as f64 / (units as f64 * kept)).ceil() as Copper;
+    (kept > 0.0 && even > 0 && even < price).then_some(even)
+}
 
 /// The minutes each time choice gives until the player's sessions are
 /// measured: little time, the usual, plenty. A stated estimate, said so.
@@ -1027,6 +1048,17 @@ impl Engine {
                     }
                 }
             };
+            // The price its units are counted at, and where it stops paying.
+            let sell_at = match (&x.cash, &sold_here, book.as_ref()) {
+                (Cash::Units { price, .. }, Ok(_), _) => Some(*price),
+                (Cash::Batch { .. }, Ok((item, _)), Some(b)) => b.craft_sale_price(*item),
+                (_, Ok((item, _)), Some(b)) if kind_label == "sell" => held.or_else(|| b.sell_price(*item)),
+                _ => None,
+            };
+            let even = match (&sold_here, sell_at) {
+                (Ok((_, units)), Some(price)) => break_even(price, line_outcome.mean, *units, |c| settings.fees_for(market.house).net_of_cut(c)),
+                _ => None,
+            };
             let value = line_outcome.p50.unwrap_or(line_outcome.mean);
             let (roi, roi_why) = if l.gold > 0 {
                 (Some(value as f64 / l.gold as f64), None)
@@ -1086,6 +1118,8 @@ impl Engine {
                 on_sale_why,
                 sell_24h,
                 sell_24h_why,
+                sell_at,
+                even,
                 reliability: trust.as_str().into(),
                 reliability_text,
                 explain: LineExplain::default(),
@@ -1158,9 +1192,23 @@ impl Engine {
         let data = self.data_quality(&settings, market, character.as_ref(), &origin, book.as_deref(), &sold_items, now)?;
         // (A bargain says how the ones like it turned out.)
         let scorecard = if lines.iter().any(|l| l.kind == "flip") { self.scorecard()? } else { None };
+        // (Where the prices of what it sells here stand, and what moved.)
+        let mut moves: HashMap<ItemId, crate::why::MoveView> = HashMap::new();
+        if let Some(b) = &book {
+            let db = self.db();
+            if let Some(at) = db.latest_snapshot_info(market)?.map(|i| i.taken_at) {
+                let kinds = crate::why::kinds(b);
+                for l in lines.iter().filter(|l| l.sell_at.is_some()) {
+                    if let Some(m) = crate::why::move_of(&db, market, b, at, l.item_id)? {
+                        moves.insert(l.item_id, crate::why::view(&settings, b, &m, l.item_id, &kinds));
+                    }
+                }
+            }
+        }
         for (i, l) in lines.iter_mut().enumerate() {
             let proof = scorecard.as_ref().filter(|_| l.kind == "flip").and_then(|c| c.like(market, l.sold_per_day, now)).map(|s| crate::proof::words(&settings, &s, true));
-            l.explain = explain_line(&settings, l, next == Some(i), trusts[i], &data, proof.as_deref());
+            let moved = moves.get(&l.item_id).filter(|_| l.sell_at.is_some());
+            l.explain = explain_line(&settings, l, next == Some(i), trusts[i], &data, proof.as_deref(), moved);
         }
         let headline = headline(&settings, &outcome, lines.len());
         let evidence_text = if lines.is_empty() {
@@ -1837,6 +1885,17 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    #[test]
+    fn the_price_a_line_breaks_even_at() {
+        let cut = |c: Copper| c - c * 5 / 100;
+        // Ten units at 1g that make 1g 90s in all: 20s a unit under it.
+        assert_eq!(break_even(10_000, 19_000, 10, cut), Some(8_000));
+        assert_eq!(break_even(10_000, 0, 10, cut), None, "it brings nothing already");
+        assert_eq!(break_even(10_000, 95_000, 10, cut), None, "materials of no worth: no price stops it");
+        assert_eq!(break_even(10_000, 100, 0, cut), None);
+        assert_eq!(break_even(3, 1, 100, cut), None, "less than a copper under the price");
+    }
+
     fn line(kind: &str, gold: Copper, p50: Option<Copper>, mean: Copper, sell_days: Option<f64>, minutes: Option<f64>) -> TodayLine {
         TodayLine {
             kind: kind.into(),
@@ -1883,6 +1942,8 @@ mod tests {
             on_sale_why: None,
             sell_24h: None,
             sell_24h_why: None,
+            sell_at: None,
+            even: None,
             reliability: String::new(),
             reliability_text: String::new(),
             explain: LineExplain::default(),

@@ -512,6 +512,21 @@ potions dropping twice as often). Not listed: the stat elixirs that went
 from 30 minutes to an hour (the notes do not name them, beyond those with
 fewer reagents) and the food creatures drop less often.
 
+## Does a price that moved come back?
+
+An item's price moved when its market value is a tenth or more from its usual one (the median of its last seven days, three at least). The app and the addon say how far, and how many units are on sale against the median of the days before. That number does not tell why a price rose: of the prices up 30 % or more, 31 % had at least 1.6 times the usual units on sale and 17 % had 0.6 times or fewer, because sellers follow a price up. It tells whether the price lasts.
+
+Measured on this project's hourly collection, 36 houses, 14 to 26 December 2026, items that sell five a day or more with twenty units usually on sale: 123,093 item-days. The share whose price, two days later, was at least half way back to the usual one of the day it moved:
+
+| The price | fewer on sale (0.6 times or less) | as many | more on sale (1.6 times or more) |
+|---|---|---|---|
+| up 30 % or more | 61 % | 72 % | 81 % |
+| up 10 to 30 % | 50 % | 58 % | 73 % |
+| down 10 to 30 % | 57 % | 43 % | 27 % |
+| down 30 % or more | 54 % | 36 % | 21 % |
+
+So a rise beside a full auction house is the one that goes, and a fall beside a full auction house the one that stays. No single day is more than eleven points from its cell. It is said in tenths, and only of items like those measured; nothing is said of who moved a price or why, except where the game's own notes ([hotfixes](#hotfixes-that-move-prices)) say it.
+
 ## For development
 
 `capital market-data synthetic --out <dir> [--items 300] [--days 30]` writes

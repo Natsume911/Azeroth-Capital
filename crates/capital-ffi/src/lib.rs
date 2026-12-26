@@ -843,6 +843,7 @@ impl AzerothEngine {
             price_level: d.price_level,
             sales_week: d.sales_week.as_ref().map(SalesWeek::from),
             market_reset: d.market_reset.as_ref().map(MarketResetInfo::from),
+            moved: d.moved.as_ref().map(MoveInfo::from),
         })
     }
 

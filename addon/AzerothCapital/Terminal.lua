@@ -897,6 +897,8 @@ function T.Item(id)
 	-- What the units held were bought for, beside what they net today.
 	local paid = ns.PaidLine and ns.PaidLine(id)
 	if paid then item.notes[#item.notes + 1] = paid .. "." end
+	-- Where its price stands and whether it lasts (Why.lua).
+	for _, l in ipairs(ns.Why and ns.Why.Lines(id) or {}) do item.notes[#item.notes + 1] = l end
 	-- An item that teaches a recipe: whether it is worth buying.
 	local advice = ns.RecipeItems and ns.RecipeItems.Advice(id)
 	if advice then

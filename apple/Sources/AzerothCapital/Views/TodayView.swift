@@ -628,14 +628,17 @@ struct TodayView: View {
     }
 
     /// The panel behind a line's "Why?" (both levels): why it is advised,
-    /// what it can earn, how reliable the estimate is, how fresh the data
-    /// are, in the engine's sentences, two by two.
+    /// what it can earn, what would change the advice, how reliable the
+    /// estimate is, how fresh the data are, in the engine's sentences.
     private func whyPanel(_ l: PlanLineInfo) -> some View {
         let x = l.explain
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 18) {
                 whyPart(L("Perché te la consiglio?", "Why do you advise it?"), x.why)
                 whyPart(L("Quanto posso guadagnare?", "How much can I earn?"), x.earn)
+            }
+            if !x.change.isEmpty {
+                whyPart(L("Cosa cambierebbe il consiglio?", "What would change this advice?"), x.change)
             }
             HStack(alignment: .top, spacing: 18) {
                 whyPart(L("Quanto è affidabile la stima?", "How reliable is the estimate?"), x.reliable)

@@ -750,6 +750,11 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	if raid and from ~= "raid" then add("raid", raid) end
 	if paid and from ~= "paid" then add("paid", paid) end
 	if crate and from ~= "crate" then add("crate", crate) end
+	-- A price far from the usual one, and whether it lasts (Why.lua): beside
+	-- a price alone its first line; the rest, and with advice all of it,
+	-- under Shift.
+	local move = min and plain and not anyVariant and (shift or from == "price") and ns.Why and ns.Why.Lines(itemID) or {}
+	if from == "price" then add("move", table.remove(move, 1)) end
 	if sales and from == "price" then add("sales", sales) end
 	local context = contexts[1]
 
@@ -830,6 +835,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	end
 	if essence and from ~= "essence" then tooltip:AddLine(De.EssenceLine(itemID), 0.85, 0.72, 0.4, true) end
 	if min and from ~= "price" then tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), priceRight(), 1, 1, 1, 1, 1, 1) end
+	for _, l in ipairs(move) do tooltip:AddLine(l, INFO[1], INFO[2], INFO[3], true) end
 	if anyVariant then tooltip:AddLine(ns.T("Nessun prezzo per questa variante: è il prezzo dell'oggetto, di ogni variante.", "No price for this variant: this is the item's price, any variant."), 1, 0.76, 0.3, true) end
 	if sales and from ~= "price" then tooltip:AddLine(sales, INFO[1], INFO[2], INFO[3]) end
 	-- Who sells it, from the scan of this house: how many, and the one

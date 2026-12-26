@@ -908,6 +908,34 @@ pub struct ItemDetail {
     /// above its usual price lately: the new level and whether it sells.
     #[serde(default)]
     pub market_reset: Option<MarketResetInfo>,
+    /// Its price against its usual one, in words; none without a usual
+    /// price, and in a market reset.
+    #[serde(default)]
+    pub moved: Option<MoveInfo>,
+}
+
+/// Where a price stands (capital_engine::why): how far from the usual one,
+/// what the market shows beside it, and how often such a price comes back.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct MoveInfo {
+    /// A tenth or more away from its usual price, and by how much: 0.25, a
+    /// quarter above it.
+    pub away: bool,
+    pub change: f64,
+    /// "The market price is 24% below the usual: 91s, usually 1g 20s."
+    pub headline: String,
+    /// The units on sale against the usual ones, the rest of its kind.
+    pub facts: Vec<String>,
+    /// Of ten prices that moved so, how many came at least half way back in
+    /// two days; and what follows for who has some or needs some.
+    pub outlook: Option<String>,
+    pub so: Option<String>,
+}
+
+impl From<&engine::why::MoveView> for MoveInfo {
+    fn from(v: &engine::why::MoveView) -> Self {
+        MoveInfo { away: v.moved.away(), change: v.moved.change, headline: v.headline.clone(), facts: v.facts.clone(), outlook: v.outlook.clone(), so: v.so.clone() }
+    }
 }
 
 /// A market reset (capital_core::anomaly): the whole offer of an item
@@ -4159,20 +4187,22 @@ pub struct PlanLineInfo {
     pub explain: LineExplainInfo,
 }
 
-/// Why a line of today's plan is advised, what it can earn, how reliable
-/// the estimate is and how fresh the data are: sentences in the app's
-/// language, in that order.
+/// Why a line of today's plan is advised, what it can earn, what would
+/// change the advice, how reliable the estimate is and how fresh the data
+/// are: sentences in the app's language, in that order.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct LineExplainInfo {
     pub why: Vec<String>,
     pub earn: Vec<String>,
+    #[serde(default)]
+    pub change: Vec<String>,
     pub reliable: Vec<String>,
     pub fresh: Vec<String>,
 }
 
 impl From<engine::LineExplain> for LineExplainInfo {
     fn from(e: engine::LineExplain) -> Self {
-        LineExplainInfo { why: e.why, earn: e.earn, reliable: e.reliable, fresh: e.fresh }
+        LineExplainInfo { why: e.why, earn: e.earn, change: e.change, reliable: e.reliable, fresh: e.fresh }
     }
 }
 

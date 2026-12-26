@@ -546,8 +546,21 @@ do
 	check(has(texts(p.list), "Zorina Vale") and has(texts(p.list), "crafter"), "a crafter found by name: " .. texts(p.list))
 	p.list.rows[1]:Click()
 	settle()
-	check(U.entry and U.entry.who == "Zorina Vale" and p.name:GetText() == "Zorina Vale" and has(p.cost:GetText(), "One recipe") and not p.ask:IsShown() and not p.askNet:IsShown(), "their card: " .. tostring(p.cost:GetText()))
+	check(U.entry and U.entry.who == "Zorina Vale" and p.name:GetText() == "Zorina Vale" and has(p.cost:GetText(), "One recipe") and p.ask:GetText() == "Tell me when they're back" and not p.askNet:IsShown(), "their card: " .. tostring(p.cost:GetText()))
 	check(has(texts(p.crafters), "Zorina Vale") and has(texts(p.crafters), "Tailoring 300"), "and their row")
+	p.ask:Click()
+	settle()
+	check(A.Waits("Zorina Vale") and p.ask:GetText() == "No longer tell me" and has(texts(p.crafters), "I'll tell you"), "waited for from their card: " .. texts(p.crafters))
+	p.ask:Click()
+	settle()
+	check(not A.Waits("Zorina Vale") and not has(texts(p.crafters), "I'll tell you"), "and no longer")
+	local shift = IsShiftKeyDown
+	IsShiftKeyDown = function() return true end
+	p.crafters.rows[1]:Click()
+	IsShiftKeyDown = shift
+	settle()
+	check(A.Waits("Zorina Vale"), "with a shift-click on the row too")
+	check(has(table.concat(U.CrafterLines(5)[1][4], " / "), "Shift-click: no longer tell me."), "said on hover")
 	U.CrafterLines(5)[1][6]()
 	settle()
 	check(U.entry == nil and A.Book()["Zorina Vale"] == nil, "taken off the book: the page goes back")
@@ -623,6 +636,73 @@ do
 		end
 	end
 	eq(#mock.chatSent, 0, "and still nothing was sent")
+	T.frame:Hide()
+end
+
+-- --------------------------------------- «tell me when they are back»
+do
+	ERR_FRIEND_ONLINE_SS = "|Hplayer:%s|h[%s]|h has come online."
+	ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
+	ns.db.news, mock.onScreen, mock.sounds = nil, {}, 0
+	A.Note("Borin Ashvale", { profs = { tailoring = 300 }, spells = { 18456 } })
+	A.Note("Elda Marsh", { profs = { alchemy = 300 } })
+	local said = function(text, who) A.OnChat("CHAT_MSG_CHANNEL", text, who, nil, "2. Trade - City", nil, nil, 0, 2, "Trade - City") end
+	said("anyone for a dungeon tonight?", "Borin Ashvale")
+	check(#ns.News.Items() == 0 and #mock.onScreen == 0, "nobody waited for: nothing said")
+	check(A.Wait("Nobody Known", 18456) == false, "who is not in the book cannot be waited for")
+	check(A.Wait("Borin Ashvale", 18456) and A.Waits("Borin Ashvale") and not A.Waits("Elda Marsh"), "waited for, for a thing")
+	said("anyone for a dungeon tonight?", "Elda Marsh")
+	check(#ns.News.Items() == 0, "another one writes: not them")
+	said("anyone for a dungeon tonight?", "Borin Ashvale")
+	local news = ns.News.Items()
+	check(#news == 1 and news[1].text == "The crafter you were waiting for is online: Truefaith Vestments." and news[1].action == "back", "whatever they write, they are back: " .. tostring(news[1] and news[1].text))
+	check(not holds(ns.db.news, "Borin", 0), "the saved news without the name")
+	check(#mock.onScreen == 1 and mock.onScreen[1] == "Borin Ashvale is online: Truefaith Vestments" and mock.sounds == 1, "with it in the middle of the screen, and a sound: " .. tostring(mock.onScreen[1]))
+	check(not A.Waits("Borin Ashvale"), "once")
+	said("lfm one more", "Borin Ashvale")
+	check(#ns.News.Items() == 1 and #mock.onScreen == 1, "and no more")
+	-- The click: the thing they are wanted for, with them under it.
+	ns.News.Open(news[1])
+	settle()
+	check(T.tab == "crafters" and U.entry and U.entry.spell == 18456 and has(texts(T.panes.crafters.crafters), "Borin Ashvale"), "a click on the news: the page on the thing")
+	-- They leave before the news are read: waited for again; read, not.
+	A.Wait("Elda Marsh")
+	mock.fire("CHAT_MSG_SYSTEM", "|Hplayer:Elda Marsh|h[Elda Marsh]|h has come online.")
+	check(ns.News.Items(1)[1].text == "The crafter you were waiting for is online." and not A.Waits("Elda Marsh"), "a friend's own notice from the game counts")
+	A.Left("Elda Marsh")
+	check(A.Waits("Elda Marsh") and #ns.News.Items() == 0, "gone before you read it: waited for again, the news gone")
+	mock.fire("CHAT_MSG_SYSTEM", "|Hplayer:Elda Marsh|h[Elda Marsh]|h has come online.")
+	ns.News.Open(ns.News.Items(1)[1])
+	settle()
+	check(U.entry and U.entry.who == "Elda Marsh", "a click with no thing: them")
+	A.Left("Elda Marsh")
+	check(not A.Waits("Elda Marsh"), "read, then gone: enough")
+	-- Written to and not in the game: waited for by itself, and said.
+	mock.onScreen = {}
+	A.Whisper("Borin Ashvale", { spell = 18456, name = "Truefaith Vestments" })
+	mock.fire("CHAT_MSG_SYSTEM", "No player named 'Elda Marsh' is currently playing.")
+	check(not A.Waits("Elda Marsh"), "another name: nothing")
+	mock.fire("CHAT_MSG_SYSTEM", "No player named 'Borin Ashvale' is currently playing.")
+	check(A.Waits("Borin Ashvale") and A.Book()["Borin Ashvale"].b.s == 18456 and has(mock.onScreen[1], "Borin Ashvale is not in the game: I will tell you"), "waited for by itself: " .. tostring(mock.onScreen[1]))
+	A.Whisper("Elda Marsh", {})
+	mock.now = mock.now + 700
+	mock.fire("CHAT_MSG_SYSTEM", "No player named 'Elda Marsh' is currently playing.")
+	check(not A.Waits("Elda Marsh"), "a whisper of long ago says nothing")
+	-- The mark goes with the entry, and holds it when the book is full.
+	A.Hide("Borin Ashvale")
+	check(not A.Waits("Borin Ashvale"), "off the book: no longer waited for")
+	A.Wait("Elda Marsh")
+	local book, most = A.Book(), A.MAX
+	A.MAX = 2
+	for i = 1, 3 do book["Later " .. string.char(64 + i)] = { t = mock.now + i, p = {} } end
+	A.Trim(mock.now + 10)
+	A.MAX = most
+	check(A.Waits("Elda Marsh"), "a full book keeps who is waited for")
+	book["Elda Marsh"].b = "broken"
+	A.Trim()
+	check(not A.Waits("Elda Marsh"), "a damaged mark goes")
+	eq(#mock.chatSent, 0, "nothing sent to anybody")
+	ERR_FRIEND_ONLINE_SS, ERR_CHAT_PLAYER_NOT_FOUND_S = nil, nil
 	T.frame:Hide()
 end
 

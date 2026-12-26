@@ -560,6 +560,7 @@ function H.OwnCrafts(out)
 			why = table.concat(why, " · "),
 			gold = gold, sale = e.sale, legs = legs, item = v.out, click = toTab("production"),
 			spell = v.spell, prof = sch and sch.prof, cost = cost, n = n, later = e.later, doubt = e.doubt,
+			change = v.outlet == "auction" and ns.Why and ns.Why.Change(nil, ns.Why.Even(w.ask or v.ask, gold, (v.yield or 1) * n, ns.Guard.Cut())) or nil,
 		}
 	end
 end
@@ -657,6 +658,8 @@ local function bargains(out)
 				why = own and (why .. ns.T(" · dalle tue scansioni", " · from your scans")) or why,
 				gold = ns.Queue.DealProfit(l, n, cut), sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n, de = l.de or nil,
 				n = n, max = max, proof = ns.Proof and ns.Proof.Text(l) or nil,
+				-- (Bought at the most it is worth, resold where it breaks even.)
+				change = ns.Why and not l.de and not l.vendor and max > 0 and ns.Why.Change(max, ns.EvenPrice(max, ns.Guard.Cut())) or nil,
 			}
 		end
 	end
@@ -1820,8 +1823,9 @@ end
 
 -- An opportunity's sentences on hover, H.TIP lines at most: what, then the
 -- figures (the sum behind its place in the list, and what it was counted
--- at), then where and why now, then what the player's own results changed.
-H.TIP = 5
+-- at), then where and why now, then what would change it and what the
+-- player's own results changed.
+H.TIP = 6
 function H.Tip(o)
 	-- (A spot never tried: its range, which says how sure it is.)
 	local tip = { o.what, o.low and string.format(ns.T("Circa %s in %s a un ritmo tipico: tra %s e %s l'ora.", "About %s in %s at a typical pace: between %s and %s an hour."), ns.Signed(o.gold), H.MinutesText(o.minutes), anHour(o.low), anHour(o.high))
@@ -1844,6 +1848,8 @@ function H.Tip(o)
 	local where = o.where and o.where ~= "" and o.where or nil
 	local why = o.why and o.why ~= "" and ns.T("Perché ora: ", "Why now: ") .. o.why or nil
 	if where or why then tip[#tip + 1] = (where or "") .. (where and why and ". " or "") .. (why or "") end
+	-- The prices past which it is no longer good advice (Why.lua).
+	tip[#tip + 1] = o.change
 	-- What the player's own results changed, in their words (Learn.lua);
 	-- where there is room, how the bargains like it turned out.
 	tip[#tip + 1] = H.LearnText(o)

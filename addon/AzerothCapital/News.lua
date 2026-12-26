@@ -52,6 +52,8 @@ N.ACTIONS = {
 	end,
 	services = function() return ns.Terminal and ns.Terminal.ShowTab("services") end,
 	crafters = function() return ns.Terminal and ns.Terminal.ShowTab("crafters") end,
+	-- The same page, on the crafter who is back (Artisans.lua A.Here).
+	back = function() return ns.ArtisansUI and ns.ArtisansUI.Back() end,
 	-- The same page, with the network's question open.
 	network = function() return ns.ArtisansUI and ns.ArtisansUI.Propose() end,
 	-- The network's window, on the order that waits (Orders.lua).
@@ -254,6 +256,7 @@ function N.ActionText(action)
 		vendor = { "Clic: Affari col mercante, sulla riga.", "Click: Vendor flip, on the line." },
 		services = { "Clic: la scheda Servizi.", "Click: the Services tab." },
 		crafters = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },
+		back = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },
 		network = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },
 		orders = { "Clic: apre l'ordine.", "Click: opens the order." },
 		options = { "Clic: le opzioni.", "Click: the options." },
