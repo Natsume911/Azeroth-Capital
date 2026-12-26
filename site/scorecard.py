@@ -1,22 +1,22 @@
 """The bargain scorecard (/markets/bargain-scorecard/): of the bargains the
-price pages show, and of those the app's own rule finds in the same data,
-how many reached the price they were counted on to resell at within three
-days. Worked out from the site's own hourly data, by a rule fixed in
-advance; every bargain shown is counted, none is picked.
+price pages show, how many reached the price they were counted on to resell
+at within three days. Worked out from the site's own hourly data, by a rule
+fixed in advance; every bargain shown is counted, none is picked.
 
-The bargains are the items of each house's "Cheaper than usual" list
-(market.Market.lists: the lowest price under 85% of the 30-day median of the
-market value, with 3 auctions and 3 units on sale at least), the list the
-pages show beside the usual price. Each build records the ones it shows
-(scorecard.json.gz, SCORECARD, kept on the market-data release between
-builds): the house, the item, the collection it first appears in, its lowest
-price (the price paid), its units, the 30-day median (the resale price
-counted on) and the sales a day then. An item stays one bargain while it
-stays on the list; it can be recorded again once its three days are over.
+The bargains are the items of each house's "Bargains to resell" list, found
+by the app's own rule (app_bargains: capital-core's trading::find_flips on
+the published files). Each build records the ones it shows (scorecard.json.gz,
+SCORECARD, kept on the market-data release between builds; the record "app"):
+the house, the item, the collection it first appears in, its lowest price
+(the price paid), its units, the resale price counted on and the sales a day
+then. An item stays one bargain while it stays on the list; it can be
+recorded again once its three days are over.
 
-Beside them, in a record of their own ("app"), the bargains of the app's
-rule (app_bargains: capital-core's trading::find_flips), a stricter one with
-a lower resale price, followed and scored the same way.
+Until OLD_LIST_UNTIL the pages listed something else, whatever was on sale
+under 85% of its 30-day median however little of it sold, and it resold far
+less often. What that list showed is in the file's first record ("houses"):
+nothing enters it any more, what is in it is followed to its end and leaves
+the page with the 30 days.
 
 Every later build adds what the house's new hourly collection says of each
 bargain still open, and WINDOW + 1 hours after it was first shown the bargain
@@ -63,6 +63,9 @@ MIN_SEEN = 60
 # A bargain's units: this share of a day's sales (capital-core's
 # FlipParams::max_share), at least one.
 SHARE = 0.25
+# The last day the pages showed the list before this one, whose bargains'
+# results stay on the page for the 30 days they are kept.
+OLD_LIST_UNTIL = "2026-12-26"
 # The app's rule (capital-core's FlipParams, bargain_ceiling, bargain_worth
 # and FeeSchedule; capital-engine's references): the usual price is the
 # median of the last 14 days, of 5 at least; 5 sold a day at least; 20 %
@@ -206,21 +209,16 @@ def write(path, doc):
 def from_market(m):
     """What this build's data says, house by house: {house: (collection time
     (unix s), rows {item: (market, lowest, units, auctions, sales a day)},
-    bargains [(item, lowest, resale, units on sale, sales a day)], the same
-    of the app's rule)}, the bargains being the house's "Cheaper than usual"
-    list as the pages show it. A house without a collection time is left
-    out."""
+    [], bargains [(item, lowest, resale, units on sale, sales a day)])}, the
+    bargains being the house's list as the pages show it (the empty one is
+    the list before it, which nothing enters any more). A house without a
+    collection time is left out."""
     out = {}
     for h in m.houses:
         t = epoch(h.get("updated")) if h.get("updated") else None
         if t is None:
             continue
-        rows = m.current.get(h["key"], {})
-        bargains = []
-        for item, low, median in m.lists(h["key"])["cheap"]:
-            row = rows[item]
-            bargains.append((item, low, median, row[2], row[4]))
-        out[h["key"]] = (t, rows, bargains, app_bargains(m, h["key"]))
+        out[h["key"]] = (t, m.current.get(h["key"], {}), [], app_bargains(m, h["key"]))
     return out
 
 
@@ -260,8 +258,8 @@ def app_bargains(m, key):
     """The house's bargains by the app's rule: [(item, lowest, resale, units
     on sale, sales a day)], the APP_LIST that would earn the most. What the
     published data do not carry is the auctions one by one: a bargain's
-    units are a quarter of a day's sales within what is on sale, as for the
-    pages' own list, where the app counts those under its price."""
+    units are a quarter of a day's sales within what is on sale, where the
+    app counts those under its price."""
     faction = m.house[key]["faction"]
     cut, deposit = market.cut(faction), APP_DEPOSIT.get(faction, APP_FACTION_DEPOSIT)
     found = []
@@ -316,8 +314,8 @@ def score(r):
 
 
 def update(doc, seen, now):
-    """The scorecard after this build, the pages' bargains and the app's:
-    each open bargain followed with its house's collection (`seen`,
+    """The scorecard after this build, the bargains the pages show and what is
+    left of the list before them: each open bargain followed with its house's collection (`seen`,
     from_market), those whose WINDOW hours are over scored, the bargains
     shown now and not followed yet recorded, the results older than
     KEEP_DAYS (after their own three days) and those over MAX_PER_HOUSE a
@@ -329,7 +327,7 @@ def update(doc, seen, now):
 
 
 def _follow(doc, seen, now):
-    """update() of one record: the pages' list, or the app's rule."""
+    """update() of one record: the pages' list, or the one before it."""
     houses = doc["houses"]
     if doc.get("since") is None:
         doc["since"] = now
@@ -380,7 +378,8 @@ def summary(doc, now):
     """The scorecard's numbers at `now`: {"since", "first" (first results),
     "open" (bargains still followed), "scored" (ever, in the kept results),
     "periods": {days: {house or "all": {bucket or "all": [shown, scored,
-    worked]}}}}, and "app": the same of the app's rule. A period holds the
+    worked]}}}} of the list before, and "app": the same of the bargains the
+    pages show now. A period holds the
     bargains whose WINDOW hours ended in its last `days` days."""
     return {**_summary(doc, now), "app": _summary(doc["app"], now)}
 

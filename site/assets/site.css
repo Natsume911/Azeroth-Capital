@@ -346,6 +346,7 @@ a.q1:hover, a.q2:hover, a.q3:hover, a.q4:hover, a.q5:hover { text-decoration: un
   background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
 .house-picker select:focus { outline: none; border-color: var(--gold); }
 .lists-title { font-size: clamp(24px, 2.6vw, 32px); margin-bottom: 26px; }
+.wrap > * + .lists-title { margin-top: 48px; }
 .list-note { margin: -12px 0 18px; color: var(--muted); font-size: 15px; }
 .list-note + .list-note { margin-top: -10px; }
 .plist[hidden] { display: none; }
@@ -388,6 +389,20 @@ a.q1:hover, a.q2:hover, a.q3:hover, a.q4:hover, a.q5:hover { text-decoration: un
 .chart .line { fill: none; stroke: var(--gold); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .area { fill: rgba(217, 184, 102, .10); }
 .chart .dot { fill: var(--gold-hi); stroke: var(--bg); stroke-width: 2; }
+.chart .mark { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 3 4; }
+.chart .mark-dot { fill: var(--bg); stroke: var(--dim); }
+.chart .mark-n { fill: var(--text); font: 600 11px var(--sans); text-anchor: middle; }
+.chart .hit { fill: transparent; }
+.chart .hit:hover { fill: rgba(217, 184, 102, .08); }
+.index-marks { list-style: none; padding: 0; margin: 6px 0 0; color: var(--muted); font-size: 15px; }
+.index-marks li { margin: 4px 0; }
+.index-marks b { display: inline-block; min-width: 20px; color: var(--text); }
+.index-line { margin-top: 6px; }
+.chart-card + .list-note { margin-top: 12px; }
+.plist-grid.two { grid-template-columns: 1fr 1fr; }
+.week-moves li { flex-wrap: wrap; }
+.week-moves .why { flex-basis: 100%; color: var(--dim); font-size: 13.5px; }
+.week-share pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 15px/1.6 var(--sans); background: rgba(0, 0, 0, .25); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 12px 0; }
 .chart-empty { color: var(--dim); padding: 40px 0; text-align: center; }
 /* Item icons (Blizzard's image service): 18 px beside a name, 48 px in an
    item page's title. */
@@ -535,7 +550,7 @@ table.arb td .dim { margin-left: 4px; }
   .hero { padding: 40px 0 44px; }
   .hero h1 br { display: none; }
   .kicker { letter-spacing: .08em; }
-  .card-grid, .card-grid.two, .guide-grid, .dl-grid, .steps-grid, .steps-grid.four, .trust-grid, .trust-grid.two, .trust-grid.three, .asset-grid, .asset-grid.shots, .plist-grid { grid-template-columns: 1fr; }
+  .card-grid, .card-grid.two, .guide-grid, .dl-grid, .steps-grid, .steps-grid.four, .trust-grid, .trust-grid.two, .trust-grid.three, .asset-grid, .asset-grid.shots, .plist-grid, .plist-grid.two { grid-template-columns: 1fr; }
   .house-picker { width: 100%; }
   .house-picker label { flex: 1 1 100%; justify-content: space-between; }
   .house-picker select { flex: 1; max-width: 70%; }

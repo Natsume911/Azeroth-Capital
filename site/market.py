@@ -65,6 +65,15 @@ REPORT_REGIONS = ("eu", "us")
 REPORT_RULESETS = ("normal", "pvp")
 REPORT_MIN_UNITS = 3
 REPORT_FLOOR = 2000
+# What ranks among the risers and fallers (lists, reports) where sales are
+# measured: goods, not gear (two swords with one name are not the same
+# thing), with this many sold a day and this much gold a day behind them, and
+# no price at either end further than this from their own median of the last
+# 7 days (one absurd listing makes a "+76,260%" of something nobody buys).
+MOVER_SALES = 5.0
+MOVER_GOLD = 50 * 10_000
+MOVER_HELD = 4.0
+GEAR = ("weapon", "armor")
 REPORT_MIN_MOVE = 1.0
 REPORT_TOP = 10
 REPORT_EXTREMES = 5
@@ -652,6 +661,8 @@ class Market:
             self.history[key] = out
 
         self._stats = {}
+        self._bargains = {}
+        self._measured = {}
         # The hotfixes that moved prices (the repository's calendar unless
         # given), and each item's changes of level, by region.
         self.hotfixes = read_hotfixes() if hotfixes is None else hotfixes
@@ -837,7 +848,7 @@ class Market:
 
     def stats(self, key, item):
         """One item at one house: {market, low, qty, auctions, sales, week,
-        words, median, change7, now (on sale now), seen (the day of market
+        words, median, change7, before (the price seven days ago), now (on sale now), seen (the day of market
         and low)}, or None. `sales`: the sales a day the pages count on (the
         median of the last seven days, else the last 24 hours'); `week`:
         the seven days' (median, low, high, auctions, days) or None;
@@ -869,7 +880,8 @@ class Market:
         then = [m for d, m, _l, _q in series if max(self.last - 9, lo) <= d <= self.last - 7]
         change7 = round((market / then[-1] - 1) * 100, 1) if cur and then and then[-1] else None
         out = {"market": market, "low": low, "qty": qty, "auctions": auctions, "sales": sales, "week": week,
-               "words": sales_words(sales, week) if cur else None, "median": median, "change7": change7, "now": bool(cur), "seen": seen}
+               "words": sales_words(sales, week) if cur else None, "median": median, "change7": change7,
+               "before": then[-1] if change7 is not None else None, "now": bool(cur), "seen": seen}
         self._stats[(key, item)] = out
         return out
 
@@ -905,7 +917,10 @@ class Market:
         # The most auctions, then units: counted in units, ammunition and
         # stacks of junk bury the goods players actually trade.
         listed = sorted(rows, key=lambda r: (-r[1]["auctions"], -r[1]["qty"], r[0]))
-        moving = [r for r in rows if r[1]["change7"] is not None and r[1]["median"] and liquid(r[1]) and r[1]["market"] >= 10]
+        measured = self.sales_measured(key)
+        now = len(self.days) - 1
+        moving = [r for r in rows if r[1]["change7"] is not None and r[1]["median"] and r[1]["market"] >= 10
+                  and (self.mover(key, r[0], now, r[1]["before"], r[1]["market"]) if measured else liquid(r[1]))]
         risers = sorted((r for r in moving if r[1]["change7"] >= 5), key=lambda r: (-r[1]["change7"], r[0]))
         fallers = sorted((r for r in moving if r[1]["change7"] <= -5), key=lambda r: (r[1]["change7"], r[0]))
         vendor = []
@@ -927,9 +942,6 @@ class Market:
                 under.append((item, s, v - s["low"]))
         vendor.sort(key=lambda r: (-r[2][0], -r[2][1], r[0]))
         under.sort(key=lambda r: (-r[2], r[0]))
-        cheap = sorted(
-            (r for r in rows if r[1]["median"] and liquid(r[1]) and r[1]["low"] < r[1]["median"] * 0.85),
-            key=lambda r: (r[1]["low"] / r[1]["median"], r[0]))
         return {
             "traded": [(i, s["words"][1], s["market"]) for i, s in traded[:LIST_SIZE]],
             "listed": [(i, s["auctions"], s["market"]) for i, s in listed[:LIST_SIZE]],
@@ -937,8 +949,38 @@ class Market:
             "fallers": [(i, s["change7"], s["market"]) for i, s in fallers[:LIST_SIZE]],
             "vendor": [(i, s["market"], self.items[i]["vendor"]) for i, s, _g in vendor[:LIST_SIZE]],
             "under": [(i, s["low"], self.items[i]["vendor"]) for i, s, _g in under[:LIST_SIZE]],
-            "cheap": [(i, s["low"], s["median"]) for i, s in cheap[:LIST_SIZE]],
+            "cheap": self.bargains(key),
         }
+
+    def mover(self, key, item, d, before, after):
+        """Whether a change of price from `before` to `after` on day index
+        `d` may rank among the risers and fallers (MOVER_*). The sales a day
+        are those measured now: the history keeps none."""
+        row = self.current.get(key, {}).get(item)
+        sales = row[4] if row and row[4] else 0
+        if sales < MOVER_SALES or sales * after < MOVER_GOLD or (self.items[item]["class"] or "").lower() in GEAR:
+            return False
+        week = [m for i, m, _low, _qty in self.history.get(key, {}).get(item, ()) if d - 7 < i <= d]
+        if not week:
+            return False
+        mid = statistics.median(week)
+        return all(mid / MOVER_HELD <= p <= mid * MOVER_HELD for p in (before, after))
+
+    def sales_measured(self, key):
+        """Whether the sales a day are measured on house `key`."""
+        if key not in self._measured:
+            self._measured[key] = any(row[4] for row in self.current.get(key, {}).values())
+        return self._measured[key]
+
+    def bargains(self, key):
+        """The house's bargains to resell, by the app's own rule
+        (scorecard.app_bargains): [(item, lowest price, the price it is
+        counted on to resell at)], the most to earn first. Every one is
+        followed and scored on the scorecard's page."""
+        if key not in self._bargains:
+            import scorecard  # which reads this module
+            self._bargains[key] = [(i, low, resale) for i, low, resale, _qty, _sales in scorecard.app_bargains(self, key)]
+        return self._bargains[key]
 
     def _list_rows(self, key):
         """(item, stats) of the items the lists may show on house `key`: on
@@ -1129,6 +1171,7 @@ class Market:
         out = {d: {} for d in days}
         for key in self.report_houses():
             region = self.house[key]["region"]
+            measured = self.sales_measured(key)
             per_day = {d: {"risers": [], "fallers": [], "listed": [], "highs": [], "lows": [], "changes": [], "count": 0, "count_before": 0} for d in days}
             for item, series in self.history.get(key, {}).items():
                 if item not in self.slugs:
@@ -1160,15 +1203,19 @@ class Market:
                         if pqty >= REPORT_MIN_UNITS and before >= REPORT_FLOOR:
                             change = (market / before - 1) * 100
                             r["changes"].append(change)
-                            if change >= REPORT_MIN_MOVE:
+                            if abs(change) < REPORT_MIN_MOVE or (measured and not self.mover(key, item, d, before, market)):
+                                pass
+                            elif change > 0:
                                 r["risers"].append((change, item, before, market))
-                            elif change <= -REPORT_MIN_MOVE:
+                            else:
                                 r["fallers"].append((-change, item, before, market))
                     if n - lo >= REPORT_MIN_POINTS:
                         high, low = max(markets[lo:n]), min(markets[lo:n])
-                        if market > high:
+                        if low <= market <= high or (measured and not self.mover(key, item, d, market, market)):
+                            pass
+                        elif market > high:
                             r["highs"].append((market / high, item, market, high))
-                        elif market < low:
+                        else:
                             r["lows"].append((low / market, item, market, low))
             for d, r in per_day.items():
                 if not r["count"]:

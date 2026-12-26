@@ -3,7 +3,7 @@ title: Auction house flipping in WoW Forever: what really pays
 seo_title: Auction House Flipping in WoW Forever: What Pays
 description: Buy under value and resell in WoW Forever: the margin after cut and deposit, the sales floor, bait, market resets, merchant resales and Blackwater gaps.
 date: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-26
 order: 1
 ---
 Flipping at the WoW Forever auction house means buying an item below the price it usually sells at and reselling it once that price comes back. It pays when three things hold: the gap survives the house's cut (5%, or 15% at Blackwater) and the deposit, the item sells often enough that its usual price is real, and you buy no more than a share of what the house sells in a day. Most cheap listings fail one of these tests: they are bait, a market that has moved for good, or goods that hardly anyone buys.
@@ -62,9 +62,9 @@ Prices differ between your faction's house and Blackwater, the neutral house in 
 
 ## Does it work? Check the scorecard
 
-Any list of bargains, ours included, should show how often its bargains actually worked. This site's price pages list, for each house, the items furthest under their usual price, and the [bargain scorecard](/markets/bargain-scorecard/) records each one the hour it appears and scores it three days later: it worked if its lowest price got back to the usual price it was shown against and enough units sold in those three days. A bargain with more than 12 of its 72 hours missing from the data is not scored, and the results are split by how many units a day the item sold. The scorecard started recording on 19 December 2026; read its share before you trust a list.
+Any list of bargains, ours included, should show how often its bargains actually worked. This site's price pages list, for each house, the bargains worth buying to resell, and the [bargain scorecard](/markets/bargain-scorecard/) records each one the hour it appears and scores it three days later: it worked if its lowest price got back to the resale price it was shown with and enough units sold in those three days. A bargain with more than 12 of its 72 hours missing from the data is not scored, and the results are split by how many units a day the item sold. Read its share before you trust a list.
 
-The site's lists are broader than a careful flipper's rules: the published data has no deposits and no full list of listings, so read them as a place to start looking, not as orders.
+The scorecard has already changed what these pages show. Their first list took anything on sale well under its 30-day median, however little of it sold, and about 6 in 10 of its bargains got their price back; among those selling under 5 a day it was fewer than half. Since 27 December 2026 the list follows the app's own rule: at least 5 sold a day, at least 20% under the lowest of the usual price, today's and the one expected tomorrow, and a fifth earned after the cut and the deposits. What the first list had shown stays on the scorecard for 30 days, beside the new one.
 
 ## With Azeroth Capital
 
@@ -94,7 +94,7 @@ No. The game requires your click for each purchase. Addons can search, show the 
 
 ## How this guide is kept current
 
-Written on 19 December 2026; the examples are from that morning at the houses named, not today's prices. For today's, see each house's page (the [EU Normal Alliance page](/markets/eu-normal-alliance/) lists its items cheaper than usual, those worth more at auction than at a merchant, and those below what a merchant pays), the [price pages](/prices/) and the [daily market reports](/reports/). The scorecard's share changes every day. This guide is revised when a game change alters how flipping pays.
+Written on 19 December 2026; the examples are from that morning at the houses named, not today's prices. For today's, see each house's page (the [EU Normal Alliance page](/markets/eu-normal-alliance/) lists its bargains to resell, the items worth more at auction than at a merchant, and those below what a merchant pays), the [price pages](/prices/) and the [market reports](/reports/). The scorecard's share changes every day. This guide is revised when a game change alters how flipping pays.
 
 ## Sources
 

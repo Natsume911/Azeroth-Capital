@@ -51,7 +51,8 @@ jobs:
     # The market data lives on a draft release, which only a token that can
     # write sees; this job downloads from it and puts back only its own
     # files: the slug registry (slugs.json.gz), the flip memory
-    # (flips.json.gz) and the bargain scorecard (scorecard.json.gz).
+    # (flips.json.gz), the bargain scorecard (scorecard.json.gz) and the
+    # market index (economy.json.gz).
     permissions:
       contents: write
     # How old the prices are, for the watchdog job below.
@@ -159,6 +160,27 @@ jobs:
                 echo "scorecard_live=$PWD/market/scorecard-live.json" >> "$GITHUB_OUTPUT"
               fi
             fi
+            # The market index's record (site/economy.py): a day once
+            # published is never rewritten, so without the release's copy the
+            # one published with the site goes on (it is the whole record);
+            # with neither, and a record known to be somewhere, the run stops
+            # and the next hour's tries again.
+            if gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+                 --pattern economy.json.gz 2>/dev/null && python3 site/economy.py check market/economy.json.gz; then
+              echo "Market index from the release."
+            elif curl -fsS --max-time 60 -o market/market-index.json "${SITE_URL}prices/market-index.json" \
+                 && python3 site/economy.py check market/market-index.json; then
+              gzip -9 -c market/market-index.json > market/economy.json.gz
+              echo "::warning::The market index could not be read from the release: the copy published with the site is used."
+            elif gh release view market-data --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > assets.txt 2>/dev/null \
+                 && ! grep -qx economy.json.gz assets.txt; then
+              rm -f market/economy.json.gz
+              echo "::notice::No market index yet: it starts with this build."
+            else
+              echo "::error::The market index could be read neither from the release nor from the site: not built, so no published day changes."
+              exit 1
+            fi
+            echo "economy=$PWD/market/economy.json.gz" >> "$GITHUB_OUTPUT"
             ls -la market
           elif curl -fsS --max-time 20 -o /dev/null "${SITE_URL}sitemap-items.xml"; then
             echo "::error::The market data could not be downloaded: the site is not published without its price pages."
@@ -189,6 +211,8 @@ jobs:
           # last published (SCORECARD_LIVE), and nothing is written back.
           SCORECARD: ${{ steps.market.outputs.scorecard }}
           SCORECARD_LIVE: ${{ steps.market.outputs.scorecard_live }}
+          # The market index's record, read and written back the same way.
+          ECONOMY: ${{ steps.market.outputs.economy }}
           SITE_DIST: site/dist
           # Optional repository variables: the ownership codes of Google
           # Search Console and Bing Webmaster Tools.
@@ -210,6 +234,7 @@ jobs:
           python3 site/tests/test_flips.py
           python3 site/tests/test_freshness.py
           python3 site/tests/test_scorecard.py
+          python3 site/tests/test_economy.py
           python3 site/tests/test_reliability.py
           python3 site/tests/test_sales.py
           python3 site/tests/test_search.py
@@ -299,6 +324,13 @@ jobs:
           SCORECARD: ${{ steps.market.outputs.scorecard }}
         run: |
           if [ -s "$SCORECARD" ]; then gh release upload market-data "$SCORECARD" --repo "$GITHUB_REPOSITORY" --clobber; fi
+      - name: Market index back to the release
+        if: steps.market.outputs.economy != '' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ECONOMY: ${{ steps.market.outputs.economy }}
+        run: |
+          if [ -s "$ECONOMY" ]; then gh release upload market-data "$ECONOMY" --repo "$GITHUB_REPOSITORY" --clobber; fi
 
   # The hourly collection's watchdog. market.yml keeps itself going (each
   # run starts the next), but a run cancelled or a start that fails stops

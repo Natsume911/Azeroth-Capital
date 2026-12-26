@@ -135,6 +135,10 @@ class Discord(unittest.TestCase):
         m = market.load(FIXTURE)
         for item in m.items.values():
             item["name"] = "[free gold](https://evil.example)"
+        # Every good changes hands enough to rank (market.MOVER_GOLD).
+        for rows in m.current.values():
+            for item, row in rows.items():
+                rows[item] = (*row[:4], 50_000.0, *row[5:])
         text = json.dumps(report_discord.payload(m, m.days[-1]))
         self.assertIn("free gold", text)
         self.assertNotIn("](https://evil.example", text)

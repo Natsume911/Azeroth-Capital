@@ -208,7 +208,8 @@
         ' <span class="vs">·</span> <b class="up">+' + money(r[1] * (1 - cut(key)) - r[2]) + "</b>";
       else if (kind === "under") v = '<span class="vs">' + esc(cfg.texts.buy) + "</span> " + money(r[1]) + ' <span class="vs">' + esc(cfg.texts.merchantPays) + "</span> " + money(r[2]) +
         ' <span class="vs">·</span> ' + roi(r[2] - r[1], r[1]);
-      else v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.usual) + " " + money(r[2]) + "</span>";
+      else v = '<span class="vs">' + esc(cfg.texts.buy) + "</span> " + money(r[1]) + ' <span class="vs">' + esc(cfg.texts.resell) + "</span> " + money(r[2]) +
+        ' <span class="vs">·</span> <b class="up">+' + money(r[2] * (1 - cut(key)) - r[1]) + "</b>";
       return "<li>" + a + '<span class="val">' + v + "</span></li>";
     }
     // The page holds the default house's prices; the others are in a file. A
@@ -479,6 +480,23 @@
     setInterval(show, 60000);
   }
 
+  // "Copy the text" of the weekly report: shown only where the browser can
+  // copy (without it the text is there to select).
+  function copying() {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    document.querySelectorAll("[data-copy]").forEach(function (b) {
+      var from = document.getElementById(b.getAttribute("data-copy")), label = b.textContent;
+      if (!from) return;
+      b.hidden = false;
+      b.addEventListener("click", function () {
+        navigator.clipboard.writeText(from.textContent).then(function () {
+          b.textContent = b.getAttribute("data-copied");
+          setTimeout(function () { b.textContent = label; }, 2000);
+        }, function () {});
+      });
+    });
+  }
+
   freshness();
   document.querySelectorAll(".house-picker").forEach(initPicker);
   guide();
@@ -486,4 +504,5 @@
   hub();
   item();
   profession();
+  copying();
 })();

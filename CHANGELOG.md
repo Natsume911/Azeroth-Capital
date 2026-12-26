@@ -3,6 +3,16 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **Website: the market index.** Are prices rising or falling? *azerothcapital.com/markets/market-index/* answers with one number a day for each auction house and one for all of them, from the 200 goods that move the most gold, by kind (herbs, metal, cloth, leather, enchanting, elemental, consumables). An absurd listing does not move it, and a day once over is never rewritten, so a number you quote stays true. The whole record is one file anyone can use.
+- **Website: the week on the market, every Monday.** One page a week: what rose, what fell, whether there was more or less of it on sale, the hotfix behind it if there was one, how our bargains did, and a text ready to paste to your guild. The first, for 21-27 December, comes out on 28 December.
+
+### Changed
+- **Website: the bargains shown are now the app's own.** The price pages listed anything well under its usual price, however little of it sold: scored after three days, 59% had got back to their price. The app's rule (5 sold a day, a fifth earned after the cut and the deposits) got 94%, so the pages now show that one. The old list's results stay on the scorecard for 30 days.
+- **Website: risers and fallers of what really changes hands.** The lists and the daily reports were a contest between single absurd listings (+499,900% for an item nobody bought): gear, what hardly sells and one-day spikes no longer rank.
+
 ## 0.24.0
 
 ### Changed

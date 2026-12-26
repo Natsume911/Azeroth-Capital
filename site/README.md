@@ -30,12 +30,14 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 | `/share/` | the text of `/ac share`, pasted: what it holds in words, a click to send it, one to delete everything sent (`assets/share.js`) |
 | `/results/` | what the shared results say (`learned.json`), from 30 players on; before, how many are missing |
 | `/press/` | the press kit: descriptions, key facts, logos and screenshots to download |
-| `/prices/` | (with `MARKET_DATA`, English) the price hub: search, the house picker, each house's lists (most traded, risers, fallers, cheaper than usual, worth more at auction than at a merchant, below what a merchant pays), how prices are worked out |
+| `/prices/` | (with `MARKET_DATA`, English) the price hub: search, the house picker, each house's lists (most traded, risers, fallers, bargains to resell, worth more at auction than at a merchant, below what a merchant pays), how prices are worked out |
 | `/prices/<letter>/` | (with `MARKET_DATA`) every item listed in the last 30 days, A to Z, with its market value on the default house |
 | `/prices/<category>/`, `/it/prices/<category>/` | (with `MARKET_DATA`) herbs, cloth, ore and bars, leather, enchanting materials, elemental reagents, potions and flasks: every item of the family on sale, at the main EU and US houses (`content_pages.py`, `CATEGORIES`; a category needs 3 items on sale) |
 | `/professions/`, `/it/professions/` | (with `MARKET_DATA` and recipes) the best professions for gold: each profession's best recipe on the main EU and US houses, ranked by its profit a craft times the crafts the house buys a day, with gathering, pairs, the hotfixes that moved prices and how it is worked out |
 | `/items/<slug>/` | (with `MARKET_DATA`) one page per item listed in the last 30 days: the answer (the item, WoW Forever, the main EU and US houses' prices and the collection's time), the house's line, market value chart, at-a-glance numbers, merchant or auction, the Blackwater spread, every house in a table, up to three questions the data answers, its guide and category, related items. A page nothing links (no recipe, drop or merchant) whose item is no longer on sale, or that no house saw sell once sales a day are measured, is `noindex` and out of the sitemap |
-| `/markets/bargain-scorecard/` | (with `MARKET_DATA`) how many of the bargains shown (the "Cheaper than usual" lists) reached their resale price within three days, overall and house by house, over the last 7 and 30 days, and the rule; see "Bargain scorecard" below |
+| `/markets/market-index/` | (with `MARKET_DATA`) the market index: whether prices rise or fall, one number a day for every house and for each, by kind of goods; see "Market index" below |
+| `/reports/`, `/reports/<day>/`, `/reports/<year>-w<week>/` | (with `MARKET_DATA`) the market reports: a page a day (the biggest moves against the day before), and a page a week once its Sunday is over (the index, what rose and fell with the units on sale, the bargains' score, a text ready to share) |
+| `/markets/bargain-scorecard/` | (with `MARKET_DATA`) how many of the bargains shown (the "Bargains to resell" lists) reached their resale price within three days, overall and house by house, over the last 7 and 30 days, and the rule; see "Bargain scorecard" below |
 | `/404.html` | the page for any missing address, both languages |
 
 ## Where things live
@@ -115,7 +117,7 @@ The build writes, besides the pages:
 | `REDIRECT_TO` | builds only small pages that send every old address (`addon.html`, `bait-listings.html`, `privacy.html`, the new folders) to the same page at that address: for the old GitHub Pages site |
 | `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION` | ownership codes of Google Search Console and Bing Webmaster Tools, put in every page |
 | `MARKET_DATA` | a folder with the hourly collector's `index.json.gz`, `current.json.gz` and `history.json.gz`: builds the price pages. Without it there are none (and the build fails if the folder is given but a file is missing or does not parse). Optional in the same folder: `relations.json.gz` (recipes, sources) and the live guides `leveling.json.gz`, `dungeons.json.gz`, `farming.json.gz` |
-| `SLUG_REGISTRY`, `FLIP_MEMORY`, `SCORECARD` | the files the build keeps on the `market-data` release: the item addresses, the flips standing still, the bargain scorecard's record. Each is read when it exists and written back (to `…_OUT` when set) |
+| `SLUG_REGISTRY`, `FLIP_MEMORY`, `SCORECARD`, `ECONOMY` | the files the build keeps on the `market-data` release: the item addresses, the flips standing still, the bargain scorecard's record, the market index's. Each is read when it exists and written back (to `…_OUT` when set) |
 | `SCORECARD_LIVE` | without `SCORECARD`: a copy of the published `/prices/scorecard.json`, whose numbers the scorecard shows again (nothing written back) |
 
 ## Price pages
@@ -136,16 +138,21 @@ While a house has fewer than two days of history, an item page shows the item's 
 
 ## Bargain scorecard
 
-`scorecard.py` keeps the record of every bargain the pages show (each house's "Cheaper than usual" list) and of those the app's own rule finds in the same data (`app_bargains`, the 15 that would earn the most at each house), in `scorecard.json.gz` on the `market-data` release, follows each one with the hourly collections the builds read, and scores it after 72 hours: it **worked** when its lowest price stood at or above the 30-day median it was shown against in an hour seen and the units sold over those hours (from the published sales a day) cover a quarter of a day's sales; it is **not scored** with fewer than 60 of the 72 hours read. The page `/markets/bargain-scorecard/` gives the counts over 7 and 30 days, overall, by sales a day and house by house, the app's rule in a table of its own, and one line under each "Cheaper than usual" list says the 7-day share; before 7 days of results, and before any, they say when instead of a number. The numbers are published as `/prices/scorecard.json`. The format and the rule in full: docs/MARKET-DATA.md.
+`scorecard.py` finds the bargains the pages show (each house's "Bargains to resell" list: `app_bargains`, the app's own rule on the published data, the 15 that would earn the most) and keeps the record of every one, in `scorecard.json.gz` on the `market-data` release, follows each one with the hourly collections the builds read, and scores it after 72 hours: it **worked** when its lowest price stood at or above the resale price it was shown with in an hour seen and the units sold over those hours (from the published sales a day) cover a quarter of a day's sales; it is **not scored** with fewer than 60 of the 72 hours read. The page `/markets/bargain-scorecard/` gives the counts over 7 and 30 days, overall, by sales a day and house by house, what is left of the list the pages showed until 26 December 2026 in a table of its own, and one line under each "Bargains to resell" list says the 7-day share; before 7 days of results, and before any, they say when instead of a number. The numbers are published as `/prices/scorecard.json`. The format and the rule in full: docs/MARKET-DATA.md.
 
 **How often our ranges hold** (the same page, `reliability.py`): the reliability tables the engine works out once a day on the collection (`capital market-data reliability`, `reliability.json.gz` on the release): the app's 7-day forecast's 80 % and 95 % bands 1, 3 and 7 days ahead on the walk-forward test of the history, the usual day of sales the price pages give on the day after its days, and the app's odds of a gold goal on simulated players. The build only reads the file: a row with fewer cases than the file's minimum says "too few cases", a table with no case says why in words, and without the file the page has no such section. Published as `/prices/reliability.json`.
 
 ```bash
+python3 site/tests/test_economy.py     # the market index, the weekly report, their file, and the pages with and without them
 python3 site/tests/test_scorecard.py   # the scoring, the counts, the file, and the pages with and without results
 python3 site/tests/test_reliability.py # the reliability file checked, and the section with and without it
 python3 site/tests/test_search.py      # guides' Markdown, structured data, titles, the answer pages, llms.txt, headers, IndexNow
 python3 site/tests/test_security.py    # hostile names in the pages' scripts and the Discord post, the Content-Security-Policy
 ```
+
+## Market index
+
+`economy.py` keeps one number a day for each house, 100 on the first day of the record: the prices of the 200 goods that move the most gold there, weighted by that gold (5% at most each, no gear), each held within half and double its own 7-day median so that an absurd listing leaves no trace. A day enters once it is over (UTC) and is never rewritten; a week is written once, with what rose and fell. The record is `economy.json.gz` on the `market-data` release, also published whole as `/prices/market-index.json`: a build whose release copy does not read goes on from that one, and one that has neither stops (`site.yml`) rather than start again. The rule and the format in full: docs/MARKET-DATA.md.
 
 ## How old the prices are
 

@@ -3,7 +3,7 @@ title: Flipping alla casa d'aste di WoW Forever: cosa rende davvero
 seo_title: Flipping alla casa d'aste di WoW Forever: cosa rende
 description: Comprare sotto valore e rivendere in WoW Forever: margine dopo taglio e deposito, esche, mercati ripresi, mercanti e differenze con Blackwater.
 date: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-26
 order: 1
 ---
 Fare flipping alla casa d'aste di WoW Forever vuol dire comprare un oggetto sotto il prezzo a cui si vende di solito e rivenderlo quando quel prezzo torna. Rende quando valgono tre condizioni: la differenza resiste al taglio della casa (5%, o 15% a Blackwater) e al deposito, l'oggetto si vende abbastanza spesso da avere un prezzo solito vero, e non ne compri più di una parte di quanto la casa vende in un giorno. La maggior parte delle aste a buon mercato non passa almeno una di queste prove: sono esche, mercati che si sono spostati per sempre, o merce che quasi nessuno compra.
@@ -62,9 +62,9 @@ I prezzi cambiano tra la casa della tua fazione e Blackwater, la casa neutrale d
 
 ## Funziona? Guarda la pagella
 
-Qualsiasi lista di occasioni, compresa la nostra, dovrebbe mostrare quante volte le sue occasioni hanno funzionato davvero. Le pagine dei prezzi di questo sito elencano, per ogni casa, gli oggetti più sotto il loro prezzo solito, e la [pagella delle occasioni](/markets/bargain-scorecard/) (in inglese) registra ciascuno nell'ora in cui compare e lo giudica tre giorni dopo: ha funzionato se il suo prezzo più basso è tornato al prezzo solito con cui era stato mostrato e se in quei tre giorni si sono vendute abbastanza unità. Un'occasione a cui nei dati mancano più di 12 delle sue 72 ore non viene giudicata, e i risultati sono divisi per quante unità al giorno vendeva l'oggetto. La pagella ha cominciato a registrare il 19 dicembre 2026: leggi la sua percentuale prima di fidarti di una lista.
+Qualsiasi lista di occasioni, compresa la nostra, dovrebbe mostrare quante volte le sue occasioni hanno funzionato davvero. Le pagine dei prezzi di questo sito elencano, per ogni casa, le occasioni che vale la pena comprare per rivendere, e la [pagella delle occasioni](/markets/bargain-scorecard/) (in inglese) registra ciascuno nell'ora in cui compare e lo giudica tre giorni dopo: ha funzionato se il suo prezzo più basso è tornato al prezzo di rivendita con cui era stato mostrato e se in quei tre giorni si sono vendute abbastanza unità. Un'occasione a cui nei dati mancano più di 12 delle sue 72 ore non viene giudicata, e i risultati sono divisi per quante unità al giorno vendeva l'oggetto. Leggi la sua percentuale prima di fidarti di una lista.
 
-Le liste del sito sono più larghe delle regole di chi fa flipping con attenzione: i dati pubblicati non hanno i depositi né l'elenco completo delle aste, quindi leggile come un punto da cui cominciare a cercare, non come ordini.
+La pagella ha già cambiato quello che mostrano queste pagine. La prima lista prendeva qualunque cosa in vendita ben sotto la sua mediana di 30 giorni, anche se si vendeva pochissimo, e circa 6 occasioni su 10 riprendevano il prezzo; tra quelle con meno di 5 vendite al giorno, meno della metà. Dal 27 dicembre 2026 la lista segue la regola dell'app: almeno 5 vendite al giorno, almeno il 20% sotto il più basso tra il prezzo solito, quello di oggi e quello atteso domani, e un quinto di guadagno dopo la commissione e i depositi. Quello che aveva mostrato la prima lista resta nella pagella per 30 giorni, accanto alla nuova.
 
 ## Con Azeroth Capital
 
@@ -94,7 +94,7 @@ No. Il gioco richiede un tuo clic per ogni acquisto. Gli addon possono cercare, 
 
 ## Come teniamo aggiornata questa guida
 
-Scritta il 19 dicembre 2026; gli esempi sono di quella mattina, nelle case indicate, non i prezzi di oggi. Per quelli di oggi guarda la pagina di ogni casa (la [pagina di EU Normal Alliance](/markets/eu-normal-alliance/) elenca gli oggetti più economici del solito, quelli che all'asta valgono più che al mercante e quelli sotto il prezzo del mercante), le [pagine dei prezzi](/prices/) e i [rapporti giornalieri del mercato](/reports/), tutte in inglese. La percentuale della pagella cambia ogni giorno. La guida viene rivista quando un cambiamento del gioco modifica quanto rende il flipping.
+Scritta il 19 dicembre 2026; gli esempi sono di quella mattina, nelle case indicate, non i prezzi di oggi. Per quelli di oggi guarda la pagina di ogni casa (la [pagina di EU Normal Alliance](/markets/eu-normal-alliance/) elenca le sue occasioni da rivendere, gli oggetti che all'asta valgono più che al mercante e quelli sotto il prezzo del mercante), le [pagine dei prezzi](/prices/) e i [report del mercato](/reports/), tutte in inglese. La percentuale della pagella cambia ogni giorno. La guida viene rivista quando un cambiamento del gioco modifica quanto rende il flipping.
 
 ## Fonti
 

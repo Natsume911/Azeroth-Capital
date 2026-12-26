@@ -7,7 +7,8 @@ page (/reports/<day>/), printed as the webhook's JSON on stdout.
 It reports yesterday (UTC) against the day before, and only when the price
 history reaches today: the day reported is then over. Otherwise, or with
 fewer than two complete days of history, it prints nothing on stdout and
-says why on stderr. It never posts: .github/workflows/market-report.yml
+says why on stderr. On Mondays, with the market index's record in the same
+folder (economy.json.gz), it opens with the week that is over. It never posts: .github/workflows/market-report.yml
 sends what it prints. Python's standard library only.
 """
 import datetime
@@ -17,6 +18,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import economy  # noqa: E402
 import market  # noqa: E402
 
 SITE = (os.environ.get("SITE_URL") or "https://azerothcapital.com/").rstrip("/") + "/"
@@ -52,7 +54,22 @@ def lines(m, rows):
     return "\n".join(out)[:1024]
 
 
-def payload(m, today):
+def week_line(record, yesterday):
+    """The week that ended `yesterday` in one line with its page, "" on any
+    other day or when it is not written (the page is the site's own)."""
+    w = record["weeks"].get(economy.week_id(yesterday)) if record else None
+    if not w or w["to"] != yesterday:
+        return ""
+    n = sum(1 for k in w["index"] if k != "all")
+    out = f"**The week on the market:** prices {market.pct_text(w['index']['all'][0])} across {n} auction houses"
+    for way, words in (("up", "up the most"), ("down", "down the most")):
+        if w["moves"][way]:
+            r = w["moves"][way][0]
+            out += f"; {words} {plain(r['name'])} {market.pct_text(r['change'])}"
+    return f"{out}. {SITE}reports/{economy.week_id(yesterday)}/\n\n"
+
+
+def payload(m, today, record=None):
     if m.days[-1] != today:
         return skip(f"the price history ends on {m.days[-1]}, not today ({today}).")
     yesterday = (datetime.date.fromisoformat(today) - datetime.timedelta(days=1)).isoformat()
@@ -77,10 +94,10 @@ def payload(m, today):
         "username": "Azeroth Capital",
         "allowed_mentions": {"parse": []},
         "embeds": [{
-            "title": f"Daily Market Intelligence — {long_day(yesterday)}",
+            "title": f"The day on the market: {long_day(yesterday)}",
             "url": url,
             "color": COLOR,
-            "description": f"{lead}\n\n**Every house, most listed items and 30-day highs and lows:** {url}",
+            "description": f"{week_line(record, yesterday)}{lead}\n\n**Every house, most listed items and 30-day highs and lows:** {url}",
             "fields": fields[:25],
             "footer": {"text": "Prices from Blizzard's World of Warcraft API, collected hourly by Azeroth Capital"},
         }],
@@ -100,7 +117,11 @@ def main():
     except market.DataError as e:
         skip(f"the market data could not be read ({e}).")
         return
-    out = payload(m, today)
+    try:
+        record = economy.read(os.path.join(folder, "economy.json.gz"))
+    except economy.Damaged:
+        record = None
+    out = payload(m, today, record)
     if out:
         print(json.dumps(out, ensure_ascii=False, indent=1))
 

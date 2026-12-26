@@ -14,8 +14,9 @@ name: Market data
 # and do not appear as the latest release. After a successful run the
 # website is rebuilt with the new prices (site.yml); the website keeps its
 # own files there too: slugs.json.gz (the item pages' addresses),
-# flips.json.gz (the flips standing still) and scorecard.json.gz (the
-# bargains shown, scored after three days).
+# flips.json.gz (the flips standing still), scorecard.json.gz (the
+# bargains shown, scored after three days) and economy.json.gz (the market
+# index and the weekly reports).
 on:
   schedule:
     - cron: "23 * * * *"

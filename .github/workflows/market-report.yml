@@ -73,6 +73,9 @@ jobs:
                --pattern index.json.gz --pattern current.json.gz --pattern history.json.gz 2>/dev/null \
              && [ -s market/index.json.gz ] && [ -s market/current.json.gz ] && [ -s market/history.json.gz ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
+            # The weekly report's line, on Mondays (optional).
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+              --pattern economy.json.gz 2>/dev/null || echo "::notice::No market index: the post without the week."
           else
             echo "::notice::No market data yet: nothing posted."
             echo "ok=false" >> "$GITHUB_OUTPUT"

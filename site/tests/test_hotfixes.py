@@ -30,7 +30,8 @@ CALENDAR = [{
 
 def make(last, hotfixes=CALENDAR):
     """Twenty days to `last` (ISO): a herb at 75s that halves from the 18th,
-    a bar and an excepted herb that stay; today's prices are the last day's."""
+    a bar and an excepted herb that stay; today's prices are the last day's,
+    with a cheap listing of each herb."""
     end = datetime.date.fromisoformat(last)
     days = [(end - datetime.timedelta(days=19 - k)).isoformat() for k in range(20)]
     herb = [3_700 if d >= "2026-12-18" else 7_500 for d in days]
@@ -39,8 +40,8 @@ def make(last, hotfixes=CALENDAR):
              "houses": [{"key": HOUSE, "region": "eu", "ruleset": "normal", "faction": "alliance", "updated": last + "T08:00:00Z"}],
              "items": {str(HERB): dict(meta, name="Dreamfoil", subclass="Herb"), str(BAR): dict(meta, name="Thorium Bar", subclass="Metal & Stone"),
                        str(WILD): dict(meta, name="Wildvine", subclass="Herb")}}
-    current = {"houses": {HOUSE: {str(HERB): [herb[-1], herb[-1] - 300, 900, 40, 300.0], str(BAR): [1_450, 1_400, 900, 40, 300.0],
-                                  str(WILD): [herb[-1], herb[-1] - 300, 900, 40, 300.0]}}}
+    current = {"houses": {HOUSE: {str(HERB): [herb[-1], 2_000, 900, 40, 300.0], str(BAR): [1_450, 1_400, 900, 40, 300.0],
+                                  str(WILD): [herb[-1], 2_000, 900, 40, 300.0]}}}
     hist = {"days": days, "houses": {HOUSE: {str(HERB): [[k, p, p, 900] for k, p in enumerate(herb)],
                                              str(BAR): [[k, 1_450, 1_450, 900] for k in range(20)],
                                              str(WILD): [[k, p, p, 900] for k, p in enumerate(herb)]}}}
