@@ -72,25 +72,23 @@ No new auction house to learn. Azeroth Capital adds what to do, and why, to the 
 - **Mailbox and bank**: auction mail collected as the mailbox opens; the bank hands over the reagents you need.
 
 One window of its own, the terminal, opens with the minimap button: *Today*, *Market* with a week of prices,
-*Professions*, *Trade*, *Services* with the crafters, and every command as a button. Two looks: *Obsidian*, dark and gold, or
-*Classic*, with the game's own frames.
+*Professions*, *Trade* and *Crafters* (*Services*, with the enchanting requests too, if you enchant). Every command is a
+button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, with the game's own frames.
 
-## New in 0.23: order from a crafter, in the game
+## New in 0.24: the same things, in fewer steps
 
-- **Send an order, with a price.** Search a thing in *Services › Crafters* (`/ac crafters`), ask the crafters' network,
-  click who answers: the order is ready, with whose materials, how many and a fair fee, beside what the thing costs
-  already made. They accept with a click, or ask another price. The network is off until you turn it on (`/ac network`);
-  the others then see that you are online, your name, your professions with their skill, what you ask for and whether you
-  can make a thing. Your zone is seen only by whom you order from, or whose order you accept.
-- **A chat apart.** `/ac chat` opens a room for everyone on the network and a line for each player you have an order with,
-  away from Trade. It is an open channel, like Trade: whoever joins it reads it. You write in the game's chat box and
-  press Enter; nothing said is saved.
-- **The trade window remembers.** Under the game's trade you read what you agreed beside what is there, and one click puts
-  your materials in. Gold never moves by itself, and you accept.
-- **We attacked our own network, and closed what we found.** One player can no longer fill the requests on your page or
-  always come first by saying yes to everything, and your copy no longer stays alone for hours on a spare channel.
-- **Is that formula worth buying?** On an enchanter's formula the tooltip says how often the enchant was asked for in
-  the chat you heard, and in how many services its price comes back.
+- **Order from a crafter in three clicks**: the thing, who can make it, send. Type `/ac crafters`, choose what you need, and
+  whoever is online on the crafters' network and can make it shows up by themselves. The order is ready with a fair fee,
+  beside what the thing costs already made; they accept with a click, or ask another price.
+- **The network asks once, where you need it.** It is off until you say yes; the others then see that you are
+  online, your name, your professions with their skill, what you look for among the crafters and whether you can make a
+  thing. Your zone is seen only by whom you order from, or whose order you accept.
+- **Tell your guild.** One button writes the invitation in the guild's chat box, and you send it.
+- **Five tabs instead of six.** Every command as a button is under the options. Nothing was taken out.
+- **A question is never lost.** Asked while connecting, in a boss fight or with the channel just gone, it waits and leaves
+  by itself, once.
+- **Since 0.23**: a chat apart from Trade (`/ac chat`), and under the game's trade window what you agreed beside what is
+  there. Gold never moves by itself, and you accept.
 
 ## Start in one minute
 

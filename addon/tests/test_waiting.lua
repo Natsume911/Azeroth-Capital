@@ -18,8 +18,8 @@ local function check(cond, msg)
 	end
 end
 
--- The files 0.22 added: 0.23 has no new ones, and who comes from 0.21 still
--- waits for these. A version that adds files puts them here.
+-- The files 0.22 and 0.23 added: 0.24 has no new ones, and who comes from an
+-- older version still waits for these. A version that adds files puts them here.
 -- (Updated from 0.21 or before; run again, at the end, as from 0.22.)
 local FROM_22 = arg and arg[1] == "0.22"
 local NEW = FROM_22 and { "Orders.lua", "OrdersUI.lua" } or { "Artisans.lua", "Network.lua", "ArtisansUI.lua", "Orders.lua", "OrdersUI.lua" }

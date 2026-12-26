@@ -4312,7 +4312,7 @@ fn todays_plan_names_the_resale_and_the_disenchant() {
 /// A SavedVariables file of the addon holding only `body` (the fictional
 /// demo account's), as the client writes it.
 fn addon_save(body: &str) -> String {
-    format!("AzerothCapitalDB = {{ schema = 2, addon = \"0.23.0\", client = {{ interface = 16001, locale = \"enUS\", region = \"eu\" }},\n  {body}\n}}\n")
+    format!("AzerothCapitalDB = {{ schema = 2, addon = \"0.24.0\", client = {{ interface = 16001, locale = \"enUS\", region = \"eu\" }},\n  {body}\n}}\n")
 }
 
 /// Whether today's plan (its lines and those left out) has a line of

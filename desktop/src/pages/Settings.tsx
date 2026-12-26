@@ -1558,7 +1558,7 @@ const DISCORD_URL = "https://discord.gg/Mbw7CKqhy";
 const FEEDBACK_PAGES: Record<string, string> = { it: "https://azerothcapital.com/it/feedback/" };
 
 /** The feedback page in the app's language, told this version:
- *  ".../feedback/?v=0.23.0&p=windows". */
+ *  ".../feedback/?v=0.24.0&p=windows". */
 function feedbackUrl(version: string): string {
   // The website speaks Italian and English: every other language reads the English page.
   const base = FEEDBACK_PAGES[lang()] ?? "https://azerothcapital.com/feedback/";
