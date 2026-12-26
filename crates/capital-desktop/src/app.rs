@@ -1162,7 +1162,11 @@ impl Desktop {
         })();
         match result {
             Ok(()) => {
-                self.update(|s| s.demo = on);
+                // (The character played is of the other database.)
+                self.update(|s| {
+                    s.demo = on;
+                    s.played_market = None;
+                });
                 self.load_settings();
                 self.reload();
                 let text = if on {

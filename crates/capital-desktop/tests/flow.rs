@@ -176,6 +176,7 @@ fn the_market_follows_the_character_played() {
     let house = |h: &str| {
         let mut s = serde_json::to_value(d.state().settings.unwrap()).unwrap();
         s["house"] = json!(h);
+        s["terms_acknowledged"] = json!(true);
         d.call("app.save_settings", &json!({ "settings": s })).unwrap();
     };
     let read = || {
@@ -184,8 +185,14 @@ fn the_market_follows_the_character_played() {
     };
     let is = |h: &str| (h.to_string(), h.to_string());
 
-    // The first window was left on the other faction: the character says it.
-    house("horde");
+    // The game is found, and its save read, with the first window still
+    // open: nothing is decided, and the window knows whose house to propose.
+    play("Horde");
+    assert_eq!(read(), is("alliance"));
+    assert_eq!(d.state().played_market.unwrap().house, "horde");
+    // Start on the other faction all the same: the next save says it.
+    house("alliance");
+    assert_eq!(read(), is("horde"));
     play("Alliance");
     assert_eq!(read(), is("alliance"));
     assert!(d.state().status.ends_with("the character you play.") || d.state().status.ends_with("del personaggio che giochi."), "{}", d.state().status);

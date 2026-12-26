@@ -15,6 +15,9 @@ struct OnboardingView: View {
     @State private var region = Start.regionGuess(TimeZone.current.identifier)
     @State private var ruleset = "normal"
     @State private var house = "alliance"
+    /// The market this window proposed last: different from the choices, the
+    /// player has made one.
+    @State private var proposed = ""
     @State private var sources = false
     @State private var working = false
 
@@ -100,6 +103,7 @@ struct OnboardingView: View {
         .frame(width: 620)
         .interactiveDismissDisabled()
         .onAppear(perform: takeSettings)
+        .onChange(of: model.playedMarket) { takePlayed() }
     }
 
     /// Where prices, sales and characters come from, and what leaves the
@@ -115,11 +119,30 @@ struct OnboardingView: View {
     /// The choices already made (the demo tried first), in place of the
     /// proposed ones.
     private func takeSettings() {
-        guard let s = model.settings, s.termsAcknowledged else { return }
-        language = s.language
-        region = s.region
-        ruleset = s.ruleset
-        house = s.house == "horde" ? "horde" : "alliance"
+        let made = model.settings.flatMap { $0.termsAcknowledged ? $0 : nil }
+        if let made { language = made.language }
+        if !model.demoMode, let p = model.playedMarket {
+            propose(p)
+        } else if let made {
+            propose(MarketId(region: made.region, ruleset: made.ruleset, house: made.house))
+        } else {
+            propose(MarketId(region: region, ruleset: ruleset, house: house))
+        }
+    }
+
+    /// The house of the character played, once a save is read with this
+    /// window open, unless the player has chosen here.
+    private func takePlayed() {
+        guard !model.demoMode, let p = model.playedMarket, proposed == "\(region)|\(ruleset)|\(house)" else { return }
+        propose(p)
+    }
+
+    private func propose(_ m: MarketId) {
+        let faction = m.house == "horde" ? "horde" : "alliance"
+        region = m.region
+        ruleset = m.ruleset
+        house = faction
+        proposed = "\(m.region)|\(m.ruleset)|\(faction)"
     }
 
     private func apply() async {

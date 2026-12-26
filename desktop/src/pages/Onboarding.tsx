@@ -23,6 +23,21 @@ export function Onboarding() {
   const [region, setRegion] = useState(known ? settings!.region : regionGuess(Intl.DateTimeFormat().resolvedOptions().timeZone));
   const [ruleset, setRuleset] = useState(settings?.ruleset ?? "normal");
   const [house, setHouse] = useState(settings?.house === "horde" ? "horde" : "alliance");
+  // The game is found while this window is open, its save read: the house of
+  // the character played takes the place of the one proposed, unless the
+  // player has chosen here.
+  const [chosen, setChosen] = useState(false);
+  const choose = (set: (v: string) => void) => (v: string) => {
+    setChosen(true);
+    set(v);
+  };
+  const played = app && !app.demo ? app.played_market : null;
+  useEffect(() => {
+    if (!played || chosen) return;
+    setRegion(played.region);
+    setRuleset(played.ruleset);
+    setHouse(played.house === "horde" ? "horde" : "alliance");
+  }, [played?.region, played?.ruleset, played?.house]);
   const [sources, setSources] = useState(false);
   const [working, setWorking] = useState(false);
   // Said again at every drawing: until Start the app's own state sets the
@@ -72,11 +87,11 @@ export function Onboarding() {
       <div class="well col" style={{ gap: "10px" }}>
         <div class="row">
           <span class="grow">{L("Regione", "Region")}</span>
-          <Select value={region} width={200} options={Fmt.regions()} onChange={setRegion} />
+          <Select value={region} width={200} options={Fmt.regions()} onChange={choose(setRegion)} />
         </div>
         <div class="row">
           <span class="grow">{L("Tipo di reame", "Realm type")}</span>
-          <Select value={ruleset} width={200} options={Fmt.rulesets()} onChange={setRuleset} />
+          <Select value={ruleset} width={200} options={Fmt.rulesets()} onChange={choose(setRuleset)} />
         </div>
         <div class="row">
           <span class="grow">{L("Fazione", "Faction")}</span>
@@ -87,7 +102,7 @@ export function Onboarding() {
               { value: "alliance", label: L("Alleanza", "Alliance") },
               { value: "horde", label: L("Orda", "Horde") },
             ]}
-            onChange={setHouse}
+            onChange={choose(setHouse)}
           />
         </div>
         <div class="caption">{L("Non sei sicuro? Con l'addon l'app segue il personaggio che giochi e si corregge da sola.", "Not sure? With the addon the app follows the character you play and puts this right by itself.")}</div>

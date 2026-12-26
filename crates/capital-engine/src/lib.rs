@@ -199,14 +199,19 @@ impl Engine {
     /// than the one of the save before (or the first the addon ever read) and
     /// cannot trade in the market in use, the settings move to its own house,
     /// which is returned. A market the player chooses stays: only playing
-    /// a character of another house moves it.
+    /// a character of another house moves it. Before Start in the first
+    /// window nothing is decided: what is chosen there would take the place
+    /// of the house followed, and the next save would not put it right.
     pub fn follow_played_market(&self) -> Result<Option<MarketKey>> {
+        let mut s = self.settings()?;
+        if !s.terms_acknowledged {
+            return Ok(None);
+        }
         let Some(played) = self.db().characters()?.into_iter().find(|c| !c.profile_only()) else { return Ok(None) };
         let Some(home) = played.home_market() else { return Ok(None) };
         if self.db().setting(FOLLOWED_KEY)?.as_deref() == Some(home.id().as_str()) {
             return Ok(None);
         }
-        let mut s = self.settings()?;
         let moved = !played.trades_in(&s.market());
         if moved {
             s.region = home.region;

@@ -1438,6 +1438,8 @@ final class AppModel: ObservableObject {
             // (The app may have started in the demo.)
             if !on { watchTheClock() }
             dashboard = nil
+            // (The character played is of the other database.)
+            playedMarket = nil
             await loadSettings()
             // Started straight into the demo: a goal kept on this Mac moves
             // into the engine once the real data is back.
