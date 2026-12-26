@@ -799,7 +799,8 @@ local function same(o, text)
 	if type(text) ~= "string" then return false end
 	local fold = ns.Services.Fold
 	local name = O.Name(o.spell)
-	return fold(name:match("^.* %- (.+)$") or name) == fold(text)
+	text = fold(text)
+	return text == fold(name:match("^.* %- (.+)$") or name) or text == fold(name)
 end
 
 -- The materials of an order: { { id, n } … }; none with the crafter's own.
@@ -838,7 +839,8 @@ local function due(o) return max(0, o.pay - (o.paid or 0)) end
 
 -- How much what is in the trade speaks of an order: 3 the thing itself (or
 -- the enchant, by its spell or its name), 2 all its materials, or an enchant
--- that cannot be told, 1 some of its materials, 0 nothing.
+-- that cannot be told, 1 some of its materials (or that enchant, for an order
+-- that has had one), 0 nothing.
 local function speaks(o, snap, cast)
 	local rec = record(o.spell)
 	local out, _, enchant = product(o, rec)
@@ -846,7 +848,7 @@ local function speaks(o, snap, cast)
 	local n = out and (toBuyer[out] or 0) > 0 and 3 or 0
 	if enchant then
 		local text = o.mine and snap.enchMine or not o.mine and snap.ench or nil
-		if not o.mine and cast then n = cast == o.spell and 3 or 0 elseif text then n = same(o, text) and 3 or 2 end
+		if not o.mine and cast then n = cast == o.spell and 3 or 0 elseif text then n = same(o, text) and 3 or o.look and 1 or 2 end
 	end
 	local mats = materials(o, rec)
 	if n < 2 and #mats > 0 and not o.given then
@@ -869,7 +871,13 @@ function O.Share(partner, snap, cast, chosen)
 	for _, o in ipairs(partner and O.List() or NONE) do
 		if o.state == "yes" and ns.Services.Same(o.who, partner) then
 			local n = speaks(o, snap, cast)
-			parts[#parts + 1] = { o = o, key = (n > 0 and 8 or 0) + (chosen == o and 4 or 0) + n, spoken = n > 0, snap = { items = {}, mine = {}, back = {}, gave = 0, got = 0, item = snap.item } }
+			-- (The thing itself says it before the window does. Nor does the window
+			-- when the materials are the other side's, who chose them, or for an
+			-- enchant already had. The exact price tells two enchants apart.)
+			local key = n + (n > 0 and 8 or 0) + (n == 3 and 16 or 0)
+			if chosen == o and (o.mine or n ~= 1) and not (o.look and snap.enchMine) then key = key + 4 end
+			if o.mine and n == 2 and snap.enchMine and due(o) == snap.gave then key = key + 0.5 end
+			parts[#parts + 1] = { o = o, key = key, spoken = n > 0, snap = { items = {}, mine = {}, back = {}, gave = 0, got = 0 } }
 		end
 	end
 	table.sort(parts, function(a, b)
@@ -886,7 +894,7 @@ function O.Share(partner, snap, cast, chosen)
 		p.snap[to][id] = (p.snap[to][id] or 0) + n
 		p.touched = true
 	end
-	local ench, enchMine = snap.ench, snap.enchMine
+	local ench, enchMine, item = snap.ench, snap.enchMine, snap.item
 	for _, p in ipairs(parts) do
 		local o, rec = p.o, record(p.o.spell)
 		local out, want, enchant = product(o, rec)
@@ -896,8 +904,8 @@ function O.Share(partner, snap, cast, chosen)
 			p.handed = p.touched
 		elseif enchant and o.mine and enchMine then
 			p.snap.enchMine, enchMine, p.handed, p.touched = enchMine, nil, true, true
-		elseif enchant and not o.mine and ench and (not cast or cast == o.spell) then
-			p.snap.ench, ench, p.handed, p.touched = ench, nil, true, true
+		elseif enchant and not o.mine and (ench or cast and item) and (not cast or cast == o.spell) then
+			p.snap.ench, p.snap.item, ench, item, p.handed, p.touched = ench, item, nil, nil, true, true
 		end
 		for _, x in ipairs(materials(o, rec)) do take(p, toCrafter, toCrafter, x[1], x[2] - moved(o, x[1])) end
 	end
@@ -906,14 +914,15 @@ function O.Share(partner, snap, cast, chosen)
 		for _, x in ipairs(materials(p.o, record(p.o.spell))) do take(p, p.o.mine and "items" or "mine", "back", x[1], moved(p.o, x[1])) end
 	end
 	-- The money: for what is handed over first, then in advance; with things
-	-- going both ways, what the two owe each other is counted.
+	-- going both ways, what the two owe each other and did not put in is
+	-- counted.
 	local money, ways, owed = { gave = snap.gave or 0, got = snap.got or 0 }, { gave = 0, got = 0 }, { gave = 0, got = 0 }
 	for _, p in ipairs(parts) do
 		local k = p.o.mine and "gave" or "got"
 		ways[k] = ways[k] + 1
 		if p.handed then owed[k] = owed[k] + due(p.o) end
 	end
-	parts.mutual = min(owed.gave, owed.got)
+	parts.mutual = max(0, min(owed.gave - money.gave, owed.got - money.got))
 	money.gave, money.got = money.gave + parts.mutual, money.got + parts.mutual
 	for _, want in ipairs({ "handed", "spoken", "o" }) do
 		for _, p in ipairs(parts) do
@@ -1104,8 +1113,7 @@ end
 function O.Traded(partner, snap, cast, chosen)
 	if not (snap and partner) then return end
 	for _, p in ipairs((O.Share(partner, snap, cast, chosen))) do
-		-- (The enchanter's spell alone says it, when the window has no words.)
-		if (p.touched or cast and cast == p.o.spell) and O.Exact(p.o, partner) then credit(p, cast) end
+		if p.touched and O.Exact(p.o, partner) then credit(p, cast) end
 	end
 	changed()
 end

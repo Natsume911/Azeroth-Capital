@@ -547,6 +547,73 @@ do
 	check(has(text(), "counted together") and not has(text(), "They owe") and not has(text(), "To pay"), "one sum for both: " .. tostring(text()))
 	closed()
 	check(c.state == "done" and d.state == "done", "both done")
+	-- Each paying the whole instead: no sum is taken off.
+	c, d = order("Mira Dale", 35, CAST, "c", 20 * G), buy("Mira Dale", BREW, "c", 1 * G)
+	U.frame:Hide()
+	trade("Mira", "Dale")
+	mock.trade.player[1], mock.trade.target[1], mock.trade.targetMoney = { id = ELIXIR, n = 1 }, { id = BOLT, n = 1 }, 20 * G
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+	check(has(text(), "They pay you " .. ns.Coins(20 * G) .. ", as agreed") and has(text(), "To pay: " .. ns.Coins(d.pay)) and not has(text(), "counted together"), "they paid theirs, I have not: " .. tostring(text()))
+	mock.trade.playerMoney = d.pay
+	mock.fire("TRADE_MONEY_CHANGED")
+	check(has(text(), "They pay you " .. ns.Coins(20 * G) .. ", as agreed") and has(text(), "You pay " .. ns.Coins(d.pay) .. ", as agreed") and not has(text(), "more than"), "both paid whole: " .. tostring(text()))
+	closed()
+	check(c.state == "done" and c.paid == c.pay and d.state == "done" and d.paid == d.pay, "both done and paid")
+	-- Two enchants of one enchanter: its name says which, whatever the window
+	-- is on.
+	local BOOTS, GLOVES = 13935, 13939
+	ns.db.schematics[BOOTS] = { name = "Enchant Boots - Agility", prof = "Incantamento", r = { { VIAL, 1 } } }
+	ns.db.schematics[GLOVES] = { name = "Enchant Gloves - Greater Strength", prof = "Incantamento", r = { { VIAL, 2 } } }
+	local w, x = buy("Mira Dale", RING, "c", 2 * G), buy("Mira Dale", BOOTS, "c", 5 * G)
+	U.Show("Mira Dale")
+	U.picked = x
+	settle()
+	U.Draw()
+	trade("Mira", "Dale")
+	mock.trade.player[7], mock.trade.playerMoney = { id = 4368, n = 1, ench = "Fiery Weapon" }, w.pay
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED", 7)
+	check(has(text(), "What you ordered is in the trade") and has(text(), "You pay " .. ns.Coins(w.pay) .. ", as agreed"), "its own name says which: " .. tostring(text()))
+	closed()
+	check(w.state == "done" and x.state == "yes" and not (x.paid and x.paid > 0), "that one is closed")
+	-- Named by what they give, one trade after the other; then the second
+	-- ordered done first, told by its price.
+	for _, first in ipairs({ 1, 2 }) do
+		if first == 2 then x = buy("Mira Dale", BOOTS, "c", 5 * G) end
+		local y = buy("Mira Dale", GLOVES, "c", 9 * G)
+		U.frame:Hide()
+		for k = 1, 2 do
+			local z = (k == first) and x or y
+			trade("Mira", "Dale")
+			mock.trade.player[7], mock.trade.playerMoney = { id = 4368, n = 1, ench = z == x and "+5 Agility" or "+7 Strength" }, z.pay
+			mock.fire("TRADE_PLAYER_ITEM_CHANGED", 7)
+			check(has(text(), "You pay " .. ns.Coins(z.pay) .. ", as agreed") and not has(text(), "paid already"), "enchant " .. k .. " of order " .. first .. ": " .. tostring(text()))
+			closed()
+			check(z.look and z.paid == z.pay, "and it is that one's")
+		end
+		O.Done(x)
+		O.Done(y)
+	end
+	-- As the crafter: the buyer's materials are for the order they fill, not
+	-- for the one my window is on.
+	c, d = order("Mira Dale", 36, CAST, "b", 2 * G), order("Mira Dale", 37, BREW, "b", 1 * G)
+	U.Show("Mira Dale")
+	U.picked = c
+	settle()
+	U.Draw()
+	trade("Mira", "Dale")
+	mock.trade.target[1] = { id = HERB, n = 3 }
+	mock.fire("TRADE_TARGET_ITEM_CHANGED", 1)
+	closed()
+	check(d.given and not c.given and not (c.moved and (c.moved[HERB] or 0) > 0), "three herbs are the Brew's")
+	O.Refuse(c)
+	O.Refuse(d)
+	-- The same enchant ordered twice (a modified copy): one spell, one done.
+	c, d = order("Mira Dale", 38, BOOTS, "c", 5 * G), order("Mira Dale", 39, BOOTS, "c", 5 * G)
+	if check(c and d and c.state == "yes" and d.state == "yes", "(two of the same)") ~= false then
+		O.Traded("Mira Dale", { items = {}, mine = {}, gave = 0, got = 5 * G, item = true }, BOOTS)
+		check((c.state == "done") ~= (d.state == "done"), "one spell closes one order")
+	end
+	for _, z in ipairs({ c or false, d or false }) do if z and O.IsOpen(z) then O.Refuse(z) end end
 	-- More than was agreed, and what is no order's.
 	c = order("Mira Dale", 34, CAST, "c", 20 * G)
 	trade("Mira", "Dale")
