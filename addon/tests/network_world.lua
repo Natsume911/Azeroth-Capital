@@ -120,7 +120,8 @@ end
 local ZONES = { [1453] = "Stormwind City", [1455] = "Ironforge" }
 
 -- A player with the addon: { name, guild, room, profs = { slug = skill },
--- recipes = { spell… } }. (`online` = false: the game closed; `away` =
+-- recipes = { spell… }, before = true (on since before the page asked by
+-- itself) }. (`online` = false: the game closed; `away` =
 -- true: out of reach for a while, with its clockwork going on; `deaf` =
 -- true: what is sent to it is lost, and the sender does not know.)
 local function player(name, o)
@@ -133,7 +134,7 @@ local function player(name, o)
 	for slug, skill in pairs(o.profs or {}) do professions[#professions + 1] = { name = SHOWN[slug], rank = skill } end
 	for _, spell in ipairs(o.recipes or {}) do recipes[spell] = true end
 	local first, surname = name:match("^(%S+) (%S+)$")
-	c.db = { settings = { network = o.on ~= false and true or nil }, characters = { [guid] = { name = first or name, surname = surname, professions = professions, recipes = recipes, faction = "Alliance" } }, schematics = {} }
+	c.db = { settings = { network = o.on ~= false and true or nil, networkLook = o.on ~= false and not o.before and true or nil }, characters = { [guid] = { name = first or name, surname = surname, professions = professions, recipes = recipes, faction = "Alliance" } }, schematics = {} }
 	for spell, n in pairs(NAMES) do c.db.schematics[spell] = { name = n, r = { { 1, 1 } }, p = SHOWN[MAKES[spell]] } end
 	local env = setmetatable({
 		UnitGUID = function() return guid end,

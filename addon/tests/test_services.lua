@@ -2660,7 +2660,7 @@ do
 	local helpLine
 	for _, l in ipairs(mock.printed) do if has(l, "/ac servizi") then helpLine = saw(l) end end
 	check(helpLine == "  /ac servizi — la scheda Servizi: le richieste di incantamento adesso, la settimana contata, i tuoi servizi", "/ac help all lists it: " .. tostring(helpLine))
-	check(has(mock.printed[2], "Oggi, Mercato, Professioni, Compravendita, Servizi"), "and the terminal's tabs: " .. tostring(mock.printed[2]))
+	check(has(mock.printed[2], "Oggi, Mercato, Professioni, Compravendita, Artigiani"), "and the terminal's tabs: " .. tostring(mock.printed[2]))
 	T.frame:Hide()
 	combat = true
 	mock.printed = {}

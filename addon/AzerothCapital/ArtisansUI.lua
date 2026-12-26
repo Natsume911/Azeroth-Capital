@@ -4,8 +4,9 @@
 -- crafters of the book who can make it (Artisans.lua) with a whisper ready
 -- on a click, and the requests read in chat the account can fulfil. The
 -- network of the addon's copies (Network.lua) has its card under the
--- search. Nothing is sent from here: every text goes in the chat box and
--- the player presses Enter.
+-- search; off, it is offered once, with one question, where a thing to
+-- have made is chosen. No chat line is sent from here: every text goes in
+-- the chat box and the player presses Enter.
 
 local _, ns = ...
 local T = ns.Terminal
@@ -14,10 +15,12 @@ local U = {}
 ns.ArtisansUI = U
 
 -- Where the parts sit; the right column takes the width left.
-local P = { x = 12, w = 340, rx = 372, listTop = -34, rows = 24, netH = 74, right = 100, crafters = 14, asks = 8 }
+local P = { x = 12, w = 340, rx = 372, listTop = -34, rows = 24, netH = 84, right = 100, crafters = 14, asks = 8 }
 U.P = P
 
 U.text = ""        -- what is searched
+U.asked = nil      -- the network's question, called by a click
+U.looking = nil    -- the recipe about to be asked by the page itself
 U.entry = nil      -- the recipe chosen ({ spell, name, out, slug }), the profession ({ slug }) or the crafter ({ who, name })
 U.at = { list = 0, crafters = 0, asks = 0 } -- how far each list is scrolled
 
@@ -50,10 +53,24 @@ end
 -- Whether a recipe is what the player is looking at now.
 function U.Showing(spell) return open() and U.entry ~= nil and U.entry.spell == spell end
 
+-- With the network on, a recipe chosen is enough: who is online and can
+-- make it shows up by themselves (Network.lua N.Look). A moment later, so
+-- that going down the list asks nothing.
+local function look()
+	if not (ns.Network and ns.Network.On() and U.entry and U.entry.spell) then return end
+	U.looking = U.entry.spell
+	ns.Debounce("crafterlook", 1.5, function()
+		U.looking = nil
+		if open() and U.entry then ns.Network.Look(U.entry) end
+		U.Refresh()
+	end)
+end
+
 -- What is chosen on the left, from the top of its lists.
 function U.Choose(e)
-	U.entry = e
+	U.entry, U.asked = e, nil
 	U.at.crafters = 0
+	look()
 	U.Refresh()
 end
 
@@ -68,6 +85,7 @@ end
 -- the window cannot open (in combat).
 function U.Open(what)
 	what = what ~= nil and tostring(what) or ""
+	U.asked = nil
 	if what ~= "" then
 		local found = A.Find(what, 40)
 		-- An item goes by its name in the box; one recipe is chosen at once.
@@ -78,10 +96,19 @@ function U.Open(what)
 		-- No recipe, one crafter: them.
 		local who = #found == 0 and A.FindNames(what, 2) or {}
 		if #who == 1 then U.entry = who[1] end
+		look()
 	end
 	local shown = T.ShowTab("crafters")
 	local p = T.panes and T.panes.crafters
 	if p and p.search and p.search:GetText() ~= U.text then p.search:SetText(U.text) end
+	return shown
+end
+
+-- The page with the network's question open (a click on the news).
+function U.Propose()
+	local shown = U.Open()
+	U.asked = ns.Network ~= nil and not ns.Network.On() or nil
+	U.Refresh()
 	return shown
 end
 
@@ -181,7 +208,15 @@ function U.CrafterLines(limit, m)
 		if me then title = title .. " · " .. ns.T("lo sai fare tu", "you can make it")
 		elseif own[1] then title = title .. " · " .. string.format(ns.T("lo sa fare %s, tuo", "%s, yours, can make it"), own[1]) end
 	end
-	local empty = e and ns.T("Nessuno in rubrica, per ora: chiedi in chat col pulsante qui sopra.", "Nobody in the book yet: ask in chat with the button above.")
+	local on, soon = nil, nil
+	if ns.Network and ns.Network.On() and e and e.spell then
+		on, _, _, soon = ns.Network.Asked(e.spell)
+		soon = soon or U.looking == e.spell
+	end
+	if soon then title = title .. " · " .. ns.T("cerco chi è in linea", "looking who is online") end
+	local empty = soon and ns.T("Chi lo sa fare ed è in linea compare qui fra qualche secondo.", "Whoever can make it and is online shows up here in a few seconds.")
+		or on and ns.T("Nessuno in linea lo sa fare, per ora. Chiedilo qui sopra: in chat, o alla rete, dove resta per mezz'ora.", "Nobody online can make it right now. Ask above: in chat, or on the network, where it stays for half an hour.")
+		or e and ns.T("Nessuno in rubrica, per ora: chiedi in chat col pulsante qui sopra.", "Nobody in the book yet: ask in chat with the button above.")
 		or ns.T("La rubrica si riempie da sola con chi offre i suoi servizi in chat: resta in città, nel canale Commercio.", "The book fills by itself with those who offer their services in chat: stay in a city, in the Trade channel.")
 	return lines, title, empty
 end
@@ -212,8 +247,10 @@ function U.AskLines(limit)
 	for k = U.at.asks + 1, math.min(#list, U.at.asks + limit) do
 		lines[#lines + 1] = list[k].order and orderLine(list[k].order) or askLine(list[k])
 	end
-	return lines, string.format(ns.T("Cercano te · %d", "Looking for you · %d"), #list),
-		ns.T("Nessuna richiesta che i tuoi personaggi sanno esaudire negli ultimi 15 minuti.", "No request your characters can fulfil in the last 15 minutes.")
+	local empty = ns.T("Nessuna richiesta che i tuoi personaggi sanno esaudire negli ultimi 15 minuti.", "No request your characters can fulfil in the last 15 minutes.")
+	-- (A crafter without the network: those who look for them there.)
+	if ns.Network and not ns.Network.On() and ns.Network.Mine() ~= "" then empty = empty .. " " .. ns.T("Con la rete accesa ti trova anche chi ha questo addon.", "With the network on, players with this addon find you too.") end
+	return lines, string.format(ns.T("Cercano te · %d", "Looking for you · %d"), #list), empty
 end
 
 -- ------------------------------------------------------------- the view
@@ -271,16 +308,27 @@ function U.Build(p)
 	wheel(p.list, "list")
 
 	-- The network's card (Network.lua).
-	p.netTitle = w.text(p, "GameFontNormalSmall", P.w - 176)
+	p.netTitle = w.text(p, "GameFontNormalSmall", P.w - 84)
 	p.net = wrapped(p, 3)
 	p.net:SetWidth(P.w)
 	p.netRule = w.hairline(p, P.x, -300, P.w)
-	p.netButton = button(p, 76, 20, function() if ns.Network then ns.Network.Press() end end, function() return ns.Network and ns.Network.CardTip() end)
+	-- (On, off at once; off, the question first: what the others will see.)
+	p.netButton = button(p, 76, 20, function()
+		if not ns.Network then return end
+		if ns.Network.On() then ns.Network.SetOn(false) else U.asked = true end
+		U.Refresh()
+	end, function() return ns.Network and ns.Network.CardTip() end)
 	-- Everybody's chat and the orders, in their own window (OrdersUI.lua).
 	p.netChat = button(p, 86, 20, function() if ns.OrdersUI then ns.Orders.Show() end end, function()
 		return { ns.T("Chat e ordini", "Chat and orders"), ns.T("La finestra della rete: la chat di chi ha questo addon, a parte da quella del gioco, e gli ordini con gli artigiani: prezzo, risposta e dove trovarvi.",
 			"The network's window: the chat of those with this addon, apart from the game's, and the orders with the crafters: the price, the answer and where to meet.") }
 	end)
+	-- The guild told of it: the line written in its chat, for the player to send.
+	p.netGuild = button(p, 130, 20, function() if ns.Network then ns.Network.InviteGuild() end end, function()
+		return { ns.T("Dillo alla gilda", "Tell your guild"), ns.T("Scrive l'invito nella chat di gilda: lo mandi tu, con Invio, e prima lo cambi come vuoi.", "Writes the invitation in the guild's chat: you send it, with Enter, and change it first as you like."),
+			w.GREY .. "«" .. ns.Network.InviteText() .. "»|r" }
+	end)
+	p.netGuild:SetText(ns.T("Dillo alla gilda", "Tell your guild"))
 
 	p.name = w.text(p, "GameFontNormalLarge", 372)
 	p.name:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -8)
@@ -306,18 +354,86 @@ function U.Build(p)
 	-- The same, asked to the copies of the addon online: a hidden message,
 	-- nothing in the chat.
 	p.askNet = button(p, 160, 22, function()
-		if ns.Network and U.entry then ns.Network.Ask(U.entry) end
+		if ns.Network and U.entry then
+			if ns.Network.On() then ns.Network.Ask(U.entry) else U.asked = true end
+		end
 		U.Refresh()
 	end, function()
 		return { ns.T("Chiedi alla rete", "Ask the network"),
-			ns.T("Lo chiede a chi è in linea con questo addon, con un messaggio nascosto: in chat non compare niente. Chi lo sa fare risponde da solo e compare qui sotto; per mezz'ora anche chi arriva dopo.",
-				"Asks those online with this addon, with a hidden message: nothing shows in the chat. Those who can make it answer by themselves and show up below; for half an hour, those who come later too.") }
+			ns.T("Lo chiede a chi ha questo addon, con un messaggio nascosto: in chat non compare niente. Chi lo sa fare lo trova fra le sue richieste e compare qui sotto; per mezz'ora anche chi arriva dopo.",
+				"Asks those with this addon, with a hidden message: nothing shows in the chat. Those who can make it find it among their requests and show up below; for half an hour, those who come later too.") }
 	end)
 	p.askNet:SetPoint("LEFT", p.ask, "RIGHT", 8, 0)
 	p.crafters = w.column(p, "", P.rx, -120, 372, P.crafters, 90)
 	wheel(p.crafters, "crafters")
 	p.asks = w.column(p, "", P.rx, -270, 372, P.asks, 90)
 	wheel(p.asks, "asks")
+
+	-- The network's one question, in the place of the requests while it is
+	-- open: what it does, what the others see, yes or not now.
+	local q = CreateFrame("Frame", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	ns.Theme.Surface(q, "card")
+	q.title = w.text(q, "GameFontNormal", 348)
+	q.title:SetPoint("TOPLEFT", q, "TOPLEFT", 12, -9)
+	q.what, q.shares = wrapped(q, 5), wrapped(q, 9)
+	q.what:SetPoint("TOPLEFT", q, "TOPLEFT", 12, -29)
+	q.yes = button(q, 130, 22, function() U.Answer(true) end, function() return nil end)
+	q.yes:SetPoint("BOTTOMLEFT", q, "BOTTOMLEFT", 12, 9)
+	q.no = button(q, 100, 22, function() U.Answer(false) end, function() return nil end)
+	q.no:SetPoint("LEFT", q.yes, "RIGHT", 6, 0)
+	q:Hide()
+	p.question = q
+end
+
+-- Whether the network's question is open: called by a click, or, never
+-- answered, by itself where a thing to have made is chosen that this
+-- character cannot make.
+function U.Asking()
+	local N, e = ns.Network, U.entry
+	if not N or N.On() then return false end
+	if U.asked then return true end
+	return A.On() and N.Unasked() and e ~= nil and e.spell ~= nil and not select(2, A.Own(e.spell))
+end
+
+-- Yes: the network on, and the thing looked at asked as soon as it is
+-- there. Not now: from here on, on a click only.
+function U.Answer(yes)
+	local N, e = ns.Network, U.entry
+	U.asked = nil
+	if yes then
+		if N.SetOn(true) and e and e.spell then N.Ask(e) end
+	else
+		N.NotNow()
+	end
+	U.Refresh()
+end
+
+-- The height of a text at a width: the game's measure, or a guess.
+local function tall(fs, width)
+	local h = fs.GetStringHeight and tonumber((fs:GetStringHeight()))
+	if h and h > 0 then return h end
+	return 12 * math.max(1, math.ceil(#(fs:GetText() or "") * 5.5 / width))
+end
+
+-- The question written at a width; returns the height it takes.
+local function drawQuestion(q, width)
+	local w, inner = W(), width - 24
+	local title, what, shares = ns.Network.Question(U.entry)
+	q.title:SetWidth(inner)
+	q.title:SetText(w.GOLD_TEXT .. title .. "|r")
+	q.what:SetWidth(inner)
+	q.what:SetText(A.On() and what or what .. " " .. ns.T("Accende anche la rubrica.", "It turns the book on too."))
+	q.shares:SetWidth(inner)
+	q.shares:SetText(w.GREY .. shares .. "|r")
+	local first = tall(q.what, inner)
+	q.shares:ClearAllPoints()
+	q.shares:SetPoint("TOPLEFT", q, "TOPLEFT", 12, -29 - first - 5)
+	q.yes:SetText(U.entry and U.entry.spell and ns.T("Sì, chiedi", "Yes, ask") or ns.T("Accendi", "Turn on"))
+	ns.Theme.Button(q.yes, "primary")
+	q.no:SetText(ns.T("Non ora", "Not now"))
+	local h = math.ceil(29 + first + 5 + tall(q.shares, inner) + 8 + 22 + 9)
+	q:SetSize(width, h)
+	return h
 end
 
 -- What the book is, in two sentences.
@@ -335,13 +451,15 @@ function U.Layout(p, w, h)
 	p.netRule:ClearAllPoints()
 	p.netRule:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net))
 	p.net:ClearAllPoints()
-	p.net:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net) - 32)
+	p.net:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net) - 27)
 	p.netTitle:ClearAllPoints()
-	p.netTitle:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net) - 11)
+	p.netTitle:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net) - 9)
 	p.netButton:ClearAllPoints()
-	p.netButton:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + P.w - 76, -(h - net) - 7)
+	p.netButton:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + P.w - 76, -(h - net) - 4)
 	p.netChat:ClearAllPoints()
-	p.netChat:SetPoint("RIGHT", p.netButton, "LEFT", -4, 0)
+	p.netChat:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net) - 60)
+	p.netGuild:ClearAllPoints()
+	p.netGuild:SetPoint("LEFT", p.netChat, "RIGHT", 4, 0)
 	local rw = math.max(240, w - P.rx - 12)
 	p.name:SetWidth(rw)
 	p.cost:SetWidth(rw)
@@ -349,10 +467,21 @@ function U.Layout(p, w, h)
 	local half = math.min(180, math.floor((rw - 8) / 2))
 	p.ask:SetWidth(half)
 	p.askNet:SetWidth(half)
-	-- (Two titles of 20 and a gap of 10 over the rows of both.)
+	-- (Two titles of 20 and a gap of 10 over the rows of both; the network's
+	-- question, while it is open, instead of the requests.)
+	p.asking = U.Asking()
 	local rows = math.max(4, math.floor((h - 120 - 50) / 20))
 	local asks = math.max(2, math.min(P.asks, math.floor(rows / 3)))
 	local crafters = math.max(2, math.min(P.crafters, rows - asks))
+	if p.asking then
+		local tallness = drawQuestion(p.question, rw)
+		crafters = math.max(2, math.min(P.crafters, math.floor((h - 120 - 20 - 10 - tallness - 6) / 20)))
+		p.question:ClearAllPoints()
+		p.question:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -120 - 20 - crafters * 20 - 10)
+		p.question:Show()
+	else
+		p.question:Hide()
+	end
 	p.crafters:Resize(P.rx, rw)
 	p.crafters:Place(-120, crafters)
 	p.asks:Resize(P.rx, rw)
@@ -361,7 +490,7 @@ end
 
 function U.Fill(p)
 	local w = W()
-	if not p.h then U.Layout(p, 760, 364) end
+	if not p.h then U.Layout(p, 760, 364) elseif p.asking ~= U.Asking() or p.asking then U.Layout(p, p.w, p.h) end
 	A.Index()
 	local on = A.On()
 	local lines, title, empty = U.ListLines(p.list:Capacity())
@@ -402,17 +531,17 @@ function U.Fill(p)
 	p.ask:SetText(on and ns.T("Chiedi in chat", "Ask in chat") or ns.T("Accendi la rubrica", "Turn the book on"))
 	if on and (not e or e.who) then p.ask:Hide() else p.ask:Show() end
 	local N = ns.Network
-	local _, answers, waiting = nil, 0, false
-	if N and e and e.spell then _, answers, waiting = N.Asked(e.spell) end
-	p.askNet:SetText(waiting and ((answers or 0) == 0 and ns.T("Chiesto", "Asked") or string.format(ns.T("Risposte: %d", "Answers: %d"), answers)) or ns.T("Chiedi alla rete", "Ask the network"))
-	if N and N.On() and e and e.spell then p.askNet:Show() else p.askNet:Hide() end
+	local q, answers, waiting = nil, 0, false
+	if N and e and e.spell then q, answers, waiting = N.Asked(e.spell) end
+	p.askNet:SetText(waiting and (q.wait and ns.T("Si collega", "Connecting") or (answers or 0) == 0 and ns.T("Chiesto", "Asked") or string.format(ns.T("Risposte: %d", "Answers: %d"), answers)) or ns.T("Chiedi alla rete", "Ask the network"))
+	if N and on and e and e.spell and not p.asking then p.askNet:Show() else p.askNet:Hide() end
 
 	lines, title, empty = U.CrafterLines(p.crafters:Capacity(), p.m)
 	p.crafters:SetTitle(title)
 	p.crafters:Fill(on and lines or {}, on and empty or ns.T("Spenta, non ricorda nessuno.", "Off, it remembers nobody."))
 	lines, title, empty = U.AskLines(p.asks:Capacity())
-	p.asks:SetTitle(title)
-	p.asks:Fill(on and lines or {}, on and empty or ns.T("Spenta, non legge le richieste.", "Off, it does not read requests."))
+	p.asks:SetTitle(p.asking and "" or title)
+	p.asks:Fill(on and not p.asking and lines or {}, p.asking and "" or on and empty or ns.T("Spenta, non legge le richieste.", "Off, it does not read requests."))
 
 	if N then
 		local head, label, text = N.Card()
@@ -424,6 +553,7 @@ function U.Fill(p)
 	local unread = ns.Orders and ns.Orders.Unread() + ns.Orders.Waiting() or 0
 	p.netChat:SetText(unread > 0 and string.format(ns.T("Chat (%d)", "Chat (%d)"), math.min(99, unread)) or ns.T("Chat", "Chat"))
 	if N and N.On() and ns.OrdersUI then p.netChat:Show() else p.netChat:Hide() end
+	if N and N.On() and N.CanInvite() then p.netGuild:Show() else p.netGuild:Hide() end
 end
 
 if T and T.TABS then

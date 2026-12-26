@@ -192,8 +192,9 @@ do
 end
 
 -- ------------------------------------------------------ the tabs, all six
--- Six tabs at most (Today, Market, Professions, Trade, Services,
--- Commands); nine views, three of the tabs holding two each.
+-- Six tabs at most (Today, Market, Professions, Trade, Services, and
+-- Commands while it is open); nine views, three of the tabs holding two
+-- each.
 do
 	local f = T.frame
 	local shown = T.SHOWN
@@ -213,7 +214,30 @@ do
 	end
 	T.SHOWN = shown
 	T.LayoutTabs()
-	check(f.tabs.hire:IsShown() and not f.views.services:IsShown() and f.tabs.commands:IsShown(), "Services (the crafters) and Commands for everyone")
+	check(f.tabs.hire:IsShown() and not f.views.services:IsShown() and not f.tabs.commands:IsShown(), "five for everyone: the crafters, no Commands")
+	-- Who does not enchant: the tab goes by its one view's name, its pane
+	-- right under the tabs.
+	T.ShowTab("crafters")
+	check(f.tabs.hire.label:GetText() == "Artigiani" and not f.views.crafters:IsShown() and not f.views.services:IsShown(), "one view: the tab is «Artigiani», no small button: " .. tostring(f.tabs.hire.label:GetText()))
+	local alone = T.panes.crafters.h
+	local enchanter = ns.Services.Enchanter
+	ns.Services.Enchanter = function() return true end
+	T.Refresh()
+	check(f.tabs.hire.label:GetText() == "Servizi" and f.views.crafters:IsShown() and f.views.services:IsShown() and T.panes.crafters.h == alone - T.VIEWS_H, "an enchanter: «Servizi» with its two, and the pane under them")
+	ns.Services.Enchanter = enchanter
+	T.Refresh()
+	check(f.tabs.hire.label:GetText() == "Artigiani" and T.panes.crafters.h == alone, "and back")
+	-- Folded to its bar, no tab comes out when a view changes.
+	T.SetMini(true)
+	T.LayoutTabs()
+	check(not f.tabs.today:IsShown() and not f.tabs.hire:IsShown(), "folded: no tab")
+	T.SetMini(false)
+	-- The commands: from the options, their tab there while it is open.
+	ns.Options.Layout()
+	ns.Options.frame.commands:Click()
+	check(T.tab == "commands" and f.tabs.commands:IsShown() and T.panes.commands:IsShown(), "the options' button opens them")
+	T.Select("today")
+	check(not f.tabs.commands:IsShown(), "another tab chosen: theirs goes")
 	check(ns.T(T.GROUPS[6].label[1], T.GROUPS[6].label[2]) == "Comandi", "Comandi / Commands")
 	-- Every view has its tab.
 	for _, tab in ipairs(T.TABS) do check(T.GroupOf(tab.id) ~= nil, tab.id .. " is in a tab") end

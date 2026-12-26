@@ -3,6 +3,21 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Changed
+- **Addon: order from a crafter in three clicks.** With the crafters' network on, you choose a thing and whoever can make it and is online shows up by themselves: click them, send. No question to press first, and nobody is told that you are only looking. *Ask the network* stays, to leave your request with those who can make it, for half an hour.
+- **Addon: the crafters' network asks once, where you need it.** Choose a thing your character cannot make and the page asks whether to ask the players who have the addon, with what they will see written under it. *Yes, ask* turns the network on and asks for that thing as soon as it is connected; *Not now* closes the question for good (a button brings it back). It stays off until you say yes. If you had it on already, the news tell you once that what you look for among the crafters is now asked by itself.
+- **Addon: five tabs instead of six.** *Today*, *Market*, *Professions*, *Trade*, *Crafters*. Every command as a button is now under the options, and nothing was taken out. If you do not enchant, the last tab is simply *Crafters*; an enchanter keeps *Services* with its two views.
+
+### Added
+- **Addon: tell your guild.** A button on the network's card and in its window writes an invitation in the guild's chat box: you change it as you like and send it. When somebody in your guild already has the addon and your network is off, the news say so, once.
+
+### Fixed
+- **Addon: a question asked while the network was still connecting** reached the guild and the group only. It now waits, and leaves when the network is there.
+- **Addon: a vendor flip found while the window was folded to its bar** no longer makes the tabs come out over it.
+- **Addon: what the others see, said in full** in the network's window before you turn it on.
+
 ## 0.23.0
 
 ### Added

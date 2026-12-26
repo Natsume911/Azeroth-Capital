@@ -4158,6 +4158,9 @@ end
 -- commands open them all the same (/ac services, /ac vendor), and the view
 -- open stays while it is.
 T.SHOWN = {
+	-- (The commands as buttons: from the options, or by a command's answer;
+	-- their tab is there while it is open.)
+	commands = function() return false end,
 	services = function() local S = ns.Services return S and S.Enchanter and S.Enchanter() and true or false end,
 }
 
@@ -4187,8 +4190,10 @@ local GROUPS = {
 	{ id = "market", label = { "Mercato", "Market" }, views = { "market" } },
 	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", } },
 	{ id = "trade", label = { "Compravendita", "Trade" }, views = { "sell", "vendor", } },
-	-- (An id of its own: «services» is the enchanting requests' view.)
-	{ id = "hire", label = { "Servizi", "Services" }, views = { "services", "crafters", } },
+	-- (An id of its own: «services» is the enchanting requests' view. `alone`:
+	-- with one view to show, for who does not enchant, the tab goes by its
+	-- name and the small button goes: «Crafters», no «Services › Crafters».)
+	{ id = "hire", label = { "Servizi", "Services" }, views = { "services", "crafters", }, alone = true },
 	{ id = "commands", label = { "Comandi", "Commands" }, views = { "commands" } },
 }
 T.GROUPS = GROUPS
@@ -4205,6 +4210,33 @@ function T.GroupOf(id)
 		end
 	end
 	return nil, false
+end
+
+-- The one view a tab shows, when it goes by its name (`alone`); nil else.
+local function only(g)
+	if not (g and g.alone) then return nil end
+	local one
+	for _, v in ipairs(g.views) do
+		if T.TabShown(v) then
+			if one then return nil end
+			one = v
+		end
+	end
+	return one
+end
+
+-- The room over a view's pane for its tab's small buttons: none for a
+-- view that has the tab for itself.
+function T.ViewsTop(id)
+	local g, shared = T.GroupOf(id)
+	return shared and not only(g) and VIEWS_H or 0
+end
+
+-- A tab's name.
+local function tabLabel(g)
+	local one = only(g)
+	if one then for _, tab in ipairs(TABS) do if tab.id == one then return ns.T(tab.label[1], tab.label[2]) end end end
+	return ns.T(g.label[1], g.label[2])
 end
 
 local function groupById(id)
@@ -4457,13 +4489,12 @@ function T.Layout()
 	f.bottomRule:ClearAllPoints()
 	f.bottomRule:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -(h - 32))
 	f.footer:SetWidth(math.max(200, w - 240))
-	T.LayoutTabs()
+	T.LayoutTabs(true)
 	for _, tab in ipairs(TABS) do
 		local pane = T.panes[tab.id]
 		if pane then
 			-- A view that shares its tab: its small buttons over it.
-			local _, shared = T.GroupOf(tab.id)
-			local top = shared and VIEWS_H or 0
+			local top = T.ViewsTop(tab.id)
 			if tab.layout then
 				fitPane(pane, pw, ph, 1, top)
 				ns.Safe(tab.layout, pane, pw, ph - top)
@@ -4665,13 +4696,22 @@ end
 -- The buttons of the tabs shown, one after the other from the left, as
 -- wide as the room shared among them allows; under them, the views of the
 -- tab open when it has several.
-function T.LayoutTabs()
+-- (`whole`: from T.Layout. Folded to its bar, it has none.)
+function T.LayoutTabs(whole)
 	local f = T.frame
-	if not (f and f.tabs) then return end
+	if not (f and f.tabs) or T.IsMini() then return end
+	-- A view that has its tab for itself now, or no more: its pane moves.
+	local tops = ""
+	for _, g in ipairs(GROUPS) do if g.alone then tops = tops .. T.ViewsTop(g.views[1]) .. " " end end
+	if f.tops ~= tops then
+		f.tops = tops
+		if not whole then return T.Layout() end
+	end
 	local shown = {}
 	for _, g in ipairs(GROUPS) do
 		local b = f.tabs[g.id]
 		if b then
+			b.label:SetText(tabLabel(g))
 			if T.TabShown(g.id) then shown[#shown + 1] = b else b:Hide() end
 		end
 	end
@@ -4689,7 +4729,7 @@ function T.LayoutTabs()
 		for _, v in ipairs(g.views) do
 			local b = f.views and f.views[v]
 			if b then
-				if g == open and T.TabShown(v) and not T.IsMini() then
+				if g == open and T.TabShown(v) and T.ViewsTop(v) > 0 then
 					local width = math.max(90, math.min(200, (ns.Results and ns.Results.Chars and ns.Results.Chars(b.label:GetText() or "") or 12) * 6 + 24))
 					b:SetSize(width, 18)
 					b.label:SetWidth(width - 4)

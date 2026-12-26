@@ -498,7 +498,7 @@ do
 	ns.Command("crafters")
 	settle()
 	local p = T.panes.crafters
-	check(T.tab == "crafters" and p:IsShown() and T.TabShown("crafters") and T.frame.views.crafters:IsShown() and T.frame.tabs.hire.underline:IsShown(), "/ac crafters opens the view, in the Services tab")
+	check(T.tab == "crafters" and p:IsShown() and T.TabShown("crafters") and T.frame.tabs.hire.label:GetText() == "Crafters" and T.frame.tabs.hire.underline:IsShown(), "/ac crafters opens the view, a tab of its own")
 	eq(#shown(p.list), 7, "nothing searched: the seven professions")
 	check(has(texts(p.list), "Tailoring | 2 crafters"), "with how many of each: " .. texts(p.list))
 	check(has(texts(p.crafters), "Shown It") and plain(p.crafters.title:GetText()):upper() == "LAST SEEN", "and the last seen")

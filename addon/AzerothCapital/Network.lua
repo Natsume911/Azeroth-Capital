@@ -53,6 +53,8 @@ N.FLOOD, N.MUTE = 30, 600 -- messages a minute from one sender, and for how long
 N.COPY = 10 -- the same words from the same player in so many seconds are one message (channel, guild and group bring each its copy)
 N.ANSWERS, N.WAITING = 10, 3 -- answers a minute to one player, the hello back among them; how many of them wait together
 N.TELL = 4 -- seconds after the first answer before it is said: the others answer too
+N.SOON = 8 -- seconds in which most of the answers are here
+N.LOOKS = 6 -- times a minute the Crafters page asks by itself, one for each thing chosen
 N.LOCKED = 86400 -- a channel somebody locked with a password is left alone this long
 N.SKILL = 300 -- the game's highest: more than this is not written
 N.HELLOS = 25 -- up to this many copies, each answers a newcomer's hello
@@ -66,7 +68,7 @@ local SLUG = {}
 for slug, c in pairs(CODE) do SLUG[c] = slug end
 
 N.heard = {}   -- name → { at, profs, group (heard on the hidden channel, the guild or the group) }
-N.open = {}    -- spell → { id, spell, name, slug, at, who = { [name] = when }, n }
+N.open = {}    -- spell → { id, spell, name, slug, at, who = { [name] = when }, n, loud = when the player asked everybody, wait = not said yet }
 N.queue = {}
 N.state = "off" -- off, joining, channel, fallback
 N.stats = { sent = 0, heard = 0, answers = 0, asked = 0 }
@@ -137,9 +139,9 @@ function N.Parse(text)
 	elseif op == "E" then
 		local n = rest:match("^(%d+)$")
 		return n and #n <= 6 and { op = "E", id = tonumber(n) } or nil
-	elseif op == "Q" then
+	elseif op == "Q" or op == "K" then
 		local id, spell = rest:match("^(%d%d?%d?%d?);([1-9]%d*)$")
-		if id and #spell <= 7 then return { op = "Q", id = tonumber(id), spell = tonumber(spell) } end
+		if id and #spell <= 7 then return { op = op, id = tonumber(id), spell = tonumber(spell) } end
 	elseif op == "A" then
 		local id, spell, list = rest:match("^(%d%d?%d?%d?);([1-9]%d*);(.*)$")
 		local profs = id and #spell <= 7 and N.Professions(list)
@@ -496,11 +498,11 @@ local function hear(prefix, text, channel, sender)
 			if (N.count or 0) <= N.HELLOS and spare(name) then post("WHISPER", hello("k"), name, random(1, 15)) end
 			-- What the player still looks for, and this crafter may make.
 			for _, q in pairs(N.open) do
-				if q.slug and m.profs[q.slug] and not q.who[name] and spare(name) then post("WHISPER", string.format("%sQ%d;%d", N.PROTO, q.id, q.spell), name, random(1, 5)) end
+				if q.loud and clock() - q.loud <= N.OPEN and q.slug and m.profs[q.slug] and not q.who[name] and spare(name) then post("WHISPER", string.format("%sQ%d;%d", N.PROTO, q.id, q.spell), name, random(1, 5)) end
 			end
 		end
 		if new then changed() end
-	elseif m.op == "Q" then
+	elseif m.op == "Q" or m.op == "K" then
 		note(name, nil, shared)
 		local key = name .. ":" .. m.id .. ":" .. m.spell
 		local now = clock()
@@ -509,7 +511,8 @@ local function hear(prefix, text, channel, sender)
 		local can, me = A.Own(m.spell)
 		if #can == 0 or ns.Orders and not ns.Orders.Taking() then return end
 		answered[key] = now
-		A.Asked(name, m.spell)
+		-- (Who only looks at a thing asks nothing of anybody: no request.)
+		if m.op == "Q" then A.Asked(name, m.spell) end
 		if me and spare(name) then
 			N.stats.answers = N.stats.answers + 1
 			-- (Spread over more seconds when many may answer.)
@@ -519,14 +522,17 @@ local function hear(prefix, text, channel, sender)
 		local q = N.open[m.spell]
 		-- (Who can make it has the profession: no list, no answer.)
 		if not q or q.id ~= m.id or q.slug and not m.profs[q.slug] then return end
-		local first = q.n == 0
 		if not q.who[name] then q.n = q.n + 1 end
 		-- (One answer to each asking: said again, it is no newer.)
 		if q.got[name] ~= q.id then q.who[name], q.got[name] = clock(), q.id end
 		note(name, m.profs, false, m.spell)
 		-- Said a little later, with how many and no name: the first to answer
 		-- is no better than the others, and the news are saved.
-		if first then after(N.TELL, function() if N.On() and N.open[q.spell] == q then N.Tell(q) end end) end
+		-- (Once a question, and only for one the player asked.)
+		if q.loud and not q.told then
+			q.told = true
+			after(N.TELL, function() if N.On() and N.open[q.spell] == q then N.Tell(q) end end)
+		end
 		changed()
 	elseif ORDER[m.op] and channel == "WHISPER" and ns.Orders then
 		note(name, nil, false)
@@ -548,40 +554,87 @@ end
 
 -- ---------------------------------------------------------- the question
 
--- «Who can make it?» for a recipe ({ spell, name, slug }), on the player's
--- click. Returns the question, new or the one still open.
-function N.Ask(e)
-	if not (N.On() and e and tonumber(e.spell)) then return nil end
-	local now = clock()
-	local q = N.open[e.spell]
-	if q and now - q.at < N.AGAIN then return q, false end
-	if not q then
-		q = { spell = e.spell, name = e.name or "", slug = e.slug, who = {}, got = {}, n = 0 }
-		N.open[e.spell] = q
+-- A question said: to every copy that can hear it; the player's own word
+-- (`q.loud`) also to the crafters met on the network before who did not
+-- just hear it. Until the network is there it waits (sayWaiting).
+local function say(q)
+	if N.state ~= "channel" and N.state ~= "fallback" then
+		q.wait = true
+		return
 	end
-	q.id, q.at = math.random(1, 9999), now
+	local loud = q.loud ~= nil and q.loud == q.at
+	q.wait, q.at = nil, clock()
+	if loud then q.loud = q.at end
+	after(N.SOON, changed)
 	N.stats.asked = N.stats.asked + 1
-	local text = string.format("%sQ%d;%d", N.PROTO, q.id, q.spell)
+	local text = string.format("%s%s%d;%d", N.PROTO, loud and "Q" or "K", q.id, q.spell)
 	broadcast(text, true, true)
-	-- The crafters met on the network before who did not just hear it.
+	if not loud then return end
 	local A, list = ns.Artisans, {}
 	for name, r in pairs(A.Book()) do
-		if type(r) == "table" and tonumber(r.n) and (A.HasNumber(r.r, e.spell) or e.slug and type(r.p) == "table" and r.p[e.slug]) then
+		if type(r) == "table" and tonumber(r.n) and (A.HasNumber(r.r, q.spell) or q.slug and type(r.p) == "table" and r.p[q.slug]) then
 			local h = N.heard[name]
 			if not (N.state == "channel" and h and h.shared and N.Online(name)) then list[#list + 1] = { name = name, at = r.n } end
 		end
 	end
 	table.sort(list, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.name < b.name end)
 	for i = 1, min(#list, N.KNOWN) do post("WHISPER", text, list[i].name, 0.5 + i * 0.1, true) end
+end
+
+-- What was asked while the network was still connecting leaves now.
+local function sayWaiting()
+	for _, q in pairs(N.open) do if q.wait then say(q) end end
+end
+
+local function question(e)
+	local q = N.open[e.spell]
+	if not q then
+		q = { spell = e.spell, name = e.name or "", slug = e.slug, who = {}, got = {}, n = 0 }
+		N.open[e.spell] = q
+	end
+	q.id, q.at = math.random(1, 9999), clock()
+	return q
+end
+
+-- «Who can make it?» for a recipe ({ spell, name, slug }), on the player's
+-- click: those who can make it have it among their requests. Returns the
+-- question, new or the one still open.
+function N.Ask(e)
+	if not (N.On() and e and tonumber(e.spell)) then return nil end
+	local q = N.open[e.spell]
+	if q and q.loud and clock() - q.loud < N.AGAIN then return q, false end
+	q = question(e)
+	q.loud = q.at
+	say(q)
 	changed()
 	return q, true
 end
 
--- The question open for a recipe, and how many answered.
+-- The same, asked by the Crafters page itself for the recipe the player
+-- has chosen on it: who can make it answers, and nothing shows on their
+-- side. Not for what this character makes, not again within two minutes,
+-- a few a minute at most; not before the player was told (N.Told). True
+-- when it leaves, or will once the network is there.
+local looks = {}
+function N.Look(e)
+	if not (N.On() and N.state ~= "off" and ns.db.settings.networkLook and e and tonumber(e.spell)) then return false end
+	local now, q = clock(), N.open[e.spell]
+	-- (One that still waits is not lost for a look.)
+	if q and (q.wait or now - q.at < N.AGAIN) or select(2, ns.Artisans.Own(e.spell)) then return false end
+	while looks[1] and now - looks[1] >= 60 do table.remove(looks, 1) end
+	if #looks >= N.LOOKS then return false end
+	looks[#looks + 1] = now
+	say(question(e))
+	changed()
+	return true
+end
+
+-- The question open for a recipe, how many answered, whether the player
+-- asked it a moment ago, and whether who is there may still be answering.
 function N.Asked(spell)
 	local q = N.open[spell or 0]
 	if not (q and N.On()) then return nil end
-	return q, q.n, clock() - q.at < N.AGAIN
+	return q, q.n, q.loud ~= nil and clock() - q.loud < N.AGAIN, q.wait == true or clock() - q.at < N.SOON
 end
 
 -- ------------------------------------------------------ on, off, the line
@@ -645,6 +698,7 @@ end
 local function fallback()
 	N.state, N.channel, N.hello = "fallback", nil, clock()
 	broadcast(hello("n"), true)
+	sayWaiting()
 	changed()
 	if not JoinTemporaryChannel then return end -- (a client without them: nothing to try again)
 	local mine = run
@@ -691,6 +745,7 @@ function N.Connect(k, waited)
 				-- (In the guild and the group too: they may be in another
 				-- room of the channel.)
 				broadcast(hello("n"), true)
+				sayWaiting()
 				changed()
 			else
 				leave()
@@ -807,12 +862,14 @@ function N.ChannelNumber() return N.state == "channel" and channelNumber() or ni
 function N.SetOn(on)
 	if not ns.db then return false end
 	if on then
-		ns.db.settings.network, ns.db.networkLocked = true, nil
+		local s = ns.db.settings
+		s.network, s.networkLook, s.networkAsked, ns.db.networkLocked = true, true, nil, nil
 		if not ns.Artisans.On() then ns.Artisans.SetOn(true) end
 		N.Start()
 	else
 		N.Stop()
-		ns.db.settings.network = nil
+		-- (Turned off on purpose: its question does not come back by itself.)
+		ns.db.settings.network, ns.db.settings.networkAsked = nil, true
 	end
 	changed()
 	return N.On()
@@ -822,21 +879,44 @@ end
 
 -- What the others see, in a sentence.
 function N.Shares()
-	return T("Gli altri sulla rete vedono che sei in linea, il tuo nome, le tue professioni con il livello, cosa chiedi e, se lo chiedono loro, se sai fare una ricetta. La zona in cui sei la vede solo chi riceve un tuo ordine o quello che accetti. Nient'altro.",
-		"The others on the network see that you are online, your name, your professions with their skill, what you ask for and, when they ask, whether you can make a recipe. The zone you are in is seen only by whom you order from, or whose order you accept. Nothing else.")
+	return T("Gli altri sulla rete vedono che sei in linea, il tuo nome, le tue professioni con il livello, cosa cerchi fra gli artigiani e, se lo chiedono loro, se sai fare una ricetta. La zona in cui sei la vede solo chi riceve un tuo ordine o quello che accetti. Nient'altro.",
+		"The others on the network see that you are online, your name, your professions with their skill, what you look for among the crafters and, when they ask, whether you can make a recipe. The zone you are in is seen only by whom you order from, or whose order you accept. Nothing else.")
+end
+
+-- The one question that turns it on (ArtisansUI.lua): its title, what it
+-- does and what the others see. `e`: the recipe looked at, asked at once.
+function N.Question(e)
+	return e and e.spell and T("Vuoi chiederlo a chi ha questo addon?", "Ask the players who have this addon?") or T("Accendere la rete degli artigiani?", "Turn on the crafters' network?"),
+		T("Chi lo sa fare ed è in linea compare qui, e lo ordini con due clic. Resta accesa finché non la spegni, da questa pagina.", "Whoever can make it and is online shows up here, and you order it in two clicks. It stays on until you turn it off, on this page."),
+		N.Shares()
+end
+
+-- Whether the question shows by itself: off, and never answered.
+function N.Unasked()
+	return ns.db ~= nil and not N.On() and not ns.db.settings.networkAsked
+end
+
+-- «Not now»: from then on it shows on a click only.
+function N.NotNow()
+	if ns.db then ns.db.settings.networkAsked = true end
+	changed()
 end
 
 -- The card of the Crafters view: its title, its button and what it says.
 function N.Card()
-	if not N.On() then return T("Rete degli artigiani: spenta", "Crafters' network: off"), T("Accendi", "Turn on"), N.Shares() end
+	if not N.On() then
+		return T("Rete degli artigiani: spenta", "Crafters' network: off"), T("Accendi", "Turn on"),
+			T("Chi ha questo addon e sa fare quello che cerchi risponde da solo, se è in linea.", "Players with this addon who can make what you look for answer by themselves, when online.")
+	end
 	local label = T("Spegni", "Turn off")
 	if N.state ~= "channel" and N.state ~= "fallback" then
 		return T("Rete degli artigiani: si collega", "Crafters' network: connecting"), label, T("Ci vuole mezzo minuto.", "It takes half a minute.")
 	end
 	local n = N.Count()
 	return n == 0 and T("Rete: nessun altro in linea", "Network: nobody else online") or string.format(T("Rete: circa %d in linea", "Network: about %d online"), n), label,
-		N.state == "channel" and T("Cerca una cosa, premi «Chiedi alla rete» e clicca chi risponde: l'ordine è già pronto.", "Search a thing, press “Ask the network” and click who answers: the order is ready.")
-		or T("Il canale nascosto non risponde: passa dalla gilda, dal gruppo e da chi hai già incontrato.", "The hidden channel does not answer: it goes through the guild, the group and those you met before.")
+		N.state ~= "channel" and T("Il canale nascosto non risponde: passa dalla gilda, dal gruppo e da chi hai già incontrato.", "The hidden channel does not answer: it goes through the guild, the group and those you met before.")
+		or n == 0 and N.CanInvite() and T("Funziona appena la accendete in due: comincia dalla tua gilda.", "It works as soon as two of you turn it on: start with your guild.")
+		or T("Scegli una cosa e clicca chi la sa fare: l'ordine è già pronto.", "Choose a thing and click who can make it: the order is ready.")
 end
 
 function N.CardTip()
@@ -851,7 +931,42 @@ function N.CardTip()
 	return out
 end
 
-function N.Press() return N.SetOn(not N.On()) end
+-- ------------------------------------------------------------- the guild
+
+function N.CanInvite()
+	return IsInGuild ~= nil and IsInGuild() and true or false
+end
+
+-- The line for the guild's chat, written in the chat box and never sent:
+-- the player reads it, changes it if they like and presses Enter.
+function N.InviteText()
+	return T("Uso Azeroth Capital, un addon gratuito: con la sua rete degli artigiani ci troviamo da soli quando a qualcuno serve una creazione. È su CurseForge; in gioco scrivi /ac crafters e accendi la rete.",
+		"I use Azeroth Capital, a free addon: its crafters' network lets us find each other when somebody needs something made. It is on CurseForge; in game type /ac crafters and turn the network on.")
+end
+
+function N.InviteGuild()
+	return N.CanInvite() and ns.Services.OpenChat("/g " .. N.InviteText()) or false
+end
+
+-- A copy in the guild was heard (Updates.lua, the version it says): with
+-- the network off, said once that there is somebody to find on it.
+function N.Guildmate()
+	if not N.Unasked() or ns.db.settings.networkGuild then return false end
+	ns.db.settings.networkGuild = true
+	ns.Notify("crafters", T("Nella tua gilda c'è chi ha già questo addon: con la rete degli artigiani vi trovate da soli quando serve una creazione.",
+		"Somebody in your guild already has this addon: with the crafters' network you find each other when something needs making."), { key = "craftguild", action = "network" })
+	return true
+end
+
+-- Who had it on before the page asked by itself (N.Look) is told so first,
+-- once; until then it does not.
+function N.Told()
+	if not N.On() or ns.db.settings.networkLook then return false end
+	ns.db.settings.networkLook = true
+	ns.Notify("crafters", T("Rete degli artigiani: ora basta scegliere una cosa, e chi la sa fare ed è in linea compare da solo. Per questo gli altri vedono cosa cerchi fra gli artigiani. Si spegne dalla pagina Artigiani.",
+		"Crafters' network: now you only choose a thing, and whoever can make it and is online shows up by themselves. For this the others see what you look for among the crafters. It turns off on the Crafters page."), { key = "craftlook", action = "crafters" })
+	return true
+end
 
 -- /ac network status, and the self-test's detail.
 function N.Status()
@@ -866,5 +981,9 @@ end
 
 ns.On("CHAT_MSG_ADDON", function(_, prefix, text, channel, sender) N.Heard(prefix, text, channel, sender) end)
 ns.On("CHANNEL_PASSWORD_REQUEST", function(_, name) N.PasswordAsked(name) end)
-ns.On("PLAYER_LOGIN", function() if N.On() then N.Start(N.LOGIN) end end)
+ns.On("PLAYER_LOGIN", function()
+	if not N.On() then return end
+	N.Told()
+	N.Start(N.LOGIN)
+end)
 ns.On("PLAYER_LOGOUT", function() ns.Safe(N.Bye) end)

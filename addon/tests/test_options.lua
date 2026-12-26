@@ -207,6 +207,7 @@ do
 	check(f.sure:GetText() == "Path shopping: 99 times in 100" and f.scale:GetText() == "Window at 120%" and f.windows:GetText() ~= nil and f.selftest:GetText() ~= nil,
 		"Advanced keeps the path's shopping, the window's size, the windows and the self-test: " .. tostring(f.sure:GetText()))
 	check(f.feedback:GetText() == "Feedback and Discord" and f.terminal:GetText() == "Open Azeroth Capital", "feedback and the window under both pages")
+	check(f.commands:GetText() == "Commands", "and the commands")
 	f.more:Click()
 	check(O.page == "main" and f.main:IsShown(), "and back")
 	-- The hover: the name, everything it does, its command.
@@ -341,8 +342,8 @@ do
 	local l = chat()
 	local want = {
 		"i comandi da ricordare (il resto è nelle finestre del gioco e nelle opzioni):",
-		"  /ac — la finestra di Azeroth Capital: Oggi, Mercato, Professioni, Compravendita, Servizi, Comandi",
-		"  /ac options — le opzioni, ognuna con la sua spiegazione",
+		"  /ac — la finestra di Azeroth Capital: Oggi, Mercato, Professioni, Compravendita, Artigiani",
+		"  /ac options — le opzioni, ognuna con la sua spiegazione; da lì, ogni comando come pulsante",
 		"  /ac price <oggetto> — prezzo dalla tua scansione",
 		"  /ac close — chiude tutte le finestre dell'addon; di nuovo, le riapre",
 		"  /ac feedback — un problema o un'idea? Il link per scrivercelo e il Discord",
@@ -355,8 +356,8 @@ do
 	l = chat()
 	want = {
 		"the commands to remember (the rest is in the game's own windows and the options):",
-		"  /ac — the Azeroth Capital window: Today, Market, Professions, Trade, Services, Commands",
-		"  /ac options — the options, each with what it does",
+		"  /ac — the Azeroth Capital window: Today, Market, Professions, Trade, Crafters",
+		"  /ac options — the options, each with what it does; from there, every command as a button",
 		"  /ac price <item> — price from your scan",
 		"  /ac close — closes every window of the addon; again, reopens them",
 		"  /ac feedback — a problem or an idea? The link to tell us, and the Discord",

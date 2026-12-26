@@ -52,6 +52,8 @@ N.ACTIONS = {
 	end,
 	services = function() return ns.Terminal and ns.Terminal.ShowTab("services") end,
 	crafters = function() return ns.Terminal and ns.Terminal.ShowTab("crafters") end,
+	-- The same page, with the network's question open.
+	network = function() return ns.ArtisansUI and ns.ArtisansUI.Propose() end,
 	-- The network's window, on the order that waits (Orders.lua).
 	orders = function() return ns.Orders and ns.Orders.Show() end,
 	options = function() return ns.Options and ns.Options.Open() ~= "none" end,
@@ -251,7 +253,9 @@ function N.ActionText(action)
 		market = { "Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history." },
 		vendor = { "Clic: Affari col mercante, sulla riga.", "Click: Vendor flip, on the line." },
 		services = { "Clic: la scheda Servizi.", "Click: the Services tab." },
-		crafters = { "Clic: le richieste, in Servizi, Artigiani.", "Click: the requests, in Services, Crafters." },
+		crafters = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },
+		network = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },
+		orders = { "Clic: apre l'ordine.", "Click: opens the order." },
 		options = { "Clic: le opzioni.", "Click: the options." },
 		bar = { "Clic: accende la barra del prossimo passo.", "Click: turns the next-step bar on." },
 		app = { "Clic: il link dell'app da copiare.", "Click: the app's link to copy." },

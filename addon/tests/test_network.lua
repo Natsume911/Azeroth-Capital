@@ -30,12 +30,15 @@ do
 	check(off.N.Ask(E(REAPER)) == nil and off.sent == 0, "off: no question leaves")
 	eq(on.N.Count(), 0, "who is off is not seen")
 	local title, label, text = off.N.Card()
-	check(has(title, "off") and label == "Turn on" and has(text, "see that you are online, your name"), "its card says what is shared before it is turned on")
-	check(off.N.Press() == true and off.db.settings.network == true, "its button turns it on")
+	check(has(title, "off") and label == "Turn on" and has(text, "answer by themselves"), "its card, off")
+	local question, what, shares = off.N.Question()
+	check(question == "Turn on the crafters' network?" and has(what, "stays on until you turn it off") and has(shares, "see that you are online, your name") and has(shares, "what you look for"), "the question says what is shared before it is turned on")
+	check(off.N.Question(E(VEST)) == "Ask the players who have this addon?", "with a thing looked at: that")
+	check(off.N.SetOn(true) == true and off.db.settings.network == true, "yes turns it on")
 	run(60)
 	eq(off.N.state, "channel", "and it connects")
 	check(on.N.Online("Quiet Player") and off.N.Online("Open Player"), "they see each other")
-	check(off.N.Press() == false and off.db.settings.network == nil, "the button turns it off")
+	check(off.N.SetOn(false) == false and off.db.settings.network == nil, "and off")
 	run(5)
 	check(not on.N.Online("Quiet Player"), "the others are told at once")
 	local sent = off.sent
@@ -124,6 +127,94 @@ do
 	run(buyer.N.Interval() * 1.5 + 200)
 	check(not buyer.N.Online("Sews Well") and buyer.N.Online("Hammers Hard"), "who goes silent is no longer online; the others are")
 	check(buyer.A.For(E(VEST))[1].sure, "still in the book")
+end
+
+-- ----------------------- a thing chosen: who can make it, by itself
+
+do
+	newWorld()
+	local buyer = player("Looks Around", {})
+	local tailor = player("Sews Well", { profs = { tailoring = 300 }, recipes = { VEST } })
+	local before = player("From Before", { before = true })
+	-- Asked while the network is still connecting: it waits, and leaves.
+	buyer.N.Ask(E(REAPER))
+	local _, _, waiting, soon = buyer.N.Asked(REAPER)
+	check(waiting and soon and buyer.N.open[REAPER].wait and count("^1Q") == 0, "still connecting: the question waits")
+	run(90)
+	check(buyer.N.open[REAPER].wait == nil and count("^1Q%d+;" .. REAPER .. "$") == 1, "connected: it leaves, once")
+	-- Looked at only: the tailor answers and is asked nothing.
+	check(buyer.N.Look(E(VEST)) == true, "a thing chosen on the page")
+	check(select(3, buyer.N.Asked(VEST)) == false and select(4, buyer.N.Asked(VEST)), "not a question of the player's, and a moment to wait")
+	run(10)
+	eq(select(2, buyer.N.Asked(VEST)), 1, "who can make it answers")
+	check(not select(4, buyer.N.Asked(VEST)) and buyer.A.For(E(VEST))[1].answered and buyer.A.For(E(VEST))[1].sure, "first on the page, sure")
+	eq(#tailor.A.Asks() + #tailor.notes + #buyer.notes, 0, "no request, no news, on either side")
+	eq(count("^1K%d+;" .. VEST .. "$"), 1, "one message")
+	check(buyer.N.Look(E(VEST)) == false, "not again within two minutes")
+	-- Then asked for good: now it is a request.
+	check(select(2, buyer.N.Ask(E(VEST))) == true, "the player asks everybody")
+	run(10)
+	check(#tailor.A.Asks() == 1 and select(3, buyer.N.Asked(VEST)), "the tailor has the request")
+	check(#buyer.notes == 1, "and the answer is said, as before")
+	-- A few a minute, however many are looked at; none for what one makes.
+	run(200)
+	local n = count("^1K")
+	for i = 1, 20 do buyer.N.Look({ spell = 500000 + i, name = "Thing " .. i, slug = "tailoring" }) end
+	run(50)
+	eq(count("^1K") - n, buyer.N.LOOKS, "six a minute at most")
+	check(tailor.N.Look(E(VEST)) == false, "not for what this character makes")
+	-- (A question that still waits for the network is not lost for a look.)
+	local slow = player("Slow Line", {})
+	slow.locked = true
+	slow.N.Ask(E(VEST))
+	run(300)
+	check(slow.N.open[VEST].wait and slow.N.Look(E(VEST)) == false, "a boss fight: it waits")
+	slow.locked = false
+	n = count("^1Q%d+;" .. VEST)
+	run(120)
+	check(count("^1Q%d+;" .. VEST) > n and #tailor.A.Asks() == 2, "then it leaves as the player's own")
+	-- Whoever comes later hears the questions, not what was looked at.
+	n = count("^1Q")
+	player("Comes Later", { profs = { tailoring = 280 } })
+	run(60)
+	check(count("^1Q") - n == 2, "a newcomer hears the two questions asked, not the looks: " .. count("^1Q") - n)
+	-- Off: nothing. And who had it on before is told first, once.
+	check(#before.notes == 1 and has(before.notes[1].text, "the others see what you look for") and before.db.settings.networkLook == true, "on since before: told, once")
+	before.on.PLAYER_LOGIN()
+	eq(#before.notes, 1, "not at every login")
+	buyer.N.SetOn(false)
+	check(buyer.N.Look(E(VEST)) == false, "off: nothing is asked")
+	-- (A 0.23 copy does not know the word: it says nothing, and stays up.)
+	check(tailor.N.Parse("1K12;18456").op == "K" and tailor.N.Parse("1K12;0") == nil, "read as strictly as the others")
+end
+
+-- ----------------------------------- the guild: told, and invited
+
+do
+	newWorld()
+	local c = player("In Guild", { on = false, guild = "G" })
+	check(c.N.Guildmate() == true and #c.notes == 1 and has(c.notes[1].text, "Somebody in your guild already has this addon"), "a copy in the guild: said")
+	check(c.N.Guildmate() == false and #c.notes == 1, "once")
+	eq(c.sent, 0, "and nothing sent")
+	local d = player("Said No", { on = false, guild = "G" })
+	check(d.N.Unasked(), "never asked")
+	d.N.NotNow()
+	check(not d.N.Unasked() and d.N.Guildmate() == false and #d.notes == 0, "who said not now is left alone")
+	check(player("Is On", { guild = "G" }).N.Guildmate() == false, "and who has it on")
+	-- The invitation: written in the guild's chat, never sent.
+	mock.chatOpened = {}
+	check(c.N.InviteGuild() == true and #mock.chatOpened == 1, "the chat box opens")
+	local line = mock.chatOpened[1].text
+	check(line:sub(1, 3) == "/g " and has(line, "free addon") and has(line, "/ac crafters") and #line <= 255, "on the guild's chat: " .. #line)
+	eq(#mock.chatSent, 0, "the player sends it")
+	local alone = player("No Guild", {})
+	check(alone.N.CanInvite() == false and alone.N.InviteGuild() == false and #mock.chatOpened == 1, "no guild: nothing")
+	-- (In every language it fits the chat box, whole.)
+	for _, lang in ipairs({ "it", "de", "fr", "es" }) do
+		ns.SetLanguage(lang)
+		check(#c.N.InviteText() <= 252, lang .. ": the invitation fits: " .. #c.N.InviteText())
+	end
+	ns.SetLanguage("en")
 end
 
 -- ----------------------------------------- the channel that fails
@@ -596,22 +687,78 @@ do
 	check(not N.On(), "asking does not turn it on")
 	U.Open("")
 	local p = T.panes.crafters
-	check(T.tab == "crafters" and p.netButton:IsShown() and p.netButton:GetText() == "Turn on" and has(p.net:GetText(), "see that you are online, your name"), "the page's card, off")
+	check(T.tab == "crafters" and p.netButton:IsShown() and p.netButton:GetText() == "Turn on" and has(p.net:GetText(), "answer by themselves"), "the page's card, off")
+	check(not p.question:IsShown(), "nothing chosen: no question")
+	-- A thing chosen: the question, by itself, with what the others will see.
 	U.Choose(E(VEST))
 	run(1)
-	check(not p.askNet:IsShown() and p.ask:IsShown(), "off: no «Ask the network» button, the chat's is there")
+	local Q = p.question
+	check(Q:IsShown() and has(Q.title:GetText(), "Ask the players who have this addon?") and has(Q.shares:GetText(), "see that you are online, your name") and Q.yes:GetText() == "Yes, ask", "a thing chosen: the question, and what is shared")
+	check(not p.askNet:IsShown() and p.ask:IsShown(), "in the place of its button; the chat's is there")
 	eq(me.sent, 0, "nothing sent so far")
-	p.netButton:Click()
-	check(N.On() and ns.db.settings.network == true, "the page's button turns it on")
+	Q.no:Click()
 	run(1)
-	check(has(p.netTitle:GetText(), "connecting") and p.netButton:GetText() == "Turn off", "connecting: " .. tostring(p.netTitle:GetText()))
+	check(not Q:IsShown() and not N.On() and p.askNet:IsShown(), "not now: gone, off, its button there")
+	U.Choose(nil)
+	U.Choose(E(VEST))
+	run(1)
+	check(not Q:IsShown(), "and no more by itself")
+	p.askNet:Click()
+	run(1)
+	check(Q:IsShown() and not N.On(), "asked by a click: the question again, still off")
+	U.Choose(nil)
+	run(1)
+	check(not Q:IsShown(), "something else chosen: closed")
+	p.netButton:Click()
+	run(1)
+	check(Q:IsShown() and Q.yes:GetText() == "Turn on" and has(Q.title:GetText(), "Turn on the crafters' network?") and not N.On(), "from the card: the question alone")
+	U.Choose(E(VEST))
+	p.askNet:Click()
+	run(1)
+	eq(me.sent, 0, "still nothing sent")
+	Q.yes:Click()
+	check(N.On() and ns.db.settings.network == true and ns.db.settings.networkLook == true, "yes turns it on")
+	run(1)
+	check(has(p.netTitle:GetText(), "connecting") and p.netButton:GetText() == "Turn off" and not Q:IsShown(), "connecting: " .. tostring(p.netTitle:GetText()))
+	eq(p.askNet:GetText(), "Connecting", "and the question waits")
 	run(60)
 	check(has(p.netTitle:GetText(), "1 online"), "one online: " .. tostring(p.netTitle:GetText()))
+	eq(p.askNet:GetText(), "Answers: 1", "asked by itself once connected, and answered")
+	check(#tailor.A.Asks() == 1, "the tailor has the request")
+	-- With the network on, choosing is enough.
+	run(200)
+	N.open[VEST], ns.Artisans.Book()["Sews Well"].r = nil, nil
+	tailor.A.Dismiss(tailor.A.Asks()[1])
+	U.Choose(nil)
+	run(3)
+	U.Choose(E(VEST))
+	run(1)
 	check(p.askNet:IsShown() and p.askNet:GetText() == "Ask the network", "and its question's button")
+	run(8)
+	local seen = U.CrafterLines(10)
+	check(has(seen[1][1], "Sews Well") and has(seen[1][2], "has answered") and #tailor.A.Asks() == 0, "chosen: who can make it is there, and was asked nothing")
+	local opened
+	local Orders = ns.Orders.Open
+	ns.Orders.Open = function(who, e) opened = who .. " " .. tostring(e and e.spell) end
+	seen[1][5]()
+	ns.Orders.Open = Orders
+	eq(opened, "Sews Well " .. VEST, "a click on them: the order")
+	-- Something nobody has: said to be looked for at once, then nobody.
+	run(200)
+	U.Choose(E(REAPER))
+	run(0.5)
+	local none, head, empty = U.CrafterLines(10)
+	check(#none == 0 and has(head, "looking who is online") and has(empty, "in a few seconds"), "just chosen: looking, not «nobody»: " .. tostring(head))
+	run(12)
+	none, head, empty = U.CrafterLines(10)
+	check(not has(head, "looking") and has(empty, "Nobody online can make it right now"), "then nobody: " .. tostring(empty))
+	U.Choose(E(VEST))
+	run(200)
+	N.open[VEST] = nil
 	local function first() local b = p.crafters.rows[1] return b.left and b.left:GetText() or b.text and b.text:GetText() or "" end
 	p.askNet:Click()
 	run(1)
-	eq(p.askNet:GetText(), "Asked", "asked")
+	check(p.askNet:GetText() == "Asked" or p.askNet:GetText() == "Answers: 1", "asked: " .. tostring(p.askNet:GetText()))
 	run(10)
 	eq(p.askNet:GetText(), "Answers: 1", "one answer")
 	local lines = U.CrafterLines(10)
@@ -636,10 +783,20 @@ do
 	-- Off by the command; the option says the same.
 	check(has(said("network off"), "network: off") and not N.On() and ns.db.settings.network == nil, "/ac network off")
 	run(1)
-	check(not p.askNet:IsShown() and p.netButton:GetText() == "Turn on", "the page follows")
+	check(p.netButton:GetText() == "Turn on" and not p.netChat:IsShown() and not p.netGuild:IsShown(), "the page follows")
 	local sent = me.sent
 	run(3000)
 	eq(me.sent, sent, "and nothing leaves")
+	U.Choose(nil)
+	U.Choose(E(VEST))
+	run(3)
+	check(not p.question:IsShown() and p.askNet:IsShown() and me.sent == sent, "turned off on purpose: the question does not come back by itself")
+	check(ns.News.Run("network") ~= false, "a click on the guild's news")
+	run(1)
+	check(p.question:IsShown() and p.question.yes:GetText() ~= nil and not N.On(), "the page with the question open")
+	U.Answer(false)
+	run(1)
+	check(not p.question:IsShown(), "closed")
 	check(first() ~= nil, "the list drawn")
 end
 

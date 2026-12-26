@@ -123,7 +123,7 @@ The app opens on **Today**: what to do now to make gold, in plain words, at one 
 - **Minimap button** with the logo: a click opens *Today* (the next step, the news, the opportunities), a right click the terminal on its last tab; its tooltip says the next step and the latest news.
 - **Full auction house scan in game** (by itself when you open the auction house and again as you stay there, or `/ac scan`): prices of the house you stand at, Blackwater included, right now. Tooltips and the terminal use them at once; the app imports them at the next save.
 - **Vendor flipping in game** (`/ac vendor`, the terminal's *Vendor flip* tab, a button on the auction house): listings under what a merchant pays, sortable and filterable, the best purchases for your gold, a live check and your click to buy, alerts for new ones and a count on the minimap button. It needs no desktop app.
-- **The terminal in game** (`/ac`): one window with six tabs. *Today*: the single best thing to do now, with its button, and every way to make gold ranked by the gold an hour for your character (`/ac today`). *Market*: search any item by name or ID for its prices, sales a day, a week of prices as a chart and what your plan says about it, plus the market's move and its most traded items. *Professions*: a card for each profession on its way to 300, and *To craft and buy*: what is left to craft and to buy. *Trade*: *Sell*, what your bags can post and at what price, and undercut auctions, and *Vendor flip*. *Services*: the enchanting requests you can fulfil now, with one *Reply* each, this week's asks counted with the ones you can't make marked, and your last services with their tips (`/ac services`); and *Crafters*, who can make a thing for you and what that is worth (`/ac crafters`). It works on your own scan's prices, or on the app's when you have it.
+- **The terminal in game** (`/ac`): one window with five tabs. *Today*: the single best thing to do now, with its button, and every way to make gold ranked by the gold an hour for your character (`/ac today`). *Market*: search any item by name or ID for its prices, sales a day, a week of prices as a chart and what your plan says about it, plus the market's move and its most traded items. *Professions*: a card for each profession on its way to 300, and *To craft and buy*: what is left to craft and to buy. *Trade*: *Sell*, what your bags can post and at what price, and undercut auctions, and *Vendor flip*. *Crafters*: who can make a thing for you and what that is worth (`/ac crafters`); for an enchanter the tab is *Services*, with the enchanting requests you can fulfil now, one *Reply* each, this week's asks counted with the ones you can't make marked, and your last services with their tips (`/ac services`). It works on your own scan's prices, or on the app's when you have it.
 - **Next step**: what to do now in the cycle (buy, collect the mail, craft, sell), at the top of *Today* with one button that does it (a click on the minimap button, or `/ac hud`).
 - **One key**: bind *Next step* in the game's Options › Keybindings › AddOns. It works on the game's windows: at the auction house it searches the next chip, writes the quantity and puts the next thing to sell in the sell window, priced; at the profession window it picks the next planned recipe, count written; at the mailbox, merchant and bank it runs their errand. The game's buttons buy, post and craft (one action of yours per press, as Blizzard requires); `/click AzerothCapitalNextButton` for macros.
 - **Errands** beside the game's windows: buy the plan's vendor reagents at the merchant, collect the auction house mail, take the plan's reagents out of the bank.
@@ -162,7 +162,7 @@ In game: the terminal's *Services* tab (`/ac services`), or the requests panel (
 - **The book fills by itself**, for alchemy, blacksmithing, cooking, enchanting, engineering, leatherworking and tailoring: who offers in the chat channels, with their skill and the recipes they showed. Open the profession another player linked and every recipe of theirs is noted.
 - **What it is worth.** Search a thing (`/ac crafters`, or *Who makes it* on an item's page): its materials at today's prices, the price already made, and so the most a fee can be before buying it is better.
 - **Looking for you.** The requests in chat that one of your characters can fulfil, for the last 15 minutes, with a reply ready to send.
-- **The crafters' network** (`/ac network`), off until you turn it on: copies of the addon find each other with hidden messages made of numbers. The others see that you are online, your name, your professions with their skill, what you ask for and, when they ask, whether you can make a recipe; the channel is open, like Trade ([how it works](docs/ADDON.md#the-crafters-network)).
+- **The crafters' network** (`/ac network`), off until you turn it on: copies of the addon find each other with hidden messages made of numbers. The others see that you are online, your name, your professions with their skill, what you look for among the crafters and, when they ask, whether you can make a recipe; the channel is open, like Trade ([how it works](docs/ADDON.md#the-crafters-network)).
 - **Orders and a chat of its own** (`/ac chat`): send a crafter of the network an order with its price, read the answer, agree on where to meet, and see at the trade window what you agreed beside what is there.
 
 <p align="center">
@@ -268,7 +268,7 @@ Just want to look around? Settings → *Demo mode (fictional data)* (a made-up m
 The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capital) and in every [release](https://github.com/Natsume911/Azeroth-Capital/releases/latest) (`AzerothCapital-addon.zip`); the desktop app installs it for you, on Mac and Windows.
 
 ```
-/ac                   the terminal (Today, Market, Professions, Trade, Services, Commands)
+/ac                   the terminal (Today, Market, Professions, Trade, Crafters)
 /ac options           the options: eleven choices, every switch under Advanced
 /ac price <item>      the item's price, from your scan (or the app)
 /ac crafters [item]   who can make it for you, and whether it costs less than buying it made
@@ -277,7 +277,7 @@ The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capit
 /ac close             closes every window of the addon; again, reopens them
 /ac share             the week's results as a card with no names, to copy and send if you want
 /ac feedback          a problem or an idea: the link to tell us, and the Discord
-/ac help all          every other command, under five headings (each a button in Commands)
+/ac help all          every other command, under five headings (each a button in Commands, from the options)
 ```
 
 Details and data format in [`docs/ADDON.md`](docs/ADDON.md).

@@ -214,14 +214,14 @@ O.ITEMS = {
 		set = function(on) if ns.Rivals then ns.Rivals.SetOn(on) end end },
 	{ key = "crafters", label = { "Rubrica degli artigiani", "Crafter book" },
 		line = { "Chi offre in chat, per 30 giorni.", "Who offers in chat, for 30 days." },
-		help = { "Legge chi offre una professione nei canali di chat e lo tiene per 30 giorni nella scheda Servizi, Artigiani (/ac crafters), con quanto costa farsi fare una cosa. Solo sul tuo computer; non scrive a nessuno. Spenta, dimentica tutti.",
-			"Reads who offers a profession in the chat channels and keeps them for 30 days in the Services tab, Crafters (/ac crafters), with what having a thing made costs. On your computer only; it writes to nobody. Off, it forgets everyone." },
+		help = { "Legge chi offre una professione nei canali di chat e lo tiene per 30 giorni nella pagina Artigiani (/ac crafters), con quanto costa farsi fare una cosa. Solo sul tuo computer; non scrive a nessuno. Spenta, dimentica tutti.",
+			"Reads who offers a profession in the chat channels and keeps them for 30 days on the Crafters page (/ac crafters), with what having a thing made costs. On your computer only; it writes to nobody. Off, it forgets everyone." },
 		state = function() return ns.Artisans ~= nil and ns.Artisans.On() end,
 		set = function(on) if not ns.Waits("Artisans") then ns.Artisans.SetOn(on) end end },
 	{ key = "network", label = { "Rete degli artigiani", "Crafters' network" },
 		line = { "Con chi ha l'addon. Spenta, non manda nulla.", "With addon users. Off, it sends nothing." },
-		help = { "Chi ha questo addon con la rete accesa si trova da solo, con messaggi nascosti (/ac network). Gli altri vedono che sei in linea, il tuo nome, le tue professioni con il livello, che cosa chiedi e, se lo chiedono, se sai fare una ricetta; la tua zona solo chi riceve un tuo ordine o quello che accetti. Nasce spenta: accesa, accende anche la rubrica.",
-			"Players with this addon and the network on find each other, with hidden messages (/ac network). The others see that you are online, your name, your professions with their skill, what you ask for and, when they ask, whether you can make a recipe; your zone only whom you order from, or whose order you accept. It starts off: on, it turns the crafter book on too." },
+		help = { "Chi ha questo addon con la rete accesa si trova da solo, con messaggi nascosti (/ac network). Gli altri vedono che sei in linea, il tuo nome, le tue professioni con il livello, cosa cerchi fra gli artigiani e, se lo chiedono, se sai fare una ricetta; la tua zona solo chi riceve un tuo ordine o quello che accetti. Nasce spenta: accesa, accende anche la rubrica.",
+			"Players with this addon and the network on find each other, with hidden messages (/ac network). The others see that you are online, your name, your professions with their skill, what you look for among the crafters and, when they ask, whether you can make a recipe; your zone only whom you order from, or whose order you accept. It starts off: on, it turns the crafter book on too." },
 		state = function() return ns.Network ~= nil and ns.Network.On() end,
 		set = function(on) if not ns.Waits("Network") then ns.Network.SetOn(on) end end },
 	{ key = "writeBoxes", label = { "Scrivi nelle finestre del gioco", "Write in the game's windows" },
@@ -547,8 +547,9 @@ local function layout(f)
 	out.advancedBottom = y
 	local footer = math.min(out.mainBottom, out.advancedBottom) - GAP
 	place(f.more, f, 16, footer)
-	place(f.terminal, f, 204, footer)
-	place(f.feedback, f, 392, footer)
+	place(f.terminal, f, 160, footer)
+	place(f.commands, f, 324, footer)
+	place(f.feedback, f, 438, footer)
 	out.footer = footer
 	out.height = 16 - footer + 24
 	f:SetHeight(out.height)
@@ -708,11 +709,20 @@ function fill(f)
 	f.perf = button(f.advanced, 214, function() return ns.T("Prestazioni dell'addon", "Addon performance") end, function()
 		if ns.Typed then ns.Typed("perf") elseif ns.Perf then ns.Perf.Show() end
 	end)
-	-- Under both pages: the way to the other one, the terminal, feedback.
-	f.more = button(f, 180, function() return O.page == "advanced" and ns.T("‹ Principali", "‹ Main") or ns.T("Avanzate ›", "Advanced ›") end,
+	-- Under both pages: the way to the other one, the terminal, every
+	-- command as a button, feedback.
+	f.more = button(f, 140, function() return O.page == "advanced" and ns.T("‹ Principali", "‹ Main") or ns.T("Avanzate ›", "Advanced ›") end,
 		function() O.ShowPage(O.page == "advanced" and "main" or "advanced") end)
-	f.terminal = button(f, 180, function() return ns.T("Apri Azeroth Capital", "Open Azeroth Capital") end, function() if ns.Terminal then ns.Terminal.Show() end end)
-	f.feedback = button(f, 212, function() return ns.T("Feedback e Discord", "Feedback and Discord") end, function() ns.ShowFeedback() end)
+	-- (Over the game's options, which stay open under it.)
+	local function terminal(show)
+		local Te = ns.Terminal
+		if not Te then return end
+		show(Te)
+		if Te.frame and Te.frame:IsShown() and Te.frame.Raise then Te.frame:Raise() end
+	end
+	f.terminal = button(f, 160, function() return ns.T("Apri Azeroth Capital", "Open Azeroth Capital") end, function() terminal(function(Te) Te.Show() end) end)
+	f.commands = button(f, 110, function() return ns.T("Comandi", "Commands") end, function() terminal(function(Te) Te.ShowTab("commands") end) end)
+	f.feedback = button(f, 166, function() return ns.T("Feedback e Discord", "Feedback and Discord") end, function() ns.ShowFeedback() end)
 
 	O.ShowPage(O.page)
 	if P then P.Add("options", P.Clock() - t0) end

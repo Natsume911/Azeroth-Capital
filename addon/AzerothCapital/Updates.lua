@@ -226,6 +226,7 @@ function U.Heard(prefix, text, channel, sender)
 	local who = sender
 	if Ambiguate and type(sender) == "string" then who = Ambiguate(sender, "none") end
 	if UnitName and who == UnitName("player") then return end
+	if channel == "GUILD" and ns.Network then ns.Network.Guildmate() end
 	if U.Plausible(v) then
 		-- Kept: the newest heard lately (an older one does not replace it).
 		-- One said by two players is sure; one said by a single player never

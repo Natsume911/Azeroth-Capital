@@ -97,7 +97,9 @@ check(#mock.chatSent == 0, "no chat message, ever")
 n = mark()
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. nextMinor, "GUILD", "Thalor-Silvermoon")
 local said = saidSince(n)
-check(#said == 1 and has(said[1], nextMinor) and has(said[1], mine), "a newer version heard: one line with both versions")
+-- (A copy in the guild: the crafters' network named too, once; Network.lua.)
+check(has(said[1], "Nella tua gilda c'è chi ha già questo addon") and ns.db.settings.networkGuild == true, "somebody in the guild has it: said")
+check(#said == 2 and has(said[2], nextMinor) and has(said[2], mine), "a newer version heard: one line with both versions: " .. table.concat(said, " / "))
 check(AzerothCapitalDB.updates.peer.v == nextMinor and AzerothCapitalDB.updates.peer.at == mock.now, "kept: the version and when")
 local kept = ""
 for k, v in pairs(AzerothCapitalDB.updates) do kept = kept .. tostring(k) .. "=" .. (type(v) == "table" and (tostring(v.v) .. "@" .. tostring(v.at)) or tostring(v)) .. ";" end

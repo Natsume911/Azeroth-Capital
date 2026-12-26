@@ -440,7 +440,7 @@ do
 	T.ShowTab("today")
 	local tabs = T.frame.tabs
 	local views = T.frame.views
-	check(tabs.today:IsShown() and tabs.market:IsShown() and tabs.crafting:IsShown() and tabs.trade:IsShown() and tabs.commands:IsShown(), "five tabs for everyone")
+	check(tabs.today:IsShown() and tabs.market:IsShown() and tabs.crafting:IsShown() and tabs.trade:IsShown() and tabs.hire:IsShown() and not tabs.commands:IsShown(), "five tabs for everyone, the commands behind the options")
 	check(tabs.sell == nil and tabs.vendor == nil and tabs.production == nil, "Sell and Vendor flip are views of Trade, Production one of Professions")
 	check(tabs.hire:IsShown() and not T.TabShown("services") and T.TabShown("crafters"), "no Enchanting: the Services tab has the crafters only")
 	T.Select("trade")

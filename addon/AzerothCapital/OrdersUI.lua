@@ -180,7 +180,7 @@ end
 function U.Empty(who)
 	local N = ns.Network
 	if not O.On() then
-		return T("La rete degli artigiani è spenta. Accendila per vedere chi è in linea, scrivere a tutti e mandare ordini.", "The crafters' network is off. Turn it on to see who is online, write to everybody and send orders.")
+		return T("La rete degli artigiani è spenta. Accendila per vedere chi è in linea, scrivere a tutti e mandare ordini.", "The crafters' network is off. Turn it on to see who is online, write to everybody and send orders.") .. "\n\n" .. N.Shares()
 	elseif who == O.ALL and N.state == "fallback" then
 		return T("Il canale nascosto non risponde: la chat di tutti non è disponibile, gli ordini sì.", "The hidden channel does not answer: everybody's chat is not available, orders are.")
 	elseif who == O.ALL and N.state ~= "channel" then
@@ -385,7 +385,7 @@ function U.Build()
 	f.lines = m
 	f.empty = w.text(f, "GameFontDisableSmall", RW - 20)
 	if f.empty.SetWordWrap then f.empty:SetWordWrap(true) end
-	if f.empty.SetMaxLines then f.empty:SetMaxLines(4) end
+	if f.empty.SetMaxLines then f.empty:SetMaxLines(9) end
 
 	f.phrases = {}
 	local each = floor((RW - (PHRASES - 1) * 4) / PHRASES)
@@ -415,6 +415,8 @@ function U.Build()
 	f.invite = button(f, 110, 22)
 	f.invite:SetPoint("RIGHT", f.trade, "LEFT", -4, 0)
 	f.invite:SetScript("OnClick", function()
+		-- (In everybody's room: the guild told of the network.)
+		if U.who == O.ALL then return ns.Network.InviteGuild() end
 		local ok, why = O.Invite(U.who)
 		if not ok and why then ns.Flash(why) end
 	end)
@@ -540,10 +542,15 @@ function U.Draw()
 	set(f.write, not on and T("Accendi la rete", "Turn the network on") or person and T("Scrivigli", "Whisper them") or T("Scrivi a tutti", "Write to everyone"),
 		{ T("Scrivi", "Write"), T("Apre la chat del gioco già sul destinatario giusto: scrivi e mandi tu, con Invio.", "Opens the game's chat already aimed at the right place: you write, and send it with Enter.") })
 	show(f.trade, person and on)
-	show(f.invite, person and on)
+	show(f.invite, on and (person or ns.Network.CanInvite()))
 	show(f.craft, not person)
 	set(f.trade, T("Scambia", "Trade"), { T("Scambia", "Trade"), T("Apre lo scambio del gioco: deve essere vicino, e tuo bersaglio o nel gruppo. Sotto la finestra leggi cosa avete concordato.", "Opens the game's trade: they must be near, and your target or in your group. Under the window you read what you agreed.") })
-	set(f.invite, T("Invita", "Invite"), { T("Invita", "Invite"), T("Lo invita nel tuo gruppo: lo vedi sulla mappa e lo scambio si apre senza prenderlo come bersaglio.", "Invites them to your group: you see them on the map, and the trade opens without targeting them.") })
+	-- (In everybody's room there is nobody to trade with: it goes in that place.)
+	f.invite:SetWidth(person and 110 or 140)
+	f.invite:ClearAllPoints()
+	if person then f.invite:SetPoint("RIGHT", f.trade, "LEFT", -4, 0) else f.invite:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -12, 12) end
+	if person then set(f.invite, T("Invita", "Invite"), { T("Invita", "Invite"), T("Lo invita nel tuo gruppo: lo vedi sulla mappa e lo scambio si apre senza prenderlo come bersaglio.", "Invites them to your group: you see them on the map, and the trade opens without targeting them.") })
+	else set(f.invite, T("Dillo alla gilda", "Tell your guild"), { T("Dillo alla gilda", "Tell your guild"), T("Scrive l'invito nella chat di gilda: lo mandi tu, con Invio, e prima lo cambi come vuoi.", "Writes the invitation in the guild's chat: you send it, with Enter, and change it first as you like."), ns.Network and "«" .. ns.Network.InviteText() .. "»" }) end
 	set(f.craft, T("Cerca chi lo fa", "Find a crafter"), { T("Cerca chi lo fa", "Find a crafter"), T("La scheda Artigiani: cerca una cosa, chiedi alla rete e ordinala.", "The Crafters tab: search a thing, ask the network and order it.") })
 	O.Read(U.who)
 end
