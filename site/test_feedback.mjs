@@ -267,4 +267,14 @@ await test("the answers carry the site's security headers (Pages' _headers leave
   assert.ok(!/<script|javascript:| on\w+=/i.test(await page.text()), "the page needs no script");
 });
 
+await test("the title never ends in half a character, and a kind nobody offers is a question", async () => {
+  for (const n of [76, 77, 78, 79, 80, 81, 1990, 1999]) {
+    const out = discordPayload({ ...good, message: "a".repeat(n) + "😀".repeat(30) });
+    assert.ok(out.thread_name.isWellFormed() && out.content.isWellFormed(), String(n));
+    assert.ok(out.thread_name.length <= 100 && out.content.length <= 2000);
+  }
+  for (const type of ["constructor", "__proto__", "toString"]) assert.ok(discordPayload({ ...good, type }).thread_name.startsWith("[Question]"), type);
+  assert.equal(clean("a\u2066b\u2069\u202Ec\ud83dd😀"), "abcd😀");
+});
+
 console.log(`feedback function tests: ${passed} passed`);

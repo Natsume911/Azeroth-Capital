@@ -94,7 +94,7 @@ def parse_week(name):
 
 # ----------------------------------------------------------------- the cards
 
-SOURCE = re.compile(r"(?:[csx]\d{1,9}|[ohmf]0*[1-9]\d{0,8})\Z")
+SOURCE = re.compile(r"(?:[csx][0-9]{1,9}|[ohmf](?!0+\Z)[0-9]{1,9})\Z")
 ITEM = re.compile(r"[1-9]\d{0,6}\Z")
 BAND = re.compile(r"[234]:(?:armor|weapon|any):(?:top|[1-9]\d{0,2})\Z")
 

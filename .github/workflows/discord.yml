@@ -140,12 +140,13 @@ jobs:
           set -euo pipefail
           if [ -z "$WEBHOOK" ]; then echo "::notice::DISCORD_WEBHOOK_FEEDBACK is missing: nothing posted."; exit 0; fi
           jq -n --arg title "$TITLE" --arg body "$BODY" --arg url "$URL" --arg labels "$LABELS" '
-            def clean: gsub("[\u0000-\u0008\u000b\u000c\u000e-\u001f]"; "") | gsub("@"; "@​") | gsub("\\]\\("; "]​(");
+            def clean: gsub("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]"; "") | gsub("@"; "@​") | gsub("\\]\\("; "]​(");
             ($title | clean) as $t
             | ($body | clean) as $b
             | {
                 username: "Azeroth Capital Feedback",
                 allowed_mentions: { parse: [] },
+                flags: 4, # no link previews: anybody can open an issue
                 thread_name: ("[GitHub] " + $t)[0:100],
                 content: (("**From GitHub" + (if $labels != "" then " (" + $labels + ")" else "" end) + "**: " + $url + "\n\n" + $b)[0:1900])
               }' > payload.json

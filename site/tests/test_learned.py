@@ -79,6 +79,10 @@ class Voices(unittest.TestCase):
             return learned.possible(c)
         self.assertFalse(spoil(lambda c: c["farm"][0]["sources"].update(c117=5000)))
         self.assertFalse(spoil(lambda c: c["farm"][0].update(minutes=20000)))
+        for key in ("h" + "0" * 125000 + "1", "h0", "o000", "f\u0661", "h1234567890"):
+            self.assertIsNone(learned.SOURCE.match(key), key[:20])
+        for key in ("c117", "x1", "s0", "h1", "o001", "m000000001", "f123456789"):
+            self.assertIsNotNone(learned.SOURCE.match(key), key)
         self.assertFalse(spoil(lambda c: c["farm"][0]["loot"].update({"2589": 10 ** 6})))
         self.assertFalse(spoil(lambda c: c["advice"][0].update(come=10 ** 12)))
         self.assertFalse(spoil(lambda c: c.update(goals=[{"chance": 6, "reached": True, "missed": 0}])))

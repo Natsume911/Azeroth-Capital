@@ -42,6 +42,8 @@ class Discord(unittest.TestCase):
             self.assertIn("evil.example", text)
             self.assertNotIn("@everyone", text)
         self.assertEqual(out["allowed_mentions"], {"parse": []})
+        self.assertEqual(out["flags"], 4, "no preview of a stranger's link")
+        self.assertEqual(self.post("a\u202eb", "c\u2066d")["thread_name"], "[GitHub] ab")
 
     def test_a_release_names_its_first_eight_changes(self):
         """However long the version's section: nothing may close the pipe."""
@@ -235,6 +237,28 @@ class News(unittest.TestCase):
                             ("site/content.py", r'"addon_new_title": "(?:New in|Novità della) (\d+\.\d+)')):
             with self.subTest(name):
                 self.assertEqual(set(re.findall(words, self.text(name), re.M)), {version})
+
+
+class ForksRuns(unittest.TestCase):
+    def test_a_forks_run_starts_and_stops_nothing(self):
+        """A pull request from a fork can bring a workflow called "Release":
+        its runs start ours, which must do nothing, nor cancel anything."""
+        ours = "github.event.workflow_run.head_repository.full_name"
+        started = [n for n in sorted(os.listdir(os.path.join(ROOT, ".github", "workflows"))) if re.search(r"^  workflow_run:", workflow(n), re.M)]
+        self.assertEqual(started, ["discord.yml", "release-retry.yml", "site.yml"])
+        for name in started:
+            text = workflow(name)
+            jobs = re.split(r"^  (?=[a-z-]+:$)", text[re.search(r"^jobs:\n", text, re.M).end():], flags=re.M)[1:]
+            self.assertTrue(jobs)
+            for job in jobs:
+                cond = re.search(r"^    if: (?:>-\n((?:      .*\n)+)|(.*))", job, re.M)
+                needs = re.search(r"^    needs: ", job, re.M)
+                self.assertTrue(needs or cond, f"{name}: {job[:30]!r} runs for anybody")
+                if cond and "workflow_run" in cond.group(0):
+                    self.assertIn(f"{ours} == github.repository", cond.group(0), name)
+            group = re.search(r"^  group: (.*)$", text, re.M)
+            if "cancel-in-progress: true" in text:
+                self.assertIn(f"{ours} != github.repository && github.run_id", group.group(1), name)
 
 
 class SharedResults(unittest.TestCase):

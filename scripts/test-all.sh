@@ -131,7 +131,7 @@ python3 site/tests/test_security.py >/dev/null 2>&1
 python3 site/tests/test_learned.py >/dev/null 2>&1
 MARKET_DATA=site/tests/fixtures/market SITE_DIST="$TMP/site" python3 site/build.py >/dev/null
 SITE_DIST="$TMP/site" python3 site/check.py
-if command -v node >/dev/null; then node site/test_item.mjs "$TMP/site" && node site/test_share_page.mjs "$TMP/site"; fi
+if command -v node >/dev/null; then node site/test_item.mjs "$TMP/site" && node site/test_prices.mjs "$TMP/site" && node site/test_share_page.mjs "$TMP/site"; fi
 
 echo
 echo "All checks passed."

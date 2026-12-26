@@ -60,7 +60,7 @@
     // Nothing chosen yet: a guide's page shows its own house.
     return k && houses[k] ? k : (cfg.here && houses[cfg.here] ? cfg.here : cfg.def);
   }
-  var listeners = [];
+  var listeners = [], pickers = [];
   function setHouse(key) {
     try { localStorage.setItem(STORE, key); } catch (e) {}
     listeners.forEach(function (f) { f(key); });
@@ -93,23 +93,33 @@
     ["region", "ruleset", "faction"].forEach(function (f) { sel[f].addEventListener("change", pick); });
     fill(chosen());
     listeners.push(fill);
+    pickers.push(fill);
     box.hidden = false;
   }
 
+  // A file of the site, asked for once; one that did not come is asked for
+  // again the next time.
+  var files = {};
+  function file(path) {
+    if (!files[path]) {
+      files[path] = fetch(root + path).then(function (r) { if (!r.ok) throw new Error(path + ": " + r.status); return r.json(); });
+      files[path].catch(function () { files[path] = null; });
+    }
+    return files[path];
+  }
+
   // ------------------------------------------------------------ search
-  var index = null, loading = null;
+  var index = null;
   function loadIndex() {
     if (index) return Promise.resolve(index);
-    if (!loading) {
-      loading = fetch(root + "prices/search.json").then(function (r) { return r.json(); }).then(function (d) {
-        index = d.map(function (x) { return { id: x[0], name: x[1], slug: x[2], q: x[3], it: x[4] || "", ic: x[5] || "", key: (x[1] + " " + (x[4] || "")).toLowerCase() }; });
-        return index;
-      });
-    }
-    return loading;
+    return file("prices/search.json").then(function (d) {
+      index = index || d.map(function (x) { return { id: x[0], name: x[1], slug: x[2], q: x[3], it: x[4] || "", ic: x[5] || "", key: (x[1] + " " + (x[4] || "")).toLowerCase() }; });
+      return index;
+    });
   }
   function initSearch(box) {
-    var input = box.querySelector("input"), list = box.querySelector("ul"), active = -1, hits = [];
+    var input = box.querySelector("input"), list = box.querySelector("ul"), active = -1, hits = [], asked = 0;
+    function close() { asked++; hits = []; active = -1; render(); }
     function render() {
       list.innerHTML = hits.map(function (h, i) {
         return '<li role="option" id="ps-' + i + '"' + (i === active ? ' aria-selected="true"' : "") + '><a class="q' + h.q + '" href="' + root + "items/" + h.slug + '/">' + ic(h.ic) + esc(h.name) +
@@ -121,8 +131,10 @@
     }
     function update() {
       var q = input.value.trim().toLowerCase();
-      if (q.length < 2) { hits = []; active = -1; render(); return; }
+      if (q.length < 2) { close(); return; }
+      var turn = ++asked;
       loadIndex().then(function (idx) {
+        if (turn !== asked) return;  // the box says something else by now
         var words = q.split(/\s+/), out = [];
         for (var i = 0; i < idx.length && out.length < 200; i++) {
           var it = idx[i], ok = true;
@@ -134,18 +146,18 @@
           return sa - sb || a.name.length - b.name.length || (a.name < b.name ? -1 : 1);
         });
         hits = out.slice(0, 8); active = hits.length ? 0 : -1; render();
-      });
+      }, function () {});
     }
     input.addEventListener("input", update);
-    input.addEventListener("focus", function () { loadIndex(); if (input.value) update(); });
+    input.addEventListener("focus", function () { loadIndex().catch(function () {}); if (input.value) update(); });
     input.addEventListener("keydown", function (e) {
       if (e.key === "ArrowDown" && hits.length) { active = (active + 1) % hits.length; render(); e.preventDefault(); }
       else if (e.key === "ArrowUp" && hits.length) { active = (active - 1 + hits.length) % hits.length; render(); e.preventDefault(); }
       else if (e.key === "Enter" && hits[active]) { location.href = root + "items/" + hits[active].slug + "/"; e.preventDefault(); }
-      else if (e.key === "Escape") { hits = []; render(); }
+      else if (e.key === "Escape") close();
     });
     box.addEventListener("submit", function (e) { e.preventDefault(); if (hits[active]) location.href = root + "items/" + hits[active].slug + "/"; });
-    document.addEventListener("click", function (e) { if (!box.contains(e.target)) { hits = []; render(); } });
+    document.addEventListener("click", function (e) { if (!box.contains(e.target)) close(); });
     var q = new URLSearchParams(location.search).get("q");
     if (q && box.hasAttribute("data-from-url")) { input.value = q; update(); }
   }
@@ -180,7 +192,6 @@
   }
 
   // ------------------------------------------------------------ the hub
-  var data = null;
   function hub() {
     var cards = document.querySelectorAll("[data-card]");
     if (!cards.length) return;
@@ -200,40 +211,53 @@
       else v = money(r[1]) + ' <span class="vs">' + esc(cfg.texts.usual) + " " + money(r[2]) + "</span>";
       return "<li>" + a + '<span class="val">' + v + "</span></li>";
     }
+    // The page holds the default house's prices; the others are in a file. A
+    // house's name and its prices change together, once both are here, and
+    // only for the last house asked for.
+    var data = null, wanted = cfg.def, on = cfg.def, sorry = document.querySelector("[data-house-sorry]");
     function show(key) {
-      document.querySelectorAll("[data-house-label]").forEach(function (el) { el.textContent = label(key); });
-      var go = function (d) {
-        var L = d.lists[key] || {}, sales = (L.traded || []).length > 0;
-        cards.forEach(function (card) {
-          // Most traded, or most listed while sales a day are not measured.
-          var kind = card.getAttribute("data-card"), shown = kind === "traded" && !sales ? "listed" : kind, items = L[shown] || [];
-          if (kind === "traded") {
-            card.querySelector("h3").textContent = sales ? cfg.texts.listTraded : cfg.texts.listListed;
-            card.querySelector(".hint").textContent = sales ? cfg.texts.listTradedSub : cfg.texts.listListedSub;
-          }
-          card.querySelector("ol").innerHTML = items.map(function (r) { return row(shown, r, d.names, key); }).join("");
-          card.hidden = !items.length;
-        });
-        if (salesNote) salesNote.hidden = sales;
-        // The best flip: [item, lowest, market value, merchant price, units,
-        // auctions, hours its listings have stood unchanged].
-        if (best) {
-          var b = L.best, n = b && d.names[b[0]];
-          best.hidden = !n;
-          if (n) {
-            var T = cfg.texts;
-            best.querySelector(".best-body").innerHTML = '<h2><a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + ic(n[3]) + esc(n[0]) + "</a></h2>" +
-              '<p class="best-line">' + T.bestLine.replace("{buy}", esc(T.buy.charAt(0).toUpperCase() + T.buy.slice(1))).replace("{low}", money(b[1]))
-                .replace("{to}", esc(T.merchantPays)).replace("{v}", money(b[3])).replace("{gain}", '<b class="up">+' + money(b[3] - b[1]) + "</b>")
-                .replace("{roi}", '<b class="up">' + pct((b[3] - b[1]) / b[1] * 100) + "</b>") + "</p>" +
-              '<p class="hint">' + T.bestVolume.replace("{qty}", b[4].toLocaleString("en-US")).replace("{auctions}", b[5].toLocaleString("en-US")).replace("{market}", money(b[2])) + "</p>" +
-              ((b[6] || 0) >= (T.bestNote || 2) ? '<p class="hint stale">' + T.bestStale.replace("{hours}", String(Math.floor(b[6]))) + "</p>" : "");
-          }
+      wanted = key;
+      if (sorry) sorry.hidden = true;
+      if (data) draw(key, data);
+      else if (key !== on) file("prices/data.json").then(function (d) { data = d; if (wanted === key) draw(key, d); }, function () {
+        if (wanted !== key) return;
+        if (sorry) {
+          sorry.textContent = cfg.texts.houseSorry.replace("{house}", label(key)).replace("{shown}", label(on));
+          sorry.hidden = false;
         }
-      };
-      if (key === cfg.def && !data) return;  // the HTML already shows it
-      if (data) go(data);
-      else fetch(root + "prices/data.json").then(function (r) { return r.json(); }).then(function (d) { data = d; go(d); });
+        pickers.forEach(function (fill) { fill(on); });
+      });
+    }
+    function draw(key, d) {
+      on = key;
+      document.querySelectorAll("[data-house-label]").forEach(function (el) { el.textContent = label(key); });
+      var L = d.lists[key] || {}, sales = (L.traded || []).length > 0;
+      cards.forEach(function (card) {
+        // Most traded, or most listed while sales a day are not measured.
+        var kind = card.getAttribute("data-card"), shown = kind === "traded" && !sales ? "listed" : kind, items = L[shown] || [];
+        if (kind === "traded") {
+          card.querySelector("h3").textContent = sales ? cfg.texts.listTraded : cfg.texts.listListed;
+          card.querySelector(".hint").textContent = sales ? cfg.texts.listTradedSub : cfg.texts.listListedSub;
+        }
+        card.querySelector("ol").innerHTML = items.map(function (r) { return row(shown, r, d.names, key); }).join("");
+        card.hidden = !items.length;
+      });
+      if (salesNote) salesNote.hidden = sales;
+      // The best flip: [item, lowest, market value, merchant price, units,
+      // auctions, hours its listings have stood unchanged].
+      if (best) {
+        var b = L.best, n = b && d.names[b[0]];
+        best.hidden = !n;
+        if (n) {
+          var T = cfg.texts;
+          best.querySelector(".best-body").innerHTML = '<h2><a class="q' + n[2] + '" href="' + root + "items/" + n[1] + '/">' + ic(n[3]) + esc(n[0]) + "</a></h2>" +
+            '<p class="best-line">' + T.bestLine.replace("{buy}", esc(T.buy.charAt(0).toUpperCase() + T.buy.slice(1))).replace("{low}", money(b[1]))
+              .replace("{to}", esc(T.merchantPays)).replace("{v}", money(b[3])).replace("{gain}", '<b class="up">+' + money(b[3] - b[1]) + "</b>")
+              .replace("{roi}", '<b class="up">' + pct((b[3] - b[1]) / b[1] * 100) + "</b>") + "</p>" +
+            '<p class="hint">' + T.bestVolume.replace("{qty}", b[4].toLocaleString("en-US")).replace("{auctions}", b[5].toLocaleString("en-US")).replace("{market}", money(b[2])) + "</p>" +
+            ((b[6] || 0) >= (T.bestNote || 2) ? '<p class="hint stale">' + T.bestStale.replace("{hours}", String(Math.floor(b[6]))) + "</p>" : "");
+        }
+      }
     }
     listeners.push(show);
     show(chosen());

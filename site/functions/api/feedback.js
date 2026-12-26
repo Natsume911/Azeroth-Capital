@@ -69,8 +69,8 @@ const TEXTS = {
 const DISCORD_INVITE = "https://discord.gg/Mbw7CKqhy";
 
 // Control characters (newlines and tabs kept where asked), zero-width and
-// direction-changing characters.
-const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤﻿]/g;
+// direction-changing characters, halves of a character.
+const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]|\p{Surrogate}/gu;
 
 export function clean(text, multiline) {
   let s = String(text ?? "").replace(/\r\n?/g, "\n").replace(INVISIBLE, "");
@@ -143,7 +143,13 @@ export function spamScore(message, contact = "") {
 }
 
 function short(text, max) {
-  return text.length <= max ? text : text.slice(0, max - 1).trimEnd() + "…";
+  return text.length <= max ? text : cut(text, max - 1).trimEnd() + "…";
+}
+
+// The first `max` units, never half a character (an emoji is two units, and
+// Discord refuses a text that ends between them).
+function cut(text, max) {
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
 }
 
 function tag(value, max) {
@@ -152,7 +158,7 @@ function tag(value, max) {
 
 // The message as the forum post: its title and its text.
 export function discordPayload(form) {
-  const type = TYPES[form.type] ? form.type : "question";
+  const type = Object.hasOwn(TYPES, form.type) ? form.type : "question";
   const label = TYPES[type];
   const head = [`**${label}**`, form.platform, form.version && `v${form.version.replace(/^v/i, "")}`, form.client && `client ${form.client}`]
     .filter(Boolean)
@@ -160,7 +166,7 @@ export function discordPayload(form) {
   const contact = form.contact ? `\nContact: ${neutralise(form.contact)}` : "";
   const top = `${head}${contact}\n\n`;
   const body = short(neutralise(form.message), 2000 - top.length);
-  const first = neutralise(form.message.replace(/\s+/g, " ")).slice(0, 80);
+  const first = cut(neutralise(form.message.replace(/\s+/g, " ")), 80);
   return {
     content: top + body,
     thread_name: short(`[${label}] ${first}`, 100),

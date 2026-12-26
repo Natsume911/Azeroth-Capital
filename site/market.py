@@ -128,10 +128,12 @@ def cut(faction):
 
 
 def clean_text(value, limit=120):
-    """A name from the data, as text: no control characters, one line."""
+    """A name from the data, as text: no control characters, one line, and
+    none of the signs that make a tag, a link or a table's cell. No name in
+    the game has them, and the pages' plain text copies are read as Markdown."""
     if not isinstance(value, str):
         return ""
-    value = "".join(ch for ch in value if unicodedata.category(ch)[0] != "C")
+    value = "".join(ch for ch in value if unicodedata.category(ch)[0] != "C" and ch not in "<>[]|`\\")
     return re.sub(r"\s+", " ", value).strip()[:limit]
 
 

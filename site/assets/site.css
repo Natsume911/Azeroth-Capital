@@ -51,7 +51,7 @@ code { font: .88em/1.5 var(--mono); background: var(--well); border: 1px solid v
 .mnav summary { list-style: none; cursor: pointer; width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: var(--radius-sm); color: var(--text); }
 .mnav summary::-webkit-details-marker { display: none; }
 .mnav summary svg { width: 20px; height: 20px; }
-.mnav nav { position: absolute; right: 0; top: 50px; width: min(300px, 86vw); display: flex; flex-direction: column; padding: 10px; background: var(--raised); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); }
+.mnav nav { position: absolute; right: 0; top: 50px; width: min(300px, 86vw); max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 10px; background: var(--raised); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); }
 .mnav nav a { padding: 11px 12px; color: var(--text); border-radius: var(--radius-sm); }
 .mnav nav a:hover { background: var(--well); }
 .mnav nav .lang { margin-top: 6px; text-align: center; border-radius: var(--radius-sm); }
@@ -170,6 +170,7 @@ code { font: .88em/1.5 var(--mono); background: var(--well); border: 1px solid v
 .prose h3 { font-size: 20px; margin: 34px 0 10px; }
 .prose > :first-child { margin-top: 0; }
 .prose p { margin: 0 0 18px; color: #D9D3C6; }
+.prose p, .prose li { overflow-wrap: anywhere; }
 .prose ul, .prose ol { margin: 0 0 20px; padding-left: 24px; color: #D9D3C6; }
 .prose li { margin: 6px 0; }
 .prose li::marker { color: var(--gold); }
@@ -205,7 +206,7 @@ th { color: var(--muted); font-weight: 600; width: 34%; }
 
 /* Download */
 .dl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-.dl { position: relative; display: flex; flex-direction: column; padding: 28px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); scroll-margin-top: 90px; }
+.dl { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 28px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); scroll-margin-top: 90px; }
 .dl h2 { font-size: 22px; line-height: 1.2; }
 .dl .kicker { margin-bottom: 8px; }
 .dl .needs { color: var(--muted); font-size: 15px; margin-top: 6px; }
@@ -338,6 +339,8 @@ a.q1:hover, a.q2:hover, a.q3:hover, a.q4:hover, a.q5:hover { text-decoration: un
 .fresh-note.stopped { padding: 6px 10px; border: 1px solid rgba(227, 178, 92, .45); border-radius: var(--radius-sm); background: rgba(227, 178, 92, .08); font-weight: 600; }
 .house-picker { display: flex; flex-wrap: wrap; gap: 10px; }
 .house-picker label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.house-sorry { flex: 1 1 100%; margin: 0; color: var(--gold-hi); font-size: 14.5px; }
+.house-sorry[hidden] { display: none; }
 .house-picker select { font: inherit; font-size: 15px; color: var(--text); background: var(--well); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 7px 30px 7px 11px; cursor: pointer;
   appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--gold) 50%), linear-gradient(135deg, var(--gold) 50%, transparent 50%);
   background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
@@ -883,6 +886,11 @@ h3.cat-title { margin: 30px 0 14px; text-align: center; font-size: 17.5px; }
   .net-you b { font-size: 14.5px; }
 }
 
+@media (max-width: 360px) {
+  .net-map li, .net-you { padding: 6px 7px; }
+  .net-map li b { font-size: 11px; }
+  .net-map li span { font-size: 11px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   /* The network, once: the question goes out (.6 s after the drawing has
      risen), then the answers come back and those who gave them light up. */

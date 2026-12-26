@@ -81,7 +81,7 @@ const KINDS = ["sell", "craft", "deal", "resale", "vendor", "farm", "gather", "s
 const WEEK_MINUTES = 7 * 1440;
 const MAX_COUNT = 5000;
 const MAX_GOLD = 100_000_000_000;
-const SOURCE = /^(?:[csx]\d{1,9}|[ohmf]0*[1-9]\d{0,8})$/;
+const SOURCE = /^(?:[csx]\d{1,9}|[ohmf](?!0+$)\d{1,9})$/;
 const BAND = /^[234]:(?:armor|weapon|any):(?:top|[1-9]\d{0,2})$/;
 
 class Refused extends Error {}

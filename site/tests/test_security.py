@@ -64,6 +64,13 @@ class InsideAScript(unittest.TestCase):
             self.assertNotIn("</", text)
             self.assertNotIn("<!--", text)
 
+    def test_a_name_cannot_make_a_link_in_the_plain_copies(self):
+        """The pages' Markdown twins and llms-full.txt are read as Markdown."""
+        for name, plain in (("[Free gold](https://x.example)", "Free gold(https://x.example)"), ("<img src=x>", "img src=x"),
+                            ("a | b\u202e`c`\\", "a bc"), ("Recipe: Elixir of the Mongoose", "Recipe: Elixir of the Mongoose"),
+                            ("Devilsaur Gauntlets of the Bear (+5)", "Devilsaur Gauntlets of the Bear (+5)")):
+            self.assertEqual(market.clean_text(name), plain)
+
     def test_the_structured_data(self):
         p = build.Page("en", "", "<!--<script>", "</script>")
         text = build.graph(p)

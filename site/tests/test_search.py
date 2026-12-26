@@ -186,7 +186,7 @@ class Built(unittest.TestCase):
     def test_the_crafters_page(self):
         for home, rel, link in (("index.html", "crafters/index.html", "crafters/"), ("it/index.html", "it/crafters/index.html", "../it/crafters/")):
             page = self.pages[rel]
-            self.assertEqual(len(of_type(page, "FAQPage")[0]["mainEntity"]), 6, rel)
+            self.assertEqual(len(of_type(page, "FAQPage")[0]["mainEntity"]), 7, rel)
             self.assertIn("/ac network on", page)
             self.assertIn('hreflang="x-default"', page)
             for where in (self.pages[home], page):

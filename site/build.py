@@ -2299,7 +2299,7 @@ def market_shared():
     not again in each of the thousands of pages."""
     names = {"regions": market.REGIONS, "rulesets": market.RULESETS, "factions": market.FACTIONS}
     texts = {
-        "noHistory": MT["no_history"], "chartLabel": MT["chart_label"], "vsMerchant": MT["vs_merchant"],
+        "houseSorry": MT["house_sorry"], "noHistory": MT["no_history"], "chartLabel": MT["chart_label"], "vsMerchant": MT["vs_merchant"],
         "merchantPays": MT["merchant_pays"], "usual": MT["usual"], "none": MT["none"], "notHere": MT["not_here"], "market": MT["market"],
         "lowest": MT["lowest"], "onSale": MT["on_sale"], "soldDay": MT["sold_day"], "change7": MT["change7"], "median30": MT["median30"],
         "sellsFor": MT["sells_for"].replace("{price}", "{price}"), "salesUnknown": MT["sales_unknown"],
@@ -2336,7 +2336,8 @@ def picker_html():
     return (f'<form class="house-picker" hidden aria-label="{esc(MT["picker_label"])}">'
             f'<label><span>{esc(MT["region"])}</span><select name="region"></select></label>'
             f'<label><span>{esc(MT["ruleset"])}</span><select name="ruleset"></select></label>'
-            f'<label><span>{esc(MT["faction"])}</span><select name="faction"></select></label></form>')
+            f'<label><span>{esc(MT["faction"])}</span><select name="faction"></select></label></form>'
+            '<p class="house-sorry" role="status" data-house-sorry hidden></p>')
 
 
 def search_html(p, big=False, from_url=False, label=None, placeholder=None):

@@ -29,8 +29,12 @@ on:
 permissions:
   contents: read
 
+# A newer build takes the place of the one running. A "Release" run from
+# someone else's repository (a pull request that adds a workflow of that
+# name) has a group of its own: it builds nothing below, and must not stop
+# the site's build either.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name != github.repository && github.run_id || 'pages' }}
   cancel-in-progress: true
 
 env:
@@ -215,6 +219,7 @@ jobs:
           SITE_DIST=/tmp/site-fixture python3 site/check.py
           # The item pages' script against what the build wrote.
           node site/test_item.mjs /tmp/site-fixture
+          node site/test_prices.mjs /tmp/site-fixture
           # And the share page's.
           node site/test_share_page.mjs /tmp/site-fixture
           # The daily report's Discord post on the same data (printed, not sent).

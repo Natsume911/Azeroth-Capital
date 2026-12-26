@@ -130,6 +130,8 @@ await test("every field is held to its bounds and an unknown one refuses the car
     "no count of the casts": (c) => delete c.farm[0].casts,
     "a source seen twice": (c) => (c.farm[0].sources.c118 = 2),
     "a source by name": (c) => (c.farm[0].sources = { Liraen: 50 }),
+    "a source with zeros without end": (c) => (c.farm[0].sources = { ["h" + "0".repeat(20000) + "1"]: 50 }),
+    "source zero": (c) => (c.farm[0].sources = { h0: 50 }),
     "no source": (c) => (c.farm[0].sources = {}),
     "too much loot": (c) => (c.farm[0].loot["2589"] = 101 * c.farm[0].minutes),
     "half a unit": (c) => (c.farm[0].loot["2589"] = 3.5),
