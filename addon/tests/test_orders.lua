@@ -431,6 +431,87 @@ do
 	check(o.got and o.state == "new" and tailor.O.Waiting() == tailor.O.INBOX, "a player with none finds a place")
 end
 
+-- Words lost without anybody knowing (a loading screen), a /reload or the
+-- network turned off before the other copy has confirmed.
+do
+	local buyer, tailor = pair()
+	local function ordered()
+		buyer.O.Draft("Sews Well", E(VEST))
+		local o = buyer.O.Send("Sews Well")
+		run(5)
+		return o, tailor.O.List()[1]
+	end
+	local o, t = ordered()
+	buyer.deaf = true
+	tailor.O.Accept(t)
+	eq(tailor.O.Where(t).text, "You accepted: waiting for their copy to confirm it.", "accepted, not confirmed yet: said")
+	run(2)
+	tailor.on.PLAYER_LOGIN() -- (as after a /reload)
+	check(t.unsent, "a /reload before it is confirmed: it will go again")
+	buyer.deaf = nil
+	run(700)
+	check(o.state == "yes" and t.got, "and it does")
+	-- Called off, and lost.
+	buyer.deaf = true
+	tailor.O.Refuse(t)
+	run(20)
+	check(o.state == "yes" and t.state == "off", "a call-off that got lost")
+	buyer.deaf = nil
+	run(900)
+	check(o.state == "off", "is said again")
+	local before = #wire("Sews Well")
+	run(3000)
+	check(#wire("Sews Well") - before <= 2, "a few times, not for ever: " .. #wire("Sews Well") - before)
+	-- Accepted, and the network off before the word leaves.
+	o, t = ordered()
+	tailor.O.Accept(t)
+	tailor.N.SetOn(false)
+	run(30)
+	check(o.state == "new" and t.unsent, "the network off at once: the yes stays here")
+	tailor.N.SetOn(true)
+	run(700)
+	check(o.state == "yes" and t.got, "and goes when it is on again")
+	buyer.O.Done(o)
+	tailor.O.Done(t)
+	run(200)
+	-- Accepted and done while the buyer hears nothing.
+	o, t = ordered()
+	buyer.deaf = true
+	tailor.O.Accept(t)
+	run(5)
+	tailor.O.Done(t)
+	run(20)
+	check(o.state == "new", "(nothing heard)")
+	buyer.deaf = nil
+	run(900)
+	check(o.state == "off" and buyer.O.Where(o).text == "For them it is done: closed.", "done there and never agreed here: closed, and said")
+	-- Taken off the book while they are away: they learn it when they speak.
+	o, t = ordered()
+	tailor.O.Accept(t)
+	run(5)
+	buyer.away = true
+	tailor.A.Hide("Asks Around")
+	run(10)
+	buyer.away = nil
+	run(20)
+	eq(o.state, "yes", "(away as they were taken off)")
+	buyer.O.Say(o, 1)
+	run(5)
+	eq(o.state, "off", "their next word is answered: it is off")
+	before = #wire("Sews Well")
+	buyer.O.Draft("Sews Well", E(VEST))
+	buyer.O.Send("Sews Well")
+	run(20)
+	eq(#wire("Sews Well"), before, "a new order of theirs is not")
+	-- An agreed order nobody spoke of for a day.
+	buyer, tailor = pair()
+	o, t = ordered()
+	tailor.O.Accept(t)
+	run(5)
+	run(buyer.O.DAY + 200)
+	eq(buyer.O.Where(o).text, "Closed: a day without news.", "an agreed one is not said to have had no answer")
+end
+
 -- Random clicks on both sides, one or the other out of reach at times: with
 -- both back, an order agreed for one is agreed for the other at the same
 -- price (or done), or who said yes knows that it may not have arrived.
@@ -570,6 +651,37 @@ do
 	buyer.db.orders = { 1, "x", {}, { who = "A", id = 1 }, { who = {}, id = 1, spell = 1, n = 1, pay = 1, side = "b", state = "yes", at = 1, last = 1 }, o,
 		{ who = "Bad State", id = 1, spell = 1, n = 1, pay = 1, side = "b", state = "zzz", at = 1, last = 1 } }
 	eq(#buyer.O.List(), 1, "damaged entries go, the good one stays")
+	-- Every field, each with what it should not hold.
+	local good = {}
+	for k, v in pairs({ id = 5, who = "Sews Well", mine = true, spell = VEST, n = 1, side = "b", pay = 5, ask = 6, state = "yes", at = o.at, last = o.last, me = o.me, map = 1453, here = 1453, got = true, lost = true,
+		unsent = true, tries = 1, told = 1, yes = true, paid = 1, moved = { [14342] = 1 }, given = true, had = 1, look = true, spot = { map = 1453, x = 1, y = 1 }, said = 1, old = true }) do good[k] = v end
+	local broke
+	for k in pairs(good) do
+		for _, bad in ipairs({ "1", "x", {}, true, -1, 1 / 0, 0 / 0, 1.5 }) do
+			for _, state in ipairs({ "yes", "new", "price", "done", "off" }) do
+				local one = {}
+				for a, b in pairs(good) do one[a] = b end
+				one.state = state
+				one[k] = bad
+				local two = {}
+				for a, b in pairs(good) do two[a] = b end
+				two.id = 6
+				buyer.db.orders = { one, two }
+				local O2 = buyer.O
+				local ok, err = pcall(function()
+					O2.Unsaid()
+					O2.Seen("Sews Well")
+					O2.People()
+					for _, x in ipairs(O2.List()) do O2.Where(x) O2.Terms(x) O2.What(x) O2.Worth(x) end
+					for _, p in ipairs((O2.Share("Sews Well", { items = { [900000 + VEST] = 1 }, mine = { [14342] = 9 }, gave = 9, got = 0 }))) do O2.AtTrade(p.o, p.snap) end
+					O2.Heard("Sews Well", { op = "S", id = 5, k = 1, map = 0, x = 0, y = 0 })
+					O2.Traded("Sews Well", { items = { [900000 + VEST] = 1 }, mine = { [14342] = 9 }, gave = 9, got = 0 })
+				end)
+				if not ok then broke = k .. " = " .. tostring(bad) .. " (" .. state .. "): " .. tostring(err) end
+			end
+		end
+	end
+	check(not broke, "no field of a damaged order raises an error: " .. tostring(broke))
 	buyer.db.orders = "nothing"
 	eq(#buyer.O.List(), 0, "nor does a list that is none")
 	buyer.O.Draft("Sews Well", E(VEST))

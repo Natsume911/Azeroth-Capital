@@ -139,6 +139,7 @@ click(s, "Take me there")
 check(went and went.map == 1453 and went.x == 55 and went.y == 61.2 and went.n == "Varek Stone", "the way there")
 settle()
 check(U.frame.phrases[1]:IsShown() and U.frame.phrases[1]:GetText() == "On my way", "the phrases")
+pass(2)
 U.frame.phrases[1]:Click()
 check(sent[#sent][2]:match("^S%d+;1;0;0;0$"), "a click says one")
 
@@ -281,7 +282,7 @@ check(has(text(), "You pay " .. ns.Coins(2 * G) .. ", as agreed"), "right: " .. 
 -- In as few slots as it takes: 23 of 20 + 5 + 1 are three stacks at most.
 do
 	local bags, there = mock.containers[0], mock.trade.player
-	mock.containers[0] = { { itemID = HERB, stackCount = 5 }, { itemID = HERB, stackCount = 1 }, { itemID = HERB, stackCount = 20 }, { itemID = HERB, stackCount = 20, isLocked = true } }
+	mock.containers[0] = { { itemID = HERB, stackCount = 5 }, { itemID = HERB, stackCount = 1 }, { itemID = HERB, stackCount = 20 }, { itemID = HERB, stackCount = 20, locked = true } }
 	mock.trade.player, put = {}, {}
 	eq(O.Put({ { HERB, 23 } }), 2, "the large one whole, the rest from the one that is enough")
 	check(put[1][3] == 20 and put[2][3] == 3, "twenty and three")
@@ -369,6 +370,11 @@ check(ench.state == "yes" and ench.paid == 3 * G, "another spell than the one or
 trade("Mira", "Dale")
 check(has(text(), "They have paid you already"), "and it says so: " .. tostring(text()))
 closed(RING)
+eq(ench.state, "yes", "the spell cast, and nothing of theirs there to take it: not done")
+trade("Mira", "Dale")
+mock.trade.target[7] = { id = 4368, n = 1 }
+mock.fire("TRADE_TARGET_ITEM_CHANGED", 7)
+closed(RING)
 eq(ench.state, "done", "the spell ordered closes it, whatever the window calls it")
 check(order("Mira Dale", 12, RING, "c", 3 * G, 2) == nil and sent[#sent][2] == "R12;u", "two enchants in one order: not taken")
 -- On the buyer's side the window's name says it, or the buyer does.
@@ -377,6 +383,9 @@ s = U.Strip("Varek Stone")
 O.DraftN(s.draft, 1)
 check(s.draft.n == 1, "an enchant is ordered one at a time")
 if s.draft.side == "b" then O.DraftSide(s.draft) end
+click(s, "Send the order")
+check(O.drafts["Varek Stone"] and has(flashed[#flashed], "The price has changed"), "the price is another than the one on the button: not sent")
+s = U.Strip("Varek Stone")
 local fee = O.Quote(s.draft).pay
 click(s, "Send the order")
 local mine = O.List("Varek Stone")[1]
@@ -444,7 +453,115 @@ mock.fire("TRADE_CLOSED")
 trade("Mira", "Dale")
 check(U.tradeFrame.put:IsShown(), "(with it, it is)")
 mock.fire("TRADE_CLOSED")
-O.Refuse(older)
+trade("Mira")
+mock.trade.player[1] = { id = ELIXIR, n = 1 }
+mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+closed()
+check(older.state == "yes" and not older.had, "nor is another player's trade counted for theirs")
+-- Called off while the trade is open: the line goes, and its button.
+trade("Mira", "Dale")
+O.Heard("Mira Dale", { op = "R", id = older.id, code = "x" })
+check(older.state == "off" and text() == nil, "called off during the trade: the line goes")
+put = {}
+U.tradeFrame.put:Click()
+eq(#put, 0, "and a click puts nothing")
+mock.fire("TRADE_CLOSED")
+
+-- Several orders with one player, one trade.
+do
+	local BREW, BOLT = 11450, 2996
+	ns.db.schematics[BREW] = { name = "Brew of Two", prof = "Alchimia", out = BOLT, min = 1, max = 1, r = { { HERB, 3 } } }
+	local price = A.Price
+	A.Price = function(e) local p = price(e) if e.spell == BREW then p.out = BOLT end return p end
+	local function buy(who, spell, side, fee)
+		O.Draft(who, { spell = spell })
+		local d = O.drafts[who]
+		if d.side ~= side then O.DraftSide(d) end
+		d.fee = fee
+		local x = O.Send(who)
+		O.Heard(who, { op = "Y", id = x.id, pay = x.pay, map = 0 })
+		pass(30)
+		return x
+	end
+	-- Mine, two of them: the materials go to the one I look at.
+	local a, b = buy("Varek Stone", CAST, "b", 1 * G), buy("Varek Stone", BREW, "b", 2 * G)
+	U.Show("Varek Stone")
+	U.Select("Varek Stone")
+	U.picked = b
+	settle()
+	U.Draw()
+	put = {}
+	trade("Varek", "Stone")
+	check(has(text(), "Brew of Two") and U.tradeFrame.put:IsShown(), "the line follows the order on the screen")
+	U.tradeFrame.put:Click()
+	check(#put == 1 and put[1][3] == 3, "its materials: three")
+	U.Toggle()
+	pass(2)
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+	closed()
+	check(b.given and not a.given and (not a.moved or (a.moved[HERB] or 0) == 0), "they count for that one, with the window closed too")
+	-- The thing of one and the materials of the other.
+	trade("Varek", "Stone")
+	mock.trade.target[1] = { id = BOLT, n = 1 }
+	mock.trade.player[1], mock.trade.player[2] = { id = HERB, n = 2 }, { id = VIAL, n = 1 }
+	mock.trade.playerMoney = 2 * G
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+	check(has(text(), "Order: Brew of Two") and has(text(), "You pay " .. ns.Coins(2 * G) .. ", as agreed") and has(text(), "Order: Elixir of Agility"), "both are shown: " .. tostring(text()))
+	closed()
+	check(b.state == "done" and a.given and a.state == "yes" and not (a.paid and a.paid > 0), "each has its part")
+	-- The materials given back.
+	trade("Varek", "Stone")
+	mock.trade.target[1] = { id = HERB, n = 2 }
+	mock.fire("TRADE_TARGET_ITEM_CHANGED", 1)
+	closed()
+	check(not a.given and a.moved[HERB] == 0 and a.moved[VIAL] == 1, "given back: they count no more")
+	trade("Varek", "Stone")
+	check(has(text(), "Your materials: 2 ") and not has(text(), "More than agreed"), "and can be put in again")
+	mock.fire("TRADE_CLOSED")
+	-- An enchant the window names by what it gives, beside an older order.
+	local e = buy("Varek Stone", RING, "c", 1 * G)
+	trade("Varek", "Stone")
+	mock.trade.player[7], mock.trade.playerMoney = { id = 4368, n = 1, ench = "+5 Agility" }, e.pay
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED", 7)
+	check(has(text(), "On your item") and has(text(), "You pay " .. ns.Coins(e.pay) .. ", as agreed") and not has(text(), "not there yet"), "the money is the enchant's: " .. tostring(text()))
+	closed()
+	check(e.paid == e.pay and e.look and not (a.paid and a.paid > 0), "and stays with it")
+	O.Refuse(a)
+	O.Refuse(e)
+	-- As the crafter: two things, paid together.
+	local c, d = order("Mira Dale", 31, CAST, "c", 20 * G), order("Mira Dale", 32, BREW, "c", 7 * G)
+	trade("Mira", "Dale")
+	mock.trade.player[1], mock.trade.player[2], mock.trade.targetMoney = { id = ELIXIR, n = 1 }, { id = BOLT, n = 1 }, 25 * G
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+	check(has(text(), "They owe you " .. ns.Coins(7 * G) .. ": there is " .. ns.Coins(5 * G)), "two short of both: " .. tostring(text()))
+	mock.trade.targetMoney = 27 * G
+	mock.fire("TRADE_MONEY_CHANGED")
+	check(not has(text(), "They owe you"), "both paid")
+	closed()
+	check(c.state == "done" and d.state == "done", "both done")
+	-- Both ways: I owe for one, they owe for the other, one sum of money.
+	c, d = order("Mira Dale", 33, CAST, "c", 20 * G), buy("Mira Dale", BREW, "c", 1 * G)
+	trade("Mira", "Dale")
+	mock.trade.player[1], mock.trade.target[1], mock.trade.targetMoney = { id = ELIXIR, n = 1 }, { id = BOLT, n = 1 }, 20 * G - d.pay
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+	check(has(text(), "counted together") and not has(text(), "They owe") and not has(text(), "To pay"), "one sum for both: " .. tostring(text()))
+	closed()
+	check(c.state == "done" and d.state == "done", "both done")
+	-- More than was agreed, and what is no order's.
+	c = order("Mira Dale", 34, CAST, "c", 20 * G)
+	trade("Mira", "Dale")
+	mock.trade.player[1], mock.trade.player[2], mock.trade.targetMoney = { id = ELIXIR, n = 1 }, { id = VIAL, n = 5 }, 30 * G
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+	check(has(text(), "They give you " .. ns.Coins(30 * G) .. ": it was " .. ns.Coins(20 * G)) and has(text(), "More than agreed: 5 "), "said for what they are: " .. tostring(text()))
+	mock.fire("TRADE_CLOSED")
+	-- The things that are all in the trade already are not offered.
+	mock.containers[0] = { { itemID = ELIXIR, stackCount = 1, locked = true } }
+	trade("Mira", "Dale")
+	check(not U.tradeFrame.put:IsShown(), "a locked stack is not held")
+	mock.fire("TRADE_CLOSED")
+	O.Refuse(c)
+	A.Price = price
+end
 
 -- ------------------------------------------ what comes while one looks
 
@@ -461,6 +578,13 @@ check(came.state == "new", "an order that appears under the mouse takes no click
 pass(2)
 U.frame.strip.buttons[1]:Click()
 eq(came.state, "yes", "then it does")
+-- «I am here» adds a button before the others: they wait too.
+O.Heard("Mira Dale", { op = "S", id = came.id, k = O.HERE, map = 1453, x = 550, y = 612 })
+settle()
+eq(U.frame.strip.buttons[2]:GetText(), "Done", "one button more")
+U.frame.strip.buttons[2]:Click()
+check(came.state == "yes", "a click meant for what was there does nothing")
+pass(2)
 -- What waits for an answer comes before the draft, and the steps under it
 -- do not touch what is hidden.
 O.Open("Mira Dale", { spell = RING, name = "Enchant Weapon - Fiery Weapon" })

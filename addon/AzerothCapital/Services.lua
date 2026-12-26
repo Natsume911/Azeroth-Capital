@@ -4919,7 +4919,7 @@ function S.Complete(t, how)
 	if not ench and t.cast and snap.item then ench = S.Recipe(t.cast) and S.Recipe(t.cast).name end
 	local presumed = how == "accepts" or nil
 	-- (An order of the crafters' network: only a trade known to be through.)
-	if ns.Orders and not presumed then ns.Safe(ns.Orders.Traded, t.partner, snap, spell) end
+	if ns.Orders and not presumed then ns.Safe(ns.Orders.Traded, t.partner, snap, spell, t.chosen) end
 	local x = S.NoteTrade(t.partner, snap, now)
 	if x then x.presumed = presumed end
 	local e

@@ -376,17 +376,19 @@ local rates = {} -- name → { from, n, muted }
 
 -- Whether a sender may be listened to: not one the player ignores or took
 -- off the book, nor one that floods.
+local function ignored(name)
+	local F = C_FriendList
+	if not (F and type(F.IsIgnored) == "function") then return false end
+	local ok, on = pcall(F.IsIgnored, name)
+	return ok and not ns.Secret(on) and on and true or false
+end
 local function allowed(name)
 	local A = ns.Artisans
 	if A.Hidden(name) then
 		ns.db.craftersHidden[name] = ns.Now() -- (still seen: still hidden)
 		return false
 	end
-	local F = C_FriendList
-	if F and type(F.IsIgnored) == "function" then
-		local ok, on = pcall(F.IsIgnored, name)
-		if ok and not ns.Secret(on) and on then return false end
-	end
+	if ignored(name) then return false end
 	local now = clock()
 	local r = rates[name]
 	if not r or now - r.from >= 60 and not (r.muted and now < r.muted) then
@@ -471,7 +473,12 @@ local function hear(prefix, text, channel, sender)
 	local l = last[name]
 	if l and l.text == text and clock() - l.at < N.COPY then return end
 	last[name] = { text = text, at = clock() }
-	if not allowed(name) or not m then return end
+	if not allowed(name) or not m then
+		-- (Taken off the book with an order open: that it is off reaches them,
+		-- if they missed it.)
+		if m and channel == "WHISPER" and (m.op == "Y" or m.op == "P" or m.op == "S") and ns.Artisans.Hidden(name) and not ignored(name) then N.Back(name, "R" .. m.id .. ";x") end
+		return
+	end
 	N.stats.heard = N.stats.heard + 1
 	local shared = channel ~= "WHISPER"
 	local A = ns.Artisans
@@ -785,7 +792,10 @@ function N.Stop()
 	if ns.News and ns.News.Forget then ns.News.Forget("craftanswer") end
 	N.state, N.channel, N.echo, N.probe, N.hello, N.said, N.count = "off", nil, nil, nil, nil, nil, 0
 	N.heard, N.open = {}, {}
-	if ns.Orders and ns.Orders.Forget then ns.Orders.Forget() end
+	if ns.Orders and ns.Orders.Forget then
+		ns.Orders.Unsaid()
+		ns.Orders.Forget()
+	end
 	changed()
 end
 

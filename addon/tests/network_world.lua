@@ -67,7 +67,7 @@ local R = { Success = 0, InvalidPrefix = 1, InvalidMessage = 2, AddonMessageThro
 
 local function deliver(to, prefix, text, chat, from)
 	at(0.1, function()
-		if to.online and not to.away and to.registered[prefix] then to.N.Heard(prefix, text, chat, from.name) end
+		if to.online and not to.away and not to.deaf and to.registered[prefix] then to.N.Heard(prefix, text, chat, from.name) end
 	end)
 end
 
@@ -121,7 +121,8 @@ local ZONES = { [1453] = "Stormwind City", [1455] = "Ironforge" }
 
 -- A player with the addon: { name, guild, room, profs = { slug = skill },
 -- recipes = { spell… } }. (`online` = false: the game closed; `away` =
--- true: out of reach for a while, with its clockwork going on.)
+-- true: out of reach for a while, with its clockwork going on; `deaf` =
+-- true: what is sent to it is lost, and the sender does not know.)
 local function player(name, o)
 	o = o or {}
 	local c = { name = name, guild = o.guild, room = o.room or 1, online = true, registered = {}, channels = {}, numbers = {}, tokens = 10, tokenAt = W.now,

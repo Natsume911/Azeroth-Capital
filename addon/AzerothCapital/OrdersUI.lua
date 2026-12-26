@@ -85,7 +85,7 @@ function U.Strip(who)
 			s.text = T("Il valore dei materiali non è noto: scansiona la casa d'aste per saperlo.", "The materials' value is not known: scan the auction house to learn it.")
 		end
 		add(T("Manda l'ordine", "Send the order"), function()
-			local ok, why = O.Send(who)
+			local ok, why = O.Send(who, q.pay)
 			if not ok and why then ns.Flash(why) end
 		end, true, { T("Manda l'ordine", "Send the order"), T("Solo a questo giocatore, con un messaggio nascosto: la cosa, quante, il prezzo e la zona in cui sei. Risponde con un clic. Non sposta oro né oggetti: quello lo fate voi, con lo scambio del gioco.",
 			"To this player only, with a hidden message: the thing, how many, the price and the zone you are in. They answer with a click. It moves no gold and no item: you do that, with the game's trade.") })
@@ -333,8 +333,14 @@ function U.Build()
 		c.more = button(s, 20, 20)
 		c.more:SetText("+")
 		c.more:SetPoint("LEFT", c.less, "RIGHT", width + 4, 0)
-		c.less:SetScript("OnClick", function() ns.Safe(change, -1) U.Refresh() end)
-		c.more:SetScript("OnClick", function() ns.Safe(change, 1) U.Refresh() end)
+		local function step(way)
+			U.own = true
+			ns.Safe(change, way)
+			U.Refresh()
+			U.own = nil
+		end
+		c.less:SetScript("OnClick", function() step(-1) end)
+		c.more:SetScript("OnClick", function() step(1) end)
 		return c
 	end
 	s.count = stepper(8, 28, function(way) if U.view and U.view.draft then O.DraftN(U.view.draft, way) end end)
@@ -450,7 +456,9 @@ local function drawStrip(f)
 		return false
 	end
 	-- (Changed by the other side: the buttons wait a moment.)
+	-- (What the buttons say is part of it: one more moves the others.)
 	local key = tostring(U.who) .. v.key
+	for _, b in ipairs(v.buttons) do key = key .. "|" .. b.label end
 	if U.key ~= key then
 		if U.key and not U.own and U.drawnStrip == U.who then U.hold = clock() + 1 end
 		U.key = key
@@ -583,9 +591,15 @@ end
 -- (`t`: Services.lua S.trade; nil: the trade is over). Returns whether it
 -- shows.
 function U.AtTrade(t)
-	local o = t and O.With(t.partner, t.snap, t.cast, U.frame and U.frame:IsShown() and U.view and U.view.order or nil)
+	local parts, none = {}, nil
+	if t and not t.done then
+		-- (The one whose materials were put in by the button, else the one the
+		-- window is on.)
+		t.chosen = t.order or U.frame and U.frame:IsShown() and U.view and U.view.order or nil
+		parts, none = O.Share(t.partner, t.snap, t.cast, t.chosen)
+	end
 	local f = U.tradeFrame
-	if not o then
+	if #parts == 0 then
 		if f then f:Hide() end
 		return false
 	end
@@ -602,8 +616,9 @@ function U.AtTrade(t)
 		f.put = button(f, 190, 20)
 		f.put:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", 0, -2)
 		f.put:SetScript("OnClick", function(self)
-			local list = self.list
-			if not list then return end
+			local list, t = self.list, ns.Services.trade
+			if not (list and t and self.order.state == "yes") then return end
+			t.order = self.order
 			-- (Once: the trade takes a moment to say what is in it.)
 			self.list, U.putting = false, clock() + 1
 			self:Hide()
@@ -612,15 +627,25 @@ function U.AtTrade(t)
 		end)
 		U.tradeFrame = f
 	end
-	local v = O.AtTrade(o, t.snap)
-	local out = { X("accent", v.head) }
-	for _, l in ipairs(v.lines) do out[#out + 1] = toned(l) end
-	-- (With the first name alone it may be another player: what was agreed is
-	-- shown, nothing is offered.)
-	local sure = o.who == tostring(t.partner):gsub("%-.*$", "")
-	local held = sure and v.put and not O.noPut and clock() >= (U.putting or 0) and O.Held(v.put) or {}
-	f.put.list = #held > 0 and held or false
-	set(f.put, v.what == "materials" and T("Metti i materiali", "Put the materials in") or T("Metti l'oggetto", "Put the item in"),
+	-- The first, and whoever has a part in what is there; one thing to put in
+	-- at a time. (With the first name alone it may be another player: what was
+	-- agreed is shown, nothing is offered.)
+	local out, held, from = {}, {}, nil
+	for i, p in ipairs(parts) do
+		local v = O.AtTrade(p.o, p.snap)
+		if not from and v.put and not O.noPut and clock() >= (U.putting or 0) and O.Exact(p.o, t.partner) then
+			held = O.Held(v.put)
+			if #held > 0 then from = p from.what = v.what end
+		end
+		if i == 1 or p.touched or p == from then
+			out[#out + 1] = X("accent", v.head)
+			for _, l in ipairs(v.lines) do out[#out + 1] = toned(l) end
+		end
+	end
+	if parts.mutual > 0 then out[#out + 1] = T("Contato anche quello che ti deve per l'altro ordine.", "What you owe each other is counted together.") end
+	if #none > 0 then out[#out + 1] = X("loss", O.Extra(none)) end
+	f.put.list, f.put.order = from and held or false, from and from.o or false
+	set(f.put, from and from.what == "materials" and T("Metti i materiali", "Put the materials in") or T("Metti l'oggetto", "Put the item in"),
 		{ T("Mette nello scambio quello che manca, dalle tue borse.", "Puts in the trade what is missing, from your bags."), T("Non accetta e non mette soldi: quello lo fai tu, dopo aver controllato.", "It does not accept and puts no money in: you do that, after checking.") })
 	show(f.put, #held > 0)
 	f:ClearAllPoints()
