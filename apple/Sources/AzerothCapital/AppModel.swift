@@ -104,7 +104,7 @@ final class AppModel: ObservableObject {
             // A character chosen in a page that cannot trade on this house
             // is let go: its plan would be worked out on prices that are
             // not its own.
-            let away = Set((dashboard?.characters ?? []).filter { !Start.tradesIn($0.market, market) }.map(\.id))
+            let away = Set(homes.filter { !Start.tradesIn($0.value, market) }.keys)
             if let c = craftingCharacter, away.contains(c) { craftingCharacter = nil }
             if let c = sheetCharacter, away.contains(c) { sheetCharacter = nil }
             dashboard = nil
@@ -113,7 +113,15 @@ final class AppModel: ObservableObject {
     }
     /// The market in one word: a page is drawn afresh when it changes.
     var marketKey: String { "\(market.region)|\(market.ruleset)|\(market.house)" }
-    @Published var dashboard: Dashboard?
+    @Published var dashboard: Dashboard? {
+        didSet {
+            guard let dashboard else { return }
+            homes = Dictionary(dashboard.characters.map { ($0.id, $0.market) }, uniquingKeysWith: { a, _ in a })
+        }
+    }
+    /// Each character's own house, as last read: known also while the page
+    /// of a house just chosen is on its way.
+    private var homes: [String: String?] = [:]
     /// The dashboard could not be read (the page says so instead of waiting).
     @Published var dashboardFailed = false
     @Published var status: String = ""
@@ -377,7 +385,8 @@ final class AppModel: ObservableObject {
         await settingsWritten()
         if settingsRefreshPending {
             settingsRefreshPending = false
-            await refresh(force: false)
+            // (On its own: what is written next does not wait for a download.)
+            Task { await refresh(force: false) }
         }
     }
 
@@ -392,6 +401,37 @@ final class AppModel: ObservableObject {
             revision += 1
         }
     }
+
+    /// Looks at the house of the character played, when it is another one
+    /// (the engine decides). Queued with the settings writes: one made before
+    /// or after never puts the old house back.
+    private func followPlayed() async -> Bool {
+        let previous = settingsWrite
+        let write: Task<Bool, Never> = Task {
+            await previous?.value
+            return await self.writeFollowed()
+        }
+        settingsWrite = Task { _ = await write.value }
+        return await write.value
+    }
+
+    private func writeFollowed() async -> Bool {
+        guard !demoMode, let client else { return false }
+        let looked = market
+        guard let m = (try? await client.run { try $0.followPlayedMarket() }) ?? nil else { return false }
+        // (A house chosen by hand in that moment stays: its write follows.)
+        guard self.client === client, market == looked, var s = settings else { return false }
+        s.region = m.region
+        s.ruleset = m.ruleset
+        s.house = m.house
+        settings = s
+        market = m
+        return true
+    }
+
+    /// What the status line still has to say of a house followed: the
+    /// refresh that comes with it writes its own words.
+    private var followedNote: String?
 
     // ----------------------------------------------------------------- goal
 
@@ -608,6 +648,10 @@ final class AppModel: ObservableObject {
         if exportAfterRefresh, self.market == market, autoSync, addonInstalled {
             let before = status
             if await exportAddonData(quiet: true) { status = before + " " + addonDataReady() }
+        }
+        if let note = followedNote, self.market == market, refreshAsked == nil {
+            followedNote = nil
+            status = note + " " + status
         }
     }
 
@@ -1255,17 +1299,15 @@ final class AppModel: ObservableObject {
             gameRestartNeeded = false
         }
         // A character of another house is played: the app looks at that one
-        // from now on. (A change of the settings on its way is written
-        // first, or it would put the old house back.)
-        await settingsWrite?.value
-        var moved: MarketId?
-        if !demoMode { moved = await call({ try $0.followPlayedMarket() }) ?? nil }
-        if moved != nil {
-            await loadSettings()
-            status += " " + L("Ora guardi la casa d'aste del personaggio che giochi.", "You now look at the auction house of the character you play.")
+        // from now on.
+        let moved = await followPlayed()
+        if moved {
+            let note = L("Ora guardi la casa d'aste del personaggio che giochi.", "You now look at the auction house of the character you play.")
+            status += " " + note
+            followedNote = note
         }
         await reload()
-        if moved != nil { Task { await refresh(force: false) } }
+        if moved { Task { await refresh(force: false) } }
         return true
     }
 
@@ -1438,8 +1480,13 @@ final class AppModel: ObservableObject {
             // (The app may have started in the demo.)
             if !on { watchTheClock() }
             dashboard = nil
-            // (The character played is of the other database.)
+            // The characters are of the other database: the one played, and
+            // those chosen on a page.
             playedMarket = nil
+            homes = [:]
+            craftingCharacter = nil
+            sheetCharacter = nil
+            followedNote = nil
             await loadSettings()
             // Started straight into the demo: a goal kept on this Mac moves
             // into the engine once the real data is back.

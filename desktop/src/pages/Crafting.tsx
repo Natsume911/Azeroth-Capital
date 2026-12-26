@@ -552,6 +552,9 @@ function Planner(p: { characterId: string | null }) {
   const facts = startFacts(useDashboard().data);
   const prices = pricesStep(facts);
   const byItself = !!app && listGoesByItself(facts, p.characterId, app.played_market, app.market);
+  // Not the plan the game gets: that one counts all the gold, the bank and
+  // the mail.
+  const narrowed = !app?.demo && (budget !== null || !includeBank);
   // What the reserve keeps aside: the plan may spend the rest of the gold (or
   // of the budget), `cash_available` = gold × (1 − reserve).
   const reserve = store.settings()?.planner_reserve ?? 0.25;
@@ -674,7 +677,13 @@ function Planner(p: { characterId: string | null }) {
                   {L("CSV…", "CSV…")}
                 </button>
                 {byItself ? (
-                  <span class="caption">{L("Va nel gioco da sola: /reload per caricarla.", "It goes to the game by itself: /reload to load it.")}</span>
+                  !narrowed && (
+                    <span class="caption">
+                      {app?.game_restart_needed
+                        ? L("Va nel gioco da sola: chiudi e riapri WoW per caricarla.", "It goes to the game by itself: quit and restart WoW to load it.")
+                        : L("Va nel gioco da sola: /reload per caricarla.", "It goes to the game by itself: /reload to load it.")}
+                    </span>
+                  )
                 ) : (
                   <button
                     class="btn small"
@@ -687,6 +696,9 @@ function Planner(p: { characterId: string | null }) {
               </div>
             }
           >
+            {narrowed && (
+              <div class="caption">{L("Nel gioco va il piano per tutto l'oro, con banca e posta: non questa lista.", "The game gets the plan for all your gold, bank and mail included: not this list.")}</div>
+            )}
             <div class="col cr-lines">
               {pl.shopping.map((s) => (
                 <div class="cr-line" key={s.item_id}>

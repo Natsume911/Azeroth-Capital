@@ -376,6 +376,13 @@ function useOwnCharacters(data: Dashboard | undefined) {
     if (away(nav.craftingCharacter)) store.setNav({ craftingCharacter: null });
     if (away(nav.sheetCharacter)) store.setNav({ sheetCharacter: null });
   }, [where, data]);
+  // The demo's characters are not the player's, nor the other way round.
+  const demo = app?.demo;
+  const was = useRef(demo);
+  useEffect(() => {
+    if (was.current !== undefined && demo !== undefined && was.current !== demo) store.setNav({ craftingCharacter: null, sheetCharacter: null });
+    if (demo !== undefined) was.current = demo;
+  }, [demo]);
 }
 
 export function App() {

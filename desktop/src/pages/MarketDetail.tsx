@@ -859,7 +859,9 @@ function Watch(p: { d: ItemDetail; onTyped: (v: AlertPrices) => void }) {
   const watch = () => {
     const { below, above } = prices.current;
     saved.current = { below, above };
-    write(() => engine.watch(market(), d.item.id, below, above), d.watched ? L("Avvisi salvati.", "Alerts saved.") : undefined);
+    // (The house of now: another may be chosen while an earlier write runs.)
+    const m = market();
+    write(() => engine.watch(m, d.item.id, below, above), d.watched ? L("Avvisi salvati.", "Alerts saved.") : undefined);
   };
   const changed = () => prices.current.below !== saved.current.below || prices.current.above !== saved.current.above;
   /** One field is done; the other may hold a text that cannot be read. */
@@ -877,7 +879,13 @@ function Watch(p: { d: ItemDetail; onTyped: (v: AlertPrices) => void }) {
         <MoneyField value={d.alert_above} placeholder={L("Avvisa sopra", "Alert above")} width={130} live onChange={(v, bad) => set("above", v, bad)} onEnter={() => enter(refused.below)} onLeave={() => save(refused.below)} />
         <div class="row" style={{ marginLeft: "auto" }}>
           {d.watched ? (
-            <button class="btn" onClick={() => write(() => engine.unwatch(market(), d.item.id))}>
+            <button
+              class="btn"
+              onClick={() => {
+                const m = market();
+                write(() => engine.unwatch(m, d.item.id));
+              }}
+            >
               {L("Smetti di osservare", "Unwatch")}
             </button>
           ) : (

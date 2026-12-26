@@ -157,6 +157,9 @@ pub struct Desktop {
     /// A refresh asked while one was running (`force` or not): it runs
     /// when that one ends.
     asked: Mutex<Option<bool>>,
+    /// What the status line still has to say of a house followed: the
+    /// refresh that comes with it writes its own words.
+    followed_note: Mutex<Option<String>>,
     /// Downloads failed in a row: the next is tried sooner.
     failures: AtomicU32,
     /// The market shown last and when its prices are from (the icon's
@@ -406,6 +409,7 @@ impl Desktop {
             syncing: AtomicBool::new(false),
             addon_check: Mutex::new(Some(Instant::now())),
             asked: Mutex::new(None),
+            followed_note: Mutex::new(None),
             failures: AtomicU32::new(0),
             prices: Mutex::new(None),
             exporting: Mutex::new(()),
@@ -666,7 +670,17 @@ impl Desktop {
             }
             match again {
                 Some(f) => force = f,
-                None => return,
+                None => {
+                    // The house of the played character's prices came: that
+                    // the app moved there is still to be read.
+                    let st = self.state();
+                    if same_economy && st.market.house == market.house {
+                        if let Some(note) = self.followed_note.lock().unwrap().take() {
+                            self.update(|s| s.status = format!("{note} {}", s.status));
+                        }
+                    }
+                    return;
+                }
             }
         }
     }
@@ -898,10 +912,12 @@ impl Desktop {
         // A character of another house is played: the app looks at that one
         // from now on (its prices, if they are not in yet, at the next turn
         // of the timer).
-        if let Ok(Some(_)) = engine.follow_played_market() {
+        if !self.state().demo && matches!(engine.follow_played_market(), Ok(Some(_))) {
             self.load_settings();
+            let note = self.t("Ora guardi la casa d'aste del personaggio che giochi.", "You now look at the auction house of the character you play.");
+            text = format!("{text} {note}");
+            *self.followed_note.lock().unwrap() = Some(note);
             self.refresh_in(0);
-            text = format!("{text} {}", self.t("Ora guardi la casa d'aste del personaggio che giochi.", "You now look at the auction house of the character you play."));
         }
         self.status(text);
         if !r.warnings.is_empty() {
@@ -1163,6 +1179,7 @@ impl Desktop {
         match result {
             Ok(()) => {
                 // (The character played is of the other database.)
+                *self.followed_note.lock().unwrap() = None;
                 self.update(|s| {
                     s.demo = on;
                     s.played_market = None;

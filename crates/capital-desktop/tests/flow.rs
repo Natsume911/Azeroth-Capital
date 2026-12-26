@@ -212,6 +212,14 @@ fn the_market_follows_the_character_played() {
     assert_eq!(read(), is("alliance"));
     play("Horde");
     assert_eq!(read(), is("horde"));
+
+    // The demo has its own market: a save read there does not move it.
+    d.call("app.set_demo", &json!({ "on": true })).unwrap();
+    let demo = d.state().market.house;
+    play(if demo == "horde" { "Alliance" } else { "Horde" });
+    assert_eq!(read(), is(&demo));
+    d.call("app.set_demo", &json!({ "on": false })).unwrap();
+    assert_eq!(read().0, if demo == "horde" { "alliance" } else { "horde" });
 }
 
 /// The same computer with a download that never ends: the worker stops for

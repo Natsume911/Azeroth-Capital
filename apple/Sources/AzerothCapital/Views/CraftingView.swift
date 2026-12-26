@@ -497,6 +497,10 @@ struct PlannerView: View {
         return Int64((Double(p.cashAvailable) * r / (1 - r)).rounded())
     }
 
+    /// Whether the plan shown is not the one the game gets: that one counts
+    /// all the gold, the bank and the mail.
+    private var narrowed: Bool { !model.demoMode && (budget != nil || !includeBank) }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -542,11 +546,20 @@ struct PlannerView: View {
                             Button(L("Copia", "Copy")) { copy(p) }
                             Button(L("CSV…", "CSV…")) { Task { await exportCSV() } }
                             if Start.listGoesByItself(model.startFacts, character: characterId, played: model.playedMarket, market: model.market) {
-                                Text(L("Va nel gioco da sola: /reload per caricarla.", "It goes to the game by itself: /reload to load it.")).font(.acCaption).foregroundStyle(Color.muted)
+                                // (The list with a budget, or without the bank, is
+                                // this page's only: what the game gets is said.)
+                                if !narrowed {
+                                    Text(model.gameRestartNeeded
+                                        ? L("Va nel gioco da sola: chiudi e riapri WoW per caricarla.", "It goes to the game by itself: quit and restart WoW to load it.")
+                                        : L("Va nel gioco da sola: /reload per caricarla.", "It goes to the game by itself: /reload to load it.")).font(.acCaption).foregroundStyle(Color.muted)
+                                }
                             } else {
                                 Button(L("Esporta all'addon", "Export to addon")) { Task { await model.exportAddonData(characterId: characterId) } }
                             }
                         })) {
+                            if narrowed {
+                                Text(L("Nel gioco va il piano per tutto l'oro, con banca e posta: non questa lista.", "The game gets the plan for all your gold, bank and mail included: not this list.")).font(.acCaption).foregroundStyle(Color.muted)
+                            }
                             ForEach(p.shopping) { s in
                                 HStack(alignment: .firstTextBaseline) {
                                     Text("\(s.quantity)×").monospacedDigit().frame(width: 60, alignment: .trailing)

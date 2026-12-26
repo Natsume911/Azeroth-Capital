@@ -173,6 +173,11 @@ struct ItemDetailView: View {
     @EnvironmentObject var model: AppModel
     let itemId: UInt32
     @State private var detail: ItemDetail?
+    /// The house `detail` is of: an alert is saved there, whatever house is
+    /// chosen meanwhile.
+    @State private var home: MarketId?
+    /// "Unwatch" pressed, its answer on the way.
+    @State private var stopping = false
     @State private var failed = false
     @State private var refs: [PriceRefInfo] = []
     /// The chart's period: `24h`, `7d` or `30d` (with the 24 h forecast on
@@ -251,6 +256,8 @@ struct ItemDetailView: View {
             if !belowUnreadable && alertBelow == detail?.alertBelow { alertBelow = answer.alertBelow }
             if !aboveUnreadable && alertAbove == detail?.alertAbove { alertAbove = answer.alertAbove }
             detail = answer
+            home = market
+            stopping = false
         }
         refs = await model.call { try $0.priceReferences(market: market, itemId: id) } ?? []
         // A quantity typed before stays across refreshes.
@@ -996,18 +1003,23 @@ struct ItemDetailView: View {
         }
     }
 
-    /// The alerts. On a watched item a price is saved by itself, on Enter
-    /// or on leaving its field (the button is there only while one typed is
-    /// not saved); on another one Enter, or the button, starts watching.
+    /// The alerts. On a watched item a price is saved by itself, on Enter,
+    /// on leaving its field or on leaving the page (a click on another
+    /// button does not end the typing on a Mac); the button is there only
+    /// while one typed is not saved. On another item Enter, or the button,
+    /// starts watching.
     private func watch(_ d: ItemDetail) -> some View {
-        let unsaved = alertBelow != d.alertBelow || alertAbove != d.alertAbove
+        // As drawn: the page may be gone when they are written.
+        let below = alertBelow, above = alertAbove
+        let unsaved = below != d.alertBelow || above != d.alertAbove
         let readable = !belowUnreadable && !aboveUnreadable
-        let leave: () -> Void = { if d.watched, unsaved, readable { Task { await watchItem(d) } } }
+        let save: () -> Void = { Task { await watchItem(d, below: below, above: above) } }
+        let leave: () -> Void = { if d.watched, unsaved, readable, !stopping { save() } }
         let enter: () -> Void = {
             if d.watched {
                 leave()
-            } else if readable, alertBelow != nil || alertAbove != nil {
-                Task { await watchItem(d) }
+            } else if readable, below != nil || above != nil {
+                save()
             }
         }
         return Panel(title: L("Osservazione e avvisi", "Watch and alerts")) {
@@ -1016,21 +1028,23 @@ struct ItemDetailView: View {
                 MoneyField(title: L("Avvisa sopra", "Alert above"), copper: $alertAbove, unreadable: $aboveUnreadable, onCommit: enter, onLeave: leave)
                 Spacer()
                 if d.watched {
-                    Button(L("Smetti di osservare", "Unwatch")) { Task { await unwatch(d) } }
+                    Button(L("Smetti di osservare", "Unwatch")) {
+                        stopping = true
+                        Task { await unwatch(d) }
+                    }
                 }
                 if !d.watched || unsaved {
-                    Button(d.watched ? L("Aggiorna avvisi", "Update alerts") : L("Osserva", "Watch")) { Task { await watchItem(d) } }
+                    Button(d.watched ? L("Aggiorna avvisi", "Update alerts") : L("Osserva", "Watch"), action: save)
                         .buttonStyle(.borderedProminent)
                         .disabled(!readable)
                 }
             }
         }
+        .onDisappear(perform: leave)
     }
 
-    private func watchItem(_ d: ItemDetail) async {
-        let market = model.market
-        let below = alertBelow
-        let above = alertAbove
+    private func watchItem(_ d: ItemDetail, below: Int64?, above: Int64?) async {
+        let market = home ?? model.market
         if await model.call({ try $0.watch(market: market, itemId: d.item.id, alertBelow: below, alertAbove: above) }) != nil, d.watched {
             model.status = L("Avvisi salvati.", "Alerts saved.")
         }
@@ -1038,13 +1052,18 @@ struct ItemDetailView: View {
     }
 
     private func unwatch(_ d: ItemDetail) async {
-        let market = model.market
+        let market = home ?? model.market
         _ = await model.call { try $0.unwatch(market: market, itemId: d.item.id) }
         await model.reload()
     }
 
     private func toggleWatch(_ d: ItemDetail) async {
-        if d.watched { await unwatch(d) } else { await watchItem(d) }
+        if d.watched {
+            stopping = true
+            await unwatch(d)
+        } else {
+            await watchItem(d, below: alertBelow, above: alertAbove)
+        }
     }
 
     /// The best of an item's options, in words (`DisenchantInfo.best`).
