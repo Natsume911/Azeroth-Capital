@@ -18,7 +18,8 @@ local function check(cond, msg)
 	end
 end
 
--- The files this version added since the last one published (0.21.0).
+-- The files 0.22 added: 0.23 has no new ones, and who comes from 0.21 still
+-- waits for these. A version that adds files puts them here.
 local NEW = { "Artisans.lua", "Network.lua", "ArtisansUI.lua" }
 local skip = {}
 for _, name in ipairs(NEW) do

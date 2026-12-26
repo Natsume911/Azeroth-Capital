@@ -26,13 +26,13 @@
 
 ---
 
-## New in 0.22: who can make it for you
+## New in 0.23: a sturdier crafters' network
 
-- **A book of crafters that fills by itself.** While you stand in a city the addon notes who offers a profession in chat, in five languages, and keeps them for 30 days, on your computer only.
-- **Made or bought?** Search the thing you want: what its materials cost today, what it costs already made at your auction house, up to what fee having it made pays, and who can make it. One click writes the whisper. You press Enter.
-- **Customers for every profession.** Someone in chat looks for what you can make: the request is on your page with a reply ready. It was for enchanters only.
-- **The crafters' network, off until you turn it on.** Players with the addon who turn it on find each other: ask who can make a thing, and those online answer by themselves. They see your name, your professions, what you ask for and whether you can make a thing, nothing else.
-- **A fair no longer takes the credit of a raid.** The forecasts learn only from events that stand alone, and the tooltip says in a sentence what an event means for the item.
+- **We attacked our own network, and closed what we found.** One player can no longer fill the requests on your page, always come first by saying yes to everything, or set off your alert with a line nobody else sees. The crafters' network came with 0.22 and is off until you turn it on.
+- **It finds its way back.** After a busy login your copy could stay alone for hours on a spare channel: it now goes back to where the others are by itself. *Online* is said only of who was heard in the last two minutes.
+- **The news name nobody.** They say that somebody looks for a thing you make, or how many can make yours. The names are on the crafters' page, and are not in the saved news.
+- **Is that formula worth buying?** On an enchanter's formula the tooltip says how often the enchant was asked for in the chat you heard, and in how many services its price comes back.
+- **Find a crafter by name**, and nobody is sent to someone who has given the profession up.
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 

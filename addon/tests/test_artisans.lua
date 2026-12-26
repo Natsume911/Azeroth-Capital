@@ -65,7 +65,13 @@ end
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
+-- 0.22 saved who asked and who answered in the news.
+ns.db.news = { { at = mock.now - 60, kind = "crafters", text = "Old Asker wants Truefaith Vestments made", key = "craftask", action = "crafters" },
+	{ at = mock.now - 50, kind = "crafters", text = "Old Answer is online and can make it", key = "craftanswer", action = "crafters" },
+	{ at = mock.now - 40, kind = "sale", text = "Sold: Black Lotus", action = "sell" } }
 mock.fire("PLAYER_LOGIN")
+check(#ns.db.news == 1 and ns.db.news[1].kind == "sale", "the login clears the last session's requests and answers, and nothing else")
+ns.db.news = nil
 settle()
 local A, S = ns.Artisans, ns.Services
 ns.SetLanguage("en")

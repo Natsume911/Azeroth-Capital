@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.23.0
 
 ### Added
 - **Addon: is an enchanter's formula worth buying?** Hover *Formula: Enchant Weapon - Crusader* and the tooltip says how many times that enchant was asked for in chat while you listened, over the last 30 days, and in how many services its price comes back at your own median tip. With too little listening it says that it does not know yet. It never promises days: a request heard is not a service sold.
@@ -11,12 +11,11 @@ The addon's section is also its release notes on CurseForge.
 
 ### Changed
 - **Addon: the crafters' network no longer says «online» of who may have left.** Only who was heard in the last two minutes is *online*, and who just answered your question *has answered*; of the others you read how long ago they were heard. Leaving the game now says goodbye to the others, and the count is an *about*.
-
-- **Addon: the news no longer name who asks or who answers.** They say *Somebody wants Truefaith Vestments made* or *On the network 3 players online say they can make it*: the names are on the crafters' page, and the news, which are saved, hold none.
+- **Addon: the news no longer name who asks or who answers.** They say *Somebody wants Truefaith Vestments made* or *On the network 3 players online say they can make it*: the names are on the crafters' page, and the news, which are saved, hold none (those 0.22 saved go at your first login).
 
 ### Fixed
 - **Addon: nobody can use the crafters' network to bother you or to hide the others.** A review of our own, playing the part of who wants to do harm, found and closed these. One player could fill *Looking for you* and push the honest requests out (now five each, and ten answers a minute). A modified copy that said yes to everything always came first (now equals are listed by lot, and an answer without the profession is none). A line typed by hand in the network's hidden channel, which nobody sees, was read like Trade and could raise an alert (now it is not read). Whoever locked the channel with a password made the game ask you for it (the window is closed, and that name left alone for a day). A few players together could keep a crafter from answering the others (now the honest ones go first). A made-up new version could be announced for two months (now a week, unless two players say it).
-- **Addon: the network finds everybody again.** A busy or a silent minute at login could leave your copy for hours on a spare channel where nobody else was. It now goes back to the first one by itself, and turning the network off while it was still joining leaves the channel for good.
+- **Addon: the network finds its way back.** A busy or a silent minute at login could leave your copy for hours on a spare channel where nobody else was. It now goes back to the first one by itself, and turning the network off while it was still joining leaves the channel for good.
 - **Addon: the network's messages from guildmates count once.** Channel, guild and group each bring a copy, and a guildmate who asked for seven things in a minute was taken for a flood.
 - **Website: another auction house, its own prices.** On the prices page a slow or failed connection could leave one house's prices under another house's name. The menu and the long addresses also fit small phones.
 - **Addon: a crafter's old recipes go.** Reading a profession again added what was new and never took away what they had given up. The new list now takes the old one's place, and a profession the network no longer says goes with its recipes: nobody is sent to someone who can no longer make the thing.

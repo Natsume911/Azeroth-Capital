@@ -1241,6 +1241,12 @@ end
 
 ns.On("PLAYER_LOGIN", function()
 	A.Trim()
+	-- The requests and the answers of the last session are gone with it; and
+	-- 0.22 saved these news with the player's name.
+	if ns.News and ns.News.Forget then
+		ns.News.Forget("craftask")
+		ns.News.Forget("craftanswer")
+	end
 	if C_Timer and C_Timer.NewTicker then
 		C_Timer.NewTicker(60, function() ns.Safe(function() if A.Expire() then A.Changed() end end) end)
 	end

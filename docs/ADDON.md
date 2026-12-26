@@ -914,7 +914,7 @@ AzerothCapitalDB = {
   recapCount = n, recapInvited = nil|true,  -- the session's summary: the cards shown on the account; its review's line shown (once)
   guide = { at = <unix: Today first opened by itself with the steps to start>, done = <unix: over: Today shown with prices of your own, or a save that had scans already> },  -- the welcome, for the account
   stock = { ["<npc>:<item>"] = { L = { ["<server>-<zone>"] = { t = <unix>, n = <count> (the last visit on that layer), s, sh = <unix> (a sale from a full stock not yet followed by a restock), r = { earliest, latest, … } (the restocks seen there, at most 8) } } (3 layers at most), m = <most units seen>, d = { shortest, longest, … } (how long after a sale from a full stock the goods came back, at most 8), told = <unix> (the restock already in the news), at = <unix> } },  -- 30 days
-  updates = { peer = { v = "0.13.0", at = <unix> } (the newest version heard from another copy, no name), nag = <unix: the last age reminder> },
+  updates = { peer = { v = "0.13.0", at = <unix> } (the newest version heard from another copy, no name; sure = true when two players said it), nag = <unix: the last age reminder> },
   sync = { at = <unix: the first click>, loads = n, terminal = tab to open again },  -- while a sync is pending
   auto = { mail|bank|merchant = { first = { at, ok, x = why }, last = { … }, n = runs, off = true when it waits for its button } },
   characters = {
@@ -991,6 +991,7 @@ AzerothCapitalDB = {
   crafters = { ["eu/normal/alliance"] = { [name] = { t = <unix: last seen>, p = { [profession] = skill (0: not said) }, r = nil|" recipe recipe … ", i = nil|" item item … ",
                                                     l = nil|"en"|"it"|… (the language they wrote in), w = nil|{ [profession] = <unix: its whole list was read> },
                                                     n = nil|<unix: heard on the crafters' network> } } },  -- 30 days, 400 names; nil with the option off
+  networkLocked = { [channel name] = <unix> },  -- the network's channels somebody locked with a password: left alone for a day; nil once the network is turned on by hand
   craftersHidden = { [name] = <unix> },  -- taken off the book by hand: not put back while they are still seen (30 days after)
   under = { [market] = { [itemID] = "pairs:falls" } },  -- scans of a house close together, and how often the lowest price of the items you sell or make fell between them; 300 items
   purchases = { log = { { at, c = guid, i, n, s = copper, v = merchant, h = "f"|"n" (house), k = advice number, de = bought to disenchant }, … } },
