@@ -510,7 +510,8 @@ export function WarningChips(p: { codes: string[] }) {
  * `live` (a form whose button waits for the amount). A text that is not an
  * amount gives null and `refused`: the last good amount is never kept for it.
  */
-export function MoneyField(p: { value: number | null; onChange: (v: number | null, refused: boolean) => void; placeholder?: string; width?: number; onEnter?: () => void; label?: string; live?: boolean }) {
+/** `onEnter`: Enter on an amount that can be read; `onLeave`: the field left with one. */
+export function MoneyField(p: { value: number | null; onChange: (v: number | null, refused: boolean) => void; placeholder?: string; width?: number; onEnter?: () => void; onLeave?: () => void; label?: string; live?: boolean }) {
   const [text, setText] = useState(p.value !== null ? Fmt.money(p.value) : "");
   const [bad, setBad] = useState(false);
   const read = (typed: string): { v: number | null; refused: boolean } => {
@@ -541,10 +542,47 @@ export function MoneyField(p: { value: number | null; onChange: (v: number | nul
         if (!refused) setBad(false);
         p.onChange(v, refused);
       }}
-      onBlur={() => void commit()}
+      onBlur={() => {
+        if (commit()) p.onLeave?.();
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter" && commit()) p.onEnter?.();
       }}
+    />
+  );
+}
+
+/** A pause this long after the last key: what is typed is taken (ms). */
+const TYPED_AFTER = 600;
+
+/**
+ * A budget the page works with as it is typed, a moment after the last key
+ * (at once on Enter or on leaving the field): no button. An amount that
+ * cannot be read changes nothing: none would be all the gold.
+ */
+export function BudgetField(p: { onBudget: (v: number | null) => void; placeholder: string; label: string; width?: number }) {
+  const typed = useRef<number | null>(null);
+  const wait = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  const take = () => {
+    clearTimeout(wait.current);
+    p.onBudget(typed.current);
+  };
+  return (
+    <MoneyField
+      value={null}
+      live
+      placeholder={p.placeholder}
+      label={p.label}
+      width={p.width}
+      onChange={(v, refused) => {
+        clearTimeout(wait.current);
+        if (refused) return;
+        typed.current = v;
+        wait.current = setTimeout(take, TYPED_AFTER);
+      }}
+      onEnter={take}
+      onLeave={take}
     />
   );
 }

@@ -13,7 +13,7 @@ import { BadgeCheck, ExternalLink, Flag, Star, TriangleExclamationPoint, X } fro
 import { call } from "../bridge";
 import { L, isOne, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, useLoad } from "../store";
+import { act, market, store, useLoad } from "../store";
 import { engine, type DisenchantInfo, type EventItemInfo, type GameEventInfo, type ItemDetail, type LastTimePathInfo, type LiquidityInfo, type MarketResetInfo, type PriceForecast, type PriceRefInfo } from "../generated/engine";
 import { stockDetail, stockLine } from "./DashboardParts";
 import { Chip, Coins, Disclosure, HelpTip, ItemIcon, ItemName, Money, MoneyField, NumberField, Panel, Segmented, Spinner } from "../components/ui";
@@ -186,7 +186,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       <WhereToFind key={`where-${id}`} itemId={id} />
       {d.holdings.length > 0 && <Holdings d={d} />}
       {/* (Alerts changed or removed: the fields start again from them.) */}
-      <Watch key={`watch-${id}-${d.alert_below}-${d.alert_above}`} d={d} onTyped={setTyped} />
+      <Watch key={`watch-${d.item.id}-${d.watched}`} d={d} onTyped={setTyped} />
       {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null || d.price_level !== null) && <ForecastSummary f={forecast} d={d} event={event} />}
       <Stats d={d} />
     </div>
@@ -827,11 +827,28 @@ function Stats(p: { d: ItemDetail }) {
   );
 }
 
+/**
+ * The alerts. On a watched item a price is saved by itself, on Enter or on
+ * leaving its field; on another one Enter (or the button) starts watching.
+ */
 function Watch(p: { d: ItemDetail; onTyped: (v: AlertPrices) => void }) {
   const d = p.d;
-  // The latest values, kept here for the buttons.
+  // The latest values, kept here for the buttons; those saved.
   const prices = useRef({ below: d.alert_below, above: d.alert_above });
-  // A price that cannot be read: the button waits, rather than save no alert.
+  const saved = useRef({ below: d.alert_below, above: d.alert_above });
+  // One write after the other: "Unwatch" pressed from a field comes after
+  // the price that leaving the field saves.
+  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const write = (fn: () => Promise<unknown>, done?: string) => {
+    last.current = last.current.then(() =>
+      act(async () => {
+        await fn();
+        await call("app.reload");
+        if (done) store.notice(done);
+      }),
+    );
+  };
+  // A price that cannot be read: nothing is saved, rather than no alert.
   const [refused, setRefused] = useState({ below: false, above: false });
   const set = (which: "below" | "above", v: number | null, bad: boolean) => {
     prices.current[which] = v;
@@ -839,37 +856,35 @@ function Watch(p: { d: ItemDetail; onTyped: (v: AlertPrices) => void }) {
     setRefused(now);
     p.onTyped({ ...prices.current, bad: now.below || now.above });
   };
+  const watch = () => {
+    const { below, above } = prices.current;
+    saved.current = { below, above };
+    write(() => engine.watch(market(), d.item.id, below, above), d.watched ? L("Avvisi salvati.", "Alerts saved.") : undefined);
+  };
+  const changed = () => prices.current.below !== saved.current.below || prices.current.above !== saved.current.above;
+  /** One field is done; the other may hold a text that cannot be read. */
+  const save = (other: boolean) => {
+    if (d.watched && !other && changed()) watch();
+  };
+  const enter = (other: boolean) => {
+    if (d.watched) save(other);
+    else if (!other && (prices.current.below !== null || prices.current.above !== null)) watch();
+  };
   return (
     <Panel title={L("Osservazione e avvisi", "Watch and alerts")}>
       <div class="row wrap">
-        <MoneyField value={d.alert_below} placeholder={L("Avvisa sotto", "Alert below")} width={130} live onChange={(v, bad) => set("below", v, bad)} />
-        <MoneyField value={d.alert_above} placeholder={L("Avvisa sopra", "Alert above")} width={130} live onChange={(v, bad) => set("above", v, bad)} />
+        <MoneyField value={d.alert_below} placeholder={L("Avvisa sotto", "Alert below")} width={130} live onChange={(v, bad) => set("below", v, bad)} onEnter={() => enter(refused.above)} onLeave={() => save(refused.above)} />
+        <MoneyField value={d.alert_above} placeholder={L("Avvisa sopra", "Alert above")} width={130} live onChange={(v, bad) => set("above", v, bad)} onEnter={() => enter(refused.below)} onLeave={() => save(refused.below)} />
         <div class="row" style={{ marginLeft: "auto" }}>
-          {d.watched && (
-            <button
-              class="btn"
-              onClick={() =>
-                void act(async () => {
-                  await engine.unwatch(market(), d.item.id);
-                  await call("app.reload");
-                })
-              }
-            >
+          {d.watched ? (
+            <button class="btn" onClick={() => write(() => engine.unwatch(market(), d.item.id))}>
               {L("Smetti di osservare", "Unwatch")}
             </button>
+          ) : (
+            <button class="btn primary" disabled={refused.below || refused.above} onClick={watch}>
+              {L("Osserva", "Watch")}
+            </button>
           )}
-          <button
-            class="btn primary"
-            disabled={refused.below || refused.above}
-            onClick={() =>
-              void act(async () => {
-                await engine.watch(market(), d.item.id, prices.current.below, prices.current.above);
-                await call("app.reload");
-              })
-            }
-          >
-            {d.watched ? L("Aggiorna avvisi", "Update alerts") : L("Osserva", "Watch")}
-          </button>
         </div>
       </div>
     </Panel>

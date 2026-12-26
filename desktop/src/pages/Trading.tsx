@@ -4,14 +4,14 @@
 // own page (Cross-market), linked from the tabs row. As the Mac app's
 // TradingView.swift.
 
-import { useRef, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Badge, History, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
-import { byNum, byText, Coins, EmptyState, Money, MoneyField, OutcomeFigure, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
+import { BudgetField, byNum, byText, Coins, EmptyState, Money, OutcomeFigure, Spinner, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
 import { NoRows } from "../components/NoRows";
 import "./Trading.css";
 
@@ -335,18 +335,10 @@ export function TradingPage() {
   const simple = store.simple();
   // Until a tab is chosen, the first one with rows.
   const [chosen, setTab] = useState<Tab | null>(null);
-  const budget = useRef<number | null>(null);
-  // A budget that cannot be read: the button waits, rather than count all the gold.
-  const [refused, setRefused] = useState(false);
-  const [applied, setApplied] = useState<number | null>(null);
-  const loaded = useLoad(() => engine.trading(market(), applied), [applied]);
+  const [budget, setBudget] = useState<number | null>(null);
+  const loaded = useLoad(() => engine.trading(market(), budget), [budget]);
   const data = loaded.data;
   const tab: Tab = chosen ?? firstWithRows(data);
-
-  const compute = () => {
-    if (budget.current === applied) loaded.reload();
-    else setApplied(budget.current);
-  };
 
   let content: ComponentChildren;
   switch (tab) {
@@ -473,21 +465,9 @@ export function TradingPage() {
           <>
             <label class="row tr-budget">
               <span class="muted">{L("Budget", "Budget")}</span>
-              <MoneyField
-                value={null}
-                placeholder={L("tutto l'oro", "all gold")}
-                label={L("Budget", "Budget")}
-                live
-                onChange={(v, bad) => {
-                  budget.current = v;
-                  setRefused(bad);
-                }}
-                onEnter={compute}
-              />
+              <BudgetField placeholder={L("tutto l'oro", "all gold")} label={L("Budget", "Budget")} onBudget={setBudget} />
             </label>
-            <button class="btn primary" disabled={refused} onClick={compute}>
-              {L("Calcola", "Compute")}
-            </button>
+            {loaded.loading && data && <Spinner />}
           </>
         }
       />

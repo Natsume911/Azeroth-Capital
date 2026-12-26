@@ -101,6 +101,12 @@ final class AppModel: ObservableObject {
     @Published var market = MarketId(region: "eu", ruleset: "normal", house: "alliance") {
         didSet {
             guard market != oldValue else { return }
+            // A character chosen in a page that cannot trade on this house
+            // is let go: its plan would be worked out on prices that are
+            // not its own.
+            let away = Set((dashboard?.characters ?? []).filter { !Start.tradesIn($0.market, market) }.map(\.id))
+            if let c = craftingCharacter, away.contains(c) { craftingCharacter = nil }
+            if let c = sheetCharacter, away.contains(c) { sheetCharacter = nil }
             dashboard = nil
             dashboardFailed = false
         }
@@ -1248,7 +1254,18 @@ final class AppModel: ObservableObject {
            d.addonBuild == AppInfo.addonBuild, !d.checks.contains(where: { !$0.ok && ($0.detail ?? "").contains(".lua") }) {
             gameRestartNeeded = false
         }
+        // A character of another house is played: the app looks at that one
+        // from now on. (A change of the settings on its way is written
+        // first, or it would put the old house back.)
+        await settingsWrite?.value
+        var moved: MarketId?
+        if !demoMode { moved = await call({ try $0.followPlayedMarket() }) ?? nil }
+        if moved != nil {
+            await loadSettings()
+            status += " " + L("Ora guardi la casa d'aste del personaggio che giochi.", "You now look at the auction house of the character you play.")
+        }
         await reload()
+        if moved != nil { Task { await refresh(force: false) } }
         return true
     }
 

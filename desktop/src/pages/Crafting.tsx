@@ -11,10 +11,10 @@ import { L, isOne, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RankedRecipeInfo, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
-import { BandFigure, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, MoneyField, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column, link } from "../components/ui";
+import { BandFigure, BudgetField, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column, link } from "../components/ui";
 import { NoRows } from "../components/NoRows";
 import { startFacts, useDashboard } from "../dashboard";
-import { pricesStep } from "../start";
+import { listGoesByItself, pricesStep } from "../start";
 import { gameAction } from "./Connect";
 import { SaleChips, holdersText, howInGame, howInGameLabel, paidLine, pathLine, refreshNow, stockDetail, stockLine } from "./DashboardParts";
 import "./Crafting.css";
@@ -543,15 +543,15 @@ function CraftDetail(p: { craft: Craft }) {
 function Planner(p: { characterId: string | null }) {
   const { app, nav } = useStore();
   const [budget, setBudget] = useState<number | null>(null);
-  // A budget that cannot be read: the button waits, rather than plan on all the gold.
-  const [refused, setRefused] = useState(false);
   const [includeBank, setIncludeBank] = useState(true);
-  // Built again when the data or the character change, or on "Build plan".
+  // Built again when the data, the character, the budget or the stock it may use change.
   // What fails is said in place of the plan: before the first prices are in
   // there is none to make, and that is no failure to open a dialog for.
-  const plan = useLoad(() => engine.productionPlan(market(), p.characterId, budget, includeBank), [p.characterId], { quiet: true });
+  const plan = useLoad(() => engine.productionPlan(market(), p.characterId, budget, includeBank), [p.characterId, budget, includeBank], { quiet: true });
   const pl = plan.error === null ? plan.data : undefined;
-  const prices = pricesStep(startFacts(useDashboard().data));
+  const facts = startFacts(useDashboard().data);
+  const prices = pricesStep(facts);
+  const byItself = !!app && listGoesByItself(facts, p.characterId, app.played_market, app.market);
   // What the reserve keeps aside: the plan may spend the rest of the gold (or
   // of the budget), `cash_available` = gold × (1 − reserve).
   const reserve = store.settings()?.planner_reserve ?? 0.25;
@@ -590,18 +590,9 @@ function Planner(p: { characterId: string | null }) {
 
   return (
     <>
-      {/* The budget, the stock it may use, and the button that builds the plan, side by side. */}
+      {/* The budget and the stock it may use: the plan follows both. */}
       <div class="row wrap cr-planner-bar">
-        <MoneyField
-          value={budget}
-          live
-          onChange={(v, bad) => {
-            setBudget(v);
-            setRefused(bad);
-          }}
-          placeholder={L("Budget (vuoto = tutto l'oro)", "Budget (empty = all gold)")}
-          width={230}
-        />
+        <BudgetField onBudget={setBudget} placeholder={L("Budget (vuoto = tutto l'oro)", "Budget (empty = all gold)")} label={L("Budget", "Budget")} width={230} />
         <span
           title={L(
             "Conta anche ciò che hai in banca, nella posta e gli acquisti in arrivo, come l'esportazione per il gioco.",
@@ -610,10 +601,7 @@ function Planner(p: { characterId: string | null }) {
         >
           <Toggle checked={includeBank} onChange={setIncludeBank} label={L("Usa banca e posta", "Use bank and mail")} />
         </span>
-        <button class="btn primary" disabled={refused} onClick={() => plan.reload()}>
-          {L("Calcola piano", "Build plan")}
-        </button>
-        {plan.loading && <Spinner />}
+        {plan.loading && pl && <Spinner />}
       </div>
       {pl ? (
         <>
@@ -685,13 +673,17 @@ function Planner(p: { characterId: string | null }) {
                 <button class="btn small" onClick={exportCSV}>
                   {L("CSV…", "CSV…")}
                 </button>
-                <button
-                  class="btn small"
-                  title={app?.demo ? L("In modalità demo non si scrive nulla nel gioco.", "Demo mode writes nothing to the game.") : undefined}
-                  onClick={() => void act(() => call("app.export_addon_data", { character_id: p.characterId }))}
-                >
-                  {L("Esporta all'addon", "Export to addon")}
-                </button>
+                {byItself ? (
+                  <span class="caption">{L("Va nel gioco da sola: /reload per caricarla.", "It goes to the game by itself: /reload to load it.")}</span>
+                ) : (
+                  <button
+                    class="btn small"
+                    title={app?.demo ? L("In modalità demo non si scrive nulla nel gioco.", "Demo mode writes nothing to the game.") : undefined}
+                    onClick={() => void act(() => call("app.export_addon_data", { character_id: p.characterId }))}
+                  >
+                    {L("Esporta all'addon", "Export to addon")}
+                  </button>
+                )}
               </div>
             }
           >
@@ -727,13 +719,9 @@ function Planner(p: { characterId: string | null }) {
           action={prices === "missing" ? { title: L("Riprova", "Try again"), run: refreshNow } : undefined}
         />
       ) : plan.error !== null ? (
-        <EmptyState art="anvil" icon={SquareFunction} title={L("Pianificatore di produzione", "Production planner")} message={plan.error} />
+        <EmptyState art="anvil" icon={SquareFunction} title={L("Pianificatore di produzione", "Production planner")} message={plan.error} action={{ title: L("Riprova", "Try again"), run: plan.reload }} />
       ) : (
-        <EmptyState art="anvil"
-          icon={SquareFunction}
-          title={L("Pianificatore di produzione", "Production planner")}
-          message={L("Indica il budget e calcola: il piano usa solo ricette che conosci.", "Set a budget and build: the plan only uses recipes you know.")}
-        />
+        <Spinner />
       )}
     </>
   );

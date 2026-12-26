@@ -996,18 +996,33 @@ struct ItemDetailView: View {
         }
     }
 
+    /// The alerts. On a watched item a price is saved by itself, on Enter
+    /// or on leaving its field (the button is there only while one typed is
+    /// not saved); on another one Enter, or the button, starts watching.
     private func watch(_ d: ItemDetail) -> some View {
-        Panel(title: L("Osservazione e avvisi", "Watch and alerts")) {
+        let unsaved = alertBelow != d.alertBelow || alertAbove != d.alertAbove
+        let readable = !belowUnreadable && !aboveUnreadable
+        let leave: () -> Void = { if d.watched, unsaved, readable { Task { await watchItem(d) } } }
+        let enter: () -> Void = {
+            if d.watched {
+                leave()
+            } else if readable, alertBelow != nil || alertAbove != nil {
+                Task { await watchItem(d) }
+            }
+        }
+        return Panel(title: L("Osservazione e avvisi", "Watch and alerts")) {
             HStack {
-                MoneyField(title: L("Avvisa sotto", "Alert below"), copper: $alertBelow, unreadable: $belowUnreadable)
-                MoneyField(title: L("Avvisa sopra", "Alert above"), copper: $alertAbove, unreadable: $aboveUnreadable)
+                MoneyField(title: L("Avvisa sotto", "Alert below"), copper: $alertBelow, unreadable: $belowUnreadable, onCommit: enter, onLeave: leave)
+                MoneyField(title: L("Avvisa sopra", "Alert above"), copper: $alertAbove, unreadable: $aboveUnreadable, onCommit: enter, onLeave: leave)
                 Spacer()
                 if d.watched {
                     Button(L("Smetti di osservare", "Unwatch")) { Task { await unwatch(d) } }
                 }
-                Button(d.watched ? L("Aggiorna avvisi", "Update alerts") : L("Osserva", "Watch")) { Task { await watchItem(d) } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(belowUnreadable || aboveUnreadable)
+                if !d.watched || unsaved {
+                    Button(d.watched ? L("Aggiorna avvisi", "Update alerts") : L("Osserva", "Watch")) { Task { await watchItem(d) } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!readable)
+                }
             }
         }
     }
@@ -1016,7 +1031,9 @@ struct ItemDetailView: View {
         let market = model.market
         let below = alertBelow
         let above = alertAbove
-        _ = await model.call { try $0.watch(market: market, itemId: d.item.id, alertBelow: below, alertAbove: above) }
+        if await model.call({ try $0.watch(market: market, itemId: d.item.id, alertBelow: below, alertAbove: above) }) != nil, d.watched {
+            model.status = L("Avvisi salvati.", "Alerts saved.")
+        }
         await model.reload()
     }
 

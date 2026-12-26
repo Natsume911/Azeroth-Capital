@@ -895,6 +895,14 @@ impl Desktop {
             }
             text = format!("{}, {}.", text.trim_end_matches('.'), parts.join(", "));
         }
+        // A character of another house is played: the app looks at that one
+        // from now on (its prices, if they are not in yet, at the next turn
+        // of the timer).
+        if let Ok(Some(_)) = engine.follow_played_market() {
+            self.load_settings();
+            self.refresh_in(0);
+            text = format!("{text} {}", self.t("Ora guardi la casa d'aste del personaggio che giochi.", "You now look at the auction house of the character you play."));
+        }
         self.status(text);
         if !r.warnings.is_empty() {
             self.fail(&ApiError::invalid(r.warnings.join("\n")), "import");

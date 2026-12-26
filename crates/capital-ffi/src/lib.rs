@@ -569,6 +569,14 @@ impl AzerothEngine {
         Ok(self.inner.last_played_market()?.map(|k| market_id(&k)))
     }
 
+    /// The market follows the character played: asked after a save of the
+    /// game is read, it moves the settings to the character's own house when
+    /// they play one of another house, and says which. A market the player
+    /// chooses stays until then.
+    pub fn follow_played_market(&self) -> Result<Option<MarketId>> {
+        Ok(self.inner.follow_played_market()?.map(|k| market_id(&k)))
+    }
+
     /// The addon's self-test (`/ac selftest`) and the errors it caught, as of
     /// the last import.
     pub fn addon_diagnostics(&self) -> Result<Option<AddonDiagnosticsInfo>> {

@@ -51,6 +51,9 @@ struct OnboardingView: View {
             }
             .formStyle(.grouped)
             .frame(height: 150)
+            Text(L("Non sei sicuro? Con l'addon l'app segue il personaggio che giochi e si corregge da sola.", "Not sure? With the addon the app follows the character you play and puts this right by itself."))
+                .font(.acCaption).foregroundStyle(Color.muted)
+                .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(L("Prova la demo", "Try the demo")) {
                     Task {

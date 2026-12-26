@@ -2,14 +2,14 @@
 // section's tabs, banners, the page, the status bar; as the Mac app's
 // RootView (App.swift). Where each page sits is in nav.ts.
 
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ChevronLeft, Copy, Download, RotateCw, Search, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "./bridge";
 import { L, Lf } from "./i18n";
 import * as Fmt from "./format";
 import { act, store, useLoad, useStore, type AppState, type Page } from "./store";
 import { DashboardData, useDashboard } from "./dashboard";
-import { hasCharacter } from "./start";
+import { hasCharacter, tradesIn } from "./start";
 import { SECTIONS, SETTINGS_ICON, placeTitle, sectionOf, tabTitle, type Section } from "./nav";
 import { engine, type Dashboard, type PlainErrorInfo } from "./generated/engine";
 import { Coins, Dialog, Disclosure, Segmented, Spinner, Tabs, link } from "./components/ui";
@@ -358,12 +358,33 @@ function ErrorBody(p: { e: PlainErrorInfo }) {
   );
 }
 
+/**
+ * On another house, a character chosen in a page that cannot trade there is
+ * let go: its plan would be worked out on prices that are not its own.
+ */
+function useOwnCharacters(data: Dashboard | undefined) {
+  const { app, nav } = useStore();
+  const m = app?.market;
+  const where = m ? `${m.region}/${m.ruleset}/${m.house}` : "";
+  const last = useRef(where);
+  useEffect(() => {
+    if (!m || !data || last.current === where) return;
+    const had = last.current;
+    last.current = where;
+    if (!had) return;
+    const away = (id: string | null) => id !== null && data.characters.some((c) => c.id === id && !tradesIn(c.market, m));
+    if (away(nav.craftingCharacter)) store.setNav({ craftingCharacter: null });
+    if (away(nav.sheetCharacter)) store.setNav({ sheetCharacter: null });
+  }, [where, data]);
+}
+
 export function App() {
   const { app, nav } = useStore();
   const [searching, setSearching] = useState(false);
   useAppearance(nav.appearance);
   useTextSize(nav.textSize);
   const dashboard = useLoad(() => engine.dashboard(store.app!.market), [], { quiet: true });
+  useOwnCharacters(dashboard.data);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === "r") {

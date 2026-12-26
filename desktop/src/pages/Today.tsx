@@ -1,7 +1,8 @@
 // The home page, at the level of detail chosen at its top (or in Settings):
 // the next move first (one action, why, the gold, where in the game, with
-// the time the player has today beside it), then the goal from nothing
-// (ZeroGoal.tsx: the goal, its odds, its rungs and next steps). Simple: then "What to do today",
+// the time the player has today beside it), then the goal that is set
+// (ZeroGoal.tsx: the goal, its odds, its rungs and next steps; without one
+// its form is under the plan). Simple: then "What to do today",
 // the plan's lines as plain cards (the advice, its cost, the profit it
 // should bring, when it sells, how far to trust it), the data's quality in
 // one line, and the rest of the day under one closed "More for today".
@@ -15,7 +16,7 @@
 
 import "./Dashboard.css";
 import "./Today.css";
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { ArrowLeftRight, Hammer, Hourglass, Repeat2, Send, Sparkles, Store as StoreIcon, Swords, Tag, TriangleExclamationPoint } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
 import { call } from "../bridge";
@@ -24,7 +25,7 @@ import * as Fmt from "../format";
 import { deadlineToEdit, endOfDay, goalNeeds } from "../forms";
 import { act, market, store, useLoad, useStore, type DetailMode, type Loaded } from "../store";
 import { startFacts, useDashboard, useStage } from "../dashboard";
-import { setupNeed, type SetupNeed } from "../start";
+import { setupNeed, todayCards, type SetupNeed } from "../start";
 import { engine, type DataQualityInfo, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
 import { Chip, Disclosure, EmptyLine, HelpTip, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale, link } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -72,6 +73,21 @@ function DayPage() {
   const simple = store.simple();
   const plan = today.data ?? null;
   const [more, setMore] = useState(false);
+  // The goal from the presets (its Monte Carlo: when the page opens, the
+  // data are refreshed or the goal changes) and the one of the player's own:
+  // set, the cards are over the plan; not set, under it.
+  const [saved, setSaved] = useState(0);
+  const goal = useLoad(() => engine.zeroGoal(market(), character), [character, saved], { quiet: true, keep: `zero_goal|${character}` });
+  const [other, setOther] = useState(false);
+  const [opening, setOpening] = useState(0);
+  // A goal just set moves over the plan: the page follows it there.
+  const [justSet, setJustSet] = useState<"goal" | "other" | null>(null);
+  const cards = todayCards({ goal: goal.data !== undefined ? !!goal.data : goal.error ? false : undefined, other, lines: plan?.lines.length });
+  useEffect(() => {
+    if (!justSet || cards.indexOf(justSet) > cards.indexOf("plan")) return;
+    document.querySelector(justSet === "goal" ? ".zg-card" : ".dx-goal:not(.zg-card)")?.scrollIntoView({ block: "nearest" });
+    setJustSet(null);
+  }, [cards.join(" "), justSet]);
 
   // The rest of the day: open on the advanced page, under one closed "More for today" on the simple one.
   const rest = (
@@ -87,7 +103,7 @@ function DayPage() {
         <StockPanel stock={stock} />
       </div>
 
-      <GoalPanel />
+      <Record />
 
       {raid && !stockForReset && <EventPanel e={raid} />}
     </>
@@ -103,15 +119,33 @@ function DayPage() {
 
       <ShareCard />
 
-      <ZeroGoalPanel character={character} />
-
-      {simple ? (
-        <SimplePlanPanel plan={plan} loaded={done(today)} reload={today.reload} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
-      ) : (
-        <>
-          <PlanPanel plan={plan} loaded={done(today)} reload={today.reload} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
-          {plan && <DataQualityPanel d={plan.data} />}
-        </>
+      {cards.map((card) =>
+        card === "goal" ? (
+          <ZeroGoalPanel
+            key={card}
+            character={character}
+            goal={goal}
+            saved={saved}
+            onSaved={() => {
+              setJustSet("goal");
+              setSaved((n) => n + 1);
+            }}
+            onOther={other ? undefined : () => setOpening((n) => n + 1)}
+          />
+        ) : card === "other" ? (
+          <GoalPanel key={card} opening={opening} onSet={setOther} onSaved={() => setJustSet("other")} />
+        ) : (
+          <Fragment key={card}>
+            {simple ? (
+              <SimplePlanPanel plan={plan} loaded={done(today)} reload={today.reload} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
+            ) : (
+              <>
+                <PlanPanel plan={plan} loaded={done(today)} reload={today.reload} gold={gold && gold.characters > 0 ? gold : null} quotes={quotes} />
+                {plan && <DataQualityPanel d={plan.data} />}
+              </>
+            )}
+          </Fragment>
+        ),
       )}
 
       <LevelPanel />
@@ -120,7 +154,7 @@ function DayPage() {
         <div class="td-more">
           <Disclosure
             title={L("Altro per oggi", "More for today")}
-            summary={L("scorta per il reset, serata di raid, il tuo giro, occasioni, scorte, obiettivo", "stock for the reset, raid night, your cycle, bargains, stock, goal")}
+            summary={L("scorta per il reset, serata di raid, il tuo giro, occasioni, scorte", "stock for the reset, raid night, your cycle, bargains, stock")}
             open={more}
             onToggle={setMore}
           >
@@ -1670,23 +1704,29 @@ function RecordLine(p: { line: string }) {
   );
 }
 
+/** How the plans went so far, in one line, once there is something to say. */
+function Record() {
+  const record = useLoad(() => engine.trackRecord(), [], { quiet: true });
+  return record.data?.today_line ? <RecordLine line={record.data.today_line} /> : null;
+}
+
 /**
  * The goal: gold kept in the engine's settings, with the chance of reaching
  * it by its deadline from the account's own days, what it needs a day,
  * what moves the odds most and when it comes; or a profession of a
  * character at 300 (a choice: its gold derived from the path, funded in
- * stages, GoalPlan.tsx). Under it, the record's line. A goal the first
- * builds kept in the window's storage moves to the engine once (never
- * into the demo's database).
+ * stages, GoalPlan.tsx). Without a goal there is no card: its form opens
+ * from the other goal's (`opening` counts the asks), and `onSet` says when
+ * there is one. A goal the first builds kept in the window's storage moves
+ * to the engine once (never into the demo's database).
  */
-function GoalPanel() {
+function GoalPanel(p: { opening: number; onSet: (set: boolean) => void; onSaved: () => void }) {
   const { app } = useStore();
   const quiet = { quiet: true };
   const [saved, setSaved] = useState(0);
   const g = useLoad(() => engine.goal(), [app?.settings?.goal_gold, app?.settings?.goal_deadline, saved], quiet);
-  const planned = useLoad(() => engine.goalPlan(), [app?.settings?.goal_gold, app?.settings?.goal_deadline, saved], quiet);
+  const planned = useLoad(() => engine.goalPlan(), [app?.settings?.goal_gold, app?.settings?.goal_deadline, saved], { quiet: true, keep: "goal_plan", account: true });
   const log = useLoad(() => engine.goalLog(), [g.data], quiet);
-  const record = useLoad(() => engine.trackRecord(), [], quiet);
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<GoalKind>("gold");
   const choices = useLoad(() => (editing ? engine.goalChoices() : Promise.resolve([])), [editing], quiet);
@@ -1723,6 +1763,14 @@ function GoalPanel() {
     setDate(dateField(deadlineToEdit(plan?.deadline ?? kept?.deadline, Date.now() / 1000)));
     setEditing(true);
   };
+  const asked = useRef(p.opening);
+  useEffect(() => {
+    if (asked.current === p.opening) return;
+    asked.current = p.opening;
+    edit();
+  }, [p.opening]);
+  const set = !!(goal || plan || kept);
+  useEffect(() => p.onSet(set), [set]);
   const professions = (choices.data ?? []).filter((c) => c.kind === "profession");
   const choice = professions.find((c) => choiceKey(c) === picked) ?? professions[0] ?? null;
   // What is still missing: said by the button, which waits for it.
@@ -1732,12 +1780,14 @@ function GoalPanel() {
     const deadline = endOfDay(date);
     if (kind === "profession") {
       if (choice && (await saveProfessionGoal(choice, deadline))) {
+        p.onSaved();
         setEditing(false);
         setSaved((n) => n + 1);
       }
       return;
     }
     if (await saveGoal(amount, deadline)) {
+      p.onSaved();
       setEditing(false);
       setSaved((n) => n + 1);
     }
@@ -1824,10 +1874,10 @@ function GoalPanel() {
     );
   } else if ((g.error && kept) || (planned.error && !goal)) {
     body = <EmptyLine text={L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now.")} action={{ title: L("Cambia", "Change"), run: edit }} />;
-  } else if ((loaded || g.error) && !(planned.loading && planned.data === undefined)) {
-    body = <EmptyLine text={L("Nessun obiettivo", "No goal")} action={{ title: L("Imposta", "Set"), run: edit }} />;
-  } else {
+  } else if (kept) {
     body = <Spinner />;
+  } else {
+    return null;
   }
   return (
     <Panel
@@ -1853,7 +1903,6 @@ function GoalPanel() {
       }
     >
       {body}
-      {record.data?.today_line && <RecordLine line={record.data.today_line} />}
     </Panel>
   );
 }

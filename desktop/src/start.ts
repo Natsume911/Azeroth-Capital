@@ -115,6 +115,50 @@ export function regionGuess(timeZone: string | undefined): "eu" | "us" | "kr" | 
   return "eu";
 }
 
+/** Today's big cards, from the top: the goal chosen from the presets, the one with an amount, a day or a profession of the player's own, the day's plan. */
+export type TodayCard = "goal" | "other" | "plan";
+
+/**
+ * Their order. A goal that is set stays over the plan; the form of one that
+ * is not comes after it, so the page opens on what to do, unless there is
+ * nothing to do today (`lines`: the plan's, undefined until it is in).
+ * `goal` undefined: not answered yet, its place is kept. The other's form
+ * is right after the first one's, whose link opens it.
+ */
+export function todayCards(f: { goal: boolean | undefined; other: boolean; lines: number | undefined }): TodayCard[] {
+  const over: TodayCard[] = [];
+  const under: TodayCard[] = [];
+  const first = f.goal === false ? under : over;
+  first.push("goal");
+  (f.other ? over : first).push("other");
+  return f.lines === 0 ? [...over, ...under, "plan"] : [...over, "plan", ...under];
+}
+
+/** A market: `region`, `ruleset` and `house` in words the engine uses. */
+export interface MarketWords {
+  region: string;
+  ruleset: string;
+  house: string;
+}
+
+/** Whether a character whose own house is `home` (`eu/normal/alliance`) trades in `m`: that house, or the neutral one beside it. */
+export function tradesIn(home: string | null, m: MarketWords): boolean {
+  const own = `${m.region}/${m.ruleset}/`;
+  return !!home && home.startsWith(own) && (m.house === "neutral" || home === own + m.house);
+}
+
+/**
+ * Whether the plan's list reaches the game with nothing to press: the app
+ * writes it after each save and each new price, for the character it picks
+ * itself, on the house of the one played last (`played`; none seen yet: the
+ * house in use).
+ */
+export function listGoesByItself(f: StartFacts, character: string | null, played: MarketWords | null, m: MarketWords): boolean {
+  if (f.demo || !f.autoSync || !f.folder || f.folderAway || character !== null) return false;
+  if (f.addon !== "current" && f.addon !== "outdated" && f.addon !== "world_missing") return false;
+  return !played || played.region !== m.region || played.ruleset !== m.ruleset || played.house === m.house;
+}
+
 /** The answer of `share_status` these rules read. */
 export interface ShareAsk {
   open: boolean;

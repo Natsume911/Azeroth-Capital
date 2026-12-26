@@ -90,6 +90,7 @@ export function Onboarding() {
             onChange={setHouse}
           />
         </div>
+        <div class="caption">{L("Non sei sicuro? Con l'addon l'app segue il personaggio che giochi e si corregge da sola.", "Not sure? With the addon the app follows the character you play and puts this right by itself.")}</div>
       </div>
       {app.wow_folder && app.addon_status !== "current" && <div class="caption">{L("Il gioco è stato trovato: «Inizia» ci mette anche l'addon.", "The game was found: “Start” also puts the addon in it.")}</div>}
       <div class="row">

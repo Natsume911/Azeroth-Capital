@@ -610,16 +610,20 @@ struct MoneyField: View {
     @Binding var copper: Int64?
     @Binding var unreadable: Bool
     let width: CGFloat
+    /// Enter on an amount that can be read.
     let onCommit: (() -> Void)?
+    /// The field left with one.
+    let onLeave: (() -> Void)?
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    init(title: String, copper: Binding<Int64?>, unreadable: Binding<Bool>, width: CGFloat = 140, onCommit: (() -> Void)? = nil) {
+    init(title: String, copper: Binding<Int64?>, unreadable: Binding<Bool>, width: CGFloat = 140, onCommit: (() -> Void)? = nil, onLeave: (() -> Void)? = nil) {
         self.title = title
         self._copper = copper
         self._unreadable = unreadable
         self.width = width
         self.onCommit = onCommit
+        self.onLeave = onLeave
     }
 
     var body: some View {
@@ -635,7 +639,10 @@ struct MoneyField: View {
                 if amount(of: entry) != copper { show() }
             }
             .onChange(of: focused) {
-                if !focused && !unreadable { show() }
+                if !focused && !unreadable {
+                    show()
+                    onLeave?()
+                }
             }
             .onSubmit {
                 if !unreadable { onCommit?() }
@@ -662,6 +669,28 @@ struct MoneyField: View {
     private func show() {
         text = copper.map { Fmt.coins($0) } ?? ""
         if unreadable { unreadable = false }
+    }
+}
+
+/// A budget the page works with as it is typed, a moment after the last key
+/// (at once on Enter or on leaving the field): no button. An amount that
+/// cannot be read changes nothing: none would be all the gold.
+struct BudgetField: View {
+    let title: String
+    @Binding var budget: Int64?
+    @State private var typed: Int64?
+    @State private var unreadable = false
+
+    var body: some View {
+        MoneyField(title: title, copper: $typed, unreadable: $unreadable, onCommit: take, onLeave: take)
+            .task(id: unreadable ? "?" : typed.map { "\($0)" } ?? "") {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                if !Task.isCancelled { take() }
+            }
+    }
+
+    private func take() {
+        if !unreadable, budget != typed { budget = typed }
     }
 }
 

@@ -6,7 +6,8 @@ struct TradingView: View {
     @State private var data: CapitalCore.TradingView?
     @State private var failed = false
     @State private var budget: Int64?
-    @State private var budgetUnreadable = false
+    /// Asked for and not in yet.
+    @State private var working = false
     /// The tab the player chose; until then, the first one with rows.
     @State private var chosen: String?
     /// Column-header sorting of each tab's table; empty keeps the engine's order.
@@ -41,10 +42,8 @@ struct TradingView: View {
                 WrapRow(spacing: 10, lineSpacing: 6, centered: true) {
                     HStack(spacing: 10) {
                         Text(L("Budget", "Budget"))
-                        MoneyField(title: L("tutto l'oro", "all gold"), copper: $budget, unreadable: $budgetUnreadable, onCommit: { Task { await load() } })
-                        Button(L("Calcola", "Compute")) { Task { await load() } }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(budgetUnreadable)
+                        BudgetField(title: L("tutto l'oro", "all gold"), budget: $budget)
+                        if working, data != nil { ProgressView().controlSize(.small) }
                     }
                     // Trades between houses have their own page.
                     Button(L("Scambi tra le case → Tra mercati", "Trades between houses → Cross-market")) { model.go(to: .markets) }
@@ -86,7 +85,7 @@ struct TradingView: View {
             default: vendor
             }
         }
-        .task(id: "\(model.revision)|\(model.market.house)") { await load() }
+        .task(id: "\(model.revision)|\(model.market.house)|\(budget.map { "\($0)" } ?? "")") { await load() }
     }
 
     private static var tabs: [PageTab] {
@@ -332,8 +331,10 @@ struct TradingView: View {
     private func load() async {
         let market = model.market
         let budget = self.budget
+        working = true
         let answer = await model.call { try $0.trading(market: market, budget: budget) }
         guard !Task.isCancelled else { return }
+        working = false
         failed = answer == nil
         // (After a failure the last answer stays.)
         if let answer { data = answer }

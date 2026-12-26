@@ -6,7 +6,7 @@
 //
 //   (cd desktop && npx vite build --ssr ../scripts/desktop-start-check.ts --outDir /tmp/start-check)
 //   node /tmp/start-check/desktop-start-check.js
-import { answerFor, asksToShare, bigMoves, connectStep, emptyList, hasCharacter, keptKey, pricesStep, regionGuess, setupNeed, stage, type StartFacts } from "../desktop/src/start";
+import { answerFor, asksToShare, bigMoves, connectStep, emptyList, hasCharacter, keptKey, listGoesByItself, pricesStep, regionGuess, setupNeed, stage, todayCards, tradesIn, type StartFacts } from "../desktop/src/start";
 import { clockStretches } from "../desktop/src/clock";
 import { coins, farmRate, gold, money, parseMoney, staleNames } from "../desktop/src/format";
 import { deadlineToEdit, endOfDay, entryNeeds, goalNeeds } from "../desktop/src/forms";
@@ -37,6 +37,43 @@ const facts = (f: Partial<StartFacts> = {}): StartFacts => ({ demo: false, busy:
   ] as const)
     eq(keptKey(on, "today_plan|null") === keptKey(other, "today_plan|null"), false, `an old answer ${what}`);
   eq(keptKey(on, "today_plan|null") === keptKey(on, "today_plan|x"), false, "another character's answer");
+}
+
+// ---- Today's cards: what to do before the form of a goal that is not there, a goal that is there before all
+{
+  const order = (goal: boolean | undefined, other: boolean, lines: number | undefined) => todayCards({ goal, other, lines }).join(" ");
+  eq(order(undefined, false, undefined), "goal other plan", "until the goal's answer its place is kept");
+  eq(order(true, false, 4), "goal other plan", "a goal set");
+  eq(order(false, false, undefined), "plan goal other", "no goal, the plan on its way: nothing moves when it is in");
+  eq(order(false, false, 4), "plan goal other", "no goal: first what to do");
+  eq(order(false, false, 0), "goal other plan", "nothing to do today: the goal's form first");
+  eq(order(false, true, 4), "other plan goal", "only a goal of the player's own");
+  eq(order(true, true, 4), "goal other plan", "both");
+  eq(order(false, true, 0), "other goal plan", "one of the player's own and nothing to do");
+}
+
+// ---- a character and the house shown
+{
+  const m = (house: string, region = "eu", ruleset = "normal") => ({ region, ruleset, house });
+  eq(tradesIn("eu/normal/alliance", m("alliance")), true, "its own house");
+  eq(tradesIn("eu/normal/alliance", m("neutral")), true, "the neutral house");
+  eq(tradesIn("eu/normal/alliance", m("horde")), false, "the other faction's");
+  eq(tradesIn("eu/normal/alliance", m("neutral", "us")), false, "another region's");
+  eq(tradesIn("eu/normal/alliance", m("alliance", "eu", "hardcore")), false, "another realm type's");
+  eq(tradesIn(null, m("alliance")), false, "a character whose house is not known");
+
+  // The plan's list: the button is there whenever pressing it adds something.
+  const by = (f: Partial<StartFacts>, character: string | null, played: ReturnType<typeof m> | null, shown = m("alliance")) => listGoesByItself(facts(f), character, played, shown);
+  eq(by({}, null, m("alliance")), true, "written by itself");
+  eq(by({}, null, null), true, "no character seen yet: the house in use");
+  eq(by({ addon: "outdated" }, null, m("alliance")), true, "an older addon reads it too");
+  eq(by({}, "x", m("alliance")), false, "for a character the player chose");
+  eq(by({}, null, m("horde")), false, "of a house that is not the character's");
+  eq(by({}, null, m("horde", "us")), true, "the character is of another region: the house in use is written");
+  eq(by({ autoSync: false }, null, m("alliance")), false, "the sync turned off");
+  eq(by({ addon: "missing" }, null, m("alliance")), false, "without the addon");
+  eq(by({ folderAway: true }, null, m("alliance")), false, "the game's disk unplugged");
+  eq(by({ demo: true }, null, null), false, "in the demo");
 }
 
 // ---- while the dashboard has not answered, whatever the rest says

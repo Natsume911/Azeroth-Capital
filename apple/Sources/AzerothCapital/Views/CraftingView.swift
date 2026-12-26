@@ -481,7 +481,8 @@ struct PlannerView: View {
     @EnvironmentObject var model: AppModel
     let characterId: String?
     @State private var budget: Int64?
-    @State private var budgetUnreadable = false
+    /// Asked for and not in yet.
+    @State private var working = false
     @State private var includeBank = true
     @State private var plan: Plan?
     @State private var failed = false
@@ -500,14 +501,13 @@ struct PlannerView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    // One control row, the primary beside its inputs.
+                    // The budget and the stock it may use: the plan follows both.
                     HStack(spacing: 10) {
                         Text(L("Budget", "Budget"))
-                        MoneyField(title: L("vuoto = tutto l'oro", "empty = all gold"), copper: $budget, unreadable: $budgetUnreadable, onCommit: { Task { await load() } })
+                        BudgetField(title: L("vuoto = tutto l'oro", "empty = all gold"), budget: $budget)
                         Toggle(L("Usa banca e posta", "Use bank and mail"), isOn: $includeBank)
                             .help(L("Conta anche ciò che hai in banca, nella posta e gli acquisti in arrivo, come l'esportazione per il gioco.", "Also count what is in the bank, in the mail and purchases on their way, as the export to the game does."))
-                        Button(L("Calcola piano", "Build plan")) { Task { await load() } }.buttonStyle(.borderedProminent)
-                            .disabled(prices != .arrived || budgetUnreadable)
+                        if working, plan != nil { ProgressView().controlSize(.small) }
                         Spacer()
                     }
                     if let p = plan {
@@ -541,7 +541,11 @@ struct PlannerView: View {
                         Panel(title: L("Lista della spesa", "Shopping list"), trailing: AnyView(HStack {
                             Button(L("Copia", "Copy")) { copy(p) }
                             Button(L("CSV…", "CSV…")) { Task { await exportCSV() } }
-                            Button(L("Esporta all'addon", "Export to addon")) { Task { await model.exportAddonData(characterId: characterId) } }
+                            if Start.listGoesByItself(model.startFacts, character: characterId, played: model.playedMarket, market: model.market) {
+                                Text(L("Va nel gioco da sola: /reload per caricarla.", "It goes to the game by itself: /reload to load it.")).font(.acCaption).foregroundStyle(Color.muted)
+                            } else {
+                                Button(L("Esporta all'addon", "Export to addon")) { Task { await model.exportAddonData(characterId: characterId) } }
+                            }
                         })) {
                             ForEach(p.shopping) { s in
                                 HStack(alignment: .firstTextBaseline) {
@@ -582,7 +586,7 @@ struct PlannerView: View {
                 }
                 .padding(16)
             }
-            .task(id: "\(model.revision)|\(characterId ?? "")") {
+            .task(id: "\(model.revision)|\(characterId ?? "")|\(budget.map { "\($0)" } ?? "")|\(includeBank)") {
                 await load()
                 // The recipe opened from another page: shown, then unmarked.
                 if let focus = model.craftingFocus, plan?.crafts.contains(where: { $0.spellId == focus }) == true {
@@ -623,8 +627,10 @@ struct PlannerView: View {
         let character = characterId
         let budget = self.budget
         let bank = includeBank
+        working = true
         let answer = await model.call { try $0.productionPlan(market: market, characterId: character, budget: budget, includeBank: bank) }
         guard !Task.isCancelled else { return }
+        working = false
         failed = answer == nil
         // (After a failure the last plan stays, with its own time.)
         if let answer {

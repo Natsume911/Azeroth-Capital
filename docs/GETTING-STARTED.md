@@ -25,7 +25,7 @@ If macOS asks for access to the **Keychain**, choose **Always Allow**. With this
 
 ## 3. Market
 
-1. On the first window, check region, realm type and faction (your auction house) and press **Start**. *Where the data come from* says what the app reads and from whom; **Try the demo** opens an invented market instead, with nothing to accept.
+1. On the first window, check region, realm type and faction (your auction house) and press **Start**. Not sure of one of them? With the addon the app moves by itself to the auction house of the character you play. *Where the data come from* says what the app reads and from whom; **Try the demo** opens an invented market instead, with nothing to accept.
 2. The prices download by themselves, from Umbral Market, no keys needed (**Refresh**, ⌘R, asks for them again).
 3. The app opens on **Today**. Until it has read a character it shows the card **Connect the game** and what the prices alone say: the most traded items and the day's big moves. With a character it says what to buy, craft and sell, today's bargains and your stock. It starts **Simple**: the next move, then *What to do today* as plain cards (the advice, its cost, the estimated profit, the selling time, how reliable it is), each with a *Why?*; the rest is under *More for today*. **Advanced**, at the top of Today or in Settings › General, shows every figure. **Market** has every item (select one: its detail opens on the right).
 

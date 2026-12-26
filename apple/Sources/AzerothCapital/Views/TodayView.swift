@@ -3,9 +3,9 @@ import CapitalCore
 
 /// The home page, at the level of detail chosen at its top (or in
 /// Settings): the next move first (one action, why, the gold, where in the
-/// game, with the time the player has today beside it), then the goal from
-/// nothing (ZeroGoalView.swift: the goal, its odds, its rungs and next
-/// steps). Simple: then "What
+/// game, with the time the player has today beside it), then the goal that
+/// is set (ZeroGoalView.swift: the goal, its odds, its rungs and next
+/// steps; without one its form is under the plan). Simple: then "What
 /// to do today", the plan's lines as plain cards (the advice, its cost, the
 /// profit it should bring, when it sells, how far to trust it), the data's
 /// quality in one line, and the rest of the day under one closed "More for
@@ -41,6 +41,16 @@ struct TodayView: View {
     @State private var moreOpen = false
     @State private var openWhy: Set<String> = []
     @State private var allCards = false
+    /// The goal from the presets is set (nil: not answered yet), a
+    /// profession's goal is set, the form of the player's own goal was asked
+    /// for, and the card just set, which moves over the plan with the page
+    /// after it.
+    @State private var goalSet: Bool?
+    @State private var professionGoal = false
+    @State private var otherAsked = false
+    @State private var justSet: Start.TodayCard?
+    /// How the plans went so far, in one line (`track_record`).
+    @State private var record: TrackRecordInfo?
     /// The question about sharing results is due (`ShareResults.asks`).
     @State private var asksToShare = false
 
@@ -61,6 +71,56 @@ struct TodayView: View {
     /// The page of a player whose character the addon has read (and of the
     /// demo).
     private var dayPage: some View {
+        ScrollViewReader { proxy in
+            dayScroll
+                .onChange(of: cards) { follow(proxy) }
+                .onChange(of: justSet) { follow(proxy) }
+        }
+    }
+
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard let c = justSet, let at = cards.firstIndex(of: c), let plan = cards.firstIndex(of: .plan), at < plan else { return }
+        proxy.scrollTo(c)
+        justSet = nil
+    }
+
+    /// The goals and the plan, in the order of the moment (`Start.todayCards`).
+    private var cards: [Start.TodayCard] {
+        Start.todayCards(goal: goalSet, other: otherSet, lines: today?.lines.count)
+    }
+
+    /// The goal of the player's own: gold by a day, or a profession at 300.
+    private var otherSet: Bool {
+        professionGoal || ((model.settings?.goalGold ?? 0) > 0 && (model.settings?.goalDeadline ?? 0) > 0)
+    }
+
+    @ViewBuilder
+    private func card(_ c: Start.TodayCard) -> some View {
+        switch c {
+        case .goal:
+            // The goal from nothing (ZeroGoalView.swift).
+            ZeroGoalPanel(isSet: $goalSet, onSaved: { justSet = .goal }, onOther: otherSet ? nil : { otherAsked = true })
+        case .other:
+            if otherSet || otherAsked {
+                GoalPanel(asked: otherAsked && !otherSet, onSaved: {
+                    justSet = .other
+                    // (Not gold, which the settings hold: a profession.)
+                    if !otherSet { professionGoal = true }
+                }, onClosed: { otherAsked = false })
+            }
+        case .plan:
+            VStack(alignment: .leading, spacing: Theme.gap) {
+                if model.simpleMode {
+                    simplePlanPanel
+                } else {
+                    planPanel
+                    if let t = today { dataQualityPanel(t.data) }
+                }
+            }
+        }
+    }
+
+    private var dayScroll: some View {
         ScrollView {
             // The answer first: the next move, then the day's lines (cards
             // or every figure), then the rest of the day.
@@ -70,18 +130,9 @@ struct TodayView: View {
                 nextMovePanel
                 // Asked once, in the page (ShareResultsView.swift).
                 if asksToShare { ShareCard { asksToShare = false } }
-                // The goal from nothing (ZeroGoalView.swift).
-                ZeroGoalPanel()
-                if model.simpleMode {
-                    simplePlanPanel
-                    if !professions.isEmpty { LevelProfessionPanel(choices: professions) }
-                    moreForToday
-                } else {
-                    planPanel
-                    if let t = today { dataQualityPanel(t.data) }
-                    if !professions.isEmpty { LevelProfessionPanel(choices: professions) }
-                    restOfDay
-                }
+                ForEach(cards, id: \.self) { card($0) }
+                if !professions.isEmpty { LevelProfessionPanel(choices: professions) }
+                if model.simpleMode { moreForToday } else { restOfDay }
             }
             .padding(Theme.page)
         }
@@ -90,6 +141,7 @@ struct TodayView: View {
         .task(id: "\(model.revision)|\(model.market.house)") { await loadToday() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadReset() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadProfessions() }
+        .task(id: model.revision) { await loadOther() }
         .task(id: "\(model.revision)|\(model.demoMode)") { asksToShare = await ShareResults.asks(model) }
     }
 
@@ -105,11 +157,31 @@ struct TodayView: View {
             dealsPanel
             stockPanel
         }
-        GoalPanel()
+        recordLine
         // With the stock for the reset on the page the raid's card stays
         // off: its information is on Wealth › Overview. Until the stock is in,
         // neither shows.
         if resetLoaded, !showsReset, let e = events.first(where: { $0.kind == "raid" }) { eventPanel(e) }
+    }
+
+    /// The record in one line, its last words a link to it
+    /// (Accounting).
+    @ViewBuilder
+    private var recordLine: some View {
+        if let line = record?.todayLine, !line.isEmpty {
+            let link = L("Apri il registro.", "Open the record.")
+            if line.hasSuffix(link) {
+                let head = String(line.dropLast(link.count)).trimmingCharacters(in: .whitespaces)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(head).foregroundStyle(Color.muted)
+                    Button(link) { model.go(to: .accounting) }.buttonStyle(GoldLink())
+                }
+                .font(.acCaption)
+                .padding(.horizontal, 4)
+            } else {
+                Text(line).font(.acCaption).foregroundStyle(Color.muted).padding(.horizontal, 4)
+            }
+        }
     }
 
     /// "More for today" (simple): one closed row; open, the rest of the
@@ -117,7 +189,7 @@ struct TodayView: View {
     private var moreForToday: some View {
         VStack(alignment: .leading, spacing: Theme.gap) {
             Disclosure(L("Altro per oggi", "More for today"),
-                       summary: L("scorta per il reset, serata di raid, il tuo giro, occasioni, scorte, obiettivo", "stock for the reset, raid night, your cycle, bargains, stock, goal"),
+                       summary: L("scorta per il reset, serata di raid, il tuo giro, occasioni, scorte", "stock for the reset, raid night, your cycle, bargains, stock"),
                        isOpen: $moreOpen)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
@@ -156,6 +228,16 @@ struct TodayView: View {
             loaded = true
         }
         if professions.isEmpty, let p = model.keptAnswers["professions|" + key] as? [GoalChoiceInfo] { professions = p }
+        if goalSet == nil { goalSet = model.keptAnswers["goalSet|" + key] as? Bool }
+    }
+
+    /// Whether a profession's goal is set (one that cannot be read has its
+    /// card, which says so), and the record's line.
+    private func loadOther() async {
+        let plan = await model.quietCall { try $0.goalPlan() }
+        guard !Task.isCancelled else { return }
+        if let plan { professionGoal = plan != nil } else { professionGoal = true }
+        record = await model.quietCall { try $0.trackRecord() }
     }
 
     /// The stock for the reset, on its own: the panel shows once it is in.
@@ -1720,11 +1802,14 @@ struct LevelProfessionPanel: View {
 /// day beside what was made so far and what today's plan is worth, what
 /// moves the odds most, when it is reached. Or a profession of a character
 /// at 300, a choice whose gold the path derives, funded in stages
-/// (GoalPlanView.swift). Under the panel, one line of the record with its
-/// link. Behind the "?", what the odds rest on and what the app said of
-/// the goals of the last days.
+/// (GoalPlanView.swift). Behind the "?", what the odds rest on and what the
+/// app said of the goals of the last days. Without a goal there is no card:
+/// its form opens from the other goal's (`asked`).
 struct GoalPanel: View {
     @EnvironmentObject var model: AppModel
+    let asked: Bool
+    let onSaved: () -> Void
+    let onClosed: () -> Void
     @State private var editing = false
     @State private var amount: Int64?
     @State private var amountUnreadable = false
@@ -1742,8 +1827,6 @@ struct GoalPanel: View {
     @State private var planFailed = false
     /// What the app said of the goals, day by day (`goal_log`).
     @State private var log: [GoalLogInfo] = []
-    /// The record, for its one line under the panel (`track_record`).
-    @State private var record: TrackRecordInfo?
 
     /// The goal the engine keeps, as the app's settings hold it.
     private var goalCopper: Int64 { model.settings?.goalGold ?? 0 }
@@ -1751,38 +1834,35 @@ struct GoalPanel: View {
     private var hasGoal: Bool { goalCopper > 0 && goalDeadline > 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Panel(title: L("Il tuo obiettivo", "Your goal"), help: plan != nil ? GoalPlanBody.help : helpText, helpLabel: L("Su cosa poggia", "What it rests on"),
-                  trailing: (hasGoal || plan != nil) && !editing ? AnyView(Button(L("Cambia", "Change")) { startEditing() }.buttonStyle(GoldLink())) : nil) {
-                if editing {
-                    form
-                } else if let p = plan {
-                    GoalPlanBody(plan: p)
-                } else if !loaded && info == nil {
-                    // (Never "no goal" before the engine has said so.)
-                    ProgressView().controlSize(.small)
-                } else if planFailed && !hasGoal {
-                    EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."),
-                              action: (title: L("Riprova", "Try again"), run: { Task { await load() } }))
-                } else if !hasGoal {
-                    // No goal: one line, and the link that opens the form.
-                    HStack(spacing: 8) {
-                        Text(L("Nessun obiettivo", "No goal")).font(.acCallout).foregroundStyle(Color.muted)
-                        Button(L("Imposta", "Set")) { startEditing() }.buttonStyle(GoldLink()).font(.acCallout)
-                        Spacer(minLength: 0)
-                    }
-                } else if let d = info {
-                    odds(d)
-                } else if loaded {
-                    EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."))
-                } else {
-                    ProgressView().controlSize(.small)
+        Panel(title: L("Il tuo obiettivo", "Your goal"), help: plan != nil ? GoalPlanBody.help : helpText, helpLabel: L("Su cosa poggia", "What it rests on"),
+              trailing: (hasGoal || plan != nil) && !editing ? AnyView(Button(L("Cambia", "Change")) { startEditing() }.buttonStyle(GoldLink())) : nil) {
+            if editing {
+                form
+            } else if let p = plan {
+                GoalPlanBody(plan: p)
+            } else if !loaded && info == nil {
+                // (Never "no goal" before the engine has said so.)
+                ProgressView().controlSize(.small)
+            } else if planFailed && !hasGoal {
+                EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."),
+                          action: (title: L("Riprova", "Try again"), run: { Task { await load() } }))
+            } else if !hasGoal {
+                // No goal: one line, and the link that opens the form.
+                HStack(spacing: 8) {
+                    Text(L("Nessun obiettivo", "No goal")).font(.acCallout).foregroundStyle(Color.muted)
+                    Button(L("Imposta", "Set")) { startEditing() }.buttonStyle(GoldLink()).font(.acCallout)
+                    Spacer(minLength: 0)
                 }
+            } else if let d = info {
+                odds(d)
+            } else if loaded {
+                EmptyLine(text: L("L'obiettivo non si può calcolare adesso.", "The goal cannot be worked out right now."))
+            } else {
+                ProgressView().controlSize(.small)
             }
-            recordLine
         }
+        .onAppear { if asked { startEditing() } }
         .task(id: "\(model.revision)|\(model.market.house)|\(goalCopper)|\(goalDeadline)") { await load() }
-        .task(id: model.revision) { record = await model.quietCall { try $0.trackRecord() } }
     }
 
     /// The goal with its odds (it also keeps today's odds for the goal's
@@ -1851,14 +1931,20 @@ struct GoalPanel: View {
         if kind == "profession" {
             guard let c = choice else { return }
             Task {
-                if await model.setProfessionGoal(c, deadline: deadline) { editing = false }
+                if await model.setProfessionGoal(c, deadline: deadline) { finish(saved: true) }
             }
             return
         }
         guard let a = amount, a > 0 else { return }
         Task {
-            if await model.setGoal(a, deadline: deadline) { editing = false }
+            if await model.setGoal(a, deadline: deadline) { finish(saved: true) }
         }
+    }
+
+    private func finish(saved: Bool) {
+        if saved { onSaved() }
+        editing = false
+        onClosed()
     }
 
     private var form: some View {
@@ -1887,12 +1973,12 @@ struct GoalPanel: View {
                 Button(L("Imposta", "Set")) { setGoalNow() }
                     .buttonStyle(.borderedProminent)
                     .disabled(!canSet)
-                Button(L("Annulla", "Cancel")) { editing = false }
+                Button(L("Annulla", "Cancel")) { finish(saved: false) }
                 Spacer(minLength: 0)
                 if hasGoal || plan != nil {
                     Button(L("Togli l'obiettivo", "Remove the goal")) {
                         Task {
-                            if await model.setGoal(nil, deadline: nil) { editing = false }
+                            if await model.setGoal(nil, deadline: nil) { finish(saved: false) }
                         }
                     }
                     .buttonStyle(DangerTextButtonStyle())
@@ -1969,28 +2055,6 @@ struct GoalPanel: View {
             return Lf("Arrivo: tra {early} e più tardi, più probabile {likely}", "Arrival: between {early} and later, most likely {likely}", ["early": Fmt.theDay(early), "likely": Fmt.theDay(likely)])
         }
         return Lf("Arrivo: tra {early} e {late}, più probabile {likely}", "Arrival: between {early} and {late}, most likely {likely}", ["early": Fmt.theDay(early), "late": Fmt.theDay(late), "likely": Fmt.theDay(likely)])
-    }
-
-    // -------------------------------------------------------------- record
-
-    /// The record in one line under the panel, its last words a link to it
-    /// (Accounting).
-    @ViewBuilder
-    private var recordLine: some View {
-        if let line = record?.todayLine, !line.isEmpty {
-            let link = L("Apri il registro.", "Open the record.")
-            if line.hasSuffix(link) {
-                let head = String(line.dropLast(link.count)).trimmingCharacters(in: .whitespaces)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(head).foregroundStyle(Color.muted)
-                    Button(link) { model.go(to: .accounting) }.buttonStyle(GoldLink())
-                }
-                .font(.acCaption)
-                .padding(.horizontal, 4)
-            } else {
-                Text(line).font(.acCaption).foregroundStyle(Color.muted).padding(.horizontal, 4)
-            }
-        }
     }
 
     // ---------------------------------------------------------------- help

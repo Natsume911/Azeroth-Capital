@@ -152,6 +152,61 @@ fn choose_install_import_export_and_sync() {
     assert!(d.call("app.save_text", &json!({ "name": "evil.exe", "text": "x" })).is_err());
 }
 
+/// The market follows the character played, not the one who chooses it.
+#[test]
+fn the_market_follows_the_character_played() {
+    let tmp = tempfile::tempdir().unwrap();
+    let forever = game(tmp.path());
+    let sv = forever.join("WTF/Account/ACC/SavedVariables/AzerothCapital.lua");
+    let alliance = std::fs::read_to_string(&sv).unwrap();
+    let play = |faction: &str| {
+        let text = alliance.replace("[\"faction\"] = \"Alliance\"", &format!("[\"faction\"] = \"{faction}\""));
+        std::fs::write(&sv, text).unwrap();
+    };
+    let host = Arc::new(TestHost {
+        data: tmp.path().join("data"),
+        addon: root().join("addon/AzerothCapital"),
+        credentials: Mutex::new(None),
+        notified: Mutex::new(Vec::new()),
+        channels: Vec::new(),
+        save_to: None,
+    });
+    let d = Desktop::open(host).unwrap();
+    d.call("app.set_game_folder", &json!({ "path": forever.to_string_lossy() })).unwrap();
+    let house = |h: &str| {
+        let mut s = serde_json::to_value(d.state().settings.unwrap()).unwrap();
+        s["house"] = json!(h);
+        d.call("app.save_settings", &json!({ "settings": s })).unwrap();
+    };
+    let read = || {
+        d.call("app.import_game", &json!({})).unwrap();
+        (d.state().market.house, d.state().settings.unwrap().house)
+    };
+    let is = |h: &str| (h.to_string(), h.to_string());
+
+    // The first window was left on the other faction: the character says it.
+    house("horde");
+    play("Alliance");
+    assert_eq!(read(), is("alliance"));
+    assert!(d.state().status.ends_with("the character you play.") || d.state().status.ends_with("del personaggio che giochi."), "{}", d.state().status);
+    assert!(d.state().next_refresh_at.is_some(), "its prices are asked for");
+
+    // Looking at another house is the player's choice: the same character
+    // saving again does not undo it.
+    house("horde");
+    assert_eq!(read(), is("horde"));
+    // The neutral house serves both.
+    house("neutral");
+    play("Horde");
+    assert_eq!(read(), is("neutral"));
+    // A character of the other faction played, on a house it cannot use.
+    house("horde");
+    play("Alliance");
+    assert_eq!(read(), is("alliance"));
+    play("Horde");
+    assert_eq!(read(), is("horde"));
+}
+
 /// The same computer with a download that never ends: the worker stops for
 /// good where a refresh begins (it asks for the credentials there).
 struct SlowHost {

@@ -100,6 +100,45 @@ enum Start {
         return "eu"
     }
 
+    /// Today's big cards, from the top: the goal chosen from the presets,
+    /// the one with an amount, a day or a profession of the player's own,
+    /// the day's plan.
+    enum TodayCard: Hashable {
+        case goal, other, plan
+    }
+
+    /// Their order. A goal that is set stays over the plan; the form of one
+    /// that is not comes after it, so the page opens on what to do, unless
+    /// there is nothing to do today (`lines`: the plan's, nil until it is
+    /// in). `goal` nil: not answered yet, its place is kept. The other's
+    /// form is right after the first one's, whose link opens it.
+    static func todayCards(goal: Bool?, other: Bool, lines: Int?) -> [TodayCard] {
+        var over: [TodayCard] = []
+        var under: [TodayCard] = []
+        if goal == false { under.append(.goal) } else { over.append(.goal) }
+        if other || goal != false { over.append(.other) } else { under.append(.other) }
+        return lines == 0 ? over + under + [.plan] : over + [.plan] + under
+    }
+
+    /// Whether a character whose own house is `home` (`eu/normal/alliance`)
+    /// trades in `m`: that house, or the neutral one beside it.
+    static func tradesIn(_ home: String?, _ m: MarketId) -> Bool {
+        guard let home else { return false }
+        let own = "\(m.region)/\(m.ruleset)/"
+        return home.hasPrefix(own) && (m.house == "neutral" || home == own + m.house)
+    }
+
+    /// Whether the plan's list reaches the game with nothing to press: the
+    /// app writes it after each save and each new price, for the character
+    /// it picks itself, on the house of the one played last (`played`; none
+    /// seen yet: the house in use).
+    static func listGoesByItself(_ f: Facts, character: String?, played: MarketId?, market m: MarketId) -> Bool {
+        if f.demo || !f.autoSync || !f.folder || f.folderAway || character != nil { return false }
+        guard ["current", "outdated", "world_missing"].contains(f.addon) else { return false }
+        guard let played else { return true }
+        return played.region != m.region || played.ruleset != m.ruleset || played.house == m.house
+    }
+
     /// Whether Today asks to share results: only when sharing is open, never
     /// again after an answer, never in the demo, and not before there is a
     /// result of the player's own to share: `cards`, how many a yes would

@@ -128,6 +128,10 @@ pub enum EngineError {
 
 pub type Result<T> = std::result::Result<T, EngineError>;
 
+/// The house of the character played last, at the last save read
+/// ([`Engine::follow_played_market`]).
+const FOLLOWED_KEY: &str = "followed_market";
+
 pub struct Engine {
     store: Mutex<Store>,
     http: Arc<dyn HttpClient>,
@@ -188,6 +192,30 @@ impl Engine {
     /// the addon): where the in-game lists are needed now.
     pub fn last_played_market(&self) -> Result<Option<MarketKey>> {
         Ok(self.db().characters()?.into_iter().find(|c| !c.profile_only()).and_then(|c| c.home_market()))
+    }
+
+    /// The market follows the character played: asked after a save of the
+    /// game is read. When the character played last is one of another house
+    /// than the one of the save before (or the first the addon ever read) and
+    /// cannot trade in the market in use, the settings move to its own house,
+    /// which is returned. A market the player chooses stays: only playing
+    /// a character of another house moves it.
+    pub fn follow_played_market(&self) -> Result<Option<MarketKey>> {
+        let Some(played) = self.db().characters()?.into_iter().find(|c| !c.profile_only()) else { return Ok(None) };
+        let Some(home) = played.home_market() else { return Ok(None) };
+        if self.db().setting(FOLLOWED_KEY)?.as_deref() == Some(home.id().as_str()) {
+            return Ok(None);
+        }
+        let mut s = self.settings()?;
+        let moved = !played.trades_in(&s.market());
+        if moved {
+            s.region = home.region;
+            s.ruleset = home.ruleset.clone();
+            s.house = home.house;
+            self.save_settings(&s)?;
+        }
+        self.db().set_setting(FOLLOWED_KEY, &home.id())?;
+        Ok(moved.then_some(home))
     }
 
     /// Database statistics for the settings screen.

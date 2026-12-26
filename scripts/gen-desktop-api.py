@@ -46,6 +46,8 @@ HIDDEN = {
     "maintenance",
     "clear_session",
     "save_settings",
+    # It changes the settings, whose copy the app layer holds.
+    "follow_played_market",
     "check_update",
     "download_update",
     # Going back to the previous version: the app layer's, with its own

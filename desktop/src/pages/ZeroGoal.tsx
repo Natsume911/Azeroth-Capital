@@ -16,7 +16,7 @@ import "./ZeroGoal.css";
 import { useEffect, useState } from "preact/hooks";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, store, useLoad, useStore } from "../store";
+import { act, market, store, useLoad, useStore, type Loaded } from "../store";
 import { engine, type GoalLongerInfo, type GoalPresetsInfo, type GoalStageInfo, type GoalStepInfo, type ZeroGoalInfo } from "../generated/engine";
 import { Bar, Dialog, EmptyLine, Panel, Segmented, Spinner } from "../components/ui";
 import { TimeChart } from "../components/charts";
@@ -110,7 +110,7 @@ function progress(g: ZeroGoalInfo): number {
  * above the gold), the deadlines, the time a day (Today's chips with their
  * minutes). Set saves it for the character; Remove clears it.
  */
-function GoalForm(p: { presets: GoalPresetsInfo; current: ZeroGoalInfo | null; onDone: () => void; onCancel?: () => void }) {
+function GoalForm(p: { presets: GoalPresetsInfo; current: ZeroGoalInfo | null; onDone: () => void; onCancel?: () => void; onOther?: () => void }) {
   const ps = p.presets;
   const targets = [...ps.targets];
   if (ps.next > 0 && !targets.includes(ps.next)) targets.push(ps.next);
@@ -180,6 +180,7 @@ function GoalForm(p: { presets: GoalPresetsInfo; current: ZeroGoalInfo | null; o
             {L("Togli l'obiettivo", "Remove the goal")}
           </button>
         )}
+        {p.onOther && <GoldLink onClick={p.onOther}>{L("Un'altra cifra, un giorno preciso o una professione a 300…", "Another amount, an exact day or a profession to 300…")}</GoldLink>}
       </div>
     </div>
   );
@@ -336,16 +337,18 @@ function goalHelp() {
  * with one, the goal and its odds, the lever, the rungs and the next steps;
  * "Details" opens its detail.
  */
-export function ZeroGoalPanel(p: { character: string | null }) {
+/**
+ * The card. `goal`, asked by the page, which orders its cards by it;
+ * `onSaved`: set or cleared here, to be asked again. `onOther`: opens the
+ * form of the other goal (none: that one is set, and has its own card).
+ */
+export function ZeroGoalPanel(p: { character: string | null; goal: Loaded<ZeroGoalInfo | null>; saved: number; onSaved: () => void; onOther?: () => void }) {
   const { app } = useStore();
   const quiet = { quiet: true };
-  const [saved, setSaved] = useState(0);
+  const { goal, saved } = p;
   const [tick, setTick] = useState(0);
   const [editing, setEditing] = useState(false);
   const [detail, setDetail] = useState(false);
-  // The Monte Carlo: when the page opens and the data are refreshed (useLoad
-  // asks again at each revision), and when the goal changes.
-  const goal = useLoad(() => engine.zeroGoal(market(), p.character), [p.character, saved], { quiet: true, keep: `zero_goal|${p.character}` });
   const presets = useLoad(() => engine.goalPresets(market(), p.character), [p.character, saved], { quiet: true, keep: `goal_presets|${p.character}` });
   // The steps alone: after each refresh, and every few minutes.
   const g = goal.data ?? null;
@@ -357,7 +360,7 @@ export function ZeroGoalPanel(p: { character: string | null }) {
   if (!app) return null;
   const done = () => {
     setEditing(false);
-    setSaved((n) => n + 1);
+    p.onSaved();
   };
   const ps = presets.data ?? null;
   // Loaded once: a reload (each refresh of the data) keeps the card on
@@ -370,7 +373,7 @@ export function ZeroGoalPanel(p: { character: string | null }) {
 
   let body;
   if (editing && ps) {
-    body = <GoalForm presets={ps} current={g} onDone={done} onCancel={() => setEditing(false)} />;
+    body = <GoalForm presets={ps} current={g} onDone={done} onCancel={() => setEditing(false)} onOther={p.onOther} />;
   } else if (g) {
     body = <GoalBody g={g} steps={steps.data && steps.data.length > 0 ? steps.data : g.steps} onSwitch={(l) => void switchTo(l)} />;
   } else if (!loaded || (!ps && presets.loading)) {
@@ -389,7 +392,7 @@ export function ZeroGoalPanel(p: { character: string | null }) {
           )}
         </div>
         <div class="caption">{Lf("Per {character}, che ha {gold}.", "For {character}, who has {gold}.", { character: ps.character ?? "", gold: Fmt.coins(ps.gold) })}</div>
-        <GoalForm presets={ps} current={null} onDone={done} />
+        <GoalForm presets={ps} current={null} onDone={done} onOther={p.onOther} />
         <Past presets={ps} />
       </div>
     );

@@ -240,9 +240,11 @@ average: 75%*. Dropped goals are counted apart, never as missed.
   change, and at most every five minutes as the gold moves, never in combat
   and never while a page is drawn (`G.Shown` shows what is kept, `G.Work`
   spreads the work over the next frames).
-- **App**: the card under *Today*'s next move (Mac `ZeroGoalView.swift`,
-  Windows `ZeroGoal.tsx`, the same words): without a goal, the presets;
-  with one, the gold against the target, the goal in one line (*250g by
+- **App**: a card on *Today* (Mac `ZeroGoalView.swift`, Windows
+  `ZeroGoal.tsx`, the same words): without a goal, the presets, under the
+  day's plan (over it when there is nothing to do), and a link to the form
+  of the other goal (an amount, an exact day, a profession to 300);
+  with one, under the next move, the gold against the target, the goal in one line (*250g by
   4 January: 35% · likely by 19 January*; *With this plan it is not
   likely even in 120 days.* when it is not, said only of a plan with a
   spot farmed; *farm 10 minutes and I'll tell you the odds* before one is), the lever (*Helps most:

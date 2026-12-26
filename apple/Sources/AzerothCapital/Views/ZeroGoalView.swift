@@ -15,8 +15,15 @@ import CapitalCore
 /// opens and when the data are refreshed; the steps alone (`zeroGoalSteps`)
 /// after each refresh and every few minutes while the page is open. The
 /// Windows app's ZeroGoal.tsx shows the same.
+///
+/// `isSet`: whether there is a goal, for the page, which orders its cards by
+/// it; `onSaved`: set or cleared here; `onOther`: opens the form of the
+/// other goal (nil: that one is set, and has its own card).
 struct ZeroGoalPanel: View {
     @EnvironmentObject var model: AppModel
+    @Binding var isSet: Bool?
+    var onSaved: () -> Void = {}
+    var onOther: (() -> Void)?
     @State private var goal: ZeroGoalInfo?
     @State private var presets: GoalPresetsInfo?
     @State private var steps: [GoalStepInfo] = []
@@ -46,7 +53,7 @@ struct ZeroGoalPanel: View {
     @ViewBuilder
     private var content: some View {
         if editing, let p = presets {
-            ZeroGoalForm(presets: p, current: goal, onDone: done, onCancel: { editing = false })
+            ZeroGoalForm(presets: p, current: goal, onDone: done, onCancel: { editing = false }, onOther: onOther)
         } else if let g = goal {
             ZeroGoalBody(goal: g, steps: steps.isEmpty ? g.steps : steps, onSwitch: switchTo)
         } else if !loaded {
@@ -61,7 +68,7 @@ struct ZeroGoalPanel: View {
                     .font(.acCallout).fixedSize(horizontal: false, vertical: true)
                 Text(Lf("Per {character}, che ha {gold}.", "For {character}, who has {gold}.", ["character": p.character ?? "", "gold": Fmt.coins(p.gold)]))
                     .font(.acCaption).foregroundStyle(Color.muted)
-                ZeroGoalForm(presets: p, current: nil, onDone: done, onCancel: nil)
+                ZeroGoalForm(presets: p, current: nil, onDone: done, onCancel: nil, onOther: onOther)
                 PastGoals(presets: p)
             }
         } else if presets == nil {
@@ -83,6 +90,7 @@ struct ZeroGoalPanel: View {
     }
 
     private func done() {
+        onSaved()
         editing = false
         saved += 1
     }
@@ -104,12 +112,16 @@ struct ZeroGoalPanel: View {
     private func load() async {
         let market = model.market
         let character = model.craftingCharacter
+        let key = model.answersKey
         presets = await model.quietCall { try $0.goalPresets(market: market, characterId: character) }
         let fetched = await model.quietCall { try $0.zeroGoal(market: market, characterId: character) }
         goal = fetched ?? nil
         failed = fetched == nil
         steps = goal?.steps ?? []
         loaded = true
+        guard !Task.isCancelled else { return }
+        isSet = goal != nil
+        model.keepAnswer("goalSet|" + key, goal != nil)
     }
 
     /// The steps alone, every few minutes while the page is open: they
@@ -202,6 +214,7 @@ struct ZeroGoalForm: View {
     let current: ZeroGoalInfo?
     let onDone: () -> Void
     let onCancel: (() -> Void)?
+    let onOther: (() -> Void)?
     @State private var target: Int64 = 0
     @State private var days: UInt32 = 7
     @State private var chip = "usual"
@@ -258,6 +271,9 @@ struct ZeroGoalForm: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(presets.characterId == nil || target <= 0)
                 if let onCancel { Button(L("Annulla", "Cancel"), action: onCancel) }
+                if let onOther {
+                    Button(L("Un'altra cifra, un giorno preciso o una professione a 300…", "Another amount, an exact day or a profession to 300…"), action: onOther).buttonStyle(GoldLink())
+                }
                 Spacer(minLength: 0)
                 if current != nil {
                     Button(L("Togli l'obiettivo", "Remove the goal")) { clear() }
