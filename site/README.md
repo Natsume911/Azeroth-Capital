@@ -22,6 +22,7 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 | `/addon/` | what the addon does in game: what is new, buy, craft and sell in three steps, the features in six groups (the details to open), what it will and won't do, commands, installation |
 | `/app/` | the optional desktop app for Mac and Windows: each of its pages with its screenshot (live prices, the character made up: "App screenshots" below), the 45-second film |
 | `/enchanting/` | the enchanting services (0.12) |
+| `/crafters/` | who can make it for you: the crafter book and the crafters' network (0.22), with its drawing (`net_map`, also on the home) |
 | `/download/` | the addon first (CurseForge or the .zip), then the optional Mac and Windows apps; requirements, install steps, checksums |
 | `/guides/`, `/guides/<slug>/` | the guides, from `content/guides/<lang>/<slug>.md` |
 | `/faq/`, `/changelog/`, `/about/`, `/privacy/` | questions and answers, the latest six versions of `CHANGELOG.md`, the project, privacy |

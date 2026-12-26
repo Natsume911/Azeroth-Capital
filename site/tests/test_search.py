@@ -183,6 +183,25 @@ class Built(unittest.TestCase):
         self.assertIn(f"<loc>{URL}professions/</loc>", read(self.dist, "sitemap-pages.xml"))
         self.assertIn(f"<loc>{URL}it/professions/</loc>", read(self.dist, "sitemap-pages.xml"))
 
+    def test_the_crafters_page(self):
+        for home, rel, link in (("index.html", "crafters/index.html", "crafters/"), ("it/index.html", "it/crafters/index.html", "../it/crafters/")):
+            page = self.pages[rel]
+            self.assertEqual(len(of_type(page, "FAQPage")[0]["mainEntity"]), 6, rel)
+            self.assertIn("/ac network on", page)
+            self.assertIn('hreflang="x-default"', page)
+            for where in (self.pages[home], page):
+                # The drawing: the question, five players, the two who can make it.
+                net = re.search(r'<figure class="net".*?</figure>', where, re.S).group(0)
+                self.assertEqual((net.count("<li class="), net.count('<li class="yes"'), net.count('pathLength="1" d="M')), (5, 2, 7), rel)
+            self.assertIn('id="network"', self.pages[home])
+            self.assertIn(f'href="{link}"', self.pages[home])
+        for rel in ("enchanting/index.html", "it/enchanting/index.html"):
+            # Untrue since the network is there.
+            self.assertNotIn("no hidden network", self.pages[rel])
+            self.assertNotIn("nessuna rete nascosta", self.pages[rel])
+        self.assertIn(f"<loc>{URL}crafters/</loc>", read(self.dist, "sitemap-pages.xml"))
+        self.assertIn(f"{URL}crafters/index.html.md", read(self.dist, "llms.txt"))
+
     def test_prices_by_category(self):
         page = self.pages["prices/herbs/index.html"]
         self.assertEqual(of_type(page, "CollectionPage")[0]["dateModified"], "2026-12-14T08:00:00Z")

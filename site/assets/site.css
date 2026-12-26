@@ -36,11 +36,11 @@ code { font: .88em/1.5 var(--mono); background: var(--well); border: 1px solid v
 
 /* Header */
 .top { position: sticky; top: 0; z-index: 50; background: var(--bg); border-bottom: 1px solid var(--line); }
-.top-in { max-width: var(--max); margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 24px; }
+.top-in { max-width: var(--max); margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 18px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font: 600 16px/1 var(--display); letter-spacing: .14em; color: var(--gold-hi); white-space: nowrap; }
 .brand em { font-style: normal; font-weight: 500; color: var(--gold); font-size: .72em; letter-spacing: .38em; }
 .brand:hover { color: var(--gold-hi); }
-.nav { display: flex; gap: 24px; font-size: 15px; margin-right: auto; white-space: nowrap; }
+.nav { display: flex; gap: 18px; font-size: 15px; margin-right: auto; white-space: nowrap; }
 .nav a { color: var(--muted); padding: 6px 0; border-bottom: 1.5px solid transparent; }
 .nav a:hover { color: var(--text); }
 .nav a[aria-current="page"] { color: var(--text); border-bottom-color: var(--gold); }
@@ -258,6 +258,9 @@ th { color: var(--muted); font-weight: 600; width: 34%; }
 /* Discord, in the header */
 .lang.discord { display: inline-flex; align-items: center; gap: 7px; }
 .lang.discord svg { width: 16px; height: 16px; color: var(--gold); }
+/* The Italian menu is longer: the icon alone (its name stays for readers). */
+html[lang="it"] .lang.discord { padding: 7px 10px; }
+html[lang="it"] .lang.discord span { display: none; }
 
 /* Feedback form */
 button.btn { font-family: inherit; cursor: pointer; }
@@ -500,10 +503,12 @@ a.opp:hover { border-color: var(--gold); }
 table.arb td .dim { margin-left: 4px; }
 
 /* Smaller screens */
-@media (max-width: 1080px) {
+@media (max-width: 1200px) {
   .nav { display: none; }
   .mnav { display: block; }
   .top-actions > .lang { display: none; }
+}
+@media (max-width: 1080px) {
   .trust-grid { grid-template-columns: repeat(2, 1fr); }
   .steps-grid.four { grid-template-columns: repeat(2, 1fr); }
   .foot-grid { grid-template-columns: repeat(2, 1fr); }
@@ -743,6 +748,7 @@ h3.cat-title { margin: 30px 0 14px; text-align: center; font-size: 17.5px; }
 .home-hero { padding: 44px 0 40px; border-bottom: 0; }
 .home-hero .hero-grid { margin-top: 24px; }
 .home-hero h1 { font-size: clamp(32px, 4.7vw, 60px); line-height: 1.06; }
+@keyframes net-ask { 0% { stroke-dashoffset: .12; opacity: 1; } 90% { opacity: 1; } 100% { stroke-dashoffset: -1; opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(30px); } }
 
 /* Today, pinned. Still: the title, then the whole picture. */
@@ -786,7 +792,8 @@ h3.cat-title { margin: 30px 0 14px; text-align: center; font-size: 17.5px; }
 
 /* The desktop app in four steps. Still: each step with its screenshot. */
 .app-act .split { align-items: end; margin-bottom: 72px; }
-.app-act .split-text > p { font-size: 17.5px; }
+.app-act .split-text > p:not(.kicker), .net-act .split-text > p:not(.kicker) { font-size: 17.5px; }
+.app-act .split-text > .kicker, .net-act .split-text > .kicker { color: var(--gold); }
 .viewer .stage { display: none; }
 .step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px 48px; align-items: center; padding: 34px 0; border-top: 1px solid var(--line); }
 .step h3 { font-size: clamp(21px, 2vw, 26px); line-height: 1.2; letter-spacing: -.012em; }
@@ -845,7 +852,48 @@ h3.cat-title { margin: 30px 0 14px; text-align: center; font-size: 17.5px; }
   .promo .play { left: 14px; bottom: 14px; padding: 11px 18px 11px 14px; font-size: 15px; }
 }
 
+/* The crafters' network, drawn (build.py's net_map): the question in the
+   middle, the players around it. Still: the answers have come. */
+.net { margin: 0; }
+.net figcaption { margin-top: 16px; color: var(--dim); font-size: 13.5px; line-height: 1.55; }
+.net-map { position: relative; aspect-ratio: 600 / 420; border: 1px solid var(--line); border-radius: 20px; background: radial-gradient(60% 60% at 50% 50%, rgba(217, 184, 102, .10), transparent 70%), var(--surface); overflow: hidden; }
+.net-map svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-width: 1.5; }
+.net-way { stroke: var(--line-2); }
+.net-ask { stroke: var(--gold-hi); stroke-width: 3; stroke-linecap: round; stroke-dasharray: .12 2; stroke-dashoffset: .12; opacity: 0; }
+.net-yes { stroke: var(--emerald); stroke-width: 2; stroke-dasharray: 1; }
+.net-map ul { list-style: none; margin: 0; padding: 0; }
+.net-map li, .net-you { position: absolute; margin: 0; transform: translate(-50%, -50%); padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--raised); text-align: center; line-height: 1.3; white-space: nowrap; }
+.net-map li b { display: block; font-size: 14px; font-weight: 600; color: var(--muted); }
+.net-map li.yes { border-color: var(--emerald); }
+.net-map li.yes b { color: var(--text); }
+.net-map li span { display: block; font-size: 13px; color: var(--emerald); }
+.net-you { left: 50%; top: 50%; padding: 14px 20px; border-color: var(--gold); background: var(--well); }
+.net-you span { display: block; font-size: 12.5px; color: var(--gold); }
+.net-you b { font-size: 17px; font-weight: 650; }
+.net-act .split { align-items: center; }
+.net-act .ctas { margin-top: 28px; }
+.net-section .net { max-width: 760px; margin: 0 auto; }
+.net-section { padding-top: 0; }
+.copy-line { margin-top: 18px; padding: 16px 18px; border: 1px solid var(--line); border-left: 2px solid var(--gold-lo); border-radius: 10px; background: #0C0B09; color: #F0E6C8; font: 15px/1.55 var(--mono); user-select: all; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .net-map { aspect-ratio: 600 / 560; }
+  .net-map li, .net-you { padding: 7px 10px; }
+  .net-map li b { font-size: 12.5px; }
+  .net-map li span { font-size: 12px; }
+  .net-you b { font-size: 14.5px; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  /* The network, once: the question goes out (.6 s after the drawing has
+     risen), then the answers come back and those who gave them light up. */
+  html.js .net .net-yes { stroke-dashoffset: 1; }
+  html.js .net li.yes { border-color: var(--line-2); }
+  html.js .net li.yes span { opacity: 0; }
+  html.js .net.in .net-ask { animation: net-ask 1.3s cubic-bezier(.45, 0, .55, 1) .6s both; }
+  html.js .net.in .net-yes { stroke-dashoffset: 0; transition: stroke-dashoffset .9s cubic-bezier(.45, 0, .55, 1) 2.2s; }
+  html.js .net.in li.yes { border-color: var(--emerald); transition: border-color .4s linear 2s; }
+  html.js .net.in li.yes span { opacity: 1; transition: opacity .4s linear 2s; }
+
   /* The first screen: the words rise one after the other (the table beside
      them is there from the first frame). */
   .home-hero .kicker, .home-hero h1, .home-hero .hero-text > * { animation: rise .8s cubic-bezier(.45, 0, .55, 1) both; }

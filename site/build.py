@@ -464,7 +464,7 @@ def twin(lang, key=""):
 MOTION_SCRIPT = 'document.documentElement.classList.add("js")'
 MOTION_HEAD = f"<script>{MOTION_SCRIPT}</script>\n"
 MOTION_GONE = "document.documentElement.classList.remove('js')"  # when it does not load
-MOTION_KEYS = {"", "app/", "addon/"}  # the pages with motion.js: the home's scenes, blocks that rise once, the film
+MOTION_KEYS = {"", "app/", "addon/", "crafters/"}  # the pages with motion.js: the home's scenes, blocks that rise once, the film
 
 
 class Page:
@@ -768,7 +768,7 @@ def graph(p):
 DUNGEON_SCRIPT = ("document.querySelectorAll('img.dg-art,img.dg-banner-img').forEach(function(i){"
                   "function gone(){i.remove()}if(i.complete&&!i.naturalWidth)gone();else i.addEventListener('error',gone)})")
 
-NAV = (("addon/", "nav_addon"), ("app/", "nav_app"), ("enchanting/", "nav_enchanting"), ("guides/", "nav_guides"), ("faq/", "nav_faq"))
+NAV = (("addon/", "nav_addon"), ("app/", "nav_app"), ("crafters/", "nav_crafters"), ("enchanting/", "nav_enchanting"), ("guides/", "nav_guides"), ("faq/", "nav_faq"))
 
 
 def head(p):
@@ -828,7 +828,7 @@ def header(p):
         links = (f'<a href="{p.href("en", "prices/")}"{" aria-current=\"page\"" if p.nav == "prices/" else ""}'
                  f'{"" if p.lang == "en" else " hreflang=\"en\""}>{esc(t["nav_prices"])}</a>') + links
     lang_link = f'<a class="lang" href="{p.href(other, switch_key)}" hreflang="{other}" lang="{other}">{esc(t["other_lang"])}</a>'
-    discord = f'<a class="lang discord" href="{DISCORD}" title="{esc(t["discord_label"])}">{icon("chat")}<span>Discord</span></a>'
+    discord = f'<a class="lang discord" href="{DISCORD}" title="{esc(t["discord_label"])}" aria-label="Discord">{icon("chat")}<span>Discord</span></a>'
     download = f'<a class="btn primary small" href="{p.href(p.lang, "download/", "#dl-addon")}">{esc(t["nav_get"])}</a>'
     return f"""<body>
 <a class="skip" href="#main">{esc(t['skip'])}</a>
@@ -854,7 +854,7 @@ def footer(p):
         return f'<div class="foot-col"><h2>{esc(title)}</h2><ul>' + "".join(f'<li><a href="{h}">{esc(x)}</a></li>' for x, h in items) + "</ul></div>"
 
     cols = (
-        col(t["foot_product"], [(t["nav_addon"], p.href(L, "addon/")), (t["nav_app"], p.href(L, "app/")), (t["nav_enchanting"], p.href(L, "enchanting/")), (t["nav_download"], p.href(L, "download/"))])
+        col(t["foot_product"], [(t["nav_addon"], p.href(L, "addon/")), (t["nav_app"], p.href(L, "app/")), (t["nav_crafters"], p.href(L, "crafters/")), (t["nav_enchanting"], p.href(L, "enchanting/")), (t["nav_download"], p.href(L, "download/"))])
         + col(t["foot_resources"], ([(t["nav_prices"], p.href("en", "prices/")), (t["nav_reports"], p.href("en", "reports/"))] if MARKET else [])
               + ([(MT["live_title"], p.href(L, "guides/", "#live"))] if MARKET and live_hubs() else []) + [(t["nav_guides"], p.href(L, "guides/")), (t["nav_faq"], p.href(L, "faq/")), (t["nav_changelog"], p.href(L, "changelog/"))])
         + col(t["foot_project"], [(t["nav_about"], p.href(L, "about/")), ("Discord", DISCORD), (t["nav_feedback"], p.href(L, "feedback/")), *([(t["nav_share"], p.href(L, "share/"))] if share_out() else []), *([(t["nav_results"], p.href(L, "results/"))] if results_out() else []), (t["nav_press"], p.href(L, "press/")), ("GitHub", REPO), ("CurseForge", CURSEFORGE)])
@@ -1101,6 +1101,46 @@ def home_ledger(p):
             f'<p class="ledger-foot">{esc(total)} <a href="{p.href("en", "prices/")}"{"" if p.lang == "en" else " hreflang=\"en\""}>{esc(t["prices_band_all"])}</a></p></aside>')
 
 
+# Where the players stand around the question, in the drawing's own units
+# (600 × 420, the question in the middle): the same order as content.py's
+# net_map.
+NET_SPOTS = ((112, 78), (300, 44), (492, 92), (118, 344), (476, 340))
+
+
+def net_map(p, reveal=True):
+    """The crafters' network, drawn: a question goes from the middle to the
+    players around it, and those who can make the thing answer. It moves
+    once, when it comes into view (motion.js); without the script, or with
+    reduced motion, it shows how it ends. The caption says it in words."""
+    t = T[p.lang]
+    lines = answers = people = ""
+    for (x, y), (who, says_) in zip(NET_SPOTS, t["net_map"]):
+        lines += f'<path d="M300 210L{x} {y}"/>'
+        if says_:
+            answers += f'<path pathLength="1" d="M{x} {y}L300 210"/>'
+        people += (f'<li class="{"yes" if says_ else "no"}" style="left:{x / 6:.1f}%;top:{y / 4.2:.1f}%"><b>{esc(who)}</b>'
+                   f'{f"<span>{esc(says_)}</span>" if says_ else ""}</li>')
+    asks = lines.replace("<path ", '<path pathLength="1" ')
+    you, what = t["net_map_ask"]
+    return (f'<figure class="net"{" data-reveal" if reveal else ""}><div class="net-map" aria-hidden="true"><svg viewBox="0 0 600 420" preserveAspectRatio="none"><g class="net-way">{lines}</g>'
+            f'<g class="net-ask">{asks}</g><g class="net-yes">{answers}</g></svg><p class="net-you"><span>{esc(you)}</span><b>{esc(what)}</b></p><ul>{people}</ul></div>'
+            f'<figcaption>{esc(t["net_map_caption"])}</figcaption></figure>')
+
+
+def home_net(p):
+    """The crafters' network on the home: what it does, what the others see,
+    its drawing, and the way to its page."""
+    t = T[p.lang]
+    return f"""<section class="act alt net-act" id="network">
+  <div class="wrap split">
+    <div class="split-text" data-reveal><p class="kicker">{esc(t['home_net_kicker'])}</p><h2>{esc(t['home_net_title']).replace('. ', '. <br>', 1)}</h2><p>{esc(t['home_net_text'])}</p>
+      {plain_list(t['home_net_points'])}
+      <div class="ctas"><a class="btn" href="{p.href(p.lang, "crafters/")}">{esc(t["see_crafters"])}</a></div></div>
+    {net_map(p)}
+  </div>
+</section>"""
+
+
 def home_market(p, guides):
     """The week's movers at the default house, the price search, how the
     bargains shown turned out, and the way to the guides and live pages."""
@@ -1219,7 +1259,7 @@ def home_tiles(p):
 def home(lang, guides):
     """The addon first: what it is, beside what the auction house sells for
     this hour (never animated); one pinned scene on Today; where the addon
-    shows up in the game, as a row of cards; the week's market, in a band
+    shows up in the game, as a row of cards; the crafters' network; the week's market, in a band
     that widens to the page; the optional desktop app in four steps; the
     film; six tiles; the questions before installing; the closing band.
     The rest lives on the addon, app, guides and FAQ pages."""
@@ -1250,7 +1290,8 @@ def home(lang, guides):
     <p class="also">{esc(t['also'])} <a href="{p.href(lang, "addon/")}">{esc(t['see_addon'])}</a></p>
   </div>
 </section>
-<section class="section alt">
+{home_net(p)}
+<section class="section">
   <div class="wrap col">
     {section_head(t['ator_title'], t['ator_sub'])}
     {facts_list(t['ator_cols'])}
@@ -1286,6 +1327,7 @@ def home(lang, guides):
         f"## {t['how_title']}\n\n{t['how_sub']}\n\n" + "\n".join(
             f"- **{label}: {title}**. {text}" + ("".join(f"\n  - `{x}`" for x in lines)) for _k, label, title, text, lines in t["places"])
         + f"\n\n{t['also']} {url(lang, 'addon/')}",
+        f"## {t['home_net_title']}\n\n{t['home_net_text']}\n\n{md_list(t['home_net_points'])}\n\nMore: {url(lang, 'crafters/')}",
         f"## {t['ator_title']}\n\n{t['ator_sub']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["ator_cols"]) + f"\n\n{t['ator_note']}",
         f"## {t['home_app_title']}\n\n{t['home_app_text']}\n\n{md_list(t['home_app_points'])}\n\nMore: {url(lang, 'app/')}",
         f"## {t['video_title']}\n\n{t['video_sub']}\n\n{SITE}assets/video/promo-{lang}.mp4",
@@ -1308,6 +1350,7 @@ def addon_page(lang, guides):
         pic = game_pic(p, name)
         details = "".join(f"<div><dt>{esc(a)}</dt><dd>{esc(b)}</dd></div>" for a, b in (t["addon_features"][i] for i in members))
         groups += (f'<article class="feat{" with-pic" if pic else ""}" id="{name}"><div class="feat-text"><h3>{esc(head)}</h3><p>{esc(intro)}</p>'
+                   f'{ctas(("", p.href(lang, "crafters/"), t["see_crafters"])) if name == "enchant" else ""}'
                    f'<details><summary>{esc(t["addon_details"])}</summary><dl class="facts">{details}</dl></details></div>{pic or says(t, lines)}</article>')
     commands = "".join(f"<tr><td><code>{esc(c)}</code></td><td>{esc(d)}</td></tr>" for c, d in t["addon_commands"])
     alone, with_app = t["alone"]
@@ -1487,6 +1530,73 @@ def enchanting_page(lang):
         f"## {t['never_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["ench_never"]),
         f"## {t['ench_cmds_title']}\n\n" + "\n".join(f"- `{c}`: {d}" for c, d in t["ench_cmds"]),
         f"## {t['faq_title']}\n\n{faq_md(t['ench_faq'])}",
+    ])
+    return p
+
+
+def crafters_page(lang):
+    """Who can make it: the book that fills from chat and the network
+    between players with the addon."""
+    t = T[lang]
+    key = "crafters/"
+    title, description = t["page"][key]
+    p = Page(lang, key, title, description, crumbs=[(t["nav_crafters"], key)], nav=key, ld=[faq_ld(t["crafters_faq"])], page_ld={"about": {"@id": ADDON_ID}})
+    steps = "".join(f'<li><span class="n">{i + 1}</span><h3>{esc(a)}</h3><p>{esc(b)}</p></li>' for i, (a, b) in enumerate(t["crafters_steps"]))
+    cols = "".join(f'<th scope="col">{esc(c)}</th>' if c else "<td></td>" for c in t["crafters_two_cols"])
+    two = "".join(f'<tr><th scope="row">{esc(a)}</th><td>{esc(b)}</td><td>{esc(c)}</td></tr>' for a, b, c in t["crafters_two"])
+    cmds = "".join(f"<tr><td><code>{esc(c)}</code></td><td>{esc(d)}</td></tr>" for c, d in t["crafters_cmds"])
+    p.body = page_hero(p, t["crafters_kicker"], t["crafters_h1"], t["crafters_lead"], [("primary big", CURSEFORGE, t["cta_addon"]), ("big", "#how", t["cta2"])]) + f"""
+<section class="section net-section">
+  <div class="wrap">{net_map(p)}</div>
+</section>
+<section id="how" class="section alt">
+  <div class="wrap">
+    {section_head(t['crafters_steps_title'])}
+    <ol class="steps-grid four">{steps}</ol>
+  </div>
+</section>
+<section class="section">
+  <div class="wrap col">
+    {section_head(t['crafters_two_title'], t['crafters_two_text'])}
+    <div class="table-wrap"><table class="guide-table">
+      <thead><tr>{cols}</tr></thead><tbody>{two}</tbody></table></div>
+  </div>
+</section>
+<section class="section alt">
+  <div class="wrap split">
+    <div class="split-text">
+      <h2>{esc(t['crafters_you_title'])}</h2>
+      {plain_list(t['crafters_you'])}
+      {ctas(("", p.href(lang, "enchanting/"), t["see_enchanting"]))}
+    </div>
+    <div class="split-text">
+      <h2>{esc(t['crafters_guild_title'])}</h2>
+      <p>{esc(t['crafters_guild_text'])}</p>
+      <p class="copy-line">{esc(t['crafters_guild_line'])}</p>
+    </div>
+  </div>
+</section>
+<section class="section">
+  <div class="wrap col prose">
+    <h2>{esc(t['crafters_share_title'])}</h2>
+    {facts_list(t['crafters_share'])}
+    <h2>{esc(t['ench_cmds_title'])}</h2>
+    <div class="table-wrap"><table class="commands">{cmds}</table></div>
+    <h2>{esc(t['faq_title'])}</h2>
+    {faq_html(t['crafters_faq'])}
+  </div>
+</section>
+{cta_band(p)}"""
+    p.md = "\n\n".join([
+        f"# {t['crafters_h1']}", t["crafters_lead"],
+        f"## {t['crafters_steps_title']}\n\n" + "\n".join(f"{i + 1}. **{a}**: {b}" for i, (a, b) in enumerate(t["crafters_steps"])),
+        f"## {t['crafters_two_title']}\n\n{t['crafters_two_text']}\n\n" + "\n".join(
+            f"- **{a}**: {t['crafters_two_cols'][1]}: {b}. {t['crafters_two_cols'][2]}: {c}." for a, b, c in t["crafters_two"]),
+        f"## {t['crafters_you_title']}\n\n{md_list(t['crafters_you'])}",
+        f"## {t['crafters_guild_title']}\n\n{t['crafters_guild_text']}\n\n> {t['crafters_guild_line']}",
+        f"## {t['crafters_share_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["crafters_share"]),
+        f"## {t['ench_cmds_title']}\n\n" + "\n".join(f"- `{c}`: {d}" for c, d in t["crafters_cmds"]),
+        f"## {t['faq_title']}\n\n{faq_md(t['crafters_faq'])}",
     ])
     return p
 
@@ -4897,6 +5007,10 @@ def short_answers(guides):
     if "tsm-wow-forever" in g:
         qa.append(("Does TradeSkillMaster (TSM) work in WoW Forever?",
                    f"Yes: TSM 4.15 added WoW Forever support, with a desktop app for Windows, Mac and Linux that keeps its prices up to date and needs a free TSM account. {url('en', 'guides/tsm-wow-forever/')}"))
+    qa.append(("How do I find someone to craft an item in WoW Forever?",
+               "In game, /ac crafters and the item: what the materials are worth, what it costs already made at the auction house, and who can make it, from the "
+               "players seen offering a profession in chat; with the opt-in crafters' network on, players online with the addon who can make it answer by themselves. "
+               f"{url('en', 'crafters/')}"))
     qa += [
         ("Is Azeroth Capital free?", "Yes: the addon and the app are free, with no paid features, no subscription, no account and no ads."),
         ("Is Azeroth Capital safe and allowed?", "It follows Blizzard's add-on policy: every purchase, post, cancel and craft is the player's own click on the game's button, "
@@ -4937,7 +5051,7 @@ def llms(pages, guides, full):
                 continue
             body.append(f"---\n\nSource: {url('en', p.key)}\n\n{p.md.strip()}\n")
         return "\n".join(head_lines + short_answers(guides)) + "\n" + "\n".join(body) + f"\n---\n\nChangelog: {url('en', 'changelog/')} (every version: {REPO}/blob/main/CHANGELOG.md)\n"
-    main_keys = ["", "addon/", "app/", "enchanting/", "download/", "faq/"]
+    main_keys = ["", "addon/", "app/", "crafters/", "enchanting/", "download/", "faq/"]
     by_key = {p.key: p for p in en}
     out = head_lines + short_answers(guides) + ["## Pages (Markdown)", ""]
     for key in main_keys:
@@ -5104,7 +5218,7 @@ def build_redirects(target, guides):
     if os.path.isdir(DIST):
         shutil.rmtree(DIST)
     os.makedirs(DIST)
-    keys = ["", "addon/", "app/", "enchanting/", "download/", "guides/", "faq/", "changelog/", "about/", "privacy/"]
+    keys = ["", "addon/", "app/", "crafters/", "enchanting/", "download/", "guides/", "faq/", "changelog/", "about/", "privacy/"]
     keys += ["guides/" + g["slug"] + "/" for g in guides["en"]]
     written = 0
     for lang in LANGS:
@@ -5195,7 +5309,7 @@ def write(rel_path, text):
 # The app's screenshot only beside the app's own page: a share image of the
 # addon's pages never shows the app's demo market.
 OG_SHOT = {"app/": "production"}
-OG_KICKER = {"addon/": "nav_addon", "app/": "nav_app", "enchanting/": "nav_enchanting", "download/": "nav_download", "guides/": "nav_guides",
+OG_KICKER = {"addon/": "nav_addon", "app/": "nav_app", "crafters/": "nav_crafters", "enchanting/": "nav_enchanting", "download/": "nav_download", "guides/": "nav_guides",
              "faq/": "nav_faq", "changelog/": "nav_changelog", "about/": "nav_about", "privacy/": "nav_privacy", "feedback/": "nav_feedback", "press/": "nav_press",
              "share/": "nav_share", "results/": "nav_results"}
 
@@ -5205,7 +5319,7 @@ def all_pages(guides):
     chg_date = git_date("CHANGELOG.md")
     pages = []
     for lang in LANGS:
-        pages += [home(lang, guides), addon_page(lang, guides), app_page(lang), enchanting_page(lang), download_page(lang),
+        pages += [home(lang, guides), addon_page(lang, guides), app_page(lang), crafters_page(lang), enchanting_page(lang), download_page(lang),
                   guides_page(lang, guides), faq_page(lang), changelog_page(lang, versions, chg_date), about_page(lang), privacy_page(lang),
                   feedback_page(lang), share_page(lang), results_page(lang), press_page(lang)]
         pages += [guide_page(lang, g, guides) for g in guides[lang]]
