@@ -54,23 +54,36 @@ end
 function U.Showing(spell) return open() and U.entry ~= nil and U.entry.spell == spell end
 
 -- With the network on, a recipe chosen is enough: who is online and can
--- make it shows up by themselves (Network.lua N.Look). A moment later, so
--- that going down the list asks nothing.
-local function look()
-	if not (ns.Network and ns.Network.On() and U.entry and U.entry.spell) then return end
-	U.looking = U.entry.spell
-	ns.Debounce("crafterlook", 1.5, function()
+-- make it shows up by themselves (Network.lua N.Look). Only the last one
+-- chosen, once the player has stopped on it: going down the list asks
+-- nothing. While the network connects it tries again.
+local turn = 0
+local function look(again)
+	turn = turn + 1
+	U.looking = nil
+	local mine, e, N = turn, U.entry, ns.Network
+	if not (N and N.Due(e, again) and C_Timer and C_Timer.After) then return end
+	U.looking = e.spell
+	local function ask()
+		if turn ~= mine then return end
 		U.looking = nil
-		if open() and U.entry then ns.Network.Look(U.entry) end
+		if open() then
+			local _, later = N.Look(e)
+			if later then
+				U.looking = e.spell
+				return C_Timer.After(later, function() ns.Safe(ask) end)
+			end
+		end
 		U.Refresh()
-	end)
+	end
+	C_Timer.After(1.5, function() ns.Safe(ask) end)
 end
 
 -- What is chosen on the left, from the top of its lists.
 function U.Choose(e)
 	U.entry, U.asked = e, nil
 	U.at.crafters = 0
-	look()
+	look(true)
 	U.Refresh()
 end
 
@@ -96,7 +109,7 @@ function U.Open(what)
 		-- No recipe, one crafter: them.
 		local who = #found == 0 and A.FindNames(what, 2) or {}
 		if #who == 1 then U.entry = who[1] end
-		look()
+		look(true)
 	end
 	local shown = T.ShowTab("crafters")
 	local p = T.panes and T.panes.crafters
@@ -214,8 +227,11 @@ function U.CrafterLines(limit, m)
 		soon = soon or U.looking == e.spell
 	end
 	if soon then title = title .. " · " .. ns.T("cerco chi è in linea", "looking who is online") end
-	local empty = soon and ns.T("Chi lo sa fare ed è in linea compare qui fra qualche secondo.", "Whoever can make it and is online shows up here in a few seconds.")
-		or on and ns.T("Nessuno in linea lo sa fare, per ora. Chiedilo qui sopra: in chat, o alla rete, dove resta per mezz'ora.", "Nobody online can make it right now. Ask above: in chat, or on the network, where it stays for half an hour.")
+	-- (Nobody has answered: it says that, not that nobody can.)
+	local empty = soon and (on and on.out and U.looking ~= e.spell and ns.T("Chi lo sa fare ed è in linea compare qui fra qualche secondo.", "Whoever can make it and is online shows up here in a few seconds.")
+			or ns.T("Chi lo sa fare ed è in linea compare qui da solo.", "Whoever can make it and is online shows up here by themselves."))
+		or on and on.out and (on.op == "Q" and ns.T("Per ora non ha risposto nessuno. La domanda resta per mezz'ora: la sente anche chi arriva dopo.", "Nobody has answered yet. The question stays for half an hour: those who come later hear it too.")
+			or ns.T("Per ora non ha risposto nessuno. Chiedilo qui sopra: in chat, o alla rete, dove resta per mezz'ora.", "Nobody has answered yet. Ask above: in chat, or on the network, where it stays for half an hour."))
 		or e and ns.T("Nessuno in rubrica, per ora: chiedi in chat col pulsante qui sopra.", "Nobody in the book yet: ask in chat with the button above.")
 		or ns.T("La rubrica si riempie da sola con chi offre i suoi servizi in chat: resta in città, nel canale Commercio.", "The book fills by itself with those who offer their services in chat: stay in a city, in the Trade channel.")
 	return lines, title, empty
@@ -390,7 +406,10 @@ end
 -- character cannot make.
 function U.Asking()
 	local N, e = ns.Network, U.entry
-	if not N or N.On() then return false end
+	if not N or N.On() then
+		U.asked = nil
+		return false
+	end
 	if U.asked then return true end
 	return A.On() and N.Unasked() and e ~= nil and e.spell ~= nil and not select(2, A.Own(e.spell))
 end
@@ -473,12 +492,23 @@ function U.Layout(p, w, h)
 	local rows = math.max(4, math.floor((h - 120 - 50) / 20))
 	local asks = math.max(2, math.min(P.asks, math.floor(rows / 3)))
 	local crafters = math.max(2, math.min(P.crafters, rows - asks))
+	-- (In a low window it takes the crafters' place too, and as much of what
+	-- is over them as it needs: `over` is where it begins.)
+	p.over = false
 	if p.asking then
-		local tallness = drawQuestion(p.question, rw)
-		crafters = math.max(2, math.min(P.crafters, math.floor((h - 120 - 20 - 10 - tallness - 6) / 20)))
-		p.question:ClearAllPoints()
-		p.question:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -120 - 20 - crafters * 20 - 10)
-		p.question:Show()
+		local q = p.question
+		q.tall = drawQuestion(q, rw)
+		local room = math.floor((h - 120 - 20 - 10 - q.tall - 6) / 20)
+		if room >= 2 then
+			crafters = math.min(P.crafters, room)
+			q.top = 120 + 20 + crafters * 20 + 10
+		else
+			q.top = math.max(28, math.min(120, h - q.tall - 4))
+			p.over = q.top
+		end
+		q:ClearAllPoints()
+		q:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -q.top)
+		q:Show()
 	else
 		p.question:Hide()
 	end
@@ -490,6 +520,9 @@ end
 
 function U.Fill(p)
 	local w = W()
+	-- (On the page with a thing chosen before the network was on, or before
+	-- the window closed: looked for now.)
+	if not U.looking and ns.Network and ns.Network.Due(U.entry) then look() end
 	if not p.h then U.Layout(p, 760, 364) elseif p.asking ~= U.Asking() or p.asking then U.Layout(p, p.w, p.h) end
 	A.Index()
 	local on = A.On()
@@ -529,16 +562,19 @@ function U.Fill(p)
 	end
 	p.unnamed = price ~= nil and p.cost:GetText() ~= nil and p.cost:GetText():find("#%d") ~= nil
 	p.ask:SetText(on and ns.T("Chiedi in chat", "Ask in chat") or ns.T("Accendi la rubrica", "Turn the book on"))
-	if on and (not e or e.who) then p.ask:Hide() else p.ask:Show() end
+	local over = p.over or 1000 -- (the question's top, in a low window)
+	if on and (not e or e.who) or over < 112 then p.ask:Hide() else p.ask:Show() end
+	if over < 84 then p.verdict:Hide() else p.verdict:Show() end
+	if over < 56 then p.cost:Hide() else p.cost:Show() end
 	local N = ns.Network
 	local q, answers, waiting = nil, 0, false
 	if N and e and e.spell then q, answers, waiting = N.Asked(e.spell) end
-	p.askNet:SetText(waiting and (q.wait and ns.T("Si collega", "Connecting") or (answers or 0) == 0 and ns.T("Chiesto", "Asked") or string.format(ns.T("Risposte: %d", "Answers: %d"), answers)) or ns.T("Chiedi alla rete", "Ask the network"))
+	p.askNet:SetText(waiting and (q.wait and (N.state == "joining" and ns.T("Si collega", "Connecting") or ns.T("In attesa", "Waiting")) or (answers or 0) == 0 and ns.T("Chiesto", "Asked") or string.format(ns.T("Risposte: %d", "Answers: %d"), answers)) or ns.T("Chiedi alla rete", "Ask the network"))
 	if N and on and e and e.spell and not p.asking then p.askNet:Show() else p.askNet:Hide() end
 
 	lines, title, empty = U.CrafterLines(p.crafters:Capacity(), p.m)
-	p.crafters:SetTitle(title)
-	p.crafters:Fill(on and lines or {}, on and empty or ns.T("Spenta, non ricorda nessuno.", "Off, it remembers nobody."))
+	p.crafters:SetTitle(p.over and "" or title)
+	p.crafters:Fill(on and not p.over and lines or {}, p.over and "" or on and empty or ns.T("Spenta, non ricorda nessuno.", "Off, it remembers nobody."))
 	lines, title, empty = U.AskLines(p.asks:Capacity())
 	p.asks:SetTitle(p.asking and "" or title)
 	p.asks:Fill(on and not p.asking and lines or {}, p.asking and "" or on and empty or ns.T("Spenta, non legge le richieste.", "Off, it does not read requests."))

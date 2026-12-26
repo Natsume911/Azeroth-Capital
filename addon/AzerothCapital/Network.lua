@@ -54,6 +54,8 @@ N.COPY = 10 -- the same words from the same player in so many seconds are one me
 N.ANSWERS, N.WAITING = 10, 3 -- answers a minute to one player, the hello back among them; how many of them wait together
 N.TELL = 4 -- seconds after the first answer before it is said: the others answer too
 N.SOON = 8 -- seconds in which most of the answers are here
+N.LATER = 3 -- seconds before the page tries again, while the network connects
+N.WAITS = 7200 -- a question that has not left yet is kept this long
 N.LOOKS = 6 -- times a minute the Crafters page asks by itself, one for each thing chosen
 N.LOCKED = 86400 -- a channel somebody locked with a password is left alone this long
 N.SKILL = 300 -- the game's highest: more than this is not written
@@ -68,7 +70,7 @@ local SLUG = {}
 for slug, c in pairs(CODE) do SLUG[c] = slug end
 
 N.heard = {}   -- name → { at, profs, group (heard on the hidden channel, the guild or the group) }
-N.open = {}    -- spell → { id, spell, name, slug, at, who = { [name] = when }, n, loud = when the player asked everybody, wait = not said yet }
+N.open = {}    -- spell → { id, spell, name, slug, at, who = { [name] = when }, n, op = Q asked by the player | K looked at, loud = when they asked, wait, out, room }
 N.queue = {}
 N.state = "off" -- off, joining, channel, fallback
 N.stats = { sent = 0, heard = 0, answers = 0, asked = 0 }
@@ -297,14 +299,15 @@ local function post(to, text, target, delay, own, done)
 		end
 	end
 	if to == "WHISPER" and not own and theirs >= N.WAITING then return false end
-	local at = clock() + (delay or 0) - (own and N.FIRST or 0)
+	local at, put = clock() + (delay or 0) - (own and N.FIRST or 0), nil
 	if #N.queue >= N.QUEUE then
 		local last = 1
 		for i, m in ipairs(N.queue) do if m.at >= N.queue[last].at then last = i end end
 		if not own or N.queue[last].at <= at then return false end
-		table.remove(N.queue, last)
+		put = table.remove(N.queue, last)
 	end
 	N.queue[#N.queue + 1] = { to = to, text = text, target = target, at = at, own = own, done = done }
+	if put and put.done then put.done(false) end
 	wake()
 	return true
 end
@@ -554,73 +557,85 @@ end
 
 -- ---------------------------------------------------------- the question
 
--- A look that did not leave: that thing can be looked at again at once.
-local function unsaid(q) q.wait, q.at = nil, clock() - N.AGAIN end
+-- N.open[spell] is said (`out`) once it left; `wait` until then; `room` when
+-- it left with the hidden channel not there, so not heard in it.
 
--- The looks still in the line give their place to a new one: only the last
--- thing chosen matters, and an order never waits behind them.
-local function dropLooks()
-	for i = #N.queue, 1, -1 do
-		local spell = tonumber(N.queue[i].text:match("^" .. N.PROTO .. "K%d+;(%d+)$"))
-		if spell then
-			table.remove(N.queue, i)
-			if N.open[spell] then unsaid(N.open[spell]) end
-		end
-	end
+-- Whether somebody else's copy can hear what is said now.
+local function reach()
+	return N.state == "channel" or N.state == "fallback" and (N.CanInvite() or groupChannel() ~= nil)
+end
+
+-- Seconds in which most of the answers are here (they are spread over more
+-- of them when many may answer).
+local function moment()
+	return max(N.SOON, min(30, (N.count or 0) / 5) + 3)
 end
 
 -- A question said: to every copy that can hear it; the player's own word
--- (`q.loud`) also to the crafters met on the network before who did not
--- just hear it. Until the network is there it waits (sayWaiting).
+-- (`q.op` is Q) also to the crafters met on the network before who did not
+-- just hear it. Until it has left it waits (sayWaiting): the network still
+-- connecting, a boss fight, the channel lost meanwhile.
 local function say(q)
-	if N.state ~= "channel" and N.state ~= "fallback" then
-		q.wait = true
+	q.wait, q.out = true, nil
+	if N.state ~= "channel" and N.state ~= "fallback" then return end
+	local there = N.state == "channel"
+	q.room = not there or nil
+	local id, text, places = q.id, string.format("%s%s%d;%d", N.PROTO, q.op, q.id, q.spell), 0
+	local function done(left)
+		if q.id ~= id or not q.wait then return end
+		places = places - 1
+		if left then
+			q.wait, q.out, q.at = nil, true, clock()
+			if q.op == "Q" then q.loud = q.at end
+			N.stats.asked = N.stats.asked + 1
+			after(moment(), changed)
+		elseif q.op == "K" and places <= 0 then
+			q.wait = nil -- (the page asks it again: N.Due)
+		end
+		changed()
+	end
+	local function put(to, target, delay, own)
+		if post(to, text, target, delay, true, own) and own then places = places + 1 end
+	end
+	if there then put("CHANNEL", nil, 0, done) end
+	local other = not there and done or nil
+	if N.CanInvite() then put("GUILD", nil, 0, other) end
+	if groupChannel() then put("GROUP", nil, 0, other) end
+	if q.op ~= "Q" then
+		if places == 0 then q.wait = nil end
 		return
 	end
-	local loud = q.loud ~= nil and q.loud == q.at
-	if not loud then dropLooks() end
-	q.wait, q.at = nil, clock()
-	if loud then q.loud = q.at end
-	after(N.SOON, changed)
-	N.stats.asked = N.stats.asked + 1
-	local text = string.format("%s%s%d;%d", N.PROTO, loud and "Q" or "K", q.id, q.spell)
-	broadcast(text, true, true)
-	if not loud then return end
+	if q.wrote == id then return end
+	q.wrote = id
 	local A, list = ns.Artisans, {}
 	for name, r in pairs(A.Book()) do
 		if type(r) == "table" and tonumber(r.n) and (A.HasNumber(r.r, q.spell) or q.slug and type(r.p) == "table" and r.p[q.slug]) then
 			local h = N.heard[name]
-			if not (N.state == "channel" and h and h.shared and N.Online(name)) then list[#list + 1] = { name = name, at = r.n } end
+			if not (there and h and h.shared and N.Online(name)) then list[#list + 1] = { name = name, at = r.n } end
 		end
 	end
 	table.sort(list, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.name < b.name end)
-	for i = 1, min(#list, N.KNOWN) do post("WHISPER", text, list[i].name, 0.5 + i * 0.1, true) end
+	for i = 1, min(#list, N.KNOWN) do put("WHISPER", list[i].name, 0.5 + i * 0.1, other) end
 end
 
--- What was asked while the network was still connecting leaves now: every
--- question of the player's, and of the page's own only the last thing
--- chosen (the others can be looked at again).
-local function sayWaiting()
-	local last
+-- What has not left yet, or not in the hidden channel, leaves now that the
+-- network is there. (A look does not wait: the page asks it again by itself,
+-- if the player is still on that thing.) `minute`: the player's own alone,
+-- what the game did not let leave.
+local function sayWaiting(minute)
 	for _, q in pairs(N.open) do
-		if q.wait and q.loud == q.at then
-			say(q)
-		elseif q.wait then
-			if last and last.at > q.at then q, last = last, q end
-			if last then unsaid(last) end
-			last = q
-		end
+		local again = q.wait or q.room and N.state == "channel" and clock() - q.at <= N.OPEN
+		if again and q.op == "Q" then say(q) elseif again and not minute then q.wait, q.out, q.room = nil, nil, nil end
 	end
-	if last then say(last) end
 end
 
-local function question(e)
+local function question(e, op)
 	local q = N.open[e.spell]
 	if not q then
 		q = { spell = e.spell, name = e.name or "", slug = e.slug, who = {}, got = {}, n = 0 }
 		N.open[e.spell] = q
 	end
-	q.id, q.at = math.random(1, 9999), clock()
+	q.id, q.op, q.at = math.random(1, 9999), op, clock()
 	return q
 end
 
@@ -630,29 +645,37 @@ end
 function N.Ask(e)
 	if not (N.On() and e and tonumber(e.spell)) then return nil end
 	local q = N.open[e.spell]
-	if q and q.loud and clock() - q.loud < N.AGAIN then return q, false end
-	q = question(e)
+	if q and select(3, N.Asked(e.spell)) then return q, false end
+	q = question(e, "Q")
 	q.loud = q.at
 	say(q)
 	changed()
 	return q, true
 end
 
--- The same, asked by the Crafters page itself for the recipe the player
--- has chosen on it: who can make it answers, and nothing shows on their
--- side. Not for what this character makes, not again within two minutes,
--- a few a minute at most; not before the player was told (N.Told). True
--- when it leaves, or will once the network is there.
+-- Whether the Crafters page is to look by itself for who can make a recipe:
+-- not before the player was told (N.Told), not for what this character
+-- makes, not twice. `again`: chosen anew, two minutes later it is.
+function N.Due(e, again)
+	if not (N.On() and N.state ~= "off" and ns.db.settings.networkLook and e and tonumber(e.spell)) then return false end
+	local q = N.open[e.spell]
+	if q and (q.wait or q.out and not (again and clock() - q.at >= N.AGAIN)) then return false end
+	return not select(2, ns.Artisans.Own(e.spell))
+end
+
+-- The question of the page itself, for the recipe the player has stopped on:
+-- who can make it answers, and nothing shows on their side. A few a minute
+-- at most. True when it is in the line; else false, and in how many seconds
+-- to try again, when it is worth it.
 local looks = {}
 function N.Look(e)
-	if not (N.On() and N.state ~= "off" and ns.db.settings.networkLook and e and tonumber(e.spell)) then return false end
-	local now, q = clock(), N.open[e.spell]
-	-- (One that still waits is not lost for a look.)
-	if q and (q.wait or now - q.at < N.AGAIN) or select(2, ns.Artisans.Own(e.spell)) then return false end
+	if not N.Due(e, true) then return false end
+	if not reach() or blocked() then return false, N.LATER end
+	local now = clock()
 	while looks[1] and now - looks[1] >= 60 do table.remove(looks, 1) end
-	if #looks >= N.LOOKS then return false end
+	if #looks >= N.LOOKS then return false, max(1, 60 - (now - looks[1])) end
 	looks[#looks + 1] = now
-	say(question(e))
+	say(question(e, "K"))
 	changed()
 	return true
 end
@@ -662,7 +685,7 @@ end
 function N.Asked(spell)
 	local q = N.open[spell or 0]
 	if not (q and N.On()) then return nil end
-	return q, q.n, q.loud ~= nil and clock() - q.loud < N.AGAIN, q.wait == true or clock() - q.at < N.SOON
+	return q, q.n, q.loud ~= nil and (q.op == "Q" and q.wait or clock() - q.loud < N.AGAIN) or false, q.wait == true or q.out == true and clock() - q.at < moment()
 end
 
 -- ------------------------------------------------------ on, off, the line
@@ -795,7 +818,7 @@ function N.Tick()
 	local before = N.count
 	N.Count()
 	local now = clock()
-	for spell, q in pairs(N.open) do if now - q.at > N.OPEN then N.open[spell] = nil end end
+	for spell, q in pairs(N.open) do if now - q.at > (q.wait and N.WAITS or N.OPEN) then N.open[spell] = nil end end
 	for key, at in pairs(answered) do if now - at > N.AGAIN then answered[key] = nil end end
 	for name, r in pairs(rates) do if now - r.from > 60 and not (r.muted and now < r.muted) then rates[name] = nil end end
 	for name, w in pairs(whispered) do if now > w.till then whispered[name] = nil end end
@@ -813,6 +836,7 @@ function N.Tick()
 		local text = hello("k")
 		broadcast(text, nil, nil, function(left) if left then N.Watch(text) end end)
 	end
+	if N.state ~= "joining" and not blocked() then sayWaiting(true) end
 	if before ~= N.count then changed() end
 end
 
@@ -895,9 +919,10 @@ function N.SetOn(on)
 		if not ns.Artisans.On() then ns.Artisans.SetOn(true) end
 		N.Start()
 	else
-		N.Stop()
 		-- (Turned off on purpose: its question does not come back by itself.)
-		ns.db.settings.network, ns.db.settings.networkAsked = nil, true
+		if ns.db.settings.network then ns.db.settings.networkAsked = true end
+		N.Stop()
+		ns.db.settings.network = nil
 	end
 	changed()
 	return N.On()

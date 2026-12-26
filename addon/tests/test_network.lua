@@ -175,37 +175,31 @@ do
 	n = count("^1Q%d+;" .. VEST)
 	run(120)
 	check(count("^1Q%d+;" .. VEST) > n and #tailor.A.Asks() == 2, "then it leaves as the player's own")
-	-- Things chosen while it connects: only the last one is asked.
+	-- A look does not wait in the line: the page asks it again by itself.
 	local quick = player("Quick Hand", {})
 	quick.locked = true
-	quick.N.Look(E(VEST))
-	run(2)
-	quick.N.Look(E(POTION))
-	run(2)
-	quick.N.Look(E(REAPER))
+	local ok, later = quick.N.Look(E(VEST))
+	check(ok == false and later == quick.N.LATER and quick.N.open[VEST] == nil, "connecting: not asked, to try again")
 	quick.locked = false
-	n = count("^1K")
 	run(120)
-	check(count("^1K") - n == 1 and count("^1K%d+;" .. REAPER) >= 1 and not quick.N.open[VEST].wait and quick.N.Look(E(VEST)), "of three things chosen while it connects, the last is asked: " .. count("^1K") - n)
-	-- The same in a boss fight, with the network there: one look in the line.
-	run(130)
 	quick.locked = true
-	quick.N.Look(E(POTION))
-	run(200)
-	quick.N.Look(E(REAPER))
-	run(200)
-	quick.N.Ask(E(VEST))
+	ok, later = quick.N.Look(E(POTION))
+	check(ok == false and later == quick.N.LATER and #quick.N.queue == 0, "a boss fight: the same")
 	quick.locked = false
-	n = count("^1K")
-	local loud = count("^1Q%d+;" .. VEST)
+	check(quick.N.Look(E(POTION)) == true, "then it is asked")
 	run(60)
-	check(count("^1K") - n == 1 and count("^1Q%d+;" .. VEST) > loud, "after a boss fight: the last look and the question asked: " .. count("^1K") - n)
-	check(quick.N.Look(E(POTION)), "and what was not said can be looked at again")
+	for k = 1, quick.N.LOOKS - 1 do quick.N.Look({ spell = 600000 + k, name = "Thing " .. k, slug = "tailoring" }) end
+	quick.N.Look({ spell = 600010, name = "Thing", slug = "tailoring" })
+	ok, later = quick.N.Look(E(VEST))
+	check(ok == false and later > 50 and later <= 60, "too many in a minute: later, and when: " .. tostring(later))
+	run(later)
+	check(quick.N.Look(E(VEST)) == true, "and then it is")
+	run(60)
 	-- Whoever comes later hears the questions, not what was looked at.
 	n = count("^1Q")
 	player("Comes Later", { profs = { tailoring = 280 } })
 	run(60)
-	check(count("^1Q") - n == 3, "a newcomer hears the three questions asked, not the looks: " .. count("^1Q") - n)
+	check(count("^1Q") - n == 2, "a newcomer hears the two questions asked, not the looks: " .. count("^1Q") - n)
 	-- Off: nothing. And who had it on before is told first, once.
 	check(#before.notes == 1 and has(before.notes[1].text, "the others see what you look for") and before.db.settings.networkLook == true, "on since before: told, once")
 	before.on.PLAYER_LOGIN()
@@ -238,11 +232,15 @@ do
 	local alone = player("No Guild", {})
 	check(alone.N.CanInvite() == false and alone.N.InviteGuild() == false and #mock.chatOpened == 1, "no guild: nothing")
 	-- (In every language it fits the chat box, whole.)
-	for _, lang in ipairs({ "it", "de", "fr", "es" }) do
-		ns.SetLanguage(lang)
-		check(#c.N.InviteText() <= 252, lang .. ": the invitation fits: " .. #c.N.InviteText())
-	end
+	local english = c.N.InviteText()
+	ns.SetLanguage("it")
+	check(#c.N.InviteText() <= 252, "it: the invitation fits: " .. #c.N.InviteText())
 	ns.SetLanguage("en")
+	for _, lang in ipairs({ "de", "fr", "es" }) do
+		local texts
+		assert(loadfile("../AzerothCapital/Locales/" .. lang .. ".lua"))("AzerothCapital", { LocaleWanted = function() return true end, AddCatalogue = function(_, t) texts = t end })
+		check(type(texts[english]) == "string" and #texts[english] <= 252, lang .. ": the invitation fits: " .. #(texts[english] or ""))
+	end
 end
 
 -- ----------------------------------------- the channel that fails
@@ -675,6 +673,94 @@ do
 	eq(buyer.N.Count(), 59, "and still all online")
 end
 
+-- ------------------------------ a question is said when it has left, not before
+
+do
+	local function pair()
+		newWorld()
+		return player("Buyer One", {}), player("Sews Well", { profs = { tailoring = 300 }, recipes = { VEST } })
+	end
+	local function lose(c) for i, n in pairs(c.channels) do if n then c.numbers[n], c.channels[i] = nil, false end end end
+	local function heard(t, b, what)
+		local q = b.N.open[VEST]
+		check(#t.A.Asks() == 1 and q and not q.wait and q.n == 1, what .. ": the tailor has it, once, and answers (" .. #t.A.Asks() .. ", " .. tostring(q and q.wait) .. ", " .. tostring(q and q.n) .. ")")
+	end
+	local b, t = pair()
+	run(60)
+	b.locked = true
+	b.N.Ask(E(VEST))
+	run(5)
+	lose(b)
+	run(100)
+	check(select(3, b.N.Asked(VEST)), "still waiting, and the page knows")
+	b.locked = false
+	run(300)
+	heard(t, b, "asked in a boss fight, the channel lost meanwhile")
+	b, t = pair()
+	run(90)
+	lose(b)
+	b.N.Ask(E(VEST))
+	run(300)
+	heard(t, b, "the channel gone and not noticed yet")
+	newWorld()
+	W.locked = "AzCapNet"
+	b, t = player("Buyer One", {}), player("Sews Well", { profs = { tailoring = 300 }, recipes = { VEST } })
+	run(120)
+	W.locked = nil
+	run(b.N.home - W.now - 20)
+	b.locked = true
+	b.N.Ask(E(VEST))
+	run(100)
+	b.locked = false
+	run(400)
+	heard(t, b, "on a spare channel, the way back due in a fight")
+	-- The channel does not answer and nobody else is there: it stays, and
+	-- leaves once the channel works.
+	newWorld()
+	t = player("Sews Well", { profs = { tailoring = 300 }, recipes = { VEST } })
+	run(60)
+	W.custom = false
+	b = player("Buyer One", {})
+	b.N.Ask(E(VEST))
+	run(120)
+	local ok, later = b.N.Look(E(REAPER))
+	check(b.N.state == "fallback" and b.N.open[VEST].wait and ok == false and later ~= nil, "no channel, no guild, no group: it waits, and nothing is looked for")
+	W.custom = true
+	run(900)
+	heard(t, b, "the channel back")
+	-- In the guild first, then in the channel once it is there.
+	newWorld()
+	t = player("Sews Well", { profs = { tailoring = 300 }, recipes = { VEST } })
+	run(60)
+	W.custom = false
+	b = player("Buyer One", { guild = "G" })
+	b.N.Ask(E(VEST))
+	run(120)
+	check(not b.N.open[VEST].wait and b.N.open[VEST].room and #t.A.Asks() == 0, "said in the guild alone")
+	W.custom = true
+	run(900)
+	heard(t, b, "then in the channel")
+	-- A long fight or battleground: kept, up to two hours.
+	b, t = pair()
+	b.locked = true
+	b.N.Ask(E(VEST))
+	run(2100)
+	check(select(3, b.N.Asked(VEST)) and b.N.open[VEST].wait, "thirty-five minutes: still there")
+	b.locked = false
+	run(200)
+	heard(t, b, "and then it leaves")
+	-- The book off and on, the network never used: its question is still to come.
+	local c = player("Book Only", { on = false })
+	c.A.SetOn(false)
+	c.A.SetOn(true)
+	check(c.N.Unasked() and not c.N.On(), "never asked: still to be asked")
+	-- (And a network left on with the book off starts with the book.)
+	c.db.settings.network, c.db.settings.crafters = true, false
+	c.A.SetOn(true)
+	run(60)
+	eq(c.N.state, "channel", "the book on: the network connects")
+end
+
 -- ----------------------------------------- the real addon: page and command
 
 do
@@ -776,10 +862,51 @@ do
 	U.Choose(E(REAPER))
 	run(0.5)
 	local none, head, empty = U.CrafterLines(10)
-	check(#none == 0 and has(head, "looking who is online") and has(empty, "in a few seconds"), "just chosen: looking, not «nobody»: " .. tostring(head))
+	check(#none == 0 and has(head, "looking who is online") and has(empty, "shows up here"), "just chosen: looking, not «nobody»: " .. tostring(head) .. tostring(empty))
 	run(12)
 	none, head, empty = U.CrafterLines(10)
-	check(not has(head, "looking") and has(empty, "Nobody online can make it right now"), "then nobody: " .. tostring(empty))
+	check(not has(head, "looking") and has(empty, "Nobody has answered yet"), "then nobody has answered: " .. tostring(empty))
+	-- Down a list: only what the player stops on is asked, however fast.
+	run(200)
+	local before = count("^1K")
+	for i = 1, 20 do
+		U.Choose({ spell = 700000 + i, name = "Thing " .. i, slug = "tailoring" })
+		run(0.5)
+	end
+	N.open[REAPER] = nil
+	U.Choose(E(REAPER))
+	run(10)
+	check(count("^1K") - before == 1 and W.sent[#W.sent].text:find("^1K%d+;" .. REAPER), "twenty passed by, one asked: " .. count("^1K") - before)
+	-- The seventh of a minute is asked too, a little later, if it is still there.
+	run(120)
+	before = count("^1K")
+	for i = 1, 7 do
+		U.Choose({ spell = 710000 + i, name = "Thing " .. i, slug = "tailoring" })
+		run(4)
+	end
+	eq(count("^1K") - before, 6, "six in half a minute")
+	check(U.looking == 710007, "the seventh still to be looked for")
+	run(40)
+	check(count("^1K") - before == 7 and W.sent[#W.sent].text:find(";710007$"), "and then it is")
+	-- The window closed before it was asked (a fight): asked when it is back.
+	run(100)
+	before = count("^1K")
+	U.Choose({ spell = 720001, name = "Thing", slug = "tailoring" })
+	run(0.5)
+	T.frame:Hide()
+	run(10)
+	eq(count("^1K") - before, 0, "closed: not asked")
+	T.frame:Show()
+	U.Refresh()
+	run(5)
+	check(count("^1K") - before == 1, "open again: asked")
+	-- What this character makes itself: nobody is looked for, and it says so.
+	local own = A.Own
+	A.Own = function() return { "Page Player" }, true end
+	U.Choose(E(POTION))
+	none, head = U.CrafterLines(10)
+	check(U.looking == nil and has(head, "you can make it") and not has(head, "looking"), "one's own: " .. tostring(head))
+	A.Own = own
 	U.Choose(E(VEST))
 	run(200)
 	N.open[VEST] = nil
@@ -825,6 +952,38 @@ do
 	U.Answer(false)
 	run(1)
 	check(not p.question:IsShown(), "closed")
+	-- The command alone, off: the question, not the network on.
+	said("network")
+	run(1)
+	check(p.question:IsShown() and not N.On() and me.sent == sent, "/ac network, off: the page with its question")
+	-- In a low window it takes the place of what is around it, whole.
+	local ask = N.Question
+	for _, long in ipairs({ 1, 1.5 }) do
+		N.Question = function(e)
+			local title, what, shares = ask(e)
+			return title, what .. what:sub(1, math.floor(#what * (long - 1))), shares .. shares:sub(1, math.floor(#shares * (long - 1)))
+		end
+		for _, size in ipairs({ { 640, 420 }, { 700, 460 }, { 760, 480 }, { 900, 600 }, { 1200, 800 } }) do
+			T.Resize(size[1], size[2])
+			U.Refresh()
+			local q = p.question
+			check(q:IsShown() and q.top + q.tall <= p.h and q.top >= 28, string.format("%dx%d: the question fits: %d + %d in %d", size[1], size[2], q.top, q.tall, p.h))
+			local free = q.top >= 160
+			check((p.crafters.title:GetText() ~= "") == free and p.ask:IsShown() == (q.top >= 112), "and nothing shows under it")
+		end
+	end
+	N.Question = ask
+	U.Answer(false)
+	run(1)
+	check(p.ask:IsShown() and p.cost:IsShown() and p.verdict:IsShown() and p.crafters.title:GetText() ~= "", "closed: everything back")
+	-- The question opened, the network turned on elsewhere: it is answered.
+	p.netButton:Click()
+	said("network on")
+	run(100)
+	check(count("^1K%d+;" .. VEST) > 0 and U.asked == nil and N.Asked(VEST) ~= nil, "turned on by the command: what is on the page is looked for")
+	p.netButton:Click()
+	run(1)
+	check(not N.On() and not p.question:IsShown(), "turned off: no question")
 	check(first() ~= nil, "the list drawn")
 end
 

@@ -474,7 +474,9 @@ local function handler(msg)
 		if word == "on" or word == "off" then
 			N.SetOn(word == "on")
 		elseif word ~= "status" and word ~= "stato" then
-			N.SetOn(not N.On())
+			-- (Off, the page with its question: what the others will see comes
+			-- before the yes.)
+			if N.On() then N.SetOn(false) elseif not ns.Waits("ArtisansUI") and ns.ArtisansUI.Propose() then return end
 		end
 		ns.Print(string.format(ns.T("Rete degli artigiani: %s.", "Crafters' network: %s."), N.Status()) .. " " .. N.Shares())
 	elseif cmd == "chat" then

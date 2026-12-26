@@ -304,6 +304,8 @@ function A.SetOn(on)
 	if not ns.db then return false end
 	if on then
 		ns.db.settings.crafters = nil
+		-- (The network left on with the book off: it starts now.)
+		if ns.Network and ns.Network.On() then ns.Network.Start() end
 	else
 		-- (The orders open are called off while the network can still say it;
 		-- its names live in the book.)
