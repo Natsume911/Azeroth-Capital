@@ -37,7 +37,7 @@
 //!
 //! The format is documented in `docs/MARKET-DATA.md`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -51,6 +51,8 @@ use crate::blizzard::{days_from_civil, AccessToken, Blizzard, Credentials};
 use crate::houses::HouseMap;
 use crate::http::HttpClient;
 use crate::{FetchedMarket, MarketFetch, Result, SourceError};
+
+pub mod followed;
 
 /// The files' format version.
 pub const VERSION: u32 = 1;
@@ -285,6 +287,12 @@ pub struct HouseState {
     /// The day's lowest price.
     #[serde(default)]
     pub day_min: BTreeMap<ItemId, i64>,
+    /// The auctions followed until they end, and what those of the last
+    /// days came to ([`followed`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub followed: Vec<followed::Followed>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub came: Vec<followed::Count>,
 }
 
 /// One UTC day of sales at a house: the day (days since 1970-01-01), the
@@ -863,6 +871,8 @@ fn process_house(f: &FetchedMarket, before: Option<&HouseState>) -> (BTreeMap<It
         before.map(|b| b.sales.iter().filter(|s| s.0 > taken_at - SALES_KEEP).cloned().collect()).unwrap_or_default();
     let mut days: Vec<SalesDay> = before.map(|b| b.days.clone()).unwrap_or_default();
     let mut note = String::new();
+    // The two scans when they can be read against each other.
+    let mut compared: Option<(Vec<RawAuction>, Vec<RawAuction>)> = None;
     if let Some(b) = before.filter(|_| new_scan) {
         let elapsed = taken_at - b.taken_at;
         let previous = unpack(&b.auctions);
@@ -875,6 +885,7 @@ fn process_house(f: &FetchedMarket, before: Option<&HouseState>) -> (BTreeMap<It
             let counts = sale_counts(&previous, &current, elapsed);
             sales.push((taken_at, elapsed, counts.iter().map(|s| (s.item_id, s.units)).collect()));
             add_to_day(&mut days, taken_at - elapsed, taken_at, &counts);
+            compared = Some((previous, current));
         }
     }
     let today = taken_at.div_euclid(DAY);
@@ -897,7 +908,7 @@ fn process_house(f: &FetchedMarket, before: Option<&HouseState>) -> (BTreeMap<It
         }
     }
 
-    let rows = quotes
+    let rows: BTreeMap<ItemId, Row> = quotes
         .iter()
         .map(|q| {
             let sold = per_day.as_ref().map(|(units, share)| round1(units.get(&q.item_id).copied().unwrap_or(0) as f64 / share));
@@ -905,7 +916,16 @@ fn process_house(f: &FetchedMarket, before: Option<&HouseState>) -> (BTreeMap<It
             (q.item_id, Row { market: q.market_value, min: q.min_buyout, quantity: q.quantity, auctions: q.auctions, sold, sales })
         })
         .collect();
-    let state = HouseState { taken_at, validators: f.validators.clone(), auctions: packed, sales, days, day, samples, day_min };
+    let (followed, came) = match before {
+        Some(b) if new_scan => {
+            let usual: HashMap<ItemId, f64> = rows.iter().filter_map(|(id, r)| Some((*id, r.sold_per_day()?))).collect();
+            let (previous, current) = compared.as_ref().map_or((&[][..], &[][..]), |(p, c)| (p, c));
+            followed::follow(&b.followed, &b.came, previous, b.taken_at, current, taken_at, &usual, compared.is_some())
+        }
+        Some(b) => (b.followed.clone(), b.came.clone()),
+        None => Default::default(),
+    };
+    let state = HouseState { taken_at, validators: f.validators.clone(), auctions: packed, sales, days, day, samples, day_min, followed, came };
     (rows, state, note)
 }
 

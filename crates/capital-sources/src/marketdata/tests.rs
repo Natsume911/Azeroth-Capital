@@ -560,3 +560,62 @@ fn the_published_index_is_downloaded_and_read() {
     m.route_with_headers(PUBLISHED_INDEX, 302, "", &[("location", "https://evil.test/index.json.gz")]);
     assert!(published_index(&m).is_err(), "a redirect off the allowlist");
 }
+
+/// An auction of item 7 as the scans hold it.
+fn listed(id: u64, quantity: u64, unit_price: i64, time_left: TimeLeft) -> RawAuction {
+    RawAuction { id, item_id: 7, variant: String::new(), quantity, unit_price, time_left }
+}
+
+/// The first `n` ids followed from `from` on.
+fn followed_ids(from: u64, n: usize) -> Vec<u64> {
+    (from..).filter(|id| followed::sampled(*id)).take(n).collect()
+}
+
+#[test]
+fn a_sample_of_the_auctions_at_the_lowest_price_is_followed_to_its_end() {
+    use followed::{follow, said, Count};
+    use TimeLeft::{Long, VeryLong};
+    let t0 = 1_798_329_600; // 27 December 2026, midnight UTC
+    let hour = 3_600;
+    let usual = HashMap::from([(7, 240.0)]);
+    let ids = followed_ids(1_000, 4);
+    let rest = (1_000..).find(|id| !followed::sampled(*id)).unwrap();
+    let old = listed(1, 50, 100, VeryLong);
+    // Three put at the lowest price (one not in the sample), one above it.
+    let first = vec![old.clone(), listed(ids[0], 24, 90, VeryLong), listed(ids[1], 12, 90, Long), listed(rest, 5, 90, VeryLong), listed(ids[2], 5, 95, VeryLong)];
+    let (open, counts) = follow(&[], &[], std::slice::from_ref(&old), t0, &first, t0 + hour, &usual, true);
+    assert_eq!(open.iter().map(|f| f.0).collect::<Vec<_>>(), vec![ids[0], ids[1]], "only those at the lowest price, only the sample");
+    assert!(counts.is_empty());
+    // Units ahead (half of the others at its price) and its own, in days of
+    // sales.
+    assert!((open[0].4 - (24.0 + 8.0) / 240.0).abs() < 1e-3, "{open:?}");
+
+    // An hour later the first is gone with most of its day left: bought.
+    let second = vec![old.clone(), first[2].clone()];
+    let (open, counts) = follow(&open, &counts, &first, t0 + hour, &second, t0 + 2 * hour, &usual, true);
+    assert_eq!(open.len(), 1);
+    let day = t0.div_euclid(DAY);
+    let of = |c: &[Count], h: u32| c.iter().filter(|c| c.0 == day && c.1 == h).fold((0, 0), |a, c| (a.0 + c.3, a.1 + c.4));
+    assert_eq!((of(&counts, 2), of(&counts, 8), of(&counts, 24)), ((1, 1), (0, 0), (1, 1)), "a day-long listing says nothing of the 8-hour ones: {counts:?}");
+    let two = counts.iter().find(|c| c.1 == 2).unwrap();
+    let p = said(32.0 / 240.0, t0 + hour, 2);
+    assert!((two.5 - p).abs() < 1e-3 && (two.6 - (1.0 - p).powi(2)).abs() < 1e-3, "{two:?} {p}");
+
+    // The other runs to its last band and is gone there: it ran out.
+    let mut last = second.clone();
+    last[1].time_left = TimeLeft::Short;
+    let (open, counts) = follow(&open, &counts, &second, t0 + 7 * hour, &last, t0 + 8 * hour, &usual, true);
+    let (open, counts) = follow(&open, &counts, &last, t0 + 8 * hour, std::slice::from_ref(&old), t0 + 9 * hour, &usual, true);
+    assert!(open.is_empty());
+    assert_eq!((of(&counts, 2), of(&counts, 8), of(&counts, 24)), ((2, 1), (1, 0), (1, 1)), "{counts:?}");
+
+    // Scans that cannot be compared: what came of it is not known, unless
+    // it had stood for the hours asked.
+    let f = (ids[3], t0 + 10 * hour, 3, 0, 0.1);
+    let (open, cut) = follow(&[f], &[], &[], t0 + 13 * hour, &[], t0 + 20 * hour, &usual, true);
+    assert!(open.is_empty());
+    assert_eq!((of(&cut, 2), of(&cut, 24)), ((1, 0), (0, 0)));
+    // Two weeks of counts.
+    let (_, kept) = follow(&[], &counts, &[], t0 + 20 * DAY, &[], t0 + 20 * DAY + hour, &usual, true);
+    assert!(kept.is_empty());
+}

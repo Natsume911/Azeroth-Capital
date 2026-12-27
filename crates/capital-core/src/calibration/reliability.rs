@@ -23,6 +23,9 @@
 //! * **The odds of a gold goal** ([`goal_odds`]): by class of odds said,
 //!   on simulated players whose outcome is known (not real players: no
 //!   record of real goals is public), from [`crate::goal::sim::gate`].
+//! * **The chance of selling** ([`sell_chance`]): by class of chance said,
+//!   on real auctions put at the lowest price and followed to their end;
+//!   the interval resamples the houses.
 
 use std::collections::BTreeMap;
 
@@ -63,6 +66,43 @@ impl Row {
     pub fn enough(&self) -> bool {
         self.cases >= MIN_CASES
     }
+}
+
+/// The real auctions of one house whose chance of selling said fell in one
+/// place: the hours, the chance said on average, the auctions, those sold.
+pub type SellCount = (u32, f64, usize, usize);
+
+/// The table of the chance of selling within 2, 8 and 24 hours, by tenths
+/// of the chance said taken two by two, from each house's counts.
+pub fn sell_chance(houses: &[Vec<SellCount>]) -> Vec<Row> {
+    let mut out = Vec::new();
+    for hours in crate::lives::HORIZONS {
+        for k in 0..5u32 {
+            let class = |p: f64| ((p * 5.0) as u32).min(4) == k;
+            let mut per_house: Vec<(usize, usize)> = Vec::new();
+            let mut said = 0.0;
+            for h in houses {
+                let of: Vec<&SellCount> = h.iter().filter(|c| c.0 == hours && class(c.1)).collect();
+                said += of.iter().map(|c| c.1 * c.2 as f64).sum::<f64>();
+                per_house.push(of.iter().fold((0, 0), |a, c| (a.0 + c.3, a.1 + c.2)));
+            }
+            per_house.retain(|h| h.1 > 0);
+            let (sold, cases) = per_house.iter().fold((0, 0), |a, h| (a.0 + h.0, a.1 + h.1));
+            if cases == 0 {
+                continue;
+            }
+            out.push(Row {
+                label: format!("sold within {hours} h, said {}-{} %", k * 20, k * 20 + 20),
+                group: hours,
+                said: said / cases as f64,
+                cases,
+                items: per_house.len(),
+                came: sold as f64 / cases as f64,
+                ci: interval(&per_house),
+            });
+        }
+    }
+    out
 }
 
 /// A row from each item's (cases inside, cases), the interval resampling
@@ -224,6 +264,17 @@ mod tests {
         let r3 = rows.iter().find(|r| r.group == 3 && r.said == 0.80).unwrap();
         assert_eq!((r3.cases, r3.came, r3.ci), (0, 0.0, None));
         assert!(!r3.enough());
+    }
+
+    #[test]
+    fn the_chance_of_selling_is_read_by_what_was_said() {
+        // Two houses: at 0.6 the first sells 50 of 100, the second 70 of
+        // 100; at 0.1 one house sells 30 of 100.
+        let rows = sell_chance(&[vec![(2, 0.6, 100, 50), (2, 0.1, 100, 30)], vec![(2, 0.7, 100, 70)]]);
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!((rows[0].group, rows[0].cases, rows[0].items), (2, 100, 1));
+        assert!((rows[0].came - 0.30).abs() < 1e-9 && rows[0].ci.is_none());
+        assert!((rows[1].said - 0.65).abs() < 1e-9 && (rows[1].came - 0.60).abs() < 1e-9 && rows[1].enough());
     }
 
     #[test]

@@ -312,6 +312,14 @@ with fewer than `min_cases` (200) cases is shown as too few.
   days counted, scored on the day after them, by days counted (`group`, 3
   to 7); `said` is the share such a range holds on days that vary at
   random (50 %, 60 %, 33 %, 43 %, 50 %);
+- `sell_chance`: the chance of selling within 2, 8 and 24 hours (`group`)
+  by class of chance said, on real auctions put at the lowest price at
+  every house and followed to their end (`followed` below); `items` counts
+  houses, and only days whose auctions have all ended are read. What is
+  tested is the curve everybody starts from; an app that follows the
+  official feed tests it on its own house and corrects it there. "Sold" is
+  gone before it could run out: the feed does not tell a sale from most
+  withdrawals, so `came` is at most that much too high. Not on the site yet;
 - `goal_odds`: the app's odds of a gold goal by word, on simulated players
   whose outcome is known (`goal_players`): no record of real players'
   goals is public.
@@ -325,8 +333,13 @@ units by item), the sales of each of the last 7 UTC days and today
 (`days`: `[day, share, {item: [units, auctions]}]`, `day` counted from 1
 January 1970, `share` the part of the day's sales its compared hours
 cover, four decimals; a few megabytes compressed for every house), the
-day's hourly samples, the HTTP validators, and the items the API does
-not know with when they were last asked. A state without `days` (before
+auctions followed (`followed`: one in 32 of those listed at the lowest
+price since the scan before: id, when first seen, time-left band, class,
+units ahead and its own over the item's usual day of sales) and what those
+of the last 14 days came to (`came`: `[day, hours, class, auctions, sold,
+chances said added up, squared errors]`), the day's hourly samples, the
+HTTP validators, and the items the API does not know with when they were
+last asked. A state without `days` (before
 20 December 2026) starts them empty: the week's figure appears once a day
 has half its sales observed.
 

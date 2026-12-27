@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use capital_core::backtest::pool::{sales_gate_with, spread_cells, SalesGate};
 use capital_core::backtest::BacktestSpec;
-use capital_core::calibration::reliability::{forecast_bands, goal_odds, sales_range, Row, SalesDays, MIN_CASES};
+use capital_core::calibration::reliability::{forecast_bands, goal_odds, sales_range, sell_chance, Row, SalesDays, SellCount, MIN_CASES};
 use capital_core::stats::PricePoint;
 use capital_core::{ItemId, DAY};
 use capital_sources::marketdata::{Current, History, Index, State};
@@ -42,6 +42,9 @@ pub struct Report {
     pub min_cases: usize,
     pub forecast: Table,
     pub sales_range: Table,
+    /// The chance of selling, on real auctions followed to their end
+    /// ([`capital_sources::marketdata::followed`]); `items` counts houses.
+    pub sell_chance: Table,
     /// Simulated players; `players` the number.
     pub goal_odds: Table,
     pub goal_players: usize,
@@ -96,6 +99,28 @@ fn sales_days(state: &State) -> Vec<SalesDays> {
         .collect()
 }
 
+/// The real auctions followed at each house, of the days whose auctions
+/// have all ended by the collection's last scan: a day still open would
+/// count those that sold and not yet those that did not.
+fn sell_counts(state: &State) -> (Vec<Vec<SellCount>>, usize) {
+    let mut days = std::collections::BTreeSet::new();
+    let houses: Vec<Vec<SellCount>> = state
+        .houses
+        .values()
+        .map(|h| {
+            let ended = (h.taken_at - DAY - 2 * 3_600).div_euclid(DAY);
+            let done = h.came.iter().filter(|c| c.0 < ended && c.3 > 0);
+            done.map(|c| {
+                days.insert(c.0);
+                (c.1, c.5 / f64::from(c.3), c.3 as usize, c.4 as usize)
+            })
+            .collect()
+        })
+        .filter(|v: &Vec<SellCount>| !v.is_empty())
+        .collect();
+    (houses, days.len())
+}
+
 /// The category of each item, from the index.
 fn categories(index: &Index) -> HashMap<ItemId, String> {
     index.items.iter().map(|(id, m)| (*id, capital_core::pool::category(m.class.as_deref(), m.subclass.as_deref()))).collect()
@@ -124,6 +149,8 @@ pub fn measure(index: &Index, history: Option<&History>, state: Option<&State>, 
         let houses = sales_days(state);
         let days = houses.iter().map(|d| d.len()).max().unwrap_or(0);
         report.sales_range = Table { rows: sales_range(&houses), houses: houses.len(), days };
+        let (houses, days) = sell_counts(state);
+        report.sell_chance = Table { rows: sell_chance(&houses), houses: houses.len(), days };
     }
     if goal_players > 0 {
         let spec = capital_core::goal::sim::SimSpec { players: goal_players, ..Default::default() };
@@ -171,6 +198,7 @@ pub fn lines(r: &Report) -> Vec<String> {
     };
     show("The 7-day forecast's bands", &r.forecast, &mut out);
     show("The usual day of sales", &r.sales_range, &mut out);
+    show("The chance of selling, on real auctions (items: houses)", &r.sell_chance, &mut out);
     show(&format!("The gold goal's odds ({} simulated players)", r.goal_players), &r.goal_odds, &mut out);
     out
 }
@@ -199,6 +227,17 @@ mod tests {
         let json = serde_json::to_value(&r).unwrap();
         assert_eq!(json["version"], 1);
         assert_eq!(json["min_cases"], MIN_CASES);
+    }
+
+    #[test]
+    fn only_days_whose_auctions_have_ended_are_read() {
+        use capital_sources::marketdata::{followed::Count, HouseState};
+        let day = 20_814;
+        // Four in the morning: yesterday's auctions may still be there.
+        let house = HouseState { taken_at: day * DAY + 4 * 3_600, came: vec![Count(day - 2, 24, 1_020, 10, 6, 5.0, 2.0), Count(day - 1, 24, 1_020, 10, 9, 5.0, 2.0)], ..Default::default() };
+        let state = State { houses: BTreeMap::from([("eu-normal-alliance".to_string(), house)]), ..Default::default() };
+        let (houses, days) = sell_counts(&state);
+        assert_eq!((houses, days), (vec![vec![(24, 0.5, 10, 6)]], 1));
     }
 
     #[test]
