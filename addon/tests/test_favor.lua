@@ -233,6 +233,22 @@ do
 	local n = 0
 	for _, e in ipairs(list) do n = n + e.n end
 	eq(n, #D.goods, "every good in one profession or among the others")
+	-- A recipe the character knows by name counts as known in the list of
+	-- professions too, though the item's own words are silent.
+	do
+		local name, read, c = "Recipe: Elixir of Proof", C_Item.GetItemInfo, ns.Char()
+		local of
+		for _, g in ipairs(D.goods) do if g[1] == good[1] then of = g end end
+		local function count() moved() F.Forget() for _, e in ipairs(F.Professions()) do if e.slug == "alchemy" then return e.known end end end
+		C_TooltipInfo.GetItemByID = function() return { lines = { { leftText = "Recipe" }, { leftText = "x" } } } end
+		local before = count()
+		local recipes, record = c.recipes, ns.CraftQueue.Record
+		c.recipes = { [990001] = true }
+		ns.CraftQueue.Record = function(id) if id == 990001 then return { name = "Elixir of Proof" } end return record(id) end
+		C_Item.GetItemInfo = function(id) if id == of[1] then return name end return read(id) end
+		eq(count(), (before or 0) + 1, "known by its name")
+		c.recipes, ns.CraftQueue.Record, C_Item.GetItemInfo = recipes, record, read
+	end
 	-- What sells, first.
 	local advice = ns.RecipeItems.Advice
 	ns.RecipeItems.Advice = function(id) return id == good[1] and { profit = 1000, sold = 20 } or { profit = 4000, sold = 20 } end
@@ -391,6 +407,54 @@ do
 	check(F.Wanted("writ", W1[1]) and has(p.buttons[1]:GetText(), "Take off the list"), "on it: " .. tostring(p.buttons[1]:GetText()))
 	p.buttons[1]:Click()
 	check(not F.Wanted("writ", W1[1]), "off it")
+	-- A greater essence that costs less joined from three lesser: the crate
+	-- says so by the names of both, and the page stands.
+	do
+		local crate
+		for _, c in ipairs(D.crates) do for k = 1, #c[4], 2 do if c[4][k] == 10939 then crate = c end end end
+		check(crate ~= nil, "a crate takes Greater Magic Essence")
+		price(crate[1], 100)
+		price(10939, 3000, 50)
+		price(10938, 500, 500)
+		moved()
+		local b
+		for _, x in ipairs(F.Crate(crate[1]).bundles) do if x.i == 10939 then b = x end end
+		check(b and b.convert and b.convert.way == "join", "three lesser cost less than the greater")
+		local said = ns.Disenchant.HereText(b.convert, b.i)
+		check(has(said, F.Name(10938)) and has(said, F.Name(10939)), "by both names: " .. tostring(said))
+		check(ns.Disenchant.HereText(nil, 10939) == nil, "bought as it is: nothing to say")
+		ns.Command("crates crates")
+		U.Choose(crate[1])
+		check(p.view.id == crate[1], "the crate's page is drawn")
+		local found = false
+		for _, r in ipairs(p.view.rows) do for _, t in ipairs(type(r[4]) == "table" and r[4] or {}) do found = found or has(t, F.Name(10938)) end end
+		check(found, "the sentence is in the line's words")
+		-- On the auction house's list: the essence that costs less, as many
+		-- as it takes, and none for what those held make.
+		local four = b.n
+		local levels = ns.Sets.ConvertOne
+		ns.Sets.ConvertOne = function(i, n) if i == 10939 then return { i = 10938, n = n * 3, cost = n * 1500, max = 520, way = "join", wanted = n, direct = n * 3000, greater = true } end end
+		local function line(id) moved() for _, l in ipairs(F.ToBuy()) do if l.i == id then return l end end end
+		check(F.Want("crate", crate[1]), "on the list")
+		local l = line(10938)
+		check(l and l.units == four * 3 and l.max == 520 and not line(10939), "the three lesser for each greater: " .. tostring(l and l.units))
+		check(l and has(l.why, F.Name(crate[1])) and has(l.why, F.Name(10939)), "and why: " .. tostring(l and l.why))
+		held[10938] = 7
+		l = line(10938)
+		check(l and l.units == (four - 2) * 3, "seven held make two of them: " .. tostring(l and l.units))
+		held[10938] = four * 3
+		check(not line(10938) and not line(10939), "all held as lesser: nothing to buy")
+		held[10938], held[10939] = nil, four
+		check(not line(10938) and not line(10939), "all held: nothing to buy")
+		held[10939] = nil
+		ns.Sets.ConvertOne = levels
+		l = line(10939)
+		check(l and l.units == four and not has(l.why, F.Name(10938)), "no lesser on sale: the greater as it is")
+		F.Want("crate", crate[1])
+		prices[crate[1]], prices[10939], prices[10938] = nil, nil, nil
+		moved()
+		ns.Command("crates writs")
+	end
 	-- The wheel moves the list, never past its ends.
 	U.at.list = 0
 	local wheel = p.list.rows[1].OnMouseWheel

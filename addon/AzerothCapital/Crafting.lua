@@ -478,8 +478,9 @@ end
 -- unknown. `memo`: prices already asked in this pass (a list of recipes
 -- shares its reagents), so each item is priced once. `crafts`: as many
 -- crafts at once (1 by default; what is held covers the first ones).
-function C.Value(spell, memo, crafts)
-	local s = ns.db and ((ns.db.schematics and ns.db.schematics[spell]) or (ns.db.unlearned and ns.db.unlearned[spell]))
+-- `rec`: the recipe's record, for one the catalogue has not (Recipes.lua).
+function C.Value(spell, memo, crafts, rec)
+	local s = rec or ns.db and ((ns.db.schematics and ns.db.schematics[spell]) or (ns.db.unlearned and ns.db.unlearned[spell]))
 	local G = ns.Guard
 	if not (s and s.out and type(s.r) == "table" and G) then return nil end
 	crafts = math.max(1, math.floor(tonumber(crafts) or 1))
@@ -621,7 +622,8 @@ end
 -- (a search that gets old) is caught by looking again: past KEEP seconds a
 -- few recipes a time (FEW), past OLD always.
 local KEEP, OLD, FEW = 10, 60, 40
-local values = { key = nil, by = {} }
+-- (`full`: those of a whole list are in it, not a page's alone.)
+local values = { key = nil, by = {}, full = false }
 local function valuesKey()
 	local D = ns.Disenchant
 	return string.format("%s:%s:%s:%s", tostring(ns.PriceStamp()), tostring(ns.WideStamp()), tostring(ns.MerchantStamp and ns.MerchantStamp() or 0), tostring(D and D.Rank and D.Rank() or 0))
@@ -634,12 +636,12 @@ local function sameHeld(e, r, held)
 end
 local function keptValue(spell, s, memo)
 	local held, r = memo.held, s.r
-	if type(r) ~= "table" then return C.Value(spell, memo) end
+	if type(r) ~= "table" then return C.Value(spell, memo, nil, s) end
 	local e, now = values.by[spell], ns.Now()
 	local age = e and now - e.at
 	if not (e and e.s == s and age >= 0 and age < OLD and sameHeld(e, r, held)) or (age >= KEEP and memo.again < FEW) then
 		if age and age >= KEEP then memo.again = memo.again + 1 end
-		e = { s = s, at = now, v = C.Value(spell, memo) or false }
+		e = { s = s, at = now, v = C.Value(spell, memo, nil, s) or false }
 		for k = 1, #r do e[k] = tonumber(held(r[k][1])) or 0 end
 		values.by[spell] = e
 		return e.v or nil
@@ -660,7 +662,7 @@ local function keptValue(spell, s, memo)
 end
 local function valuesMemo()
 	local key = valuesKey()
-	if values.key ~= key then values.key, values.by = key, {} end
+	if values.key ~= key then values.key, values.by, values.full = key, {}, false end
 	return { again = 0, held = (ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings(true)) or function(id) return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, true)) or 0 end }
 end
 
@@ -685,6 +687,7 @@ local function recipesOf(prof)
 			end
 		end
 	end
+	values.full = values.full or #out > 0
 	table.sort(out, function(a, b)
 		if (a.profit ~= nil) ~= (b.profit ~= nil) then return a.profit ~= nil end
 		if after[a] ~= after[b] then return after[a] < after[b] end
@@ -693,12 +696,14 @@ local function recipesOf(prof)
 	end)
 	return out
 end
--- One craft of each of these recipes ({ spell } each), by spell, whatever
--- their profession, from what is kept (the character's sheet, Export.lua).
+-- One craft of each of these recipes ({ spell } each, with its record as
+-- `rec` where the account's catalogue has none), by spell, whatever their
+-- profession, from what is kept (the character's sheet, Export.lua; every
+-- recipe, Recipes.lua).
 function C.Valued(list)
 	local out, memo = {}, valuesMemo()
 	for _, e in ipairs(list) do
-		local s = ns.db and ns.db.schematics and ns.db.schematics[e.spell]
+		local s = e.rec or ns.db and ns.db.schematics and ns.db.schematics[e.spell]
 		if type(s) == "table" then out[e.spell] = keptValue(e.spell, s, memo) end
 	end
 	return out
@@ -715,7 +720,7 @@ end
 -- for them finds them ready. Nothing to do while what they rest on stands.
 local WARM = 4
 function C.Warm(pause)
-	if values.key == valuesKey() and next(values.by) ~= nil then return end
+	if values.key == valuesKey() and values.full then return end
 	local c = ns.Char()
 	local known, spells = c and c.recipes or {}, {}
 	for spell, s in pairs(ns.db and ns.db.schematics or {}) do
@@ -731,6 +736,7 @@ function C.Warm(pause)
 		end)
 		pause()
 	end
+	values.full = values.key == valuesKey()
 end
 
 -- The planned craft the Next line's button crafted last (Session.lua), and

@@ -429,6 +429,16 @@ The third view of **Professioni** / **Professions**, *Casse e commesse* / *Crate
 
 The lists of writs and goods come from [Efficient Games](https://efficient.games) (CC BY 4.0); the crates' bundles from the game's own tooltips. `python3 -I scripts/gen-favor-data.py` writes the file again, `--check` (part of `scripts/test-all.sh`) looks it over.
 
+### All recipes (0.27)
+
+The third view of **Professioni** / **Professions**, *Tutte le ricette* / *All recipes* (`/ac recipes all`, `/ac recipes alchemy`, `/ac recipes mooncloth`; `Recipes.lua` reckons, `RecipesUI.lua` draws): every recipe the game has, about 2,500 in nine professions, known or not. The list of them comes with the addon (`SkillData.lua`); names, products and materials are read from the game itself, a few a frame, so a profession may take a moment the first time.
+
+- **The list**: a profession at a time (an icon each, yours first when the page opens), *All*, *Known* or *To learn*, by what your share of the sales earns a day or by the skill asked. The box searches every profession at once by the recipe's name or by a material: *enchanted*, *mooncloth*.
+- **The recipe chosen**: what it costs, what it sells for and what a day of your share earns; its materials, with how many you have; how many to make today; the quests that ask for it; who can make it for you if you cannot. *Put on the list* puts the materials over the auction house's search; you buy them.
+- **Where it is learned**, for the ones you do not know: a trainer (from the trainers' windows you opened), the recipe in your bags, a merchant or the auction house with the price, Merchant's Favor with its cost, who drops it, a quest; and in how many crafts it pays for itself. *Show on the map* puts the pin when the place is known. Recipe items are matched to recipes by their name (98 in 100 agree with the game's own data); a place is known for about six in ten of those taught by an item, and the others say that it is not known yet.
+
+Gold is the profession window's own (`C.Value`): the same price, share, deposits and cooldowns, with each essence at the cheaper of its two ways. A recipe that makes nothing to sell shows what its materials cost, never a profit.
+
 ### Quests and goods (0.27)
 
 The last view of **Professioni** / **Professions**, *Missioni e merce* / *Quests and goods* (`/ac quests`, `/ac quests mine`; `Quests.lua` reckons, `QuestsUI.lua` draws, `QuestData.lua` holds the list): 336 quests that ask for goods sold at auction, 345 goods in all. A quest tells who buys a thing and from which level; it does not tell how many do, and the page says so: gold is always worked out from the market's own sales. Two lists, with chips for the quests' levels:

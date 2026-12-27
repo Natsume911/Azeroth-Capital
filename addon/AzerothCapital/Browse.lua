@@ -68,6 +68,7 @@ end
 --   bars     function(view): rows of chips under the views' own:
 --            { { { key, label or icon, tip = lines, on, click }, … }, … }
 --   search   function(): what the search box says while empty; nil: no box
+--   beside   function(): one chip on the box's right: { label, tip, on, click }
 --   list     function(view): the lines (each with its `key`), their title
 --   detail   function(view, key): what is chosen: { id, name, icon, first,
 --            second, third, note, buttons = { { text, tip, click }, … },
@@ -81,8 +82,8 @@ end
 function B.New(o)
 	local size = o.sizes or {}
 	-- Where the parts sit, each on a card (`pad` in).
-	local P = { x = 16, w = 330, rx = 384, pad = 12, top = 66, chip = 22, right = size.right or 104, rows = size.list or 24, parts = 20, partsRight = size.partsRight or 150, head = o.head or 126, gap = 8 }
-	local U = { P = P, VIEWS = o.views, mode = o.views[1], pick = {}, at = { list = 0, parts = 0 }, query = "" }
+	local P = { x = 16, w = 330, rx = 384, pad = 12, top = 66, chip = 22, right = size.right or 104, rows = size.list or 24, parts = 20, partsRight = size.partsRight or 150, head = o.head or 126, gap = 8, beside = 96 }
+	local U = { P = P, VIEWS = o.views, mode = o.views[1], pick = {}, at = { list = 0, parts = 0 }, query = "", lw = P.w }
 
 	function U.IsOpen() return T.frame ~= nil and T.frame:IsShown() and T.tab == o.id and not T.IsMini() end
 	function U.Refresh() if U.IsOpen() then T.Refresh() end end
@@ -103,6 +104,15 @@ function B.New(o)
 		if mode == U.mode then return end
 		U.mode = mode
 		U.Again()
+	end
+
+	-- A text in the search box, as if written there.
+	function U.Search(text)
+		U.query = ns.Plain(text or "")
+		U.at.list, U.at.parts = 0, 0
+		local p = T.panes and T.panes[o.id]
+		if p and p.search then p.search:SetText(U.query) end
+		U.Refresh()
 	end
 
 	-- The page on one of its lists; false when the window cannot open.
@@ -135,6 +145,7 @@ function B.New(o)
 			box:SetAutoFocus(false)
 			box:SetMaxLetters(60)
 			ns.Theme.Search(box, o.search())
+			if U.query ~= "" then box:SetText(U.query) end
 			box:HookScript("OnTextChanged", function(self)
 				local text = ns.Plain(self:GetText() or "")
 				if text == U.query then return end
@@ -145,23 +156,25 @@ function B.New(o)
 			box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 			p.search = box
 		end
+		local function chip()
+			local b = ns.Theme.Chip(CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil))
+			b.icon = b:CreateTexture(nil, "ARTWORK")
+			b.icon:SetSize(18, 18)
+			b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
+			if b.icon.SetTexCoord then b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+			b.icon:Hide()
+			b:SetScript("OnClick", function(self) if self.chip then ns.Safe(self.chip.click) end end)
+			b:HookScript("OnEnter", function(self) if self.chip and self.chip.tip then ns.Safe(B.TipLines, self, self.chip.tip) end end)
+			b:HookScript("OnLeave", hideTip)
+			b.chip = false
+			b:Hide()
+			return b
+		end
+		p.beside = o.beside and chip() or false
 		p.bars = {}
 		for r = 1, B.BARS do
 			p.bars[r] = {}
-			for i = 1, B.CHIPS do
-				local b = ns.Theme.Chip(CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil))
-				b.icon = b:CreateTexture(nil, "ARTWORK")
-				b.icon:SetSize(18, 18)
-				b.icon:SetPoint("CENTER", b, "CENTER", 0, 0)
-				if b.icon.SetTexCoord then b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
-				b.icon:Hide()
-				b:SetScript("OnClick", function(self) if self.chip then ns.Safe(self.chip.click) end end)
-				b:HookScript("OnEnter", function(self) if self.chip and self.chip.tip then ns.Safe(B.TipLines, self, self.chip.tip) end end)
-				b:HookScript("OnLeave", hideTip)
-				b.chip = false
-				b:Hide()
-				p.bars[r][i] = b
-			end
+			for i = 1, B.CHIPS do p.bars[r][i] = chip() end
 		end
 		p.chips = p.bars[1]
 		p.list = w.column(p, "", P.x, -P.top - 34, P.w, P.rows, P.right, true)
@@ -198,7 +211,13 @@ function B.New(o)
 		if o.search then
 			p.search:ClearAllPoints()
 			p.search:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + 6, -y)
-			p.search:SetWidth(lw - 8)
+			p.search:SetWidth(lw - 8 - (p.beside and P.beside + 6 or 0))
+			if p.beside then
+				p.beside:ClearAllPoints()
+				p.beside:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + lw - P.beside, -y)
+				p.beside:SetSize(P.beside, P.chip)
+				p.beside.label:SetWidth(P.beside - 6)
+			end
 			y = y + 26
 		end
 		for r = 1, rows do
@@ -223,7 +242,7 @@ function B.New(o)
 		local lw = math.max(250, math.min(P.w, math.floor(w * 0.42)))
 		P.rx = P.x + lw + 2 * pad + gap
 		local rw = math.max(240, w - P.rx - P.x)
-		P.rw = rw
+		P.rw, U.lw = rw, lw
 		p.topH, p.lw = top, lw
 		p.left:Place(P.x - pad, -top, lw + 2 * pad, h - top)
 		layoutList(p, shown or #bars())
@@ -254,6 +273,13 @@ function B.New(o)
 	local function fillBars(p)
 		local rows = bars()
 		if #rows ~= shown then layoutList(p, #rows) end
+		if p.beside then
+			local c = o.beside()
+			p.beside.chip = c
+			p.beside.label:SetText(c.label)
+			ns.Theme.Choose(p.beside, c.on and true or false)
+			p.beside:Show()
+		end
 		for r = 1, B.BARS do
 			local row = rows[r] or {}
 			local n = math.min(#row, B.CHIPS)

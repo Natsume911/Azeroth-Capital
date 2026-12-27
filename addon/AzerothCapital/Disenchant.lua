@@ -506,6 +506,14 @@ function D.BuyHere(itemID, n, unit, price, bps)
 	return { way = greater and "join" or "split", i = other, n = u, cost = each * units, wanted = n, direct = unit * n, extra = extra, worth = worth }
 end
 
+-- The same in a sentence for the item wanted (D.BuyText), each essence by
+-- its name; nil for no such purchase.
+function D.HereText(b, itemID)
+	if type(b) ~= "table" then return nil end
+	local function named(id) return ns.Items and ns.Items.Name(id) or string.format("#%d", id) end
+	return D.BuyText(b, named(b.i), named(itemID))
+end
+
 -- A result's prices for D.Value (`priceOf(id)`: today's price here and
 -- what a merchant pays), with the other essence of its tier's for an
 -- essence: `r` filled and returned.

@@ -671,9 +671,11 @@ local function recipeBatch(rec, lists, app, shop)
 	end
 	if not k then
 		local C = ns.CraftQueue
-		local r = C and C.Record and C.Record(spell)
+		-- (One no window listed: as the game's own schematic has it.)
+		local A = ns.Artisans
+		local r = C and C.Record and C.Record(spell) or A and A.Record and A.Record(spell)
 		if type(r) ~= "table" or type(r.r) ~= "table" then return nil end
-		k, name = { r = {} }, ns.Plain(r.name or "")
+		k, name = { r = {} }, ns.Plain(r.name or C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spell) or "")
 		for _, x in ipairs(r.r) do
 			if type(x) == "table" and tonumber(x[1]) then k.r[#k.r + 1] = { i = tonumber(x[1]), n = x[2] } end
 		end

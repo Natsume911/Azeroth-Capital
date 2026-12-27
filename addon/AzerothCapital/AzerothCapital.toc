@@ -79,6 +79,7 @@ Artisans.lua
 Favor.lua
 Levels.lua
 Quests.lua
+Recipes.lua
 Network.lua
 Orders.lua
 Learn.lua
@@ -98,6 +99,7 @@ OrdersUI.lua
 ArtisansUI.lua
 FavorUI.lua
 QuestsUI.lua
+RecipesUI.lua
 Results.lua
 Welcome.lua
 Minimap.lua

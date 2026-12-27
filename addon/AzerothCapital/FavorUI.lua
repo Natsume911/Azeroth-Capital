@@ -93,7 +93,7 @@ local function crateView(id)
 	for k, b in ipairs(x.bundles) do
 		local text = b.cost and cost(b.cost, b.est) or dim("?")
 		local tip = { string.format("%d× %s", b.n, F.Name(b.i)), b.vendor and ns.T("Si compra dal mercante.", "Bought from a merchant.") or ns.T(CLICK[1], CLICK[2]) }
-		local convert = b.convert and ns.Leveling and ns.Sets and ns.Sets.ConvertText and ns.Sets.ConvertText({ cv = b.convert })
+		local convert = b.convert and ns.Disenchant and ns.Disenchant.HereText(b.convert, b.i)
 		if convert then table.insert(tip, 2, convert .. ".") end
 		v.rows[#v.rows + 1] = { need(b, F.Name(b.i)), k == 1 and b.cost and (W().GREEN .. text .. "|r") or text, b.i, tip, toItem(b.i) }
 	end

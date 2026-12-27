@@ -31,6 +31,7 @@ local BUDGET = {
 	["terminal: today"] = { 1400, 1550 },
 	["terminal: market"] = { 20, 20 },
 	["terminal: production"] = { 400, 350 },
+	["terminal: recipes"] = { 40, 40 },
 	["terminal: sell"] = { 560, 560 },
 	["terminal: favor"] = { 1250, 1350 },
 	["terminal: quests"] = { 1750, 1900 },

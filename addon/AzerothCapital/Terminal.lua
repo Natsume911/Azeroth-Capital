@@ -4550,14 +4550,14 @@ T.TABS = TABS
 
 -- The tabs, one button each: a tab holds one view, or several chosen by
 -- the small buttons under the tabs (Professions: your professions, what to
--- craft and buy, crates and writs; Trade: what to sell, the vendor flips). Fewer tabs, every
+-- craft and buy, every recipe, crates and writs, quests; Trade: what to sell, the vendor flips). Fewer tabs, every
 -- view still there: a command that opens a view opens its tab on it.
 -- (A list of views ends with a comma: two words in braces would read as a
 -- text and its translation.)
 local GROUPS = {
 	{ id = "today", label = { "Oggi", "Today" }, views = { "today" } },
 	{ id = "market", label = { "Mercato", "Market" }, views = { "market" } },
-	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", "favor", "quests", } },
+	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", "recipes", "favor", "quests", } },
 	{ id = "trade", label = { "Compravendita", "Trade" }, views = { "sell", "vendor", } },
 	-- (An id of its own: «services» is the enchanting requests' view. `alone`:
 	-- with one view to show, for who does not enchant, the tab goes by its
@@ -5089,6 +5089,43 @@ function T.ViewButton(f, tab)
 	return b
 end
 
+-- The small buttons of the tab open's views. Where the words of all of
+-- them and their margins do not fit, the margins go first, then a little
+-- of the longest.
+function T.LayoutViews(f)
+	local open = T.GroupOf(T.tab)
+	local views, words = {}, 0
+	for _, g in ipairs(GROUPS) do
+		for _, v in ipairs(g.views) do
+			local b = f.views and f.views[v]
+			if b and g == open and T.TabShown(v) and T.ViewsTop(v) > 0 then
+				b.need = math.min(196, T.TextWidth(b.label, 6))
+				views[#views + 1], words = b, words + b.need
+				b.view = v
+			elseif b then
+				b:Hide()
+			end
+		end
+	end
+	local x, n = 22, #views
+	local room = (T.size and T.size.w or W) - 2 * x - 6 * (n - 1)
+	local margin = math.max(8, math.min(24, math.floor((room - words) / math.max(1, n))))
+	local least, wide = 90, 0
+	for _, b in ipairs(views) do wide = wide + math.max(least, b.need + margin) end
+	if wide > room then least = 0 end
+	local part = math.min(1, (room - n * margin) / math.max(1, words))
+	for _, b in ipairs(views) do
+		local chip = math.max(least, math.floor(b.need * part) + margin)
+		b:SetSize(chip, HOME.chipH)
+		b.label:SetWidth(chip - 4)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -72)
+		x = x + chip + 6
+		Th.Choose(b, b.view == T.tab)
+		b:Show()
+	end
+end
+
 -- The buttons of the tabs shown, one after the other from the left, as
 -- wide as the room shared among them allows; under them, the views of the
 -- tab open when it has several.
@@ -5135,27 +5172,7 @@ function T.LayoutTabs(whole)
 		b:Show()
 		at = at + tabW + TAB_GAP
 	end
-	local open = T.GroupOf(T.tab)
-	local x = 22
-	for _, g in ipairs(GROUPS) do
-		for _, v in ipairs(g.views) do
-			local b = f.views and f.views[v]
-			if b then
-				if g == open and T.TabShown(v) and T.ViewsTop(v) > 0 then
-					local chip = math.max(90, math.min(220, T.TextWidth(b.label, 6) + 24))
-					b:SetSize(chip, HOME.chipH)
-					b.label:SetWidth(chip - 4)
-					b:ClearAllPoints()
-					b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -72)
-					x = x + chip + 6
-					Th.Choose(b, v == T.tab)
-					b:Show()
-				else
-					b:Hide()
-				end
-			end
-		end
-	end
+	T.LayoutViews(f)
 end
 
 function T.IsMini()

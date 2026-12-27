@@ -277,6 +277,7 @@ The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capit
 /ac network           the crafters' network between players with the addon, off until you turn it on
 /ac chat              the network's window: the chat of who has it on, and your orders
 /ac crates            Waylaid Crates, Craftsman's Writs and what Favor buys: what they cost today and what they pay
+/ac recipes all       every recipe of the game: what it earns here, where it is learned; or a profession, or a name
 /ac quests            the auction goods quests ask for: what pays to make, or what your own quests still take
 /ac close             closes every window of the addon; again, reopens them
 /ac export            your professions, recipes with their profit, cooldowns, auctions and sales, in one text to copy

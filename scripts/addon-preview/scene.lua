@@ -21,13 +21,35 @@ if type(Minimap) == "table" then
 end
 mock.traceErrors = os.getenv("TRACE") == "1"
 
+-- The game's recipes (AC_RECIPES: a Lua file with them and their items,
+-- { recipes = { [spell] = { name, prof, out, n, r } }, items = { [id] =
+-- { name en, it, de, fr, es, quality, class, subclass, vendor, price, sold } } }).
+local RECIPES = os.getenv("AC_RECIPES") and realDofile(os.getenv("AC_RECIPES"))
+if RECIPES then
+	local all, column = RECIPES, ({ it = 2, de = 3, fr = 4, es = 5 })[LANG] or 1
+	local function named(id)
+		local r = all.recipes[id]
+		return r and (r.out and all.items[r.out] and all.items[r.out][column] or r.name)
+	end
+	C_Spell.GetSpellName = named
+	C_TradeSkillUI.GetRecipeInfo = function(id) return named(id) and { recipeID = id, name = named(id), learned = false } or nil end
+	C_TradeSkillUI.GetRecipeSchematic = function(id)
+		local r = all.recipes[id]
+		if not r then return { outputItemID = nil } end
+		local slots = {}
+		for i, x in ipairs(r.r) do slots[i] = { reagentType = 1, quantityRequired = x[2], reagents = { { itemID = x[1] } } } end
+		return { outputItemID = r.out, quantityMin = r.n, quantityMax = r.n, reagentSlotSchematics = slots }
+	end
+end
+C_TradeSkillUI.GetTradeSkillTexture = function(line) return "icon:skill" .. line end
+
 C_AddOns.GetAddOnInfo = function(name)
 	if name ~= "AzerothCapital_World" then return nil, nil, nil, false, "MISSING" end
 	return name, "Azeroth Capital - World", "", true, "DEMAND_LOADED"
 end
 C_AddOns.LoadAddOn = function(name)
 	if name ~= "AzerothCapital_World" then return false, "MISSING" end
-	dofile(TESTS .. "world_fixture.lua")
+	dofile(os.getenv("AC_WORLD") or TESTS .. "world_fixture.lua")
 	return true
 end
 local NAMES = { [1429] = "Elwynn Forest", [1436] = "Westfall", [1453] = "Stormwind City" }
@@ -299,6 +321,43 @@ if wants("asked") or wants("mine") then
 	ns.QuestsUI.View("mine")
 	ns.QuestsUI.pick.mine = 8947
 	tab("mine", "quests")
+end
+
+-- ------------------------------------------- every recipe of the game
+-- (AC_RECIPES as above; AC_WORLD: the world catalogue's WorldData.lua.)
+if (wants("recipes") or wants("tolearn") or wants("enchants") or wants("recipesearch")) and RECIPES then
+	local data, all = AzerothCapitalAppData, RECIPES
+	local column = ({ it = 2, de = 3, fr = 4, es = 5 })[LANG] or 1
+	for id, x in pairs(all.items) do
+		mock.itemInfo[id] = { x[column], x[6], 55, 50, 20, x[9], x[7], x[8], 0 }
+		mock.cachedItems[id], ITEMS[id] = true, x[column]
+		if x[10] then data.prices[id] = { x[10], math.floor(x[10] * 0.96), x[11] or 0 } end
+	end
+	-- What the character knows: of its professions, all up to its skill but
+	-- one in six.
+	local c, U = ns.Char(), ns.RecipesUI
+	c.professions = { { name = "Alchemy", rank = 285, max = 300 }, { name = "Enchanting", rank = 300, max = 300 }, { name = "Cooking", rank = 210, max = 225 } }
+	c.recipes = c.recipes or {}
+	for id, r in pairs(all.recipes) do
+		local skill = ({ alchemy = 285, enchanting = 300, cooking = 210 })[r.prof]
+		local t = skill and ns.Planner.Thresholds(r.prof)[id]
+		if t and t[1] - 25 < skill and id % 6 ~= 0 then c.recipes[id] = true end
+	end
+
+	db.merchants = db.merchants or {}
+	ns.Touch()
+	ns.Moved()
+	local function draw(name, slug, view, pick, text)
+		U.Show(slug)
+		if text then U.Search(text) end
+		U.View(view)
+		U.pick[view] = pick
+		tab(name, "recipes")
+	end
+	draw("recipes", "alchemy", "all")
+	draw("tolearn", "alchemy", "learn")
+	draw("enchants", "enchanting", "known")
+	draw("recipesearch", "alchemy", "all", nil, ({ it = "Incant", de = "Verz", fr = "ench", es = "enc" })[LANG] or "enchanted")
 end
 
 -- ------------------------------------------- the network's window

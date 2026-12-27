@@ -96,6 +96,17 @@ end
 
 -- ------------------------------------------------------------ what it costs
 
+-- What one of `n` units of an item takes at auction now, one price after
+-- the other as they are on sale; nil for no price. Second value: whether
+-- it comes from the starting prices.
+local function asked(id, n)
+	local low = ns.GetPrice(id)
+	local pack = ns.PriceSource and ns.PriceSource(id) == "pack" or false
+	if low and pack and ns.NobodySells and ns.NobodySells(id) then low = nil end
+	if low and n > 0 and ns.Artisans and ns.Artisans.Bought then low = ceil(ns.Artisans.Bought(id, n, low) / n) end
+	return low, pack
+end
+
 -- What `n` units of an item cost now: { cost, spend, have, unit, vendor,
 -- est }. `cost`: all of them, those held at what selling them would bring;
 -- `spend`: the gold those missing take; `est`: from the starting prices.
@@ -103,20 +114,21 @@ end
 local function get(id, n, memo)
 	memo.held = memo.held or (ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings()) or function() return 0 end
 	local have = math.min(n, num(memo.held(id)))
-	local low, _, _ = ns.GetPrice(id)
-	local from = ns.PriceSource and ns.PriceSource(id) or nil
-	if low and from == "pack" and ns.NobodySells and ns.NobodySells(id) then low = nil end
 	local missing = n - have
-	local ask = low
-	-- (So many units, one price after the other as they are on sale.)
-	if low and missing > 0 and ns.Artisans and ns.Artisans.Bought then ask = ceil(ns.Artisans.Bought(id, missing, low) / missing) end
+	local ask, pack = asked(id, missing)
 	local G = ns.Guard
 	local cut = G and G.Cut and floor(G.Cut() * 10000 + 0.5) or 500
 	local w = ns.CraftQueue.Worth({ cut = cut, r = { { n = n, ask = ask, buy = ns.VendorBuyPrice and ns.VendorBuyPrice(id) or nil,
 		sell = have > 0 and G and G.VendorPrice and G.VendorPrice(id) or nil, held = have, i = id } } })
-	ns.CraftQueue.Convert(w, function() return ask end, cut)
+	-- (An essence by way of the other of its tier, at that one's own price
+	-- for the units it takes.)
+	ns.CraftQueue.Convert(w, function(other)
+		local De = ns.Disenchant
+		local _, greater = De.EssencePair(id)
+		return (asked(other, De.EssenceUnits(missing, greater)))
+	end, cut)
 	local r = w.reagents[1]
-	local out = { i = id, n = n, have = have, cost = w.cost, vendor = r.vendor or nil, convert = r.convert, est = from == "pack" or nil }
+	local out = { i = id, n = n, have = have, cost = w.cost, vendor = r.vendor or nil, convert = r.convert, est = pack or nil }
 	out.unit = r.unit
 	out.spend = missing == 0 and 0 or r.convert and r.convert.cost or r.unit and r.unit * missing or nil
 	return out
@@ -462,6 +474,24 @@ function F.Goods(slug)
 	return out, waiting
 end
 
+-- Whether the character knows what a good teaches: the game's word on the
+-- item, else a recipe it knows by that name («Recipe: X»), as F.Goods has it.
+local function knows(item)
+	local tip = F.Tip(item)
+	if tip and tip.known then return true end
+	local name = C_Item and C_Item.GetItemInfo and call(C_Item.GetItemInfo, item)
+	local taught = type(name) == "string" and name:match("^[^:]+:%s*(.+)$")
+	if not taught then return false end
+	return ns.Memo("favor:known", function()
+		local out, c = {}, ns.Char and ns.Char()
+		for spell in pairs(c and type(c.recipes) == "table" and c.recipes or NONE) do
+			local s = ns.CraftQueue.Record(spell)
+			if type(s) == "table" and type(s.name) == "string" then out[ns.Plain(s.name):lower()] = true end
+		end
+		return out
+	end)[ns.Plain(taught):lower()] or false
+end
+
 -- The professions with goods for Favor: { slug, n, mine, known (how many
 -- of them, for this character's own) }, its own first.
 function F.Professions()
@@ -481,8 +511,7 @@ function F.Professions()
 			end
 			e.n = e.n + 1
 			if e.known then
-				local tip = F.Tip(g[1])
-				if tip and tip.known then e.known = e.known + 1 end
+				if knows(g[1]) then e.known = e.known + 1 end
 			end
 		end
 		table.sort(list, function(a, b)
@@ -638,7 +667,9 @@ function F.Want(kind, id)
 end
 
 -- The auction house's lines (AuctionQueue.lua): { i, name, units, max, why }.
--- What is held goes once, to the first that asks it.
+-- What is held goes once, to the first that asks it. An essence counts what
+-- the other of its tier held makes of it, and is bought as the other one
+-- when that costs less (Leveling.lua's L.Converted), which the line says.
 function F.ToBuy()
 	local list = wants()
 	if not list or #list == 0 then return {} end
@@ -665,12 +696,20 @@ function F.ToBuy()
 			local free = math.max(0, num(held(id)) - num(used[id]))
 			local take = math.min(free, n)
 			used[id] = num(used[id]) + take
+			local need, De = n - take, ns.Disenchant
+			local other, greater = De.EssencePair(id)
+			if other and need > 0 then
+				local units, _, covers = De.EssenceHeld(need, greater, num(held(other)) - num(used[other]))
+				if units then used[other], need = num(used[other]) + units, need - covers end
+			end
 			local low = ns.GetPrice(id)
-			if n > take and low and ns.Leveling then
-				local l = by[id]
-				if l then l.units = l.units + n - take else
-					l = { i = id, name = F.Name(id), units = n - take, max = ns.Leveling.Ceiling(low, id), why = what }
-					by[id], out[#out + 1] = l, l
+			if need > 0 and low and ns.Leveling then
+				local e2 = ns.Leveling.Converted({ i = id, n = need, max = ns.Leveling.Ceiling(low, id), name = F.Name(id) })
+				local why = e2.cv and what .. " " .. De.BuyText(e2.cv, e2.name, e2.cv.name) .. "." or what
+				local l = by[e2.i]
+				if l then l.units = l.units + e2.n else
+					l = { i = e2.i, name = e2.name, units = e2.n, max = e2.max, why = why }
+					by[e2.i], out[#out + 1] = l, l
 				end
 			end
 		end
