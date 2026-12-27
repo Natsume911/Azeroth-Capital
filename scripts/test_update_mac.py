@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -29,15 +30,21 @@ TOOLS = {
     "sysctl": "echo 0",
     "mktemp": 'case "$2" in */*) exec "@MKTEMP@" "$@";; esac; exec "@MKTEMP@" -d "@NET@/../tmp.XXXXXX"',
     "PlistBuddy": 'exec "@PYTHON@" -I -c \'import plistlib,sys; print(plistlib.load(open(sys.argv[2],"rb"))[sys.argv[1].split(":")[1]])\' "$2" "$3"',
-    "curl": '''out=""; url=""
-while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; --retry) shift 2;; -*) shift;; *) url="$1"; shift;; esac; done
+    # @NET@/curl-says-0: curl 8.14, which says 0 after a "404" when --retry is there.
+    "curl": '''out=""; url=""; retry=""
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; --retry) retry=1; shift 2;; -*) shift;; *) url="$1"; shift;; esac; done
 echo "$url" >> "@NET@/asked"
 case "$url" in
   */releases?per_page=*) f="@NET@/releases.json";;
+  */releases/latest) echo '"tag_name": "v0.21.0"'; exit 0;;
   */latest/download/*) f="@NET@/0.21.0/${url##*/}";;
   */releases/download/v*) v="${url%/*}"; f="@NET@/${v##*/v}/${url##*/}";;
 esac
-[ -f "$f" ] && cp "$f" "$out"''',
+[ -f "$f" ] && cp "$f" "$out" && exit 0
+[ -n "$retry" ] && [ -f "@NET@/curl-says-0" ] && exit 0
+exit 22''',
+    # @NET@/later: the files a release still being built gets meanwhile.
+    "sleep": '''[ -d "@NET@/later" ] && mv "@NET@/later/"* "@NET@/0.21.0/"; exit 0''',
     # A disk image here is a text file that names the folder it "holds".
     "hdiutil": '''[ "$1" = attach ] || exit 0
 while [ $# -gt 1 ]; do [ "$1" = -mountpoint ] && mnt="$2"; shift; done
@@ -199,6 +206,31 @@ class Update(unittest.TestCase):
             self.assertIn("no disk image for this Mac's processor", said)
             # The app was never quit.
             self.assertEqual((self.lines("opened"), os.path.exists(os.path.join(self.net, "running"))), ([], True))
+
+    def test_a_release_still_being_built_is_waited_for(self):
+        """Its list of files is not there yet, whatever curl says of it."""
+        sums = os.path.join(self.net, "0.21.0", "SHA256SUMS.txt")
+        later = os.path.join(self.net, "later")
+        os.makedirs(later)
+        for curl in ("says 22", "says 0"):
+            if curl == "says 0":
+                self.put("curl-says-0", "")
+            for kind in self.kinds:
+                os.rename(sums, os.path.join(later, "SHA256SUMS.txt"))
+                with mock.patch.object(self, "kinds", [kind]):
+                    code, version, said = self.update("0.20.0")
+                self.assertEqual((code, version), (0, "0.21.0"), curl + said)
+                self.assertIn("still building its files", said)
+
+    def test_a_file_that_is_not_there_is_never_taken_for_one(self):
+        self.put("curl-says-0", "")
+        code, version, said = self.update("0.20.0", "--version", "0.18.0")
+        self.assertEqual((code, version), (1, "0.20.0"), said)
+        self.assertIn("has no release with disk images", said)
+        os.remove(os.path.join(self.net, "0.21.0", "AzerothCapital-0.21.0.dmg"))
+        code, version, said = self.update("0.20.0")
+        self.assertEqual((code, version), (1, "0.20.0"), said)
+        self.assertIn("the download failed", said)
 
     def test_an_app_that_cannot_be_replaced_is_back_and_open(self):
         """The folder refuses the old app's move, then the new one's."""

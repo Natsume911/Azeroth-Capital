@@ -101,6 +101,15 @@ DONE=0
 fail() { TOLD=1; printf 'Error: %s\n' "$*" >&2; exit 1; }
 # Nothing more to do, and nothing wrong.
 finished() { DONE=1; exit 0; }
+# What is at $2 goes to the file $1 (then curl's options: how much it says).
+# The file is looked at, not curl's word alone: curl 8.14 with --retry says 0
+# after a "404" (it is on Macs with Homebrew or Anaconda first in the path).
+fetch() {
+  local to="$1" url="$2"
+  shift 2
+  rm -f "$to"
+  curl -fL --retry 2 "$@" -o "$to" "$url" && [[ -s "$to" ]]
+}
 # An option's value, asked for before it is read.
 value() { [[ $# -ge 2 && -n "$2" ]] || fail "$1 needs a value after it."; }
 
@@ -268,7 +277,7 @@ if [[ $CI == 0 ]]; then
   if [[ $PREVIOUS == 1 ]]; then
     [[ -n "$INSTALLED_VERSION" ]] || fail "no app at $DEST: --previous goes back from the version installed."
     say "Looking for the version before ${INSTALLED_VERSION}…"
-    curl -fsSL --retry 2 "https://api.github.com/repos/$REPO/releases?per_page=50" -o "$TMP/releases.json" \
+    fetch "$TMP/releases.json" "https://api.github.com/repos/$REPO/releases?per_page=50" -sS \
       || fail "cannot reach GitHub's releases: check the connection and try again."
     BEST=0
     for tag in $(grep -oE '"tag_name": *"v[0-9]+\.[0-9]+\.[0-9]+"' "$TMP/releases.json" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+'); do
@@ -286,11 +295,11 @@ if [[ $CI == 0 ]]; then
   if [[ -z "$DMG" ]]; then
     if [[ -n "$WANTED" ]]; then
       say "Looking for version ${WANTED}…"
-      curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" \
+      fetch "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" -sS \
         || fail "version $WANTED has no release with disk images for the Mac (or GitHub cannot be reached)."
     else
       say "Looking for the latest version…"
-      if ! curl -fsSL --retry 2 -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt"; then
+      if ! fetch "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" -s; then
         # The latest release is out but its files are still being built (it
         # takes about half an hour): wait for them, up to an hour. Or GitHub
         # cannot be reached. (Not grep -q: it leaves at the first match, and
@@ -299,7 +308,7 @@ if [[ $CI == 0 ]]; then
           || fail "cannot reach GitHub's releases: check the connection and try again."
         say "The latest version has just been published and GitHub is still building its files (about half an hour): waiting for them. Ctrl+C stops."
         WAITED=0
-        until curl -fsSL -o "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" 2>/dev/null; do
+        until fetch "$TMP/SHA256SUMS.txt" "$BASE/SHA256SUMS.txt" -s; do
           if [[ $WAITED -ge 60 ]]; then fail "the latest version's files are still not there after an hour: try again later."; fi
           sleep 60
           WAITED=$((WAITED + 1))
@@ -328,7 +337,7 @@ if [[ $CI == 0 ]]; then
       finished
     fi
     say "Downloading Azeroth Capital ${RELEASE_VERSION}…"
-    curl -fL --retry 2 --progress-bar -o "$TMP/$NAME" "$BASE/$NAME" || fail "the download failed: try again."
+    fetch "$TMP/$NAME" "$BASE/$NAME" --progress-bar || fail "the download failed: try again."
     [[ "$(shasum -a 256 "$TMP/$NAME" | awk '{ print $1 }')" == "$SUM" ]] \
       || fail "the downloaded disk image does not match the release's checksum. Nothing was installed."
     say "Checksum verified."

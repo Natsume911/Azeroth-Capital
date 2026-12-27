@@ -3,6 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **Mac: the update command waits for a release still being built, on every Mac.** With curl 8.14 (some Macs have it through Homebrew or Anaconda) it stopped with "no disk image for this Mac's processor yet" right after a release, instead of waiting for its files. Nothing was changed on the Mac: running it again later was enough.
+
 ## 0.26.0
 
 ### Added
