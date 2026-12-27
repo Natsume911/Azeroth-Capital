@@ -255,6 +255,15 @@ class Built(unittest.TestCase):
         self.assertEqual(item["dateModified"], "2026-12-14T08:00:00Z")
         self.assertEqual(item["about"], {"@type": "Thing", "name": "Dreamfoil"})
 
+    def test_an_item_page_says_which_quests_ask_for_it(self):
+        page = self.pages["items/runecloth/index.html"]
+        block = re.search(r'<section class="section tight" id="quests">(.*?)</section>', page, re.S).group(1)
+        self.assertIn("Quests that ask for it", block)
+        self.assertRegex(block, r"from level \d+")
+        self.assertIn("not how many players do it", block)
+        self.assertRegex(page, r"\d+ quests ask for it, such as ")
+        self.assertNotIn('id="quests"', self.pages["items/dreamfoil/index.html"])
+
     def test_thin_pages_are_kept_out_of_the_index(self):
         page = self.pages["items/linen-cloth-2589000/index.html"]
         self.assertIn('<meta name="robots" content="noindex, follow">', page)

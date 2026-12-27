@@ -386,10 +386,10 @@ do
 	-- A click puts what is missing on the list, another takes it off.
 	U.Choose(W1[1])
 	local p = T.panes.favor
-	check(p.view.id == W1[1] and p.buy:IsShown() and has(p.buy:GetText(), "Put on the list"), "the button: " .. tostring(p.buy:GetText()))
-	p.buy:Click()
-	check(F.Wanted("writ", W1[1]) and has(p.buy:GetText(), "Take off the list"), "on it: " .. tostring(p.buy:GetText()))
-	p.buy:Click()
+	check(p.view.id == W1[1] and p.buttons[1]:IsShown() and has(p.buttons[1]:GetText(), "Put on the list"), "the button: " .. tostring(p.buttons[1]:GetText()))
+	p.buttons[1]:Click()
+	check(F.Wanted("writ", W1[1]) and has(p.buttons[1]:GetText(), "Take off the list"), "on it: " .. tostring(p.buttons[1]:GetText()))
+	p.buttons[1]:Click()
 	check(not F.Wanted("writ", W1[1]), "off it")
 	-- The wheel moves the list, never past its ends.
 	U.at.list = 0

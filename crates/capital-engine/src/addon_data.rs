@@ -599,6 +599,8 @@ pub struct AddonPayload {
     /// The items bargains come back on at this house, those to ask for first,
     /// first ([`crate::spots`]).
     pub spots: Vec<capital_core::trading::BargainSpot>,
+    /// Where the levels of who buys here are, and where they go.
+    pub levels: Option<crate::demand::LevelsExport>,
     /// Hours of sales observed at this house in the last week.
     pub sales_hours: f64,
     /// How to sell what the characters have to sell: the length of
@@ -1160,6 +1162,21 @@ pub fn render(p: &AddonPayload) -> String {
     // Where bargains come back: { i, k = days of the last seven with one, n =
     // the most units worth buying, max = the price to buy it under, sell =
     // to resell it at, net = what is left of a unit then, sold = a day }.
+    // The levels of who buys: the shares of the seven ranges now, `days`
+    // earlier and in two weeks; the factor of all the sales; the median.
+    if let Some(l) = &p.levels {
+        let shares = |v: &[f64]| v.iter().map(|x| format!("{x:.4}")).collect::<Vec<_>>().join(", ");
+        let _ = write!(s, "\tlevels = {{ now = {{ {} }}, later = {{ {} }}, total = {:.4}", shares(&l.now), shares(&l.later), l.total);
+        if let Some(was) = &l.was {
+            let _ = write!(s, ", was = {{ {} }}, days = {:.1}", shares(was), l.days);
+        }
+        for (k, v) in [("median", l.median), ("before", l.before), ("ahead", l.ahead)] {
+            if let Some(v) = v {
+                let _ = write!(s, ", {k} = {v:.1}");
+            }
+        }
+        s.push_str(" },\n");
+    }
     if !p.spots.is_empty() {
         s.push_str("\tspots = {\n");
         for l in &p.spots {
@@ -1487,6 +1504,7 @@ impl Engine {
         // The terminal's data, before the database guard below (each call
         // takes it on its own).
         let terminal = self.terminal_data(market, plan.as_ref(), trading.as_ref(), &players, now).unwrap_or_default();
+        let levels = self.levels_export(market, now).ok().flatten();
         // The stock for the next weekly reset, when there is one.
         let reset = self.reset_stock(market, now).ok().filter(|r| !r.lines.is_empty()).map(|r| ResetBlock {
             when: r.when_short,
@@ -1678,6 +1696,7 @@ impl Engine {
             sales_from: sales_basis.to_string(),
             proof,
             spots,
+            levels,
             sales_hours,
             sell: Vec::new(),
             sessions: 1,
@@ -2219,6 +2238,7 @@ mod tests {
                 steady: Some(capital_sources::scorecard::Share { worked: 519, scored: 581, house: false, since: Some(1_798_017_981) }),
                 fast: Some(capital_sources::scorecard::Share { worked: 111, scored: 120, house: true, since: Some(1_798_017_981) }),
             }),
+            levels: Some(crate::demand::LevelsExport { now: vec![0.0, 0.05, 0.05, 0.1, 0.1, 0.4, 0.3], was: Some(vec![0.05, 0.05, 0.1, 0.1, 0.2, 0.4, 0.1]), later: vec![0.0, 0.0, 0.05, 0.05, 0.1, 0.4, 0.4], total: 1.1, median: Some(54.0), before: Some(48.0), ahead: Some(60.0), days: 7.0 }),
             spots: vec![capital_core::trading::BargainSpot {
                 item_id: 8831,
                 name: "Purple \"Lotus\"".into(),

@@ -104,6 +104,32 @@ for i, c in ipairs(Parity.rhythm_hours) do
 	check(near(hours, c.hours), string.format("rhythm hours %d: %s, not %s", i, tostring(hours), tostring(c.hours)))
 end
 check(#Parity.rhythm_hours >= 5, "rhythm hours cases")
+
+do
+	local V = ns.Levels
+	for i, c in ipairs(Parity.level_profile) do
+		local p = V.Profile(c.sales)
+		check(p.median == c.median, string.format("level profile %d: median %s, not %s", i, tostring(p.median), tostring(c.median)))
+		for r = 1, V.RANGES do check(near(p[r], c.units[r]), string.format("level profile %d: range %d has %s, not %s", i, r, tostring(p[r]), tostring(c.units[r]))) end
+	end
+	local function whole(units, median)
+		if not units then return nil end
+		local p = { total = 0, median = median }
+		for r = 1, V.RANGES do p[r], p.total = units[r], p.total + units[r] end
+		return p
+	end
+	for i, c in ipairs(Parity.level_forecast) do
+		local f = V.Forecast(whole(c.now, c.median), whole(c.before, c.was), c.days, c.ahead)
+		for r = 1, V.RANGES do check(math.abs(f.later[r] * 10000 - c.later[r]) < 1, string.format("level forecast %d: range %d %.1f, not %d", i, r, f.later[r] * 10000, c.later[r])) end
+		check(math.abs(f.total * 10000 - c.total) < 1, string.format("level forecast %d: all %.1f, not %d", i, f.total * 10000, c.total))
+		check(c.to == nil and f.ahead == nil or c.to and math.abs(f.ahead * 100 - c.to) < 0.6, string.format("level forecast %d: the median goes to %s, not %s", i, tostring(f.ahead), tostring(c.to)))
+		for _, g in ipairs(c.grow or {}) do
+			local x = V.Growth(f, g[1])
+			check(g[2] == nil and x == nil or g[2] and x and math.abs((x - 1) * 10000 - g[2]) < 1, string.format("level forecast %d: level %d %s, not %s", i, g[1], tostring(x), tostring(g[2])))
+		end
+	end
+	check(#Parity.level_profile >= 3 and #Parity.level_forecast >= 4, "level cases")
+end
 for i, c in ipairs(Parity.payback) do
 	local crafts, days, level = ns.RecipeItems.Payback(c.price, c.profit, c.sold, c.cd)
 	check(crafts == c.crafts, string.format("payback %d: crafts %s, not %s", i, tostring(crafts), tostring(c.crafts)))

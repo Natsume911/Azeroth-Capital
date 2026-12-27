@@ -984,6 +984,7 @@ extension CharacterSummary: Identifiable {}
 extension MapPointRecord: Identifiable {}
 extension ReagentLine: Identifiable { public var id: UInt32 { itemId } }
 extension DemandItemInfo: Identifiable { public var id: UInt32 { itemId } }
+extension QuestGoodInfo: Identifiable { public var id: UInt32 { itemId } }
 extension VendorFlipInfo: Identifiable { public var id: UInt32 { itemId } }
 extension FavorValueInfo: Identifiable { public var id: UInt32 { itemId } }
 extension StockAdviceInfo: Identifiable { public var id: UInt32 { itemId } }

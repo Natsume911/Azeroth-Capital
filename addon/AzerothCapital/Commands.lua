@@ -56,6 +56,8 @@ local function help(all)
 	print("  /ac recipes — " .. T("ricette in vendita che si ripagano per le tue professioni", "recipes on sale that pay for themselves for your professions") .. APP)
 	print("  /ac crates [writs|rewards] — " .. T("le casse dal Favore più economico, le commesse per quello che costano e pagano, le ricette che compri col Favore; il pulsante apre la mappa sul posto",
 		"the crates from the cheapest Favor, the writs by what they cost and pay, the recipes Favor buys; the button opens the map on the place"))
+	print("  /ac quests [mine] — " .. T("la merce d'asta che le missioni chiedono, prima quella che sai creare con guadagno; con «mie» le missioni che puoi fare e quello che ti manca",
+		"the auction goods quests ask for, first those that pay when you make them; with \"mine\" the quests you can do and what you lack"))
 	print("  /ac export — " .. T("la scheda del personaggio da copiare: professioni, ogni ricetta con costo, profitto e vendite al giorno, tempi di ricarica, aste, vendite; senza il tuo nome", "the character's sheet to copy: professions, every recipe with cost, profit and sales a day, cooldowns, auctions, sales; without your name"))
 	heading("Mondo", "World")
 	print("  /ac go <" .. T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. T("ti porta al luogo con TomTom (o il segnalino della mappa)", "takes you to the place with TomTom (or the map pin)"))
@@ -479,6 +481,10 @@ local function handler(msg)
 		if not ns.Waits("FavorUI") then ns.FavorUI.Open((word == "writs" or word == "commesse") and "writs" or (word == "rewards" or word == "ricompense") and "goods" or "crates") end
 	elseif cmd == "writs" or cmd == "commesse" then
 		if not ns.Waits("FavorUI") then ns.FavorUI.Open("writs") end
+	elseif cmd == "quests" or cmd == "missioni" then
+		-- Quests and goods: what quests ask for, or the character's own.
+		local word = (rest or ""):lower()
+		if not ns.Waits("QuestsUI") then ns.QuestsUI.Open((word == "mine" or word == "mie") and "mine" or "goods") end
 	elseif cmd == "network" or cmd == "rete" then
 		-- The crafters' network: on, off (its switch), or how it is.
 		if ns.Waits("Network") then return end
@@ -565,6 +571,10 @@ ns.COMMAND_GROUPS = {
 			tip = { "La spesa del piano per set completi, con la creazione di ogni riga; senza l'app, la lista sopra la ricerca della casa d'aste.", "The plan's shopping by complete sets, each line with its craft; without the app, the list over the auction house's search." } },
 		{ cmd = "recipes", label = { "Ricette che rendono", "Recipes that pay" },
 			tip = { "Le ricette in vendita che si ripagano prima, per le tue professioni (serve l'app).", "Recipes on sale that pay for themselves soonest, for your professions (needs the app)." } },
+		{ cmd = "quests", usage = { "quests [mie]", "quests [mine]" }, label = { "Missioni e merce", "Quests and goods" }, bare = true,
+			picks = { { "goods", { "da vendere", "to sell" } }, { "mine", { "per te", "for you" } } },
+			tip = { "La merce d'asta che le missioni chiedono e da quale livello: prima quella che sai creare con guadagno. Oppure le missioni che puoi fare tu, con quello che ti manca e quanto costa.",
+				"The auction goods quests ask for and from which level: first what you can craft at a profit. Or the quests you can do, with what you lack and what it costs." } },
 		{ cmd = "export", label = { "Scheda da copiare", "Sheet to copy" },
 			tip = { "Professioni, ogni ricetta che sai con costo, prezzo, profitto e vendite al giorno, tempi di ricarica, aste, vendite e merce, in un testo solo da copiare. Senza il tuo nome.",
 				"Professions, every recipe you know with cost, price, profit and sales a day, cooldowns, auctions, sales and goods, in one text to copy. Without your name." } },
@@ -694,7 +704,7 @@ local SAME = {
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
 	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errori = "errors", prestazioni = "perf", esporta = "export", dump = "export",
-	casse = "crates", cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
+	casse = "crates", missioni = "quests", cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
 }
 
 -- The name of what a typed command answers, for its result's title: the

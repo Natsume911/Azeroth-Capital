@@ -7,7 +7,7 @@ import { L, Lf, isOne } from "../i18n";
 import * as Fmt from "../format";
 import { market, store, useLoad } from "../store";
 import { NoRows } from "../components/NoRows";
-import { engine, type DemandInfo, type DemandItemInfo, type LevelForecastInfo, type LevelPoint } from "../generated/engine";
+import { engine, type DemandInfo, type DemandItemInfo, type LevelForecastInfo, type LevelPoint, type QuestGoodInfo } from "../generated/engine";
 import { Coins, EmptyState, ItemName, MetricTile, Panel, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 
 const pct = (share: number) => Fmt.ratio(share);
@@ -37,6 +37,7 @@ export function DemandPage() {
             rows={d.materials}
             known={trendKnown(f)}
           />
+          <QuestPanel rows={d.quest_goods} />
           <ItemsPanel
             title={L("Oggetti delle fasce in crescita", "Items of the growing level ranges")}
             note={L("Equipaggiamento e consumabili richiesti dalle fasce di livello che stanno guadagnando compratori.", "Gear and consumables wanted by the level ranges gaining buyers.")}
@@ -235,6 +236,77 @@ function ArmorPanel(p: { f: LevelForecastInfo }) {
     </Panel>
   );
 }
+
+/** What quests ask players to bring: who buys it and from which level. The gold is always the market's own. */
+function QuestPanel(p: { rows: QuestGoodInfo[] }) {
+  if (p.rows.length === 0) return null;
+  const columns: Column<QuestGoodInfo>[] = [
+    {
+      key: "name",
+      title: L("Oggetto", "Item"),
+      sort: byText((r) => r.name),
+      render: (r) => (
+        <span class="dm-item" title={r.name}>
+          <ItemName name={r.name} icon={null} size={20} />
+        </span>
+      ),
+    },
+    {
+      key: "quest",
+      title: L("Missione", "Quest"),
+      sort: byText((r) => r.quest),
+      render: (r) => (
+        <span class="dm-item" title={r.quests > 1 ? Lf("La chiedono {n} missioni, questa per prima.", "{n} quests ask for it, this one first.", { n: r.quests }) : r.quest}>
+          {r.units}× {r.quest}
+        </span>
+      ),
+    },
+    { key: "level", title: L("Dal livello", "From level"), num: true, width: 100, sort: byNum((r) => r.level), render: (r) => Fmt.int(r.level) },
+    { key: "sold", title: L("Venduti/giorno", "Sold/day"), num: true, width: 110, sort: byNum((r) => r.sold_per_day), render: (r) => Fmt.sales(r.sold_per_day) },
+    { key: "price", title: L("Prezzo", "Price"), num: true, width: 120, sort: byNum((r) => r.market_value), render: (r) => <Coins copper={r.market_value} /> },
+    {
+      key: "craft",
+      title: L("Se la crei tu", "If you craft it"),
+      num: true,
+      width: 130,
+      sort: byNum((r) => r.craft_profit),
+      render: (r) =>
+        r.craft_profit !== null ? (
+          <span style={{ color: "var(--profit)" }}>
+            +<Coins copper={r.craft_profit} />
+          </span>
+        ) : (
+          <span class="muted">—</span>
+        ),
+    },
+    {
+      key: "outlook",
+      title: L("Domanda attesa", "Expected demand"),
+      num: true,
+      width: 130,
+      sort: byNum((r) => r.outlook),
+      render: (r) =>
+        r.outlook !== null ? (
+          <span style={{ color: moveColor(r.outlook, 0.03) }}>{Fmt.percent(r.outlook * 100, true, 0)}</span>
+        ) : (
+          <span class="muted" title={L("tendenza dopo una settimana", "trend after a week")}>
+            —
+          </span>
+        ),
+    },
+  ];
+  return (
+    <Panel title={L("Merce chiesta dalle missioni", "Goods quests ask for")} help={questHelp()}>
+      <Table rows={p.rows} columns={columns} rowKey={(r) => r.item_id} maxHeight="372px" onRow={(r) => store.openItem(r.item_id, r.name)} />
+    </Panel>
+  );
+}
+
+const questHelp = () =>
+  L(
+    "Le missioni che chiedono merce venduta all'asta dicono chi la compra e da che livello, non quanti giocatori le fanno: il guadagno viene sempre dalle vendite della casa d'aste. Prima ciò che un tuo personaggio sa creare con guadagno, poi ciò che muove più oro.",
+    "Quests that ask for auction goods say who buys them and from which level, not how many players do them: the gain always comes from what the auction house sells. First what a character of yours can craft at a profit, then what moves the most gold.",
+  );
 
 function ItemsPanel(p: { title: string; note: string; flow: string; rows: DemandItemInfo[]; known: boolean }) {
   const columns: Column<DemandItemInfo>[] = [

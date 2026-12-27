@@ -36,6 +36,21 @@ end
 resales(d.resales, "(default)")
 for _, l in ipairs(d.posts) do assert(l.min <= l.normal and l.normal <= l.max, "post band") end
 for _, n in ipairs(d.notices) do assert(type(n.text) == "string", "notice") end
+-- The levels of who buys (Levels.lua reads them): seven shares now and in two
+-- weeks, those of a week before once there are any.
+if d.levels then
+	local function shares(t)
+		local all = 0
+		assert(type(t) == "table" and #t == 7, "seven ranges of levels")
+		for _, x in ipairs(t) do assert(x >= 0 and x <= 1, "a share") all = all + x end
+		assert(math.abs(all - 1) < 0.001, "the shares make one")
+	end
+	shares(d.levels.now)
+	shares(d.levels.later)
+	assert((d.levels.was == nil) == (d.levels.days == nil), "a week before with its days")
+	if d.levels.was then shares(d.levels.was) end
+	assert(d.levels.total >= 0.5 and d.levels.total <= 2, "all the sales: twice at most")
+end
 -- What the units held were bought for: an average price and the units it covers.
 assert(type(d.paid) == "table", "prices paid")
 for id, p in pairs(d.paid) do assert(type(id) == "number" and p.c > 0 and p.n > 0, "a price paid") end

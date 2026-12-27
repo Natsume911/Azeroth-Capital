@@ -103,8 +103,6 @@ check(potion[3] == X.Coins(v.cost) and potion[4] == X.Coins(v.ask) and potion[5]
 check(potion[7] == string.format("%+d%%", math.floor(v.profit / v.cost * 100 + 0.5)), "the return: " .. potion[7])
 check(potion[8] == tostring(math.floor(v.sold + 0.5)), "the sales a day: " .. potion[8])
 check(potion[9] == "10", "what the market takes today, half of what sells: " .. potion[9])
-check(X.Most({ sold = 19, yield = 1 }) == 10 and X.Most({ sold = 400, yield = 1 }) == 100 and X.Most({ sold = 400, yield = 5 }) == 20 and X.Most({ sold = 90000, yield = 1 }) == 200 and X.Most({}) == 10,
-	"a big market takes more than a batch, never without an end")
 check(has(potion[12], "Peacebloom") and has(potion[12], "at a merchant"), "its materials, each with its price and where: " .. potion[12])
 -- One with no price for a reagent: said, never a figure made up.
 local elixir = fields(line("Elixir of Lion's Strength;"))
@@ -129,12 +127,92 @@ check(has(part, "; 20; 99c; 95c; ended; -; faction") and has(part, "; 10; 60c; 5
 check(has(part, "; 3; 3s 10c; 3s; cancelled; -; Blackwater"), "one cancelled since, at Blackwater")
 
 check(has(text, "2 sales, 17s 85c after the auction house's cut."), "a month of sales, the older ones out")
-check(has(text, "; 6; 2; 17s 85c; 2s 98c; 1; 1h ago"), "an item's sales: units, times, gold, each, those expired, the last")
+-- What each unit cost: here what its materials cost today (nothing says
+-- what was paid for them).
+local each = v.cost / v.yield
+local profit = 1785 - each * 6
+check(has(text, "; 6; 2; 17s 85c; 2s 98c; " .. X.Coins(each) .. "; today; " .. (profit > 0 and "+" or "") .. X.Coins(profit) .. "; 1; 2; 1h ago"),
+	"an item's sales: units, times, gold, each, cost and where from, profit, auctions expired and their units, the last: " .. line("Minor Healing Potion; 6"))
+check(has(text, "Goods counted at what their materials cost today: 17s 85c (100%), cost about " .. X.Coins(each * 6)) and not has(text, "Goods whose cost is"), "and the sum says it is an estimate")
 check(not has(text, "Old Thing"), "nothing older than a month")
+
+-- Gold and goods: four parts, after the cut, that do not overlap.
+local w = X.Wealth(c, X.Auctions(c), X.Stock(c))
+check(w.gold == GetMoney() and w.auctions == 1 and math.abs(w.sale - 5 * 320 * 0.95) < 0.01 and math.abs(w.held - (1900 + 174) * 0.95) < 0.01 and math.abs(w.all - (w.gold + w.sale + w.mail + w.held)) < 0.01,
+	"the gold, what is on sale, what the mailbox holds, the goods held: " .. w.auctions .. " " .. w.sale .. " " .. w.held)
+check(has(text, "--- GOLD AND GOODS ---\nGold: " .. X.Coins(GetMoney()) .. "\nOn sale: " .. X.Coins(w.sale) .. " if all of it sells (1 auctions)") and has(text, "In all: " .. X.Coins(w.all) .. "."), "and the sheet says so")
 
 local held = text:sub((text:find("--- GOODS HELD ---", 1, true)))
 check(has(held, "; 12; 8; 0; 95c; 19s\n") and has(held, "; 0; 0; 3; 58c; 1s 74c\n"), "the goods held, where and what they are worth: " .. held)
 check(not has(held, "424243") and select(2, held:gsub("\n", "\n")) == 5, "not what has no price, nor what is bound")
+
+-- ----------------------------------------- what the goods sold cost
+do
+	local log, produced, invoices, ends, posts = AzerothCapitalDB.purchases, AzerothCapitalDB.produced, c.invoices, c.ends, c.posts
+	local function sales()
+		ns.HeldMoved()
+		ns.Touch()
+		local out, _, gold, sums = X.Sales(c)
+		local by = {}
+		for _, r in ipairs(out) do by[r.id or r.name] = r end
+		return by, gold, sums, #out
+	end
+	c.invoices = {
+		{ kind = "sale", item = "Minor Healing Potion", itemId = 118, n = 10, amount = 3000, at = mock.now - 86400 },
+		-- (Kept without its number: the same item.)
+		{ kind = "sale", item = "Minor Healing Potion", n = 5, amount = 1500, at = mock.now - 7200 },
+		{ kind = "sale", item = "Peacebloom", itemId = 2447, n = 20, amount = 1900, at = mock.now - 7200 },
+		{ kind = "sale", item = "Silverleaf", itemId = 765, n = 10, amount = 500, at = mock.now - 7200 },
+		{ kind = "purchase", item = "Peacebloom", itemId = 2447, n = 20, amount = 1000, at = mock.now - 9000 },
+	}
+	c.ends = {}
+	AzerothCapitalDB.purchases = { log = {} }
+	-- Two batches with every material's price: 12c a potion. One that lacks
+	-- a price is not believed: it would make the potion look almost free.
+	AzerothCapitalDB.produced = {
+		{ t = mock.now - 90000, at = mock.now - 90000, c = UnitGUID("player"), s = 2330, n = 10, x = 1000, f = 10 },
+		{ t = mock.now - 80000, at = mock.now - 80000, c = UnitGUID("player"), s = 2330, n = 10, x = 1400, f = 10 },
+		{ t = mock.now - 70000, at = mock.now - 70000, c = UnitGUID("player"), s = 2330, n = 50, x = 50 },
+	}
+	local by, gold, sums, n = sales()
+	local potion = by[118]
+	check(n == 3 and potion.n == 15 and potion.times == 2 and potion.gold == 4500, "one row an item, its letters without a number with the others: " .. n)
+	check(potion.how == "made" and potion.each == 120 and potion.profit == 4500 - 15 * 120, "made: what the materials cost on average: " .. tostring(potion.how) .. " " .. tostring(potion.each))
+	check(by[2447].how == "bought" and by[2447].each == 50 and by[2447].profit == 900, "bought: what was paid, from the letters when the record has none")
+	check(by[765].each == nil and by[765].profit == nil and sums.none == 500, "gathered: no cost is made up")
+	check(gold == 6900 and sums.known.gold == 6400 and sums.known.cost == 2800 and sums.today.gold == 0, "the sums")
+	local sheet = X.Text()
+	check(has(sheet, "Goods whose cost is known: 64s of it (93%), cost 28s, profit +36s.") and has(sheet, "Goods whose cost is not known: 5s (7%)."), "said in the sheet, with their share of the sales")
+	-- What the addon saw bought counts before the letters.
+	AzerothCapitalDB.purchases = { log = { { at = mock.now - 9000, c = UnitGUID("player"), i = 2447, n = 20, s = 1200, h = "f" } } }
+	by = sales()
+	check(by[2447].each == 60 and by[2447].how == "bought", "the purchases seen, once")
+	-- A lot sold in part: still on sale, for the units left.
+	c.posts = { "11:118:5:320:" .. (mock.now - 3600) .. ":12:0" }
+	c.ends = { "11:118:2:s:" .. (mock.now - 60) .. ":m" }
+	local a
+	for _, x in ipairs(X.Auctions(c)) do if x.item == 118 and x.price == 320 then a = x end end
+	check(a and a.status == "on sale" and a.n == 3, "a lot sold in part is still on sale, for the rest: " .. tostring(a and a.status) .. " " .. tostring(a and a.n))
+	AzerothCapitalDB.purchases, AzerothCapitalDB.produced, c.invoices, c.ends, c.posts = log, produced, invoices, ends, posts
+	ns.HeldMoved()
+	ns.Touch()
+end
+
+-- Transmutes that share one cooldown: one line, one craft.
+do
+	local cooldowns, recipes = c.cooldowns, {}
+	for k, v2 in pairs(c.recipes) do recipes[k] = v2 end
+	c.recipes[17187], c.recipes[17561], c.recipes[11479] = true, true, true
+	local made = AzerothCapitalDB.schematics
+	made[17187], made[17561], made[11479] = { name = "Transmute: Arcanite", out = 12360, r = {} }, { name = "Transmute: Earth to Water", out = 7080, r = {} }, { name = "Transmute: Iron to Gold", out = 3577, r = {} }
+	c.cooldowns = { [17187] = mock.now + 7200, [17561] = mock.now + 7200, [11479] = mock.now - 5 }
+	local sheet = X.Text()
+	check(has(sheet, "\nTransmute: Arcanite / Transmute: Earth to Water: ready in 2h - one cooldown for all of these, one craft each time\n"), "the transmutes of one cooldown in one line")
+	check(has(sheet, "\nTransmute: Iron to Gold: Ready\n"), "one apart keeps its own")
+	made[17187], made[17561], made[11479] = nil, nil, nil
+	c.cooldowns, c.recipes = cooldowns, recipes
+	ns.Touch()
+end
 
 -- Nobody in it.
 for _, who in ipairs({ "Liraen", "Ashwood", "Demo Realm", tostring(UnitGUID("player")) }) do

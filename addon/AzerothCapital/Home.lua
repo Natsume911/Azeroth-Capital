@@ -658,6 +658,8 @@ function H.OwnCrafts(out, plan)
 			why[#why + 1] = string.format(ns.T("se ne vendono circa %s al giorno", "about %s sell a day"), ns.Count and (ns.Count(e.day)) or tostring(math.floor(e.day + 0.5)))
 			local pace = ns.OwnPace and ns.OwnPace(v.out)
 			if pace and pace >= 1 then why[#why + 1] = string.format(ns.T("tu di solito %s", "you usually %s"), (ns.Count(math.min(pace, e.day)))) end
+			-- (Who buys it: Quests.lua.)
+			why[#why + 1] = ns.QuestGoods and ns.QuestGoods.Why(v.out) or nil
 		end
 		out[#out + 1] = {
 			kind = "craft", key = "recipe:" .. tostring(v.spell or name),

@@ -955,6 +955,9 @@ function T.Item(id)
 			item.notes[#item.notes + 1] = string.format(ns.T("In vendita (%s): %s. In tutto %d.", "On sale (%s): %s. %d in all."), ns.Scan.AgeText() or "", table.concat(levels, " · "), tonumber(p[2]) or 0)
 		end
 	end
+	-- Who asks for it (Quests.lua).
+	local quest = ns.QuestGoods and ns.QuestGoods.Line(id)
+	if quest then item.notes[#item.notes + 1] = quest.text .. "." end
 	return item
 end
 
@@ -1070,9 +1073,12 @@ local function column(parent, title, x, y, width, rows, rightWidth, tight)
 		b:SetScript("OnEnter", function(self)
 			if not GameTooltip then return end
 			local hint = self.item and ns.Never and ns.Never.Hint()
-			if type(self.tip) == "table" and self.tip[1] then
+			-- (A long list's sentences are put together only when read.)
+			local tip = self.tip
+			if type(tip) == "function" then ns.Safe(function() tip = tip() end) end
+			if type(tip) == "table" and tip[1] then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-				for i, line in ipairs(self.tip) do
+				for i, line in ipairs(tip) do
 					if i == 1 then GameTooltip:AddLine(tostring(line), GOLD[1], GOLD[2], GOLD[3]) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
 				end
 				if hint then GameTooltip:AddLine(hint, 0.6, 0.6, 0.6, true) end
@@ -4551,7 +4557,7 @@ T.TABS = TABS
 local GROUPS = {
 	{ id = "today", label = { "Oggi", "Today" }, views = { "today" } },
 	{ id = "market", label = { "Mercato", "Market" }, views = { "market" } },
-	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", "favor", } },
+	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", "favor", "quests", } },
 	{ id = "trade", label = { "Compravendita", "Trade" }, views = { "sell", "vendor", } },
 	-- (An id of its own: «services» is the enchanting requests' view. `alone`:
 	-- with one view to show, for who does not enchant, the tab goes by its

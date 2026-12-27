@@ -367,14 +367,16 @@ function N.NeededNow()
 end
 
 -- Of `count` units of an item in the bags, those the path to 300, the
--- next raid nights (Raid.lua R.Keep) and the recipes that make more gold of
--- them (Home.lua H.CraftKeep) leave to sell: what they would buy
+-- next raid nights (Raid.lua R.Keep), the quests in the log (Quests.lua
+-- G.Keep) and the recipes that make more gold of them (Home.lua
+-- H.CraftKeep) leave to sell: what they would buy
 -- again is not sold. All of them when none uses it.
 function N.Spare(itemID, count)
 	local e = N.NeededNow()[itemID]
 	if e and e.kind == "learn" then return 0 end
 	local craft = ns.Home and ns.Home.CraftKeep and ns.Home.CraftKeep(itemID)
 	local keep = (e and tonumber(e.keep) or 0) + (ns.Raid and ns.Raid.Keep and ns.Raid.Keep(itemID) or 0) + (craft and craft.n or 0)
+		+ (ns.QuestGoods and (ns.QuestGoods.Keep(itemID)) or 0)
 	if keep <= 0 then return count end
 	local held = math.max(count, (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
 	return math.max(0, math.min(count, held - keep))
@@ -752,6 +754,12 @@ function N.Verdict(itemID, link, o)
 			local toMake = (tonumber(l.n) or 0) - (ns.CraftQueue and ns.CraftQueue.Done(spell) or 0)
 			if toMake > 0 then return { text = string.format(T("Crea %d per il reset", "Craft %d for the reset"), toMake), color = GREEN, kind = "craft" } end
 		end
+	end
+
+	-- All of it asked by a quest in the log.
+	if bags(itemID) > 0 and ns.QuestGoods then
+		local n, q = ns.QuestGoods.Keep(itemID)
+		if n >= bags(itemID) then return { text = string.format(T("Tienilo per la missione «%s»", "Keep it for the quest \"%s\""), ns.QuestGoods.Title(q)), color = GREEN, kind = "keep" } end
 	end
 
 	-- All of it better crafted than sold (Home.lua H.CraftKeep).

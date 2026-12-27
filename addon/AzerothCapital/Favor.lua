@@ -22,7 +22,7 @@
 -- Saved: db.writAt = { [quest] = { map, x, y, who, at } } (where this
 -- account handed a writ in), db.writPurse = { item = { [purse] = the most
 -- it holds }, log = { { at, most, n, copper }, … } }; on the character
--- favorBuy = { { k = "crate" | "writ", id, at, items = { { item, units } } }, … }
+-- favorBuy = { { k = "crate" | "writ" | "quest", id, at, items = { { item, units } } }, … }
 -- (what the player asked to have on the auction house's list).
 --
 -- Reading only: the hand-in, every purchase and the way there are the
@@ -121,6 +121,8 @@ local function get(id, n, memo)
 	out.spend = missing == 0 and 0 or r.convert and r.convert.cost or r.unit and r.unit * missing or nil
 	return out
 end
+
+F.Get = get
 
 -- How many of an item the last scan saw on sale here; 0 when it says
 -- nothing.
@@ -254,6 +256,7 @@ local function makes()
 	end
 	return out
 end
+F.Makes = makes
 
 -- The share of the most a purse can hold that this account's purses gave
 -- (nil before F.MEASURED of them), and how many.
@@ -604,6 +607,8 @@ function F.Missing(kind, id)
 	if kind == "crate" then
 		local x = F.Crate(id)
 		if x then add(x.crate) add(x.best) end
+	elseif kind == "quest" then
+		return ns.QuestGoods and ns.QuestGoods.Missing(id) or out
 	else
 		local x = F.Writ(id)
 		if x then
@@ -614,8 +619,8 @@ function F.Missing(kind, id)
 	return out
 end
 
--- Puts what a crate or a writ lacks on the auction house's list, or takes
--- it off. Returns whether it is on it now.
+-- Puts what a crate, a writ or a quest (Quests.lua) lacks on the auction
+-- house's list, or takes it off. Returns whether it is on it now.
 function F.Want(kind, id)
 	local list = wants(true)
 	if not list then return false end
@@ -641,12 +646,15 @@ function F.ToBuy()
 	local out, by, used = {}, {}, {}
 	for k = #list, 1, -1 do
 		local w = list[k]
-		if type(w) ~= "table" or type(w.items) ~= "table" or ns.Now() - num(w.at) > F.WANT_DAYS * 86400 or w.k == "writ" and F.Done(w.id) then table.remove(list, k) end
+		if type(w) ~= "table" or type(w.items) ~= "table" or ns.Now() - num(w.at) > F.WANT_DAYS * 86400 or (w.k == "writ" or w.k == "quest") and F.Done(w.id) then table.remove(list, k) end
 	end
 	for _, w in ipairs(list) do
 		local what
 		if w.k == "crate" then
 			what = string.format(ns.T("Per la cassa: %s.", "For the crate: %s."), F.Name(w.id))
+		elseif w.k == "quest" then
+			local q = ns.QuestGoods and ns.QuestGoods.Quest(w.id)
+			what = string.format(ns.T("Per la missione: %s.", "For the quest: %s."), q and ns.QuestGoods.Title(q) or "?")
 		else
 			local item = 0
 			for _, row in ipairs(data() and data().writs or NONE) do if row[1] == w.id then item = row[3] end end

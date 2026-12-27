@@ -370,7 +370,7 @@ The app works the figures out: the public recipe catalogue says which items teac
 
 ## The character in one text
 
-`/ac export`, or *Sheet to copy* under the cards of *Professions*, shows one plain text in the copy box, all of it selected (`Export.lua`). It is for a spreadsheet, a script, or whoever does the sums with you: the headings and the fields are in English and in the same place whatever the addon's language (the first line has the layout's number, `format 1`), one line a row, fields split by `;`, `?` for what is not known. Only the game's own names are the client's.
+`/ac export`, or *Sheet to copy* under the cards of *Professions*, shows one plain text in the copy box, all of it selected (`Export.lua`). It is for a spreadsheet, a script, or whoever does the sums with you: the headings and the fields are in English and in the same place whatever the addon's language (the first line has the layout's number, `format 2` since 0.27), one line a row, fields split by `;`, `?` for what is not known. Only the game's own names are the client's.
 
 | Section | What it has |
 |---|---|
@@ -378,12 +378,13 @@ The app works the figures out: the public recipe catalogue says which items teac
 | `PROFESSIONS` | each with its skill and cap; one whose recipes were never read says to open its window once (the chat says it too) |
 | `KNOWN RECIPES: …` | one list a profession. For each recipe: what it makes, one craft's materials, the price of a unit, what the craft nets after the cut and the deposits it should lose, the profit, the return, the units sold a day here, how many crafts the market should take today, how many the bags allow, notes, the materials with their price. Those that pay come first, then those with a price to check, those that lose, those with no price |
 | the same, for enchants | the materials, the player's own fee, how often it was asked for in chat in the last 7 days listened to, whether the materials are held |
-| `PROFESSION COOLDOWNS` | *Ready*, or in how long, and how long it lasts once the addon has seen it start |
+| `PROFESSION COOLDOWNS` | *Ready*, or in how long, and how long it lasts once the addon has seen it start; the transmutes that share one are one line, *one craft each time* |
 | `AUCTIONS` | the auction house's own list of your auctions as last read, moved on by what the record knows since: *on sale* with the time left, *sold*, *cancelled*, *expired*, *ended* |
-| `SALES, LAST 30 DAYS` | by item: units, sales, gold after the cut, a unit's, how many auctions of it expired, the last sale |
+| `SALES, LAST 30 DAYS` | by item: units, sales, gold after the cut, a unit's, what a unit cost and how that is known (*bought*: your purchases before the sale; *made*: the materials you paid for; *today*: a craft at today's prices, when neither is known), the profit, how many auctions of it expired and their units, the last sale; then the sums, with the gold of sales whose cost is not known apart. Deposits lost are not taken off |
+| `GOLD AND GOODS` | the gold, what is on sale and what is held at what they would net, and the sum |
 | `GOODS HELD` | bags, bank and mail, what is not bound and has a price, the most gold first (150 rows) |
 
-The figures are not worked out again: they are the profession window's (`C.Valued`, the same kept values), with the doubts *Today* uses (a price nobody is known to have paid, one that holds today only). *Make today* counts half of a day's sales, less the units already made or on sale, up to ten crafts or a quarter of the day's sales, whichever is more. The sheet has no name, realm nor buyer in it, and `--- END ---` closes it, so that one cut short shows. Five hundred recipes take under a tenth of a second.
+The figures are not worked out again: they are the profession window's (`C.Valued`, the same kept values), with the doubts *Today* uses (a price nobody is known to have paid, one that holds today only). *Make today* is *Today*'s own count: your usual day or your share of the market's, less the units already made or on sale (a zero says how many of it you have to sell already). The sheet has no name, realm nor buyer in it, and `--- END ---` closes it, so that one cut short shows. Five hundred recipes take under a tenth of a second.
 
 ## Disenchanting
 
@@ -427,6 +428,19 @@ The third view of **Professioni** / **Professions**, *Casse e commesse* / *Crate
 *Put on the list* puts what is missing on the list over the auction house's search, at most a little over today's price; you buy it. It leaves the list by itself when it is bought, when the writ is handed in, or after a week. *Show on the map* puts the pin (TomTom's arrow if you have it) and opens the world map on it; in combat the pin alone. Where a writ goes comes from the game once it is in your quest log, else from your own hand-ins, else from what players recorded; when nobody says, there is no button.
 
 The lists of writs and goods come from [Efficient Games](https://efficient.games) (CC BY 4.0); the crates' bundles from the game's own tooltips. `python3 -I scripts/gen-favor-data.py` writes the file again, `--check` (part of `scripts/test-all.sh`) looks it over.
+
+### Quests and goods (0.27)
+
+The last view of **Professioni** / **Professions**, *Missioni e merce* / *Quests and goods* (`/ac quests`, `/ac quests mine`; `Quests.lua` reckons, `QuestsUI.lua` draws, `QuestData.lua` holds the list): 336 quests that ask for goods sold at auction, 345 goods in all. A quest tells who buys a thing and from which level; it does not tell how many do, and the page says so: gold is always worked out from the market's own sales. Two lists, with chips for the quests' levels:
+
+- **To sell**: the goods asked, first those you can craft at a profit today, by what your share of the sales earns a day; then the others, by the gold they move. Choose one: what making it costs and what it sells for, how many sell a day, whether buyers of that level are growing, and every quest that asks for it. *Go and craft it* opens *To craft and buy*.
+- **For you**: the quests of your side, class and professions that you have not done and are of your level (three over it at most), those in your log first, then the known chains (the Tier 0.5 set, the class epic mounts). Each says what you lack costs, bought or made by you, whichever is less; *Put on the list* puts it over the auction house's search. Seasonal quests show only while they are in your log.
+
+Goods a quest in your log takes are not offered for sale, in the bags' marks and in *Sell*; the tooltip says why. The tooltip and an item's page also say which quest asks for it, how many and from which level, and *Today* says it beside a craft.
+
+Over the lists, **the level of who buys** (`Levels.lua`): nobody publishes how many players there are at each level, but an item usable from level 24 is bought by those around level 24. Every full scan reads the level each item asks (materials and recipes tell nothing) and weighs it by its sales a day; the figures of a day are kept for thirty (`levels[market][day]`), and a week's movement, twice at most, is carried two weeks on. Two days are compared only when at least half of what sold was seen selling between two scans, not guessed. With the app connected the figures are the app's (its *Demand* page), by the same rule: the cases in `fixtures/parity.lua` are tested on both sides.
+
+The list comes from [Efficient Games](https://efficient.games) (CC BY 4.0), kept to the goods that at least five auction houses sell; quest titles are the client's own when it gives them. `python3 -I scripts/gen-quest-goods.py` writes it again, `--check` (part of `scripts/test-all.sh`) looks it over.
 
 ## Seller's guard
 
@@ -1218,6 +1232,9 @@ AzerothCapitalAppData = {
   -- the items bargains come back on most at this house (k = on how many of the last seven days), each with the
   -- most to pay (max) for n units resold at sell (net after the cut and the deposits): what one search asks for
   spots    = { { i, k, n, max, sell, net, sold, name }, … },
+  -- the levels of who buys here: the shares of 1-9, 10-19 … 50-59, 60 now, `days` earlier and in two weeks, the
+  -- factor of all the sales, the median level then and now and where it goes (0.27; absent before the first record)
+  levels   = { now = { 7 shares }, was = { … }|nil, days = 7, later = { … }, total = 1.1, median = 54, before = 48, ahead = 60 },
   -- prices a tenth or more from their usual one, of what sells: units on sale now, usually (the median of the
   -- days before), and how far the median item of the same kind (herbs, metal…) is from its own, in per cent
   moves    = { [itemID] = { s = 480, u = 250, k = -12 }, … },

@@ -1227,7 +1227,9 @@ impl Engine {
         for (i, l) in lines.iter_mut().enumerate() {
             let proof = scorecard.as_ref().filter(|_| l.kind == "flip" && l.ahead_text.is_none()).and_then(|c| c.like(market, l.sold_per_day, now)).map(|s| crate::proof::words(&settings, &s, true));
             let moved = moves.get(&l.item_id).filter(|_| l.sell_at.is_some());
-            l.explain = explain_line(&settings, l, next == Some(i), trusts[i], &data, proof.as_deref(), moved);
+            // (Who takes what it makes or buys to sell here.)
+            let quest = matches!(l.kind.as_str(), "craft" | "cooldown" | "flip").then(|| crate::quests::words(&settings, l.item_id, market.house)).flatten().filter(|_| l.sell_at.is_some());
+            l.explain = explain_line(&settings, l, next == Some(i), trusts[i], &data, proof.as_deref(), moved, quest.as_deref());
         }
         let headline = headline(&settings, &outcome, lines.len());
         let evidence_text = if lines.is_empty() {

@@ -188,7 +188,7 @@ export function MarketDetail(p: { itemId: number; onClose: () => void }) {
       {d.holdings.length > 0 && <Holdings d={d} />}
       {/* (Alerts changed or removed: the fields start again from them.) */}
       <Watch key={`watch-${d.item.id}-${d.watched}`} d={d} onTyped={setTyped} />
-      {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null || d.price_level !== null) && <ForecastSummary f={forecast} d={d} event={event} />}
+      {(forecast || d.expected_price_1d !== null || d.expected_price_3d !== null || d.price_level !== null || d.quest !== null) && <ForecastSummary f={forecast} d={d} event={event} />}
       <Stats d={d} />
     </div>
   );
@@ -525,7 +525,13 @@ function expectedLine(d: ItemDetail): ComponentChildren {
 function ForecastSummary(p: { f: PriceForecast | null; d: ItemDetail; event: GameEventInfo | undefined }) {
   const f = p.f;
   const expected = expectedLine(p.d);
-  const level = p.d.price_level !== null ? <div class="mv-expected mv-level">{p.d.price_level}</div> : null;
+  const level =
+    p.d.price_level !== null || p.d.quest !== null ? (
+      <>
+        {p.d.price_level !== null && <div class="mv-expected mv-level">{p.d.price_level}</div>}
+        {p.d.quest !== null && <div class="mv-expected mv-level">{p.d.quest}</div>}
+      </>
+    ) : null;
   if (!f) {
     return (
       <Panel title={L("Previsione", "Forecast")}>

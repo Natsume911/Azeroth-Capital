@@ -6,13 +6,13 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::demand::{bracket, forecast, material_outlook, profile, LevelForecast, BRACKETS};
+use capital_core::demand::{bracket, forecast, level_outlook, material_outlook, profile, LevelForecast, BRACKETS};
 use capital_core::item::ItemInfo;
 use capital_core::market::MarketKey;
 use capital_core::money::Copper;
 use capital_core::{ItemId, Timestamp, DAY};
 
-use crate::analysis::{book_for, merged_recipes};
+use crate::analysis::{book_for, known_in_market, merged_recipes};
 use crate::{Engine, Result};
 
 /// One profile every six hours is plenty.
@@ -20,6 +20,8 @@ const PROFILE_EVERY: i64 = 6 * 3_600;
 /// Comparison window and projection horizon.
 pub const WINDOW_DAYS: i64 = 7;
 pub const HORIZON_DAYS: f64 = 14.0;
+/// Goods quests ask for in the view, at most.
+const QUEST_GOODS: usize = 60;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DemandItem {
@@ -36,6 +38,42 @@ pub struct DemandItem {
     pub daily_flow: Copper,
 }
 
+/// Goods that quests ask players to bring ([`crate::quests`]): who buys
+/// them and from which level, never how many players do.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuestGoodItem {
+    pub item_id: ItemId,
+    pub name: String,
+    pub sold_per_day: Option<f64>,
+    pub market_value: Copper,
+    /// Gold moved a day.
+    pub daily_flow: Copper,
+    /// The quest to name, the units it takes and from which level.
+    pub quest: String,
+    pub units: u32,
+    pub level: u32,
+    /// Quests of the house's side that ask for it.
+    pub quests: u32,
+    /// Expected change of what buyers of that level take over the horizon;
+    /// `None` until a week can be compared.
+    pub outlook: Option<f64>,
+    /// What a unit earns made by a character that knows how, when it earns.
+    pub craft_profit: Option<Copper>,
+}
+
+/// Where the buyers' levels are and go, for the addon (`levels`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LevelsExport {
+    pub now: Vec<f64>,
+    pub was: Option<Vec<f64>>,
+    pub later: Vec<f64>,
+    pub total: f64,
+    pub median: Option<f64>,
+    pub before: Option<f64>,
+    pub ahead: Option<f64>,
+    pub days: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DemandView {
     pub market: String,
@@ -46,11 +84,39 @@ pub struct DemandView {
     pub materials: Vec<DemandItem>,
     /// Gear and consumables of the level ranges that are growing.
     pub rising_items: Vec<DemandItem>,
+    /// Goods quests ask for: those a character here can make at a profit
+    /// first, by what its share of the sales earns, then by gold moved.
+    #[serde(default)]
+    pub quest_goods: Vec<QuestGoodItem>,
     pub profiles: u32,
     pub history_days: f64,
 }
 
+/// The latest profile against the one closest to a week before it (at least
+/// a day older), projected.
+fn levels_of(profiles: &[(Timestamp, std::collections::BTreeMap<String, f64>)]) -> Option<LevelForecast> {
+    let (latest_at, latest) = profiles.last()?;
+    let target = latest_at - WINDOW_DAYS * DAY;
+    let before = profiles.iter().filter(|(at, _)| *at <= latest_at - DAY).min_by_key(|(at, _)| (at - target).abs());
+    Some(forecast(latest, before.map(|(at, p)| (p, (latest_at - at) as f64 / DAY as f64)), HORIZON_DAYS))
+}
+
 impl Engine {
+    /// The buyers' levels for the addon; `None` before the first profile.
+    pub(crate) fn levels_export(&self, market: &MarketKey, now: Timestamp) -> Result<Option<LevelsExport>> {
+        let profiles = self.db().demand_profiles(market, now - 30 * DAY)?;
+        Ok(levels_of(&profiles).map(|f| LevelsExport {
+            now: f.brackets.iter().map(|b| b.share).collect(),
+            was: f.brackets.iter().map(|b| b.share_before).collect(),
+            later: f.brackets.iter().map(|b| b.projected_share).collect(),
+            total: f.total_factor,
+            median: f.median_level,
+            before: f.median_level_before,
+            ahead: f.projected_median,
+            days: f.window_days,
+        }))
+    }
+
     /// Stores the demand profile of the market's latest snapshot (at most
     /// every six hours). Returns whether one was stored.
     pub fn record_demand_profile(&self, market: &MarketKey, now: Timestamp) -> Result<bool> {
@@ -79,16 +145,12 @@ impl Engine {
             median_series: profiles.iter().filter_map(|(at, p)| Some((*at, p.get("median_level").copied()?))).collect(),
             materials: Vec::new(),
             rising_items: Vec::new(),
+            quest_goods: Vec::new(),
             profiles: profiles.len() as u32,
             history_days: 0.0,
         };
-        let Some((latest_at, latest)) = profiles.last() else { return Ok(view) };
+        let (Some((latest_at, _)), Some(f)) = (profiles.last(), levels_of(&profiles)) else { return Ok(view) };
         view.history_days = (latest_at - profiles[0].0) as f64 / DAY as f64;
-        // The profile closest to a week before the latest, at least a day
-        // older.
-        let target = latest_at - WINDOW_DAYS * DAY;
-        let before = profiles.iter().filter(|(at, _)| *at <= latest_at - DAY).min_by_key(|(at, _)| (at - target).abs());
-        let f = forecast(latest, before.map(|(at, p)| (p, (latest_at - at) as f64 / DAY as f64)), HORIZON_DAYS);
 
         let Some((_, book)) = book_for(&db, &settings, market)? else {
             view.levels = Some(f);
@@ -101,7 +163,8 @@ impl Engine {
 
         // Materials: what the crafts of each level range consume.
         let mut exposure: HashMap<ItemId, Vec<f64>> = HashMap::new();
-        for r in merged_recipes(&db)? {
+        let recipes = merged_recipes(&db)?;
+        for r in &recipes {
             let Some(b) = items.get(&r.product_id).and_then(|i| i.required_level).and_then(bracket) else { continue };
             let sold = book.quote(r.product_id).and_then(|q| q.sold_per_day).unwrap_or(0.0);
             if sold <= 0.0 {
@@ -153,6 +216,47 @@ impl Engine {
         }
         view.rising_items.sort_by_key(|m| std::cmp::Reverse(m.daily_flow));
         view.rising_items.truncate(20);
+
+        // What quests ask players to bring: a unit's profit made here, and
+        // where the buyers of the quest's level go.
+        let known = known_in_market(&db.characters()?, market);
+        let mut made: HashMap<ItemId, (Copper, f64)> = HashMap::new();
+        for r in recipes.iter().filter(|r| r.is_known_by(&known) && !crate::quests::of(r.product_id, market.house).is_empty()) {
+            let Some(c) = capital_core::crafting::evaluate(&book, r, true, &settings.crafting) else { continue };
+            if !c.complete || c.profit <= 0 || c.outlet != capital_core::crafting::Outlet::Auction {
+                continue;
+            }
+            let unit = (c.profit as f64 / c.expected_yield.max(1.0)).round() as Copper;
+            let sold = book.quote(r.product_id).and_then(|q| q.sold_per_day).unwrap_or(0.0);
+            let day = unit as f64 * capital_core::velocity::day_room(sold, settings.market_share, None);
+            if made.get(&r.product_id).map_or(true, |m| m.0 < unit) {
+                made.insert(r.product_id, (unit, day));
+            }
+        }
+        let mut goods: Vec<(QuestGoodItem, f64)> = Vec::new();
+        for (item, asked) in crate::quests::goods(market.house) {
+            let Some(q) = book.quote(item) else { continue };
+            let sold = q.sold_per_day.unwrap_or(0.0);
+            let craft = made.get(&item);
+            goods.push((
+                QuestGoodItem {
+                    item_id: item,
+                    name: book.name(item),
+                    sold_per_day: q.sold_per_day,
+                    market_value: q.market_value,
+                    daily_flow: (sold * q.market_value as f64).round() as Copper,
+                    quest: asked.quest.title.clone(),
+                    units: asked.units,
+                    level: asked.quest.level,
+                    quests: asked.count,
+                    outlook: level_outlook(asked.quest.level, &f),
+                    craft_profit: craft.map(|c| c.0),
+                },
+                craft.map_or(0.0, |c| c.1),
+            ));
+        }
+        goods.sort_by(|(a, x), (b, y)| b.craft_profit.is_some().cmp(&a.craft_profit.is_some()).then(y.total_cmp(x)).then(b.daily_flow.cmp(&a.daily_flow)).then(a.item_id.cmp(&b.item_id)));
+        view.quest_goods = goods.into_iter().map(|(g, _)| g).take(QUEST_GOODS).collect();
         view.levels = Some(f);
         Ok(view)
     }
@@ -186,6 +290,10 @@ mod tests {
         assert!(v.rising_items.iter().any(|i| i.item_id == 900_005), "{:?}", v.rising_items);
         assert!(!v.rising_items.iter().any(|i| i.item_id == 900_004));
         assert!(v.median_series.len() as u32 == v.profiles);
+        // The addon's file takes the same levels.
+        let x = e.levels_export(&market, now).unwrap().unwrap();
+        assert_eq!((x.now.len(), x.later.len(), x.was.as_ref().map(Vec::len)), (7, 7, Some(7)));
+        assert_eq!((x.median, x.ahead, x.total), (f.median_level, f.projected_median, f.total_factor));
 
         // A refresh records at most one profile per six hours.
         assert!(!e.record_demand_profile(&market, now).unwrap());

@@ -52,6 +52,7 @@ import learned  # noqa: E402
 import market  # noqa: E402
 import methods  # noqa: E402
 import moves  # noqa: E402
+import quests  # noqa: E402
 import economy  # noqa: E402
 import reliability  # noqa: E402
 import scorecard  # noqa: E402
@@ -2576,6 +2577,21 @@ def used_block(p, item, lv):
     more_html = f'<p class="note">{esc(MT["used_more"].format(n=more))}</p>' if more > 0 else ""
     return (f'<section class="section tight"><div class="wrap">{section_head(MT["used_title"], MT["used_sub"])}'
             f'<ul class="related used">{"".join(rows)}</ul>{more_html}</div></section>')
+
+
+def quests_block(p, item, lv):
+    """The quests that ask players to bring it: who buys it."""
+    asked = quests.BY_ITEM.get(item) or []
+    if not asked:
+        return ""
+    rows = []
+    for q, units in asked[:lv["used"]]:
+        about = [MT["quest_level"].format(n=q["level"])] + [MT[k + q[f]] for k, f in (("quest_aim_", "aim"), ("quest_for_", "for"), ("quest_side_", "side")) if k + q[f] in MT]
+        rows.append(f'<li><span>{esc(q["title"])} <span class="dim">· {esc(" · ".join(about))}</span></span><span class="val">{units:,}</span></li>')
+    more = len(asked) - len(rows)
+    more_html = f'<p class="note">{esc(MT["used_more"].format(n=more))}</p>' if more > 0 else ""
+    return (f'<section class="section tight" id="quests"><div class="wrap">{section_head(MT["quest_title"], MT["quest_sub"])}'
+            f'<ul class="related used">{"".join(rows)}</ul>{more_html}<p class="note attribution">{esc(MT["quest_credit"])}</p></div></section>')
 
 
 def chance_text(chance, drops, windows):
@@ -5192,9 +5208,9 @@ def item_answer(item, name):
 
 def item_relations(item):
     """Whether anything links the item: a recipe that makes it or uses it, a
-    drop, a gathering node, a merchant."""
+    drop, a gathering node, a merchant, a quest."""
     rel = MARKET.relations
-    return bool(rel and (rel.made_by.get(item) or rel.used_in.get(item) or rel.sources(item) or rel.merchants(item) or rel.zones(item)))
+    return bool(quests.BY_ITEM.get(item)) or bool(rel and (rel.made_by.get(item) or rel.used_in.get(item) or rel.sources(item) or rel.merchants(item) or rel.zones(item)))
 
 
 def item_thin(item):
@@ -5273,6 +5289,10 @@ def item_questions(p, item, name):
             shown = names[:3]
             listed = shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
             parts.append((MT["qa_used_one"] if len(used) == 1 else MT["qa_used"]).format(n=len(used), names=listed))
+    asked = quests.BY_ITEM.get(item) or []
+    if asked:
+        q, units = asked[0]
+        parts.append((MT["qa_quest_one"] if len(asked) == 1 else MT["qa_quests"]).format(n=len(asked), units=units, title=q["title"], level=q["level"]))
     if parts:
         qa.append((MT["qa_from_q"].format(name=name), " ".join(parts)))
     links = []
@@ -5408,7 +5428,7 @@ def item_page(item):
     plain = [(False, lv, w, True) for lv in RELATION_LEVELS for w in (90, 60, 30, 14, 0)]
     attempts = ([(True, lv, w, True) for lv in RELATION_LEVELS for w in (90, 0)] if bars_mode else [(True, RELATION_LEVELS[0], 90, True)]) + plain + [(False, None, 0, False)]
     for with_bars, lv, window, with_related in attempts:
-        links = f"{craft_block(p, item, lv)}{used_block(p, item, lv)}{get_block(p, item, lv)}\n" if lv else ""
+        links = f"{craft_block(p, item, lv)}{used_block(p, item, lv)}{quests_block(p, item, lv)}{get_block(p, item, lv)}\n" if lv else ""
         payload = item_payload(item, window, lv)
         p.body = (body_head.replace("__CHART_CARD__", chart_card(with_bars)) + links + body_tail(with_related)
                   + f'<script type="application/json" id="item-data">{payload}</script>\n' + market_cfg(p, "item"))
@@ -5447,7 +5467,7 @@ def retired_page(p, item, entry):
     # The script only for the collection's age (no house to choose here).
     tail = f'<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>\n{market_cfg(p, "retired")}\n'
     for lv in RELATION_LEVELS:
-        p.body = head + (f"{craft_block(p, item, lv)}{used_block(p, item, lv)}{get_block(p, item, lv)}\n" if lv else "") + tail
+        p.body = head + (f"{craft_block(p, item, lv)}{used_block(p, item, lv)}{quests_block(p, item, lv)}{get_block(p, item, lv)}\n" if lv else "") + tail
         if len(render(p).encode("utf-8")) <= ITEM_PAGE_BUDGET:
             break
     return p

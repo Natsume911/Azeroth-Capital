@@ -272,6 +272,35 @@ if wants("crates") or wants("writs") or wants("goods") then
 	end
 end
 
+-- ------------------------------------------- quests and their goods
+-- (AC_MARKET as above, with the goods of data/quest-goods.json.)
+if wants("asked") or wants("mine") then
+	local data = AzerothCapitalAppData
+	local column = ({ it = 2, de = 3, fr = 4, es = 5 })[LANG] or 1
+	local file = os.getenv("AC_MARKET")
+	for id, x in pairs(file and realDofile(file) or {}) do
+		mock.itemInfo[id] = mock.itemInfo[id] or { x[column], x[6], 40, 35, 20, 300, 7, 9, 0 }
+		mock.cachedItems[id], ITEMS[id] = true, x[column]
+		if x[9] then data.prices[id] = { x[9], x[10], x[12] } end
+	end
+	db.schematics[17181] = { prof = "Enchanting", out = 12810, min = 1, max = 1, r = { { 8170, 1 }, { 16202, 1 } }, name = "Enchanted Leather" }
+	local c = ns.Char()
+	c.recipes = c.recipes or {}
+	c.recipes[17181] = true
+	mock.player.level = 60
+	C_QuestLog = { IsQuestFlaggedCompleted = function(q) return q % 7 == 0 end, IsOnQuest = function(q) return q == 8947 end }
+	bags[12810], bags[14342] = 20, 1
+	data.levels = { now = { 0.02, 0.05, 0.08, 0.11, 0.17, 0.27, 0.30 }, was = { 0.03, 0.07, 0.11, 0.14, 0.19, 0.25, 0.21 }, later = { 0.01, 0.03, 0.05, 0.08, 0.14, 0.27, 0.42 }, total = 1.04, median = 54, before = 51, ahead = 58, days = 7 }
+	ns.Touch()
+	ns.Moved()
+	ns.QuestsUI.View("goods")
+	ns.QuestsUI.pick.goods = 12810
+	tab("asked", "quests")
+	ns.QuestsUI.View("mine")
+	ns.QuestsUI.pick.mine = 8947
+	tab("mine", "quests")
+end
+
 -- ------------------------------------------- the network's window
 if wants("orders") then
 	local N, O, U, A = ns.Network, ns.Orders, ns.OrdersUI, ns.Artisans

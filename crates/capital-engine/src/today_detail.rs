@@ -332,8 +332,10 @@ fn change_words(settings: &Settings, l: &TodayLine, moved: Option<&MoveView>) ->
 /// The panel behind a line ([`LineExplain`]): `next` when it is the next
 /// move, `data` the plan's data, `proof` how the bargains like it turned
 /// out ([`crate::proof`]), `moved` where the price of what it sells here
-/// stands ([`crate::why`]).
-pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability: Reliability, data: &DataQuality, proof: Option<&str>, moved: Option<&MoveView>) -> LineExplain {
+/// stands ([`crate::why`]), `quest` the quest that asks players to bring it
+/// ([`crate::quests::words`]).
+#[allow(clippy::too_many_arguments)]
+pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability: Reliability, data: &DataQuality, proof: Option<&str>, moved: Option<&MoveView>, quest: Option<&str>) -> LineExplain {
     let t = |it: &str, en: &str| tr(settings, it, en);
     let o = &l.outcome;
     let sentence = |s: &str| {
@@ -385,6 +387,7 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
     if l.kind == "flip" && moved.is_some_and(|m| m.moved.offer == Some(capital_core::moves::Offer::More)) {
         why.push(crate::why::crowd_words(settings));
     }
+    why.extend(quest.map(str::to_string));
     if let Some(d) = &l.doubt_text {
         why.push(trf(settings, "Da controllare in gioco prima di comprare: {d}.", "To check in game before you buy: {d}.", &[("d", &d)]));
     }

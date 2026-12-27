@@ -96,6 +96,12 @@ extension DemandItemInfo {
     var demandSoldSortKey: Double { soldPerDay ?? -Double.greatestFiniteMagnitude }
 }
 
+extension QuestGoodInfo {
+    var questSoldSortKey: Double { soldPerDay ?? -Double.greatestFiniteMagnitude }
+    var questCraftSortKey: Int64 { craftProfit ?? Int64.min }
+    var questOutlookSortKey: Double { outlook ?? -Double.greatestFiniteMagnitude }
+}
+
 // MARK: - Services
 
 extension ServiceDemandDto {

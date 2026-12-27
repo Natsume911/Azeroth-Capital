@@ -1740,4 +1740,23 @@ Parity = {
 		{ hours = 13, days = 2, there = 229 },
 		{ hours = -2, days = 7, there = 1000 },
 	},
+	-- The level of who buys, from what sells: `sales` = { level, units a
+	-- day }, …; units of each range (1–9 … 50–59, 60) and the median.
+	-- demand.rs `profile`, Levels.lua `V.Profile`.
+	level_profile = {
+		{ sales = { { 22, 10 }, { 25, 30 }, { 35, 20 }, { 1, 100 } }, units = { 0, 0, 40, 20, 0, 0, 0 }, median = 25 },
+		{ sales = { { 60, 5 }, { 58, 5 }, { 9, 1 } }, units = { 1, 0, 0, 0, 0, 5, 5 }, median = 58 },
+		{ sales = { { 1, 100 } }, units = { 0, 0, 0, 0, 0, 0, 0 } },
+	},
+	-- Where the ranges go: `before` `days` earlier, `ahead` days on; shares
+	-- and the factor of all the sales in ten-thousandths, the median in
+	-- hundredths. demand.rs `forecast`, Levels.lua `V.Forecast`. `grow`: what
+	-- buyers of a level will take more or less, in ten-thousandths (none:
+	-- nothing to compare). demand.rs `level_outlook`, Levels.lua `V.Growth`.
+	level_forecast = {
+		{ now = { 0, 0, 60, 40, 0, 0, 0 }, median = 27.5, before = { 0, 0, 80, 20, 0, 0, 0 }, was = 24, days = 7, ahead = 14, later = { 0, 0, 2967, 7033, 0, 0, 0 }, total = 10000, to = 3450, grow = { { 25, -5055 }, { 28, 0 }, { 35, 7582 }, { 55 } } },
+		{ now = { 0, 0, 0, 0, 0, 50, 70 }, median = 60, before = { 0, 0, 0, 0, 0, 55, 45 }, was = 57, days = 7, ahead = 14, later = { 0, 0, 0, 0, 0, 1961, 8039 }, total = 14400, to = 6000, grow = { { 50, -3222 }, { 58, 4400 }, { 60, 9844 } } },
+		{ now = { 0, 0, 0, 0, 0, 50, 70 }, median = 60, later = { 0, 0, 0, 0, 0, 4167, 5833 }, total = 10000, grow = { { 58 } } },
+		{ now = { 0, 0, 0, 0, 0, 10, 0 }, median = 55, before = { 0, 0, 0, 0, 0, 100, 0 }, was = 55, days = 3, ahead = 14, later = { 0, 0, 0, 0, 0, 10000, 0 }, total = 5000, to = 5500 },
+	},
 }

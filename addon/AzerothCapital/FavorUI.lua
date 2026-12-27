@@ -11,65 +11,16 @@
 local _, ns = ...
 local T = ns.Terminal
 local F = ns.Favor
-local U = {}
-ns.FavorUI = U
-
--- Where the parts sit, each on a card (`pad` in): the cards at the top,
--- the left column with its three buttons, the right one with what is
--- chosen (`head` high) over its rows.
-local P = { x = 16, w = 330, rx = 384, pad = 12, top = 66, chip = 22, right = 104, rows = 24, parts = 20, partsRight = 150, head = 126, gap = 8 }
-U.P = P
-
-U.VIEWS = { "crates", "writs", "goods" }
-U.mode = "crates"
-U.pick = {}                       -- what is chosen in each view
-U.at = { list = 0, parts = 0 }    -- how far each list is scrolled
+local B = ns.Browse
+-- (A file that waits for the game to be started again.)
+if not (T and F and B) then return end
+local U
+local dim, coins, round, toItem = B.Dim, B.Coins, B.Round, B.ToItem
 
 local function W() return T.W end
-local function coins(v) return ns.Coins(math.floor(v + 0.5)) end
--- A sum of many things: from ten gold on, the gold alone.
-local function round(v) return coins(v >= 100000 and math.floor(v / 10000 + 0.5) * 10000 or v) end
-
-local function tipLines(owner, lines)
-	if not (GameTooltip and lines and lines[1]) then return end
-	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-	for i, line in ipairs(lines) do
-		if i == 1 then GameTooltip:AddLine(tostring(line), 0.85, 0.72, 0.4) else GameTooltip:AddLine(tostring(line), 1, 1, 1, true) end
-	end
-	GameTooltip:Show()
-end
-local function hideTip() if GameTooltip then GameTooltip:Hide() end end
-
-local function open() return T.frame ~= nil and T.frame:IsShown() and T.tab == "favor" and not T.IsMini() end
-
-function U.Refresh() if open() then T.Refresh() end end
-
-function U.Choose(id)
-	U.pick[U.mode] = id
-	U.at.parts, U.good = 0, nil
-	U.Refresh()
-end
-
-function U.View(mode)
-	if mode == U.mode then return end
-	U.mode, U.at.list, U.at.parts = mode, 0, 0
-	U.Refresh()
-end
-
--- The view on one of its three lists; false when the window cannot open.
-function U.Open(mode)
-	for _, v in ipairs(U.VIEWS) do if v == mode then U.mode, U.at.list, U.at.parts = v, 0, 0 end end
-	return T.ShowTab("favor")
-end
-
--- To the item at the open auction house, else its page.
-local function toItem(id)
-	return function() if not (ns.Items and ns.Items.ToAuction and ns.Items.ToAuction(id, F.Name(id))) then T.ShowItem(id) end end
-end
 
 -- ------------------------------------------------------------- the lists
 
-local function dim(s) return W().GREY .. s .. "|r" end
 -- What a crate or a writ is of, without the words every one starts with
 -- («Waylaid Crate: Expert Herbs»).
 local function short(name) return ns.Native.Capital(name:match("^[^:]+:%s*(.+)$") or name) end
@@ -125,10 +76,7 @@ local LISTS = { crates = crateLines, writs = writLines, goods = goodsLines }
 -- ------------------------------------------------------------- what is chosen
 
 -- { name, icon, first, second, title, rows, place, want = { kind, id } }.
-local function need(g, name)
-	local have = g.have > 0 and g.have < g.n and dim("  " .. string.format(ns.T("ne hai %d", "you have %d"), g.have)) or ""
-	return string.format("%s%d× %s%s", g.have >= g.n and (ns.TICK .. " ") or "", g.n, name, have)
-end
+local function need(g, name) return B.Need(g.have, g.n, name) end
 
 local function crateView(id)
 	local x = F.Crate(id) or F.Crates()[1]
@@ -239,7 +187,7 @@ local function goodsView(slug)
 		local name = F.Name(g.item)
 		local left = g.known and dim(ns.TICK .. " " .. name) or g == x and w.GOLD_TEXT .. name .. "|r" or name
 		-- (In a narrow window a name leaves no room for it: the card says it.)
-		if g.day and not g.known and (P.rw or 400) >= 360 then left = left .. "  " .. w.GREEN .. ns.Coined("+" .. coins(g.day)) .. "|r" .. dim(ns.T(" al giorno", " a day")) end
+		if g.day and not g.known and (U.P.rw or 400) >= 360 then left = left .. "  " .. w.GREEN .. ns.Coined("+" .. coins(g.day)) .. "|r" .. dim(ns.T(" al giorno", " a day")) end
 		local standing = g.need and F.Standing(g.need) or nil
 		local right = string.format(ns.T("%d Favore", "%d Favor"), g.favor)
 		if g.known then right = dim(ns.T("la sai", "known")) elseif standing then right = (g.met and w.GREEN or w.RED) .. standing .. "|r · " .. right end
@@ -252,230 +200,64 @@ end
 
 local VIEW = { crates = crateView, writs = writView, goods = goodsView }
 
+-- What is chosen with its buttons: what it lacks, on the auction house's
+-- list (again, off it), and the way there on the map.
+local function detail(mode, pick)
+	local v = VIEW[mode](pick)
+	if not v then return nil end
+	v.buttons = {}
+	local want = v.want
+	local on = want and F.Wanted(want[1], want[2]) ~= nil
+	if want and (on or #F.Missing(want[1], want[2]) > 0) then
+		local text = on and ns.T("Togli dalla lista", "Take off the list") or ns.T("Metti nella lista", "Put on the list")
+		v.buttons[1] = { text = text, click = function() F.Want(want[1], want[2]) end,
+			tip = { text, ns.T("Quello che manca va nella lista sopra la ricerca della casa d'aste, col prezzo massimo. Compri tu, coi pulsanti del gioco. Di nuovo, lo toglie.",
+				"What is missing goes on the list over the auction house's search, with the most to pay. You buy it, with the game's buttons. Again, it is taken off.") } }
+	end
+	if v.place then
+		local text = ns.T("Mostra sulla mappa", "Show on the map")
+		v.buttons[#v.buttons + 1] = { text = text, click = function() ns.Places.Show(v.place) end, tip = { text, ns.Places.Describe(v.place) } }
+		v.note = nil
+	end
+	return v
+end
+
 -- ----------------------------------------------------------- the top cards
 
-function U.Cards()
+local function cards()
 	local favor, rep = F.Held()
 	local camp = F.Camp()
 	local sealed = F.Sealed()
 	local sum = F.WritSum()
-	local cards = {}
-	cards[1] = { glyph = "shield", label = rep and rep.name or ns.T("Reputazione", "Standing"), figure = rep and F.Standing(rep.reaction) or "?",
+	local out = {}
+	out[1] = { glyph = "shield", label = rep and rep.name or ns.T("Reputazione", "Standing"), figure = rep and F.Standing(rep.reaction) or "?",
 		sub = rep and rep.max > 0 and string.format("%d / %d", rep.value, rep.max) or "",
 		tip = function() return { rep and rep.name or ns.T("Reputazione", "Standing"),
 			ns.T("Sale con le commesse. Più è alta, più ricette puoi comprare col Favore.", "It rises with the writs. The higher it is, the more recipes you can buy with Favor.") } end }
-	cards[2] = { glyph = "coin", label = ns.T("Favore del Mercante", "Merchant's Favor"), figure = favor and tostring(favor) or "?",
+	out[2] = { glyph = "coin", label = ns.T("Favore del Mercante", "Merchant's Favor"), figure = favor and tostring(favor) or "?",
 		sub = sealed.count > 0 and string.format(ns.T("%s%d nelle casse piene", "%s%d in the filled crates"), sealed.sure and "+" or "+~", sealed.favor) or "",
 		tip = function() return { ns.T("Favore del Mercante", "Merchant's Favor"),
 			ns.T("Lo danno le casse riempite e consegnate. Ci compri ricette, insegne e una cavalcatura.", "Filled crates, handed in, give it. It buys recipes, a tabard and a mount.") } end,
 		click = function() U.View("goods") end }
-	cards[3] = { glyph = "tag", label = ns.T("Commesse convenienti", "Writs worth doing"), figure = tostring(sum.n),
+	out[3] = { glyph = "tag", label = ns.T("Commesse convenienti", "Writs worth doing"), figure = tostring(sum.n),
 		sub = sum.n > 0 and string.format(ns.T("%s · fino a %s", "%s · up to %s"), round(sum.cost), round(sum.most)) or "",
 		tip = function() return { ns.T("Commesse convenienti", "Writs worth doing"),
 			string.format(ns.T("Costano meno di metà del massimo che possono pagare: %s in tutto, per %d reputazione e fino a %s.", "They cost less than half of the most they can pay: %s in all, for %d reputation and up to %s."), coins(sum.cost), sum.rep, coins(sum.most)) } end,
 		click = function() U.View("writs") end }
-	cards[4] = { glyph = "pin", label = ns.T("Consegna delle casse", "Where crates go"), figure = camp and camp.n or "?", sub = camp and camp.z or "",
+	out[4] = { glyph = "pin", label = ns.T("Consegna delle casse", "Where crates go"), figure = camp and camp.n or "?", sub = camp and camp.z or "",
 		tip = function() return { camp and ns.Places.Describe(camp) or "?", ns.T("Clic: apre la mappa sul posto, col segnalino.", "Click: opens the map on the place, with a pin.") } end,
 		click = function() if camp then ns.Places.Show(camp) end end }
-	return cards
+	return out
 end
 
 -- --------------------------------------------------------------- the view
 
-local function button(p, width, click, tip)
-	local b = ns.Theme.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
-	b:SetSize(width, 22)
-	b:SetScript("OnClick", function() ns.Safe(click) end)
-	b:SetScript("OnEnter", function(self) ns.Safe(function() tipLines(self, tip()) end) end)
-	b:SetScript("OnLeave", hideTip)
-	return b
-end
-
-local function wheel(col, key)
-	for _, b in ipairs(col.rows) do
-		if b.EnableMouseWheel then b:EnableMouseWheel(true) end
-		b:SetScript("OnMouseWheel", function(_, delta)
-			U.at[key] = math.max(0, U.at[key] - delta * 2)
-			ns.Safe(U.Refresh)
-		end)
-	end
-end
-
-local function wrapped(p, lines)
-	local fs = W().text(p, "small", 372)
-	if fs.SetWordWrap then fs:SetWordWrap(true) end
-	if fs.SetMaxLines then fs:SetMaxLines(lines) end
-	if fs.SetJustifyV then fs:SetJustifyV("TOP") end
-	return fs
-end
-
-function U.ViewName(v)
-	return v == "crates" and ns.T("Casse", "Crates") or v == "writs" and ns.T("Commesse", "Writs") or ns.T("Ricompense", "Rewards")
-end
-
-function U.Build(p)
-	local w = W()
-	p.cards = {}
-	for i = 1, 4 do p.cards[i] = w.statCard(p) end
-	p.left = ns.Theme.Panel(p)
-	p.chips = {}
-	for i, v in ipairs(U.VIEWS) do
-		local b = ns.Theme.Chip(CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil))
-		b.view = v
-		b:SetScript("OnClick", function() ns.Safe(U.View, v) end)
-		p.chips[i] = b
-	end
-	p.list = w.column(p, "", P.x, -P.top - 34, P.w, P.rows, P.right, true)
-	wheel(p.list, "list")
-	p.head = ns.Theme.Panel(p)
-	p.icon = ns.Theme.Icon(p:CreateTexture(nil, "ARTWORK"))
-	p.icon:SetSize(30, 30)
-	p.name = w.text(p, "title", 300)
-	p.first, p.second = wrapped(p, 2), wrapped(p, 2)
-	-- What it lacks, on the auction house's list; again, off it.
-	p.buy = button(p, 150, function()
-		local v = p.view
-		if v and v.want then F.Want(v.want[1], v.want[2]) end
-		U.Refresh()
-	end, function()
-		return { p.buy:GetText(), ns.T("Quello che manca va nella lista sopra la ricerca della casa d'aste, col prezzo massimo. Compri tu, coi pulsanti del gioco. Di nuovo, lo toglie.",
-			"What is missing goes on the list over the auction house's search, with the most to pay. You buy it, with the game's buttons. Again, it is taken off.") }
-	end)
-	p.map = button(p, 150, function() if p.view and p.view.place then ns.Places.Show(p.view.place) end end, function()
-		return { p.map:GetText(), p.view and p.view.place and ns.Places.Describe(p.view.place) or nil }
-	end)
-	p.map:SetText(ns.T("Mostra sulla mappa", "Show on the map"))
-	p.note = wrapped(p, 2)
-	p.parts = w.column(p, "", P.rx, -P.top - P.head, 372, P.parts, P.partsRight, true):Card()
-	wheel(p.parts, "parts")
-end
-
-function U.Layout(p, w, h)
-	p.w, p.h = w, h
-	local kit = W()
-	local pad, gap = P.pad, P.gap
-	-- (In a low window the lists take the cards' room.)
-	local cards = h >= 330
-	local top = cards and P.top or 0
-	local cw = math.floor((w - 2 * (P.x - pad) - 3 * gap) / 4)
-	for i, b in ipairs(p.cards) do
-		kit.placeStat(b, p, P.x - pad + (i - 1) * (cw + gap), -4, cw)
-		if cards then b:Show() else b:Hide() end
-	end
-	local lw = math.max(250, math.min(P.w, math.floor(w * 0.42)))
-	P.rx = P.x + lw + 2 * pad + gap
-	local rw = math.max(240, w - P.rx - P.x)
-	P.rw = rw
-	p.left:Place(P.x - pad, -top, lw + 2 * pad, h - top)
-	local one = math.floor((lw - 8) / 3)
-	for i, b in ipairs(p.chips) do
-		b:SetSize(one, P.chip)
-		b.label:SetWidth(one - 6)
-		b:ClearAllPoints()
-		b:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + (i - 1) * (one + 4), -top - 8)
-	end
-	p.list:Resize(P.x, lw)
-	p.list:Place(-top - 40, math.max(3, math.min(P.rows, math.floor((h - top - 40 - 26) / 20))))
-	p.head:Place(P.rx - pad, -top, rw + 2 * pad, P.head)
-	p.icon:ClearAllPoints()
-	p.icon:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -top - 8)
-	local half = math.min(170, math.floor((rw - 8) / 2))
-	for _, x in ipairs({ { p.name, 40, 12, rw - 40 }, { p.first, 0, 42, rw }, { p.second, 0, 0, rw }, { p.buy, 0, P.head - 30 }, { p.note, half + 8, P.head - 32, rw - half - 8 } }) do
-		x[1]:ClearAllPoints()
-		x[1]:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx + x[2], -top - x[3])
-		if x[4] then x[1]:SetWidth(x[4]) end
-	end
-	p.buy:SetWidth(half)
-	p.map:SetWidth(half)
-	p.alone = nil -- (placed by U.Fill)
-	p.second:ClearAllPoints()
-	p.second:SetPoint("TOPLEFT", p.first, "BOTTOMLEFT", 0, -2)
-	p.parts:Resize(P.rx, rw)
-	p.parts.boxH = h - top - P.head - gap
-	p.parts:Place(-top - P.head - gap - 10, math.max(2, math.min(P.parts, math.floor((h - top - P.head - gap - 36) / 20))))
-end
-
--- A list's lines from where it is scrolled to, and the scroll kept in it.
--- Second value: which of how many show («1–12 di 30»), when not all do.
-local function window(lines, key, room)
-	U.at[key] = math.max(0, math.min(U.at[key], #lines - room))
-	if U.at[key] == 0 and #lines <= room then return lines, "" end
-	local out = {}
-	for k = U.at[key] + 1, math.min(#lines, U.at[key] + room) do out[#out + 1] = lines[k] end
-	return out, dim("  " .. string.format(ns.T("%d–%d di %d", "%d–%d of %d"), U.at[key] + 1, U.at[key] + #out, #lines))
-end
-
--- A list's title with which of its lines show, or without where the window
--- is too narrow for both.
-local function titled(list, title, range)
-	list:SetTitle(title .. range)
-	local t = list.title
-	if range ~= "" and t and t.GetUnboundedStringWidth and (tonumber((t:GetUnboundedStringWidth())) or 0) > (tonumber((t:GetWidth())) or math.huge) then list:SetTitle(title) end
-end
-
-function U.Fill(p)
-	if not p.h then U.Layout(p, 760, 364) end
-	for i, card in ipairs(U.Cards()) do
-		local b = p.cards[i]
-		b.card = card
-		if b.glyph then ns.Theme.SetGlyph(b.glyph, card.glyph) end
-		b.label:SetText(card.label)
-		b.figure:SetText(ns.Coined(card.figure))
-		b.sub:SetText(dim(ns.Coined(card.sub)))
-	end
-	for _, b in ipairs(p.chips) do
-		b.label:SetText(U.ViewName(b.view))
-		ns.Theme.Choose(b, b.view == U.mode)
-	end
-	U.waiting = false
-	local v = VIEW[U.mode](U.pick[U.mode])
-	p.view = v or false
-	local lines, title = LISTS[U.mode]()
-	-- (What is chosen, in the accent.)
-	for _, l in ipairs(lines) do if v and l.key == v.id then l[1] = W().GOLD_TEXT .. ns.Plain(l[1]) .. "|r" end end
-	local range
-	lines, range = window(lines, "list", p.list:Capacity())
-	titled(p.list, title, range)
-	p.list:Fill(lines, ns.T("Qui non c'è ancora niente.", "Nothing here yet."))
-	p.name:SetText(v and v.name or "")
-	p.first:SetText(v and v.first or "")
-	p.second:SetText(v and dim(v.second or "") or "")
-	if v and v.icon then p.icon:SetTexture(v.icon) p.icon:Show() else p.icon:Hide() end
-	local want = v and v.want or nil
-	local on = want and F.Wanted(want[1], want[2]) ~= nil
-	p.buy:SetText(on and ns.T("Togli dalla lista", "Take off the list") or ns.T("Metti nella lista", "Put on the list"))
-	if want and (on or #F.Missing(want[1], want[2]) > 0) then p.buy:Show() else p.buy:Hide() end
-	if v and v.place then p.map:Show() else p.map:Hide() end
-	-- (Alone, in the first one's place.)
-	local alone = not p.buy:IsShown()
-	if alone ~= p.alone then
-		p.alone = alone
-		p.map:ClearAllPoints()
-		p.map:SetPoint("TOPLEFT", p.buy, alone and "TOPLEFT" or "TOPRIGHT", alone and 0 or 8, 0)
-	end
-	p.note:SetText(v and not v.place and v.note and dim(v.note) or "")
-	local rows
-	rows, range = window(v and v.rows or {}, "parts", p.parts:Capacity())
-	titled(p.parts, v and v.title or "", range)
-	p.parts:Fill(rows, "")
-	-- (Names the client had not loaded: drawn again when they come.)
-	p.unnamed = U.waiting or p.name:GetText() ~= nil and p.name:GetText():find("^#%d") ~= nil
-	for _, l in ipairs(lines) do if not p.unnamed and l[1]:find("#%d") then p.unnamed = true end end
-end
-
-if T and T.TABS and F then
-	-- After what to craft and buy, in its tab (Terminal.lua T.GROUPS).
-	for i, tab in ipairs(T.TABS) do
-		if tab.id == "production" then
-			table.insert(T.TABS, i + 1, { id = "favor", label = { "Casse e commesse", "Crates and writs" }, build = U.Build, fill = U.Fill, layout = U.Layout })
-			break
-		end
-	end
-end
-ns.On("GET_ITEM_INFO_RECEIVED", function()
-	local p = T.panes and T.panes.favor
-	if p and p.unnamed then ns.Debounce("favornames", 0.3, U.Refresh) end
-end)
-for _, event in ipairs({ "CURRENCY_DISPLAY_UPDATE", "UPDATE_FACTION", "QUEST_LOG_UPDATE" }) do
-	ns.On(event, function() if open() then ns.Debounce("favorpage", 0.5, U.Refresh) end end)
-end
+U = B.New({
+	id = "favor", views = { "crates", "writs", "goods", },
+	name = function(v) return v == "crates" and ns.T("Casse", "Crates") or v == "writs" and ns.T("Commesse", "Writs") or ns.T("Ricompense", "Rewards") end,
+	cards = cards, list = function(mode) return LISTS[mode]() end, detail = detail,
+	events = { "CURRENCY_DISPLAY_UPDATE", "UPDATE_FACTION", "QUEST_LOG_UPDATE" },
+})
+ns.FavorUI = U
+-- After what to craft and buy, in its tab.
+B.Register(U, "favor", { "Casse e commesse", "Crates and writs" }, "production")

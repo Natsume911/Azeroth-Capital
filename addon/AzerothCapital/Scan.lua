@@ -103,7 +103,7 @@ end
 -- A scan the closed window cut short: dropped, and said where the player
 -- looks, with when the server allows the next one.
 local function interrupted()
-	S.running, S.acc, S.who, S.vacc, S.gear, S.vlost, S.closed = false, nil, nil, nil, nil, nil, nil
+	S.running, S.acc, S.who, S.vacc, S.gear, S.asks, S.vlost, S.closed = false, nil, nil, nil, nil, nil, nil, nil
 	S.first = nil
 	local text = string.format(ns.T("Scansione interrotta, i prezzi non sono aggiornati: la prossima tra %d min.", "Scan interrupted, prices not updated: next one in %d min."),
 		math.max(1, math.ceil(S.Wait() / 60)))
@@ -118,7 +118,7 @@ end
 -- Checked every minute while a scan runs, and again before any new one.
 function S.Watchdog()
 	if S.running and now() - (S.progressAt or 0) > STALL then
-		S.running, S.acc, S.job, S.who, S.vacc, S.gear = false, nil, nil, nil, nil, nil
+		S.running, S.acc, S.job, S.who, S.vacc, S.gear, S.asks = false, nil, nil, nil, nil, nil, nil
 		say(ns.T("La scansione si è fermata: il server non ha risposto. Riprova tra qualche minuto.", "The scan stalled: the server did not answer. Try again in a few minutes."))
 		return true
 	end
@@ -467,6 +467,15 @@ local function gearOf(itemID)
 	return ok and (class == 2 or class == 4) or false
 end
 
+-- Whether the level an item asks tells the level of who buys it: not a
+-- material's nor a recipe's (Levels.lua).
+local function wearable(itemID)
+	local info = C_Item and C_Item.GetItemInfoInstant
+	if not info then return false end
+	local ok, _, _, _, _, _, class = pcall(info, itemID)
+	return ok and class ~= nil and class ~= 7 and class ~= 9
+end
+
 -- A listing of a variant: its units by price and its auctions, apart.
 local function keepVariant(vacc, itemID, variant, unit, count)
 	local byVariant = vacc[itemID]
@@ -501,13 +510,18 @@ local function read()
 		vacc, gear = {}, {}
 		S.vacc, S.gear = vacc, gear
 	end
+	local asks = S.asks
+	if not asks then
+		asks = {}
+		S.asks = asks
+	end
 	local linkOf = C_AuctionHouse.GetReplicateItemLink
 	local secret = issecretvalue
 	while S.index < total do
 		local first = S.index
 		local last = math.min(total, first + 32) - 1
 		for i = first, last do
-			local _, _, count, _, _, _, _, _, _, buyout, _, _, _, owner, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
+			local _, _, count, _, _, level, levelKind, _, _, buyout, _, _, _, owner, _, _, itemID = C_AuctionHouse.GetReplicateItemInfo(i)
 			if not itemID then S.missed = S.missed + 1 end
 			if itemID and type(buyout) == "number" and buyout > 0 and type(count) == "number" and count > 0 then
 				local unit = math.floor(buyout / count)
@@ -515,6 +529,8 @@ local function read()
 				if not byPrice then byPrice = { auctions = 0 } acc[itemID] = byPrice end
 				byPrice[unit] = (byPrice[unit] or 0) + count
 				byPrice.auctions = byPrice.auctions + 1
+				-- The level it asks, once an item (Levels.lua).
+				if asks[itemID] == nil then asks[itemID] = levelKind == "REQ_LEVEL_ABBR" and type(level) == "number" and level > 1 and wearable(itemID) and level or false end
 				local kind = NONE
 				if owner ~= nil and not (secret and secret(owner)) then
 					kind = who[owner]
@@ -614,6 +630,9 @@ local function work()
 	coroutine.yield()
 	if ns.Vendor then ns.Safe(ns.Vendor.EndScan, scan.at) end
 	coroutine.yield()
+	-- The levels of who buys, from what sells (Levels.lua).
+	if ns.Levels then part("levels", ns.Levels.OnScan, scan, S.asks, pause) end
+	S.asks = nil
 	-- What the tooltips ask of the new prices first, and what the merchants
 	-- sell for less, which Today asks: worked out ahead.
 	if H and H.Warm then
@@ -684,11 +703,11 @@ function S.OnReplicate()
 		firstStart()
 	end
 	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
-	S.index, S.read, S.missed, S.acc, S.who, S.vacc, S.gear, S.vlost, S.closed = 0, 0, 0, {}, {}, {}, {}, nil, nil
+	S.index, S.read, S.missed, S.acc, S.who, S.vacc, S.gear, S.asks, S.vlost, S.closed = 0, 0, 0, {}, {}, {}, {}, {}, nil, nil
 	if ns.Vendor then ns.Vendor.BeginScan(S.market) end
 	watch()
 	if S.total == 0 then
-		S.running, S.acc, S.vacc, S.gear = false, nil, nil, nil
+		S.running, S.acc, S.vacc, S.gear, S.asks = false, nil, nil, nil, nil
 		say(ns.T("La casa d'aste non ha risposto: riprova tra qualche minuto.", "The auction house did not answer: try again in a few minutes."))
 		return
 	end

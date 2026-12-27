@@ -214,6 +214,26 @@ pub fn material_outlook(exposure: &[f64], f: &LevelForecast) -> Option<f64> {
     (weight > 0.0).then_some(moved / weight * f.total_factor - 1.0)
 }
 
+/// Expected change over the horizon of what the buyers of one level take
+/// (0.12 = +12 %): its bracket's; a level in the last two of a bracket looks
+/// at the next one too (a quest from level 58 is done at 60). `None` without
+/// a week to compare. The addon's `V.Growth` (Levels.lua) says the same:
+/// `fixtures/parity.lua`'s `level_forecast`.
+pub fn level_outlook(level: u32, f: &LevelForecast) -> Option<f64> {
+    if f.window_days <= 0.0 {
+        return None;
+    }
+    let b = bracket(level.max(2))?;
+    let (mut now, mut later) = (f.brackets.get(b)?.share, f.brackets[b].projected_share);
+    if level % 10 >= 8 {
+        if let Some(next) = f.brackets.get(b + 1) {
+            now += next.share;
+            later += next.projected_share;
+        }
+    }
+    (now > 0.0).then_some(later / now * f.total_factor - 1.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

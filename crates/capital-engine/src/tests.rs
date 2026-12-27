@@ -2487,6 +2487,62 @@ fn a_price_that_moved_reads_as_in_the_addon() {
     }
 }
 
+/// `fixtures/parity.lua`'s `level_profile` and `level_forecast`: the levels
+/// of who buys and where they go (Levels.lua answers the same).
+#[test]
+fn the_levels_of_who_buys_read_as_in_the_addon() {
+    use capital_core::demand::{forecast, level_outlook, profile};
+    use capital_savedvars::lua::LuaTable;
+    use std::collections::{BTreeMap, HashMap};
+    let file = capital_savedvars::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+    let parity = file.get("Parity").and_then(|v| v.as_table()).unwrap();
+    let nums = |t: &LuaTable| -> Vec<f64> { (1..=t.len() as i64).filter_map(|i| t.get_index(i).and_then(|v| v.as_f64())).collect() };
+    let rows = |t: &LuaTable| -> Vec<LuaTable> { (1..=t.len() as i64).filter_map(|i| t.get_index(i).and_then(|v| v.as_table()).cloned()).collect() };
+    let table = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_table()).cloned();
+    let num = |t: &LuaTable, k: &str| t.get(k).and_then(|v| v.as_f64());
+    let cases = rows(&table(parity, "level_profile").unwrap());
+    assert!(cases.len() >= 3);
+    for c in &cases {
+        let sales = rows(&table(c, "sales").unwrap());
+        let mut items = HashMap::new();
+        let mut sold = Vec::new();
+        for (i, s) in sales.iter().enumerate() {
+            let mut info = capital_core::item::ItemInfo::named(i as u32 + 1, "x");
+            info.required_level = Some(nums(s)[0] as u32);
+            items.insert(info.id, info);
+            sold.push((i as u32 + 1, nums(s)[1]));
+        }
+        let p = profile(&sold, &items);
+        let units: Vec<f64> = (0..7).map(|b| p.get(&format!("lvl:{b}")).copied().unwrap_or(0.0)).collect();
+        assert_eq!(units, nums(&table(c, "units").unwrap()), "{c:?}");
+        assert_eq!(p.get("median_level").copied(), num(c, "median"), "{c:?}");
+    }
+    let of = |units: Vec<f64>, median: Option<f64>| -> BTreeMap<String, f64> {
+        let mut p: BTreeMap<String, f64> = units.iter().enumerate().filter(|(_, u)| **u > 0.0).map(|(i, u)| (format!("lvl:{i}"), *u)).collect();
+        p.insert("total".into(), units.iter().sum());
+        if let Some(m) = median {
+            p.insert("median_level".into(), m);
+        }
+        p
+    };
+    let cases = rows(&table(parity, "level_forecast").unwrap());
+    assert!(cases.len() >= 4);
+    let tenk = |x: f64| (x * 10_000.0).round();
+    for c in &cases {
+        let now = of(nums(&table(c, "now").unwrap()), num(c, "median"));
+        let before = table(c, "before").map(|b| (of(nums(&b), num(c, "was")), num(c, "days").unwrap()));
+        let f = forecast(&now, before.as_ref().map(|(p, d)| (p, *d)), num(c, "ahead").unwrap_or(14.0));
+        let later: Vec<f64> = f.brackets.iter().map(|b| tenk(b.projected_share)).collect();
+        assert_eq!(later, nums(&table(c, "later").unwrap()), "{c:?}");
+        assert_eq!(tenk(f.total_factor), num(c, "total").unwrap(), "{c:?}");
+        assert_eq!(f.projected_median.map(|m| (m * 100.0).round()), num(c, "to"), "{c:?}");
+        for g in table(c, "grow").map(|g| rows(&g)).unwrap_or_default() {
+            let g = nums(&g);
+            assert_eq!(level_outlook(g[0] as u32, &f).map(tenk), g.get(1).copied(), "level {} of {c:?}", g[0]);
+        }
+    }
+}
+
 /// `fixtures/parity.lua`'s `offers`: a merchant's offer of the newest
 /// build, at the character's own price (Resale.lua answers the same).
 #[test]

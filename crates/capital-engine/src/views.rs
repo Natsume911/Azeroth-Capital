@@ -146,6 +146,10 @@ pub struct ItemDetail {
     /// `None` without a usual price and in a market reset, which says why.
     #[serde(default)]
     pub moved: Option<crate::why::MoveView>,
+    /// The quest that asks players to bring it, and from which level
+    /// ([`crate::quests`]).
+    #[serde(default)]
+    pub quest: Option<String>,
 }
 
 /// An item's three options and the best ([`capital_core::disenchant`]),
@@ -424,6 +428,7 @@ impl Engine {
             sales_week,
             moved: moved.filter(|_| market_reset.is_none()),
             market_reset,
+            quest: crate::quests::words(&settings, item_id, market.house),
         })
     }
 

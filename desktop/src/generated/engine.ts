@@ -543,6 +543,8 @@ export interface ItemDetail {
   market_reset: MarketResetInfo | null;
   /** Its price against its usual one, in words; none without a usual price, and in a market reset. */
   moved: MoveInfo | null;
+  /** The quest that asks players to bring it, and from which level, in the app's language. */
+  quest: string | null;
 }
 
 /** Where a price stands (capital_engine::why): how far from the usual one, what the market shows beside it, and how often such a price comes back. */
@@ -999,6 +1001,21 @@ export interface DemandItemInfo {
   daily_flow: number;
 }
 
+/** Goods a quest asks players to bring: the quest to name, the units it takes and from which level; `outlook` once a week can be compared; `craft_profit` what a unit earns made by one of the player's characters. */
+export interface QuestGoodInfo {
+  item_id: number;
+  name: string;
+  sold_per_day: number | null;
+  market_value: number;
+  daily_flow: number;
+  quest: string;
+  units: number;
+  level: number;
+  quests: number;
+  outlook: number | null;
+  craft_profit: number | null;
+}
+
 export interface LevelPoint {
   at: number;
   level: number;
@@ -1010,6 +1027,8 @@ export interface DemandInfo {
   median_series: LevelPoint[];
   materials: DemandItemInfo[];
   rising_items: DemandItemInfo[];
+  /** Goods quests ask players to bring: those a character can make at a profit first. */
+  quest_goods: QuestGoodInfo[];
   profiles: number;
   history_days: number;
 }

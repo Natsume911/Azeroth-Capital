@@ -9,6 +9,7 @@ struct DemandView: View {
     /// Column-header sorting of the two tables; empty keeps the engine's order.
     @State private var materialsOrder: [KeyPathComparator<DemandItemInfo>] = []
     @State private var risingOrder: [KeyPathComparator<DemandItemInfo>] = []
+    @State private var questOrder: [KeyPathComparator<QuestGoodInfo>] = []
 
     var body: some View {
         ScrollView {
@@ -25,6 +26,7 @@ struct DemandView: View {
                         known: f.levelVelocity != nil,
                         order: $materialsOrder
                     )
+                    if !d.questGoods.isEmpty { questPanel(d.questGoods) }
                     itemsPanel(
                         title: L("Oggetti delle fasce in crescita", "Items of the growing level ranges"),
                         note: L("Equipaggiamento e consumabili richiesti dalle fasce di livello che stanno guadagnando compratori.", "Gear and consumables wanted by the level ranges gaining buyers."),
@@ -210,6 +212,47 @@ struct DemandView: View {
                 .frame(minHeight: CGFloat(min(rows.count, 10)) * 26 + 34)
             }
         }
+    }
+
+    /// What quests ask players to bring: who buys it and from which level.
+    /// The gold is always the market's own.
+    private func questPanel(_ rows: [QuestGoodInfo]) -> some View {
+        Panel(title: L("Merce chiesta dalle missioni", "Goods quests ask for"), help: Self.questHelp) {
+            let shown = questOrder.isEmpty ? rows : rows.sorted(using: questOrder)
+            Table(shown, selection: Binding<UInt32?>(get: { nil }, set: { id in if let id { model.openItem(id) } }), sortOrder: $questOrder) {
+                TableColumn(L("Oggetto", "Item"), value: \.name) { r in ItemName(name: r.name, quality: nil) }
+                    .width(min: 150, ideal: 200)
+                TableColumn(L("Missione", "Quest"), value: \.quest) { r in
+                    Text(verbatim: "\(r.units)× \(r.quest)").lineLimit(1)
+                        .help(r.quests > 1 ? Lf("La chiedono {n} missioni, questa per prima.", "{n} quests ask for it, this one first.", ["n": "\(r.quests)"]) : r.quest)
+                }
+                .width(min: 150, ideal: 220)
+                TableColumn(L("Dal livello", "From level"), value: \.level) { r in Text(Fmt.int(r.level)).numeric() }.width(80)
+                TableColumn(L("Venduti/giorno", "Sold/day"), value: \.questSoldSortKey) { r in Text(Fmt.sales(r.soldPerDay)).numeric() }.width(90)
+                TableColumn(L("Prezzo", "Price"), value: \.marketValue) { r in Text(coins: r.marketValue).numeric() }
+                TableColumn(L("Se la crei tu", "If you craft it"), value: \.questCraftSortKey) { r in
+                    if let gain = r.craftProfit {
+                        (Text(verbatim: "+") + Text(coins: gain)).numeric().foregroundStyle(Color.profit)
+                    } else {
+                        Text(verbatim: "—").numeric().foregroundStyle(Color.muted)
+                    }
+                }
+                TableColumn(L("Domanda attesa", "Expected demand"), value: \.questOutlookSortKey) { r in
+                    Text(r.outlook.map { Fmt.percent($0 * 100, digits: 0) } ?? "—").monospacedDigit()
+                        .foregroundStyle(abs(r.outlook ?? 0) < 0.03 ? Color.muted : ((r.outlook ?? 0) > 0 ? Color.profit : Color.loss))
+                        .help(r.outlook != nil ? "" : L("tendenza dopo una settimana", "trend after a week"))
+                }
+                .width(110)
+            }
+            .frame(minHeight: CGFloat(min(rows.count, 10)) * 26 + 34)
+        }
+    }
+
+    static var questHelp: String {
+        L(
+            "Le missioni che chiedono merce venduta all'asta dicono chi la compra e da che livello, non quanti giocatori le fanno: il guadagno viene sempre dalle vendite della casa d'aste. Prima ciò che un tuo personaggio sa creare con guadagno, poi ciò che muove più oro.",
+            "Quests that ask for auction goods say who buys them and from which level, not how many players do them: the gain always comes from what the auction house sells. First what a character of yours can craft at a profit, then what moves the most gold."
+        )
     }
 
     /// How the demand is worked out, behind the first tile's "?".

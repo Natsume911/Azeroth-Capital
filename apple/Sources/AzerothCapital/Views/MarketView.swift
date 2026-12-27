@@ -713,8 +713,9 @@ struct ItemDetailView: View {
     private func forecastPanel(_ d: ItemDetail) -> some View {
         let f = horizon == "24h" ? d.forecast24h : d.forecast7d
         let expected = Self.expectedLine(d)
-        if f != nil || expected != nil || d.priceLevel != nil {
-            forecastSummary(f, expected: expected, level: d.priceLevel)
+        let level = [d.priceLevel, d.quest].compactMap { $0 }.joined(separator: "\n")
+        if f != nil || expected != nil || !level.isEmpty {
+            forecastSummary(f, expected: expected, level: level.isEmpty ? nil : level)
         }
     }
 

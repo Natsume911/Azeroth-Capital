@@ -912,6 +912,10 @@ pub struct ItemDetail {
     /// price, and in a market reset.
     #[serde(default)]
     pub moved: Option<MoveInfo>,
+    /// The quest that asks players to bring it, and from which level, in
+    /// the app's language.
+    #[serde(default)]
+    pub quest: Option<String>,
 }
 
 /// Where a price stands (capital_engine::why): how far from the usual one,
@@ -1553,6 +1557,24 @@ pub struct DemandItemInfo {
     pub daily_flow: i64,
 }
 
+/// Goods a quest asks players to bring: the quest to name, the units it
+/// takes and from which level; `outlook` once a week can be compared;
+/// `craft_profit` what a unit earns made by one of the player's characters.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct QuestGoodInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub sold_per_day: Option<f64>,
+    pub market_value: i64,
+    pub daily_flow: i64,
+    pub quest: String,
+    pub units: u32,
+    pub level: u32,
+    pub quests: u32,
+    pub outlook: Option<f64>,
+    pub craft_profit: Option<i64>,
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct LevelPoint {
     pub at: i64,
@@ -1566,6 +1588,9 @@ pub struct DemandInfo {
     pub median_series: Vec<LevelPoint>,
     pub materials: Vec<DemandItemInfo>,
     pub rising_items: Vec<DemandItemInfo>,
+    /// Goods quests ask players to bring: those a character can make at a
+    /// profit first.
+    pub quest_goods: Vec<QuestGoodInfo>,
     pub profiles: u32,
     pub history_days: f64,
 }
@@ -1601,6 +1626,23 @@ impl From<engine::DemandView> for DemandInfo {
             median_series: v.median_series.into_iter().map(|(at, level)| LevelPoint { at, level }).collect(),
             materials: v.materials.into_iter().map(item).collect(),
             rising_items: v.rising_items.into_iter().map(item).collect(),
+            quest_goods: v
+                .quest_goods
+                .into_iter()
+                .map(|q| QuestGoodInfo {
+                    item_id: q.item_id,
+                    name: q.name,
+                    sold_per_day: q.sold_per_day,
+                    market_value: q.market_value,
+                    daily_flow: q.daily_flow,
+                    quest: q.quest,
+                    units: q.units,
+                    level: q.level,
+                    quests: q.quests,
+                    outlook: q.outlook,
+                    craft_profit: q.craft_profit,
+                })
+                .collect(),
             profiles: v.profiles,
             history_days: v.history_days,
         }

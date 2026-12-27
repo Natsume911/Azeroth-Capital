@@ -738,7 +738,9 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	local crate = ns.CrateFavor and ns.CrateFavor.TooltipLine(itemID) or nil
 	-- A crate to fill, a writ or what a writ asks (Favor.lua).
 	local favor = ns.Favor and ns.Favor.TooltipLine(itemID) or nil
-	if not favor and not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid and not crate and not resale then return end
+	-- Who asks for it: the quests, the character's own first (Quests.lua).
+	local quest = plain and ns.QuestGoods and ns.QuestGoods.Line(itemID) or nil
+	if not favor and not quest and not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid and not crate and not resale then return end
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
 	local N = ns.Native
@@ -795,6 +797,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	end
 	if not head and crate then head, from = { text = crate, color = COLORS.grey }, "crate" end
 	if not head and favor then head, from = { text = favor.text, color = favor.done and COLORS.amber or COLORS.grey }, "favor" end
+	if not head and quest then head, from = { text = quest.text, color = quest.mine and COLORS.green or COLORS.grey }, "quest" end
 	if not head and paid then head, from = { text = paid, color = COLORS.grey }, "paid" end
 
 	-- ------------------------------------------------- the context, one line
@@ -807,6 +810,8 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	local reset = (min or verdict or de) and plain and ns.Anomaly and ns.Anomaly.TooltipLine(itemID) or nil
 	-- (A writ this character already did comes before all: it is to sell.)
 	if favor and from ~= "favor" then add("favor", favor.text, favor.done and COLORS.amber or favor.good and COLORS.green or nil) end
+	-- (What the character's own quests take is not to sell.)
+	if quest and quest.mine and from ~= "quest" then add("quest", quest.text, COLORS.green) end
 	add("reset", reset, COLORS.amber)
 	-- A hotfix moved its price level this week: its usual price counts only
 	-- the days since (History.lua H.LevelNote).
@@ -832,6 +837,8 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	local move = min and plain and not anyVariant and (shift or from == "price") and ns.Why and ns.Why.Lines(itemID) or {}
 	if from == "price" then add("move", table.remove(move, 1)) end
 	if sales and from == "price" then add("sales", sales) end
+	-- (Who else asks for it: under Shift where there is advice.)
+	if quest and not quest.mine and from ~= "quest" and (shift or from == "price") then add("quest", quest.text) end
 	local context = contexts[1]
 
 	-- ------------------------------------------------------------- written

@@ -6,8 +6,8 @@
 -- materials, price, net, profit, return and the units sold a day, what the
 -- figures doubt, and how many crafts today's market takes; enchants with
 -- their materials, the player's fee and how often they were asked for in
--- chat; the cooldowns; the auctions on sale; a month of sales; what the
--- character holds. The figures are the ones the profession window shows
+-- chat; the cooldowns; the auctions on sale; a month of sales, with what
+-- the goods cost and what was earned on them; what the character holds. The figures are the ones the profession window shows
 -- (Crafting.lua C.Value), not worked out again here.
 --
 -- The text is the same in every language (only the game's own names are the
@@ -22,7 +22,7 @@ local X = {}
 ns.Export = X
 
 -- The layout's number, in the first line: a new one when a field moves.
-X.FORMAT = 1
+X.FORMAT = 2
 -- The rows of goods held and of items sold it lists, the most gold first.
 X.STOCK, X.SALES = 150, 80
 X.DAYS = 30
@@ -136,10 +136,10 @@ end
 
 -- What a recipe's figures need said: where it goes when not to the
 -- auction house, a price that does not hold, what is missing.
-local function notes(v, doubt, usually, running)
+local function notes(v, doubt, usually, running, enough)
 	local out = {}
 	local function say(...) out[#out + 1] = format(...) end
-	if running then say("on cooldown") end
+	if running then say("on cooldown") elseif enough > 0 then say("%d of it to sell already", enough) end
 	if #v.missing > 0 then say("no price for: %s", field(table.concat(v.missing, ", "))) end
 	if v.outlet == "merchant" then say("a merchant pays more than the auction house") end
 	if v.outlet == "disenchant" then say("worth more disenchanted") end
@@ -152,15 +152,6 @@ local function notes(v, doubt, usually, running)
 	if ns.PriceSource and ns.PriceSource(v.out) == "pack" then say("a usual price, not today's") end
 	if ns.Never and ns.Never.InRecipe(tab(ns.db, "schematics")[v.spell]) then say("on your never list") end
 	return #out > 0 and table.concat(out, ", ") or "-"
-end
-
--- The most crafts of a recipe "Make today" says: the list of Today stops at
--- ten, a batch to do now; here a quarter of the day's sales when that is
--- more (the share of a market the app plans on), never over X.CROWD.
-X.SHARE, X.CROWD = 0.25, 200
-function X.Most(v)
-	local quarter = floor(num(v.sold) * X.SHARE / math.max(1, num(v.yield)))
-	return math.min(X.CROWD, math.max(ns.Home and ns.Home.CRAFT_MOST or 10, quarter))
 end
 
 -- One profession's recipes that make an item, each as its fields: first
@@ -179,7 +170,7 @@ local function itemRows(list)
 			if v.profit and v.outlet == "auction" and H and H.Doubt then doubt, usually = H.Doubt(v.out, v.profit, num(v.cost), v.usual or v.ask, v.sold) end
 			local pays = v.profit and v.profit > 0 and not v.onlyToday and not doubt
 			if pays and v.outlet == "merchant" and not slow then make = "any"
-			elseif pays and H and H.CraftCount then make = H.CraftCount(v, mine, X.Most(v)) end
+			elseif pays and H and H.CraftCount then make = H.CraftCount(v, mine) end
 			local merchant = not v.ask and v.merchant and v.yield and v.yield > 0 and v.merchant / v.yield or nil
 			rows[#rows + 1] = {
 				rank = not v.profit and 3 or pays and 0 or v.profit > 0 and 1 or 2, profit = v.profit or 0, name = recipeName(e.spell, e.rec),
@@ -187,7 +178,7 @@ local function itemRows(list)
 				cost = coins(v.cost), price = coins(v.ask or merchant), net = coins(v.revenue), gain = signed(v.profit),
 				roi = v.margin and format("%+d%%", floor(v.margin * 100 + 0.5)) or "?",
 				sold = aDay(v.sold), make = v.profit and tostring(make or 0) or "?", ready = tostring(num(v.craftable)),
-				note = notes(v, doubt, usually, running), mats = materials(v.reagents or {}), out = v.out,
+				note = notes(v, doubt, usually, running, pays and make == 0 and mine and num(mine(v.out)) or 0), mats = materials(v.reagents or {}), out = v.out,
 			}
 		else
 			rows[#rows + 1] = { rank = 4, profit = 0, name = recipeName(e.spell, e.rec), bare = true }
@@ -249,17 +240,34 @@ end
 
 -- ----------------------------------------------------------- the cooldowns
 
--- { { name, left (seconds, 0: ready), every (its length, when known) } },
--- those ready first.
+-- { { name, left (seconds, 0: ready), every (its length, when known),
+-- shared = how many recipes start that one cooldown } }, those ready first;
+-- the recipes that share one (Planner.lua P.SHARED) in one line, as long as
+-- the longest of them says.
 function X.Cooldowns(c)
 	local H, now = ns.Home, ns.Now()
 	local out = {}
 	local lengths = tab(ns.db, "cdlen")
+	local shared = ns.Planner and ns.Planner.SHARED or {}
+	local one
 	for spell, known in pairs(tab(c, "recipes")) do
 		local at = tonumber(tab(c, "cooldowns")[spell])
 		if known and (at or H and H.Cooldown and H.Cooldown(spell)) then
-			out[#out + 1] = { name = recipeName(spell, tab(ns.db, "schematics")[spell] or tab(ns.db, "effects")[spell]), left = math.max(0, (at or 0) - now), every = tonumber(lengths[spell]) }
+			local d = { name = recipeName(spell, tab(ns.db, "schematics")[spell] or tab(ns.db, "effects")[spell]), left = math.max(0, (at or 0) - now), every = tonumber(lengths[spell]) }
+			if not shared[spell] then out[#out + 1] = d
+			elseif not one then
+				one = d
+				one.names = { d.name }
+			else
+				one.names[#one.names + 1] = d.name
+				one.left, one.every = math.max(one.left, d.left), one.every and d.every and math.max(one.every, d.every) or one.every or d.every
+			end
 		end
+	end
+	if one then
+		table.sort(one.names)
+		one.name, one.shared = table.concat(one.names, " / "), #one.names
+		out[#out + 1] = one
 	end
 	table.sort(out, function(a, b)
 		if a.left ~= b.left then return a.left < b.left end
@@ -278,15 +286,19 @@ local ENDS = { s = "sold", c = "cancelled", e = "expired" }
 function X.Auctions(c)
 	local out, now = {}, ns.Now()
 	local seen = num(tab(c, "seen").auctions)
-	local ended = {}
+	local ended, open = {}, {}
 	for _, e in ipairs(type(c.ends) == "table" and ns.Auctions and ns.Auctions.Ends(c) or {}) do
 		if e.id ~= 0 then ended[e.id] = ENDS[e.outcome] end
+	end
+	-- (A lot sold in part is still on sale, for the units left.)
+	for _, p in ipairs(type(c.posts) == "table" and ns.Auctions and ns.Auctions.Open(c) or {}) do
+		if p.id ~= 0 and p.left < p.qty then ended[p.id], open[p.id] = nil, p.left end
 	end
 	for _, a in ipairs(tab(c, "auctions")) do
 		if type(a) == "table" and tonumber(a.i) then
 			local left = tonumber(a.t) and a.t - (now - seen) or nil
 			local status = a.s == 1 and "sold" or ended[a.a or 0] or (left and left <= 0 and "ended") or "on sale"
-			out[#out + 1] = { item = a.i, n = num(a.n), price = tonumber(a.p), status = status, left = status == "on sale" and left or nil, house = a.h == "neutral" and "Blackwater" or "faction" }
+			out[#out + 1] = { item = a.i, n = math.min(num(a.n), open[a.a or 0] or num(a.n)), price = tonumber(a.p), status = status, left = status == "on sale" and left or nil, house = a.h == "neutral" and "Blackwater" or "faction" }
 		end
 	end
 	table.sort(out, function(a, b)
@@ -298,19 +310,79 @@ function X.Auctions(c)
 	return out, seen
 end
 
+-- What the materials of a unit cost today, of each item in `wanted` the
+-- character has a recipe for (the cheapest of them): { [itemID] = copper }.
+function X.CostsToday(c, wanted)
+	local C, known, list, out = ns.CraftQueue, tab(c, "recipes"), {}, {}
+	for spell, rec in pairs(tab(ns.db, "schematics")) do
+		if known[spell] and type(rec) == "table" and wanted[rec.out or 0] then list[#list + 1] = { spell = spell } end
+	end
+	for _, v in pairs(C and C.Valued and C.Valued(list) or {}) do
+		local each = v.cost and num(v.yield) > 0 and v.cost / v.yield or nil
+		if each and (not out[v.out] or each < out[v.out]) then out[v.out] = each end
+	end
+	return out
+end
+
+-- What a unit of an item sold cost the character, and where that comes from:
+--   "bought": the average of what it paid for it since `from`;
+--   "made": the average of what the materials of those it crafted cost it;
+--   "today": it knows the recipe, but not what the materials cost: what they
+--     cost now (`today`, X.CostsToday);
+-- nil when nothing says it (looted, gathered, bought before the addon
+-- counted). An essence bought as the other one of its tier costs its share
+-- of it. A craft whose record lacks a material's price is counted at today's
+-- cost, not as if the material were free.
+function X.CostEach(c, item, from, today)
+	local function average(id, gives)
+		local n, cost, made = 0, 0, false
+		for _, l in ipairs(ns.PaidLots and ns.PaidLots(id, from) or {}) do
+			-- (Kept before the record said whether a cost is whole: believed
+			-- when it is at least half of today's.)
+			if l.full or (today and l.cost / l.n >= today / 2) then
+				n, cost, made = n + l.n * gives, cost + l.cost, made or l.made or false
+			end
+		end
+		if n > 0 then return cost / n, made and "made" or "bought" end
+	end
+	local each, how = average(item, 1)
+	if not each then
+		local n, cost = 0, 0
+		for _, e in ipairs(tab(c, "invoices")) do
+			if type(e) == "table" and e.kind == "purchase" and e.itemId == item and num(e.at) >= from and num(e.n) > 0 and num(e.amount) > 0 then n, cost = n + e.n, cost + e.amount end
+		end
+		if n > 0 then each, how = cost / n, "bought" end
+	end
+	if not each and ns.Disenchant and ns.Disenchant.EssencePair then
+		local other, greater = ns.Disenchant.EssencePair(item)
+		if other then each, how = average(other, greater and 1 / 3 or 3) end
+	end
+	if each then return each, how end
+	if today then return today, "today" end
+	return nil
+end
+
 -- What the character sold at auction in the last X.DAYS days, by item, the
--- most gold first: { name, times, n, gold (after the cut), last, back
--- (auctions that expired) }, then the letters and the gold in all.
+-- most gold first: { name, times, n, gold (after the cut), last, back and
+-- backUnits (auctions that expired, and the units in them), each and how
+-- (X.CostEach), profit }, then the letters, the gold in all and the sums of
+-- what is known: { known = { gold, cost }, today = { … }, none = gold }.
 function X.Sales(c)
 	local from = ns.Now() - X.DAYS * 86400
 	local by, out, times, gold = {}, {}, 0, 0
+	-- A letter kept without the item's number is the item of that name.
+	local ids = {}
+	for _, e in ipairs(tab(c, "invoices")) do
+		if type(e) == "table" and tonumber(e.itemId) and e.item then ids[tostring(e.item)] = tonumber(e.itemId) end
+	end
 	for _, e in ipairs(tab(c, "invoices")) do
 		local at = type(e) == "table" and e.kind == "sale" and tonumber(e.at) or nil
 		if at and at >= from and num(e.n) > 0 and num(e.amount) > 0 then
-			local key = tonumber(e.itemId) or tostring(e.item)
+			local id = tonumber(e.itemId) or ids[tostring(e.item)]
+			local key = id or tostring(e.item)
 			local r = by[key]
 			if not r then
-				r = { id = tonumber(e.itemId), name = e.item, times = 0, n = 0, gold = 0, last = 0, back = 0 }
+				r = { id = id, name = e.item, times = 0, n = 0, gold = 0, last = 0, back = 0, backUnits = 0 }
 				by[key], out[#out + 1] = r, r
 			end
 			r.times, r.n, r.gold, r.last = r.times + 1, r.n + num(e.n), r.gold + num(e.amount), math.max(r.last, at)
@@ -318,13 +390,27 @@ function X.Sales(c)
 		end
 	end
 	for _, e in ipairs(type(c.ends) == "table" and ns.Auctions and ns.Auctions.Ends(c) or {}) do
-		if e.outcome == "e" and e.at >= from and by[e.item or 0] then by[e.item].back = by[e.item].back + 1 end
+		local r = e.outcome == "e" and e.at >= from and by[e.item or 0]
+		if r then r.back, r.backUnits = r.back + 1, r.backUnits + num(e.qty) end
+	end
+	local sums = { known = { gold = 0, cost = 0 }, today = { gold = 0, cost = 0 }, none = 0 }
+	local today = X.CostsToday(c, by)
+	for _, r in ipairs(out) do
+		if r.id then r.each, r.how = X.CostEach(c, r.id, from, today[r.id]) end
+		if r.each then
+			local cost = r.each * r.n
+			r.profit = r.gold - cost
+			local sum = r.how == "today" and sums.today or sums.known
+			sum.gold, sum.cost = sum.gold + r.gold, sum.cost + cost
+		else
+			sums.none = sums.none + r.gold
+		end
 	end
 	table.sort(out, function(a, b)
 		if a.gold ~= b.gold then return a.gold > b.gold end
 		return tostring(a.name) < tostring(b.name)
 	end)
-	return out, times, gold
+	return out, times, gold, sums
 end
 
 -- -------------------------------------------------------------- the goods
@@ -353,6 +439,25 @@ function X.Stock(c)
 		if a.worth ~= b.worth then return a.worth > b.worth end
 		return a.item < b.item
 	end)
+	return out
+end
+
+-- The character's gold and what its goods would bring after the auction
+-- house's cut, in four parts that do not overlap: { gold, auctions, units
+-- on sale's worth `sale`, letters `sold` with their gold `mail`, goods held
+-- `held`, `all` }.
+function X.Wealth(c, auctions, stock)
+	local function after(copper, cut) return copper * (1 - cut) end
+	local out = { gold = num(GetMoney and GetMoney() or c.money), auctions = 0, sale = 0, sold = 0, mail = 0, held = 0 }
+	for _, a in ipairs(auctions) do
+		if a.status == "on sale" and a.price then
+			out.auctions, out.sale = out.auctions + 1, out.sale + after(a.price * a.n, a.house == "Blackwater" and 0.15 or 0.05)
+		end
+	end
+	local waiting = ns.Auctions and ns.Auctions.Waiting and ns.Auctions.Waiting(c) or {}
+	out.sold, out.mail = num(waiting.n), num(waiting.gold)
+	for _, r in ipairs(stock) do out.held = out.held + after(r.worth, 0.05) end
+	out.all = out.gold + out.sale + out.mail + out.held
 	return out
 end
 
@@ -405,13 +510,24 @@ function X.Text()
 	put("Made: %s", clock(ns.Now()))
 	put("Character: level %d %s %s", num(c.level), RACE[c.race or ""] or field(c.race or ""), CLASS[c.class or ""] or (field(c.class or ""):lower():gsub("^%l", string.upper)))
 	put("Auction house: %s", region and format("%s %s, %s", region:upper(), RULES[rules] or rules, HOUSE[house] or house) or "?")
-	put("Gold: %s", coins(GetMoney and GetMoney() or c.money))
 	put("Prices: %s", priceLine(by))
 	put("")
 	put("How to read it: fields are split by \";\", \"?\" is not known.")
 	put("Net a craft: what it brings after the auction house's cut and the deposits it should lose. Profit = net - materials.")
 	put("Materials you hold count at what selling them would bring. Sold a day: units sold at this house, an estimate.")
-	put("Make today: the crafts this market should take today at that price; more would wait or push the price down (\"any\": a merchant buys them all).")
+	put("Make today: the crafts Today would offer: about what you can sell in a day beside those you have to sell already; more would wait or push the price down (\"any\": a merchant buys them all).")
+	put("Cost each of what you sold: \"bought\" and \"made\" are the averages of what you paid, for it or for its materials; \"today\" is what the materials cost now, when what you paid is not known. Profit = net - cost.")
+
+	local auctions, at = X.Auctions(c)
+	local stock = X.Stock(c)
+	local w = X.Wealth(c, auctions, stock)
+	put("")
+	put("--- GOLD AND GOODS ---")
+	put("Gold: %s", coins(w.gold))
+	put("On sale: %s if all of it sells (%d auctions)", coins(w.sale), w.auctions)
+	put("Sold, to collect at the mailbox: %s (%d sales)", coins(w.mail), w.sold)
+	put("Goods in bags, bank and mail: %s at today's prices", coins(w.held))
+	put("In all: %s. After the auction house's cut; the four parts do not overlap.", coins(w.all))
 
 	-- The professions, in the game's order, then what the recipes name.
 	local order, seen, unread = {}, {}, {}
@@ -451,13 +567,12 @@ function X.Text()
 	put("--- PROFESSION COOLDOWNS ---")
 	local cooldowns = X.Cooldowns(c)
 	for _, d in ipairs(cooldowns) do
-		put("%s: %s%s", d.name, d.left > 0 and "ready in " .. span(d.left) or "Ready", d.every and " (every " .. span(d.every) .. ")" or "")
+		put("%s: %s%s%s", d.name, d.left > 0 and "ready in " .. span(d.left) or "Ready", d.every and " (every " .. span(d.every) .. ")" or "", num(d.shared) > 1 and " - one cooldown for all of these, one craft each time" or "")
 	end
 	if #cooldowns == 0 then put("None known.") end
 
 	put("")
 	put("--- AUCTIONS ---")
-	local auctions, at = X.Auctions(c)
 	if at == 0 then put("Not read yet: open the auction house once.")
 	else
 		put("Read %s ago.", span(ns.Now() - at))
@@ -469,21 +584,25 @@ function X.Text()
 
 	put("")
 	put("--- SALES, LAST %d DAYS ---", X.DAYS)
-	local sales, times, gold = X.Sales(c)
+	local sales, times, gold, sums = X.Sales(c)
 	if #sales == 0 then put("None read from the mailbox.")
 	else
 		put("%d sales, %s after the auction house's cut.", times, coins(gold))
-		put(row("Item", "Units", "Sales", "Net", "Net each", "Expired", "Last sale"))
+		local function part(copper) return floor(copper / math.max(1, gold) * 100 + 0.5) .. "%" end
+		if sums.known.gold > 0 then put("Goods whose cost is known: %s of it (%s), cost %s, profit %s.", coins(sums.known.gold), part(sums.known.gold), coins(sums.known.cost), signed(sums.known.gold - sums.known.cost)) end
+		if sums.today.gold > 0 then put("Goods counted at what their materials cost today: %s (%s), cost about %s, profit about %s.", coins(sums.today.gold), part(sums.today.gold), coins(sums.today.cost), signed(sums.today.gold - sums.today.cost)) end
+		if sums.none > 0 then put("Goods whose cost is not known: %s (%s).", coins(sums.none), part(sums.none)) end
+		put("Deposits lost on auctions that did not sell are not taken off.")
+		put(row("Item", "Units", "Sales", "Net", "Net each", "Cost each", "Cost from", "Profit", "Expired auctions", "Expired units", "Last sale"))
 		for k = 1, math.min(#sales, X.SALES) do
 			local r = sales[k]
-			put(row(r.id and itemName(r.id, r.name) or field(r.name), r.n, r.times, coins(r.gold), coins(r.gold / r.n), r.back, span(ns.Now() - r.last) .. " ago"))
+			put(row(r.id and itemName(r.id, r.name) or field(r.name), r.n, r.times, coins(r.gold), coins(r.gold / r.n), coins(r.each), r.how or "?", signed(r.profit), r.back, r.backUnits, span(ns.Now() - r.last) .. " ago"))
 		end
 		if #sales > X.SALES then put("(%d more items sold for less)", #sales - X.SALES) end
 	end
 
 	put("")
 	put("--- GOODS HELD ---")
-	local stock = X.Stock(c)
 	if #stock == 0 then put("Nothing with a price.")
 	else
 		put(row("Item", "Bags", "Bank", "Mail", "Price each", "Worth"))

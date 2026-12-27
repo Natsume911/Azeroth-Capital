@@ -168,7 +168,9 @@ local T = ns.Terminal
 measure("terminal opened", 5, function() if T.frame then T.frame:Hide() end moved() end, function() T.Show() end)
 for _, tab in ipairs(T.TABS or {}) do
 	local id = type(tab) == "table" and (tab.id or tab[1]) or tab
-	measure("terminal: " .. tostring(id), 5, moved, function() T.ShowTab(id) end)
+	-- (Each from the same page: what the one before it had worked out must
+	-- not count for it.)
+	measure("terminal: " .. tostring(id), 5, function() T.ShowTab(id == "commands" and "market" or "commands") moved() end, function() T.ShowTab(id) end)
 end
 measure("chat: a line of trade talk", 200, nil, function(k) mock.chat("CHAT_MSG_CHANNEL", (k % 4 == 0 and "WTB enchant weapon crusader have mats " or "anyone for Deadmines need healer ") .. k, "Someone" .. k % 30, { channel = 2, index = 2, base = "Trade" }) end)
 measure("auction house opened", 5, function() mock.fire("AUCTION_HOUSE_CLOSED") settle(3) end, function() mock.fire("AUCTION_HOUSE_SHOW") end)
