@@ -303,20 +303,20 @@ fn demo_ranges(market: &MarketKey, seed: u64) -> Vec<(String, f64, i64)> {
     let mut errors: Vec<PriceError> = (0..9_000usize)
         .map(|i| {
             let h = BAND_HORIZONS[i % BAND_HORIZONS.len()];
-            PriceError { t: i % 28, h, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, dear: false, r: spread.at_z(rng.normal()) }
+            PriceError { t: i % 28, h, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, offer: capital_core::calibration::ANY, dear: false, r: spread.at_z(rng.normal()) }
         })
         .collect();
     // A week ahead, wider, on the decision days with a week after them
     // (its own draws: the tables of one and three days stay as they were).
     let mut week_rng = Rng(seed ^ 0x7DA7_5EED);
     let week_spread = Quantiles3::new(-0.34, 0.0, 0.40);
-    errors.extend((0..4_200usize).map(|i| PriceError { t: i % 21, h: WEEK_HORIZON, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, dear: false, r: week_spread.at_z(week_rng.normal()) }));
+    errors.extend((0..4_200usize).map(|i| PriceError { t: i % 21, h: WEEK_HORIZON, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, offer: capital_core::calibration::ANY, dear: false, r: week_spread.at_z(week_rng.normal()) }));
     // Two weeks ahead, wider again, on the decision days of a longer
     // history as a measurement takes them (nine weeks of decision days with
     // two weeks after each; its own draws).
     let mut two_rng = Rng(seed ^ 0x14DA_75EE);
     let two_spread = Quantiles3::new(-0.42, 0.0, 0.50);
-    errors.extend((0..6_300usize).map(|i| PriceError { t: i % 63, h: TWO_WEEK_HORIZON, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, dear: false, r: two_spread.at_z(two_rng.normal()) }));
+    errors.extend((0..6_300usize).map(|i| PriceError { t: i % 63, h: TWO_WEEK_HORIZON, tier: (i % 5) as u8, rel: ((i / 5) % 8) as u8, offer: capital_core::calibration::ANY, dear: false, r: two_spread.at_z(two_rng.normal()) }));
     let price = PriceBands::test_split(&errors);
     // Plan picks: four weeks, two budgets a day, the demo's products.
     let products: [(u32, i64); 5] = [(900_004, 1_150), (900_005, 2_600), (900_007, 700), (900_009, 1_900), (900_011, 41_000)];

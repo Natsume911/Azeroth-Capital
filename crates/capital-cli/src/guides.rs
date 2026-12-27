@@ -431,6 +431,7 @@ pub fn price_book(settings: &Settings, m: &Market, key: &str, vendors: &HashMap<
     let items: Vec<ItemInfo> = items.into_values().collect();
     let regimes = capital_core::hotfix::Regimes::resolve(capital_engine::hotfix::calendar(), Some(market.region.as_str()), &items);
     let mut usual: HashMap<ItemId, i64> = HashMap::new();
+    let mut units: HashMap<ItemId, f64> = HashMap::new();
     if let Some(h) = m.history {
         let points = h.houses.get(key).into_iter().flatten();
         let day = |p: &(u32, i64, i64, u64)| h.days.get(p.0 as usize).and_then(|d| capital_core::hotfix::day_start(d));
@@ -441,9 +442,19 @@ pub fn price_book(settings: &Settings, m: &Market, key: &str, vendors: &HashMap<
                 last.sort_unstable();
                 usual.insert(*id, last[last.len() / 2]);
             }
+            // The units on sale of the days before today's.
+            let today = taken_at.div_euclid(capital_core::DAY);
+            let before: Vec<u64> = pts
+                .iter()
+                .filter(|p| day(p).is_some_and(|t| t >= first.unwrap_or(0) && (today - capital_core::moves::DAYS..today).contains(&t.div_euclid(capital_core::DAY))))
+                .map(|p| p.3)
+                .collect();
+            if let Some(u) = capital_core::moves::usual_units(&before) {
+                units.insert(*id, u);
+            }
         }
     }
-    Some(PriceBook::new(&snapshot, &items, settings.fees_for(market.house)).with_strategy(settings.sell_strategy).with_usual(usual))
+    Some(PriceBook::new(&snapshot, &items, settings.fees_for(market.house)).with_strategy(settings.sell_strategy).with_usual(usual).with_usual_units(units))
 }
 
 /// The encounters of every build: per boss, the instance's map (the newest

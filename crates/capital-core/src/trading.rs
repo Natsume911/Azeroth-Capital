@@ -130,6 +130,14 @@ pub struct FlipOpportunity {
     /// engine; `None` until then).
     #[serde(default)]
     pub outcome: Option<crate::outcome::Outcome>,
+    /// How many times the usual units are on sale, when it is much more:
+    /// such bargains fail three times as often
+    /// ([`crate::moves::crowded`]).
+    #[serde(default)]
+    pub crowded: Option<f64>,
+    /// The same in words (set by the engine).
+    #[serde(default)]
+    pub warning: Option<String>,
 }
 
 /// What an item is worth buying at under the bargains' rule, whatever it
@@ -338,6 +346,8 @@ pub fn find_flips(
             discount,
             sold_per_day: sold,
             outcome: None,
+            crowded: book.usual_units(q.item_id).and_then(|u| crate::moves::crowded(q.quantity, u)),
+            warning: None,
         });
     }
     out.sort_by(|a, b| b.total_profit.cmp(&a.total_profit).then(a.item_id.cmp(&b.item_id)));

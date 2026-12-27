@@ -134,6 +134,15 @@ pub enum MarketData {
         #[arg(long, value_delimiter = ',')]
         houses: Vec<String>,
     },
+    /// The engine's own word on the past days of every house (what waiting
+    /// is said to bring, how often a bargain is said to lose), worked out
+    /// again from what was known then and set against the prices that came.
+    /// Reads only; prints its report.
+    Replay {
+        /// The market data folder (index, current and history .json.gz).
+        #[arg(long = "items-from")]
+        items_from: PathBuf,
+    },
     /// Check the sales a day against an outside count: the hours of sales
     /// kept in the collection's state (state.json.gz in --from) against
     /// auctionhouse.tk.gg's count of the same hours, house by house and by
@@ -370,6 +379,13 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
             } else {
                 print!("{}", crate::audit::report(&findings, *top));
             }
+        }
+        MarketData::Replay { items_from } => {
+            let index: capital_sources::marketdata::Index = read_gz(&items_from.join(FILES[0])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[0]))?;
+            let current: capital_sources::marketdata::Current = read_gz(&items_from.join(FILES[1])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[1]))?;
+            let history: capital_sources::marketdata::History = read_gz(&items_from.join(FILES[2])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[2]))?;
+            let m = crate::guides::Market { index: &index, current: &current, history: Some(&history) };
+            print!("{}", crate::replay::report(&crate::replay::replay(&capital_engine::Settings::default(), &m)));
         }
         MarketData::SalesCheck { from, houses, low, high, min_units, alert, overviews } => {
             use capital_sources::sales_check::{compare, report, Thresholds};

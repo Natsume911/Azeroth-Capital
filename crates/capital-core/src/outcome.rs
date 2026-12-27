@@ -311,6 +311,10 @@ pub struct Quantiles3 {
 /// `Φ⁻¹(0.9)`.
 pub const Z90: f64 = 1.281_551_565_545;
 
+/// How heavy the falls are ([`Quantiles3::drawn`]; Tukey's *h*): 0 is a
+/// normal's.
+pub const TAIL: f64 = 0.37;
+
 impl Quantiles3 {
     pub fn new(p10: f64, p50: f64, p90: f64) -> Quantiles3 {
         let mid = p50;
@@ -324,6 +328,24 @@ impl Quantiles3 {
         } else {
             self.p50 + (self.p90 - self.p50) / Z90 * z
         }
+    }
+
+    /// The value at standard normal `z` as prices really spread around their
+    /// middle: closer to it than a normal's between the 10th and the 90th
+    /// percentile (which stay where they were measured), and much further
+    /// down past the 10th. Of 1.36 million prices one and three days later
+    /// (36 houses, 14 to 27 December 2026, each against the range its house
+    /// knew that evening), 3 in 100 fell under the point a normal passes one
+    /// time in a hundred, and a price in twenty more than usual stayed in
+    /// the middle. One shape fits every class and both horizons
+    /// ([`TAIL`]); `capital market-data replay` measures it again. Past the
+    /// 90th percentile it stays a normal's: a price that jumps to several
+    /// times itself is not counted on.
+    pub fn drawn(&self, z: f64) -> f64 {
+        if z > Z90 {
+            return self.at_z(z);
+        }
+        self.at_z(z * (TAIL / 2.0 * (z * z - Z90 * Z90)).exp())
     }
 
     /// The value at probability `u`.
@@ -429,19 +451,20 @@ pub fn key(item: u32, salt: u32) -> u64 {
 // ------------------------------------------------------------- the actions
 
 /// The class an item's sale price is drawn in: the tier of its sales a
-/// day and where today's market value stands from its usual price.
-pub fn item_class(book: &crate::pricing::PriceBook, item: crate::ItemId) -> (u8, u8) {
-    let tier = crate::calibration::tier(book.sold_per_day(item));
+/// day, where today's market value stands from its usual price, and its
+/// units on sale against the usual ones.
+pub fn item_class(book: &crate::pricing::PriceBook, item: crate::ItemId) -> crate::calibration::Class {
+    use crate::calibration::{offer_class, rel_class, tier, Class};
     let today = book.quote(item).map_or(0, |q| q.market_value);
-    (tier, crate::calibration::rel_class(today, book.usual(item)))
+    Class { tier: tier(book.sold_per_day(item)), rel: rel_class(today, book.usual(item)), offer: offer_class(book.offer(item)) }
 }
 
 /// A lot of `units` sold `days` from now at `center` a unit (gross),
 /// drawn through the house's price bands, after the cut (`cut_bps`), less
 /// `fixed` (what it cost, the deposits it expects to lose). `Err`: why
 /// there is no range.
-pub fn lot_sample(bands: &crate::calibration::PriceBands, class: (u8, u8), center: f64, days: f64, units: f64, fixed: f64, cut_bps: u32, draws: &Draws, key: u64) -> Result<(Sample, u32), Evidence> {
-    let (q, cases) = bands.band(days, class.0, class.1)?;
+pub fn lot_sample(bands: &crate::calibration::PriceBands, class: crate::calibration::Class, center: f64, days: f64, units: f64, fixed: f64, cut_bps: u32, draws: &Draws, key: u64) -> Result<(Sample, u32), Evidence> {
+    let (q, cases) = bands.band(days, class)?;
     Ok((lot_sample_through(&q, center, units, fixed, cut_bps, draws, key), cases))
 }
 
@@ -449,7 +472,7 @@ pub fn lot_sample(bands: &crate::calibration::PriceBands, class: (u8, u8), cente
 /// [`crate::calibration::PriceBands::week_band`]).
 pub fn lot_sample_through(q: &Quantiles3, center: f64, units: f64, fixed: f64, cut_bps: u32, draws: &Draws, key: u64) -> Sample {
     let keep = 1.0 - f64::from(cut_bps) / 10_000.0;
-    Sample((0..draws.scenarios).map(|s| units * center * q.at_z(draws.z(s, key)).exp() * keep - fixed).collect())
+    Sample((0..draws.scenarios).map(|s| units * center * q.drawn(draws.z(s, key)).exp() * keep - fixed).collect())
 }
 
 /// A bargain bought to resell within a day ([`crate::trading::FlipOpportunity`]):
@@ -496,16 +519,19 @@ pub fn sale_outcome(book: &crate::pricing::PriceBook, bands: &crate::calibration
 }
 
 /// Whether waiting three days pays: the chance the item's price then
-/// (drawn from its class three days ahead) beats what selling now is
-/// expected to fetch. `None` without a range.
+/// (drawn from its class three days ahead, the units on sale in it) beats
+/// what selling now is expected to fetch. `None` without a range.
 pub fn wait_odds(book: &crate::pricing::PriceBook, bands: &crate::calibration::PriceBands, item: crate::ItemId, draws: &Draws) -> Option<f64> {
     let now = book.sell_price(item)? as f64;
     // The expected sale three days on; the band of its class three days
     // ahead says where the price lands around it (below the usual price,
-    // its median is above: prices come back).
+    // its median is above: prices come back). Drawn on the normal line, not
+    // as [`Quantiles3::drawn`]: what a unit is put on sale at three days
+    // later follows the cheapest listing, which moves more than the market
+    // value the ranges are measured on, and said against what came the
+    // plain line is the nearer one.
     let center = book.sell_price_within(item, 3.0)? as f64;
-    let today = book.quote(item)?.market_value;
-    let (q, _) = bands.band(3.0, crate::calibration::tier(book.sold_per_day(item)), crate::calibration::rel_class(today, book.usual(item))).ok()?;
+    let (q, _) = bands.band(3.0, item_class(book, item)).ok()?;
     let k = key(item, 5);
     Some((0..draws.scenarios).filter(|s| center * q.at_z(draws.z(*s, k)).exp() > now).count() as f64 / draws.scenarios.max(1) as f64)
 }
@@ -597,5 +623,19 @@ mod tests {
         assert_eq!(whole_gold(4_999), 0);
         assert_eq!(tenths(0.66), 7);
         assert_eq!(tenths(f64::NAN), 0);
+    }
+
+    #[test]
+    fn a_price_is_drawn_with_the_falls_that_really_come() {
+        let q = Quantiles3::new(-0.2, 0.0, 0.3);
+        // The measured points stay where they are.
+        for (z, v) in [(-Z90, -0.2), (0.0, 0.0), (Z90, 0.3), (2.0, q.at_z(2.0))] {
+            assert!((q.drawn(z) - v).abs() < 1e-9, "{z}");
+        }
+        // Closer to the middle inside them, twice as far down past them.
+        assert!(q.drawn(-0.5) > q.at_z(-0.5) && q.drawn(0.5) < q.at_z(0.5));
+        assert!((1.9..2.2).contains(&(q.drawn(-2.326) / q.at_z(-2.326))));
+        let line: Vec<f64> = (-40..=40).map(|i| q.drawn(f64::from(i) / 10.0)).collect();
+        assert!(line.windows(2).all(|w| w[0] < w[1]), "{line:?}");
     }
 }

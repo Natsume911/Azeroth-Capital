@@ -1193,6 +1193,9 @@ pub struct Flip {
     /// The bargain's range and its chance of a loss ("+1g 80s (−40s to
     /// +3g); loses 2 times in 10").
     pub outcome: Option<OutcomeInfo>,
+    /// Much more is on sale than usual: what became of the bargains like
+    /// this one, in words.
+    pub warning: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -2049,6 +2052,7 @@ impl From<&FlipOpportunity> for Flip {
             discount: f.discount,
             sold_per_day: f.sold_per_day,
             outcome: outcome_info(&f.outcome),
+            warning: f.warning.clone(),
         }
     }
 }

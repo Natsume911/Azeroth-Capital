@@ -383,8 +383,7 @@ pub fn path_outcome(v: &LevelingView, book: &capital_core::pricing::PriceBook, b
         let at_auction = st.recovered as f64 * auction_share;
         let at_vendor = st.recovered as f64 - at_auction;
         let band = if at_auction > 0.0 {
-            let c = item_class(book, st.product_id);
-            match bands.band(3.0, c.0, c.1) {
+            match bands.band(3.0, item_class(book, st.product_id)) {
                 Ok((q, n)) => {
                     cases = cases.min(n);
                     Some(q)
@@ -398,7 +397,7 @@ pub fn path_outcome(v: &LevelingView, book: &capital_core::pricing::PriceBook, b
         for (k, x) in s.0.iter_mut().enumerate() {
             let need = (st.expected + sd * draws.z(k, key(i as u32, 7))).max(0.0);
             let ratio = need / st.crafts as f64;
-            let resale = at_vendor + band.map_or(at_auction, |q| at_auction * q.at_z(draws.z(k, key(st.product_id, 6))).exp());
+            let resale = at_vendor + band.map_or(at_auction, |q| at_auction * q.drawn(draws.z(k, key(st.product_id, 6))).exp());
             *x += ratio * (st.cost as f64 - resale);
         }
     }

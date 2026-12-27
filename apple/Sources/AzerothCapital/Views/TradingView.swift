@@ -188,7 +188,15 @@ struct TradingView: View {
                 let scale = RangeScale(rows.map { $0.outcome })
                 let shown = flipOrder.isEmpty ? rows : rows.sorted(using: flipOrder)
                 Table(shown, sortOrder: $flipOrder) {
-                    TableColumn(L("Oggetto", "Item"), value: \.name) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 220)
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { f in
+                        // (Much more on sale than usual: why, on hover.)
+                        HStack(spacing: 6) {
+                            Text(f.name).lineLimit(1)
+                            if let warning = f.warning {
+                                Chip(text: L("più rischio", "more risk"), color: .caution).help(warning)
+                            }
+                        }
+                    }.width(min: 160, ideal: 220)
                     TableColumn(L("Prezzo l'uno", "Price each"), value: \.buyUnit) { f in Text(coins: f.buyUnit).numeric() }
                     TableColumn(L("Quantità", "Qty"), value: \.quantity) { f in
                         Text(f.quantityEstimated ? "≥ \(Fmt.int(f.quantity))" : Fmt.int(f.quantity)).numeric()

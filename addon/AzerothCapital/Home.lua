@@ -656,13 +656,15 @@ local function bargains(out)
 			local there, seen
 			if ns.Spots then there, seen = ns.Spots.Chance(l), ns.Spots.ChanceText(l) end
 			if seen then why = why .. " · " .. seen:gsub("%.$", "") end
+			local crowd = ns.Why and ns.Why.CrowdText(l)
+			if crowd then why = why .. " · " .. ns.T("in vendita ce n'è molto più del solito", "much more on sale than usual") end
 			out[#out + 1] = {
 				kind = "deal", key = "deal:" .. tostring(l.i),
 				what = string.format(ns.T("%d× %s: occasione", "%d× %s: bargain"), n, ns.Plain(l.name or name(l.i))),
 				where = string.format(ns.T("casa d'aste · fino a %s l'uno", "auction house · up to %s each"), ns.Coins(max)),
 				why = own and (why .. ns.T(" · dalle tue scansioni", " · from your scans")) or why,
 				gold = ns.Queue.DealProfit(l, n, cut), sale = sale, conf = there, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n, de = l.de or nil,
-				n = n, max = max, proof = ns.Proof and ns.Proof.Text(l) or nil,
+				n = n, max = max, crowd = crowd, proof = ns.Proof and ns.Proof.Text(l) or nil,
 				-- (Bought at the most it is worth, resold where it breaks even.)
 				change = ns.Why and not l.de and not l.vendor and max > 0 and ns.Why.Change(max, ns.EvenPrice(max, ns.Guard.Cut())) or nil,
 			}
@@ -1856,8 +1858,10 @@ function H.Tip(o)
 	-- The prices past which it is no longer good advice (Why.lua).
 	tip[#tip + 1] = o.change
 	-- What the player's own results changed, in their words (Learn.lua);
-	-- where there is room, how the bargains like it turned out.
+	-- where there is room, that much more is on sale than usual and how the
+	-- bargains like it turned out.
 	tip[#tip + 1] = H.LearnText(o)
+	if #tip < H.TIP then tip[#tip + 1] = o.crowd end
 	if #tip < H.TIP then tip[#tip + 1] = o.proof end
 	return tip
 end

@@ -30,6 +30,10 @@ W.BACK = {
 	{ fewer = 5, same = 4, more = 2 },
 }
 
+-- Of a hundred bargains, those that did not pay: with much more on sale
+-- than usual (W.MORE), and the others (moves.rs `CROWDED_FAIL`).
+W.CROWDED = { 12, 4 }
+
 local DAY = 86400
 
 local function median(list)
@@ -147,6 +151,22 @@ function W.Say(m)
 end
 
 function W.Lines(itemID) return W.Say(W.Of(itemID)) end
+
+-- Whether much more of a bargain is on sale than usual: by the player's own
+-- scan when it can say, else by the app's line (`crowd`). Not for what is
+-- disenchanted or sold to a merchant.
+function W.Crowded(l)
+	if type(l) ~= "table" or l.de or l.vendor or l.kind == "carry" then return false end
+	local m = W.Of(l.i)
+	if m and m.offer then return m.offer == "more" end
+	return l.crowd == true
+end
+
+-- What became of the bargains like that, in one sentence; nil for another.
+function W.CrowdText(l)
+	if not W.Crowded(l) then return nil end
+	return string.format(ns.T("In vendita ce n'è molto più del solito: di 100 affari così %d non hanno reso, contro %d degli altri.", "Much more on sale than usual: of 100 bargains like this %d did not pay, against %d of the others."), W.CROWDED[1], W.CROWDED[2])
+end
 
 -- The price of a unit under which what sells `units` at `price` for a gain
 -- of `gain` in all brings nothing (the engine's `break_even`, today.rs);

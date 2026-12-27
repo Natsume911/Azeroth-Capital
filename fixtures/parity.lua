@@ -1678,6 +1678,9 @@ Parity = {
 		{ value = 0, usual = 10000, on_sale = 260, before = { 240, 260, 230 }, sold = 12 },
 		{ value = 10000, usual = 0, on_sale = 260, before = { 240, 260, 230 }, sold = 12 },
 	},
+	-- Of a hundred bargains, those that did not pay: with much more on sale
+	-- than usual, and the others (moves.rs `CROWDED_FAIL`, `W.CROWDED`).
+	crowded_fail = { 12, 4 },
 	-- The price of a unit under which a line brings nothing (`break_even`
 	-- in today.rs, `W.Even`): `cut` in per cent.
 	line_even = {

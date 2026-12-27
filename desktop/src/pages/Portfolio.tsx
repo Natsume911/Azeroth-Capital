@@ -65,7 +65,7 @@ function auctionColumns(): Column<OwnAuctionInfo>[] {
       sort: byText(stateName),
       render: (a) =>
         a.priced ? (
-          <Chip text={stateName(a)} color={Fmt.queueColor(a.state)} />
+          <Chip text={stateName(a)} color={Fmt.queueColor(a.state)} title={a.state === "tied" ? L("A pari prezzo vende prima l'asta messa per ultima: chi si è aggiunto dopo di te passa davanti.", "At the same price the last auction listed sells first: whoever joined after you goes before you.") : undefined} />
         ) : (
           <Chip text={stateName(a)} color="var(--secondary)" title={L("Prezzi di questa casa d'aste non scaricati.", "This auction house's prices are not downloaded.")} />
         ),
@@ -103,7 +103,7 @@ function auctionColumns(): Column<OwnAuctionInfo>[] {
       title: L("Prob. vendita", "Sell chance"),
       num: true,
       sort: byNum((a) => a.sell_probability),
-      help: L("Probabilità di vendere prima della scadenza (modello di Poisson sul ritmo giornaliero).", "Chance of selling before expiry (Poisson model on the daily pace)."),
+      help: L("Probabilità di vendere prima della scadenza (dalle vendite del giorno e dalle ore in cui un'asta così resta la più economica).", "Chance of selling before expiry (from the day's sales and the hours such an auction stays the cheapest)."),
       render: (a) => <span style={{ color: (a.sell_probability ?? 1) < 0.5 ? "var(--loss)" : undefined }}>{a.sell_probability !== null ? Fmt.ratio(a.sell_probability) : "—"}</span>,
     },
     { key: "repost", title: L("Ripubblica a", "Repost at"), num: true, sort: byNum((a) => a.suggested_price), render: (a) => (a.wait ? <span class="muted" title={a.wait}>{L("Aspetta", "Wait")}</span> : <Coins copper={a.suggested_price} />) },
@@ -275,8 +275,8 @@ function Holdings() {
       <Panel
         title={L("Le tue aste", "Your auctions")}
         help={L(
-          'Chi compra prende prima le unità più economiche: "davanti a te" sono quelle che venderanno prima della tua. La probabilità di vendita entro la scadenza usa il ritmo di vendita giornaliero (modello di Poisson). Le aste si aggiornano quando apri la casa d\'aste in gioco.',
-          'Buyers take the cheapest units first: "ahead of you" are the units that sell before yours. The chance of selling before expiry uses the daily sales pace (Poisson model). Auctions update when you open the auction house in game.',
+          'Chi compra prende prima le unità più economiche: "davanti a te" sono quelle che venderanno prima della tua. La probabilità di vendita entro la scadenza viene dalle vendite del giorno e dalle ore in cui un\'asta così resta la più economica. Le aste si aggiornano quando apri la casa d\'aste in gioco.',
+          'Buyers take the cheapest units first: "ahead of you" are the units that sell before yours. The chance of selling before expiry comes from the day\'s sales and the hours such an auction stays the cheapest. Auctions update when you open the auction house in game.',
         )}
       >
         <Auctions auctions={auctions} />

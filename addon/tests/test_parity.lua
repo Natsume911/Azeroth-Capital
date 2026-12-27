@@ -523,6 +523,7 @@ do
 		end
 	end
 	check(#Parity.moved >= 20, "moved cases")
+	check(W.CROWDED[1] == Parity.crowded_fail[1] and W.CROWDED[2] == Parity.crowded_fail[2], "crowded_fail")
 	for i, c in ipairs(Parity.line_even) do
 		local even = W.Even(c.price, c.gain, c.units, c.cut / 100)
 		check(even == c.even, string.format("line_even %d: %s, not %s", i, tostring(even), tostring(c.even)))

@@ -233,6 +233,9 @@ pub struct PriceBook {
     /// What each item usually sold for at this house lately (the engine's
     /// median of the last days), for the items with enough history.
     usual: HashMap<ItemId, Copper>,
+    /// The units each item usually has on sale here (the median of the days
+    /// before: [`crate::moves::usual_units`]).
+    usual_units: HashMap<ItemId, f64>,
     /// The items whose price level a hotfix changed lately, and when the
     /// new level started counting ([`crate::hotfix`]): their usual price is
     /// their own history's since then, or none.
@@ -264,6 +267,7 @@ impl PriceBook {
             sell_strategy: SellStrategy::default(),
             taken_at: snapshot.taken_at,
             usual: HashMap::new(),
+            usual_units: HashMap::new(),
             fresh: HashMap::new(),
             unsettled: HashSet::new(),
             versioned: if snapshot.source == crate::auctions::SourceKind::AddonScan {
@@ -289,6 +293,22 @@ impl PriceBook {
     pub fn with_usual(mut self, usual: HashMap<ItemId, Copper>) -> PriceBook {
         self.usual = usual.into_iter().filter(|(_, p)| *p > 0).collect();
         self
+    }
+
+    /// The usual units on sale of the items, from the house's own history.
+    pub fn with_usual_units(mut self, units: HashMap<ItemId, f64>) -> PriceBook {
+        self.usual_units = units;
+        self
+    }
+
+    /// The units an item usually has on sale here, when known.
+    pub fn usual_units(&self, item: ItemId) -> Option<f64> {
+        self.usual_units.get(&item).copied()
+    }
+
+    /// Its units on sale now against the usual ones, when known.
+    pub fn offer(&self, item: ItemId) -> Option<crate::moves::Offer> {
+        crate::moves::offer_against(self.quotes.get(&item)?.quantity, self.usual_units(item)?)
     }
 
     /// The items whose price level a hotfix changed within the usual
@@ -551,11 +571,17 @@ impl PriceBook {
     /// Today's price of a unit put on sale now, by the strategy, before
     /// any rule about the usual price.
     fn todays_price(&self, q: &PriceQuote) -> Copper {
-        let undercut = (q.min_buyout - 1).max(1);
+        self.priced_at(q.market_value, q.min_buyout)
+    }
+
+    /// What the strategy prices a unit at beside this market value and this
+    /// cheapest listing.
+    pub fn priced_at(&self, market_value: Copper, min_buyout: Copper) -> Copper {
+        let undercut = (min_buyout - 1).max(1);
         match self.sell_strategy {
-            SellStrategy::Conservative => undercut.min(q.market_value.max(1)),
+            SellStrategy::Conservative => undercut.min(market_value.max(1)),
             SellStrategy::UndercutMin => undercut,
-            SellStrategy::MarketValue => q.market_value.max(1),
+            SellStrategy::MarketValue => market_value.max(1),
         }
     }
 

@@ -334,6 +334,23 @@ fn usual_prices_are_the_median_of_the_last_days_and_ignore_a_lone_spike() {
 }
 
 #[test]
+fn the_usual_units_are_those_of_the_days_before_at_their_last_count() {
+    let mut s = Store::open_in_memory().unwrap();
+    let until = 100 * DAY + 6 * 3_600;
+    let row = |at, quantity| HistoryRow { at, min_buyout: 5, market_value: 5, quantity };
+    let on = |day: i64, hour: i64, q| (2447, row(day * DAY + hour * 3_600, q));
+    // Three days before (the first counted twice), and today's: left out.
+    let mut rows = vec![on(97, 1, 900), on(97, 23, 240), on(98, 5, 250), on(99, 5, 260), on(100, 1, 4_000)];
+    // Two days before: not enough.
+    rows.extend([(765, row(98 * DAY, 10)), (765, row(99 * DAY, 10)), (765, row(100 * DAY, 10))]);
+    s.import_history(&market(), SourceKind::Umbral, &rows).unwrap();
+    let units = s.usual_units(&market(), until).unwrap();
+    assert_eq!((units.get(&2447), units.get(&765)), (Some(&250.0), None));
+    s.import_history(&market(), SourceKind::Umbral, &[(765, row(97 * DAY, 30))]).unwrap();
+    assert_eq!(s.usual_units(&market(), until).unwrap().get(&765), Some(&10.0), "worked out again");
+}
+
+#[test]
 fn a_week_a_market_reset_moved_is_no_level() {
     let mut s = Store::open_in_memory().unwrap();
     let until = 100 * DAY + 12 * 3_600;

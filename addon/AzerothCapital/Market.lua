@@ -739,6 +739,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	add("level", level, COLORS.amber)
 	if head then
 		add("head", head.context, head.contextColor)
+		add("crowd", head.crowd)
 		add("proof", head.proof)
 	end
 	-- A better piece for you that could also be disenchanted: the other way.

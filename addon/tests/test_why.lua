@@ -120,6 +120,32 @@ do
 	check(m and m.now == 14000 and m.onSale == 100 and m.usually == 250 and m.back == 6, "the newest scan's price and units")
 end
 
+-- ------------------------------- a bargain with much more on sale than usual
+do
+	local deal = { i = HERB, n = 3, need = 3, max = 7000, sell = 10000, sold = 12, name = "Prova di Bosco" }
+	local said = "In vendita ce n'è molto più del solito: di 100 affari così 12 non hanno reso, contro 4 degli altri."
+	alone(10000, 480)
+	check(#W.Lines(HERB) == 0 and W.Crowded(deal) and W.CrowdText(deal) == said, "said at the usual price too: " .. tostring(W.CrowdText(deal)))
+	local v = ns.Native.DealVerdict(deal)
+	check(has(v.context, "in vendita ce n'è molto più del solito") and v.crowd == said, "in the tooltip's head: " .. tostring(v.context))
+	-- To disenchant, for a merchant or for the other house it does not count.
+	for _, k in ipairs({ "de", "vendor" }) do check(not W.Crowded({ i = HERB, [k] = true, crowd = true }), k) end
+	check(not W.Crowded({ i = HERB, kind = "carry", crowd = true }) and not W.Crowded(nil), "another line")
+	-- The own scan's word wins over the app's older one.
+	alone(10000, 260)
+	check(W.CrowdText(deal) == nil and ns.Native.DealVerdict(deal).crowd == nil, "as many as usual")
+	deal.crowd = true
+	check(W.CrowdText(deal) == nil, "the scan is newer than the app's line")
+	-- Without scans, the app's.
+	AzerothCapitalDB.history, AzerothCapitalDB.scan = nil, nil
+	ns.Stamp()
+	check(W.CrowdText(deal) == said, "the app's line")
+	deal.crowd = nil
+	check(W.CrowdText(deal) == nil, "an app from before")
+	local tip = ns.Home.Tip({ what = "x", gold = 100, minutes = 1, rate = 6000, crowd = "tanti", proof = "prova" })
+	check(tip[#tip - 1] == "tanti" and tip[#tip] == "prova", "in Today's row, before the proof: " .. joined(tip))
+end
+
 -- ------------------------------------------- what would change an advice
 do
 	check(W.Change(120, 150) == "Cosa lo cambierebbe: pagarlo più di " .. ns.Coins(120) .. " l'uno, o rivenderlo sotto " .. ns.Coins(150) .. ".", "a purchase")

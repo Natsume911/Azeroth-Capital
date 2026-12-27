@@ -528,6 +528,24 @@ Measured on this project's hourly collection, 36 houses, 14 to 26 December 2026,
 
 So a rise beside a full auction house is the one that goes, and a fall beside a full auction house the one that stays. No single day is more than eleven points from its cell. It is said in tenths, and only of items like those measured; nothing is said of who moved a price or why, except where the game's own notes ([hotfixes](#hotfixes-that-move-prices)) say it.
 
+**A bargain among many more units than usual** pays less often. Of the 3,678 bargains the [scorecard](#bargain-scorecard-scorecardjsongz) had judged by 27 December 2026, 96 in 100 got back to their resale price where the units on sale were the usual ones, 88 in 100 where they were 1.6 times as many or more. They still earn on average, so they stay in the lists, with the figure beside them (`capital_core::moves::crowded`, `CROWDED_FAIL`; `Why.lua`'s `W.CROWDED`, one parity case).
+
+**The price ranges know it too.** The app's ranges of a price some days ahead (the chance of a loss on a bargain, and what a day of waiting may bring) are measured on the player's own house by class of item: how much gold it moves, where its price stands against the usual one and, since 0.25, how many are on sale against the usual (`capital_core::calibration::Class`). A class with too few cases falls back to the one that does not look at the units.
+
+## At the same price, the last one listed sells first
+
+Two collections an hour apart (27 December 2026, 09:26 and 10:26 UTC) of the same 36 houses, 2.5 million auctions, compared one by one. An auction **sold in part** (6,897 of them) shows who was before it and who after:
+
+| Beside an auction of goods that stack, sold in part | gone | still whole |
+|---|---|---|
+| cheaper ones | 46,128 | 0 |
+| at the same price, listed after it | 15,350 | 3 |
+| at the same price, listed before it | 5,498 | 41,631 |
+
+So the cheapest first and, at the same price, the newest first, at every house. Of the auctions at the lowest price, the share gone within the hour, by the hours of sales listed after them at that price: 43 % with none, 36 % with half an hour to an hour, 22 % with two to four, 14 % with eight to sixteen (about what is withdrawn anyway). An hour later 77 % of the auctions that were first and unsold had somebody after them at their price. Things that do not stack are picked one by one: there the newest goes more often than by chance (42 % of the time against 27 %), no rule.
+
+Going a copper under the lowest price instead of matching it: 57 % against 53 % sold or withdrawn within the hour, at the same house and size (95 % interval of the difference 2 to 7 points, and who goes under also withdraws more). The addon keeps writing a copper under it, and says that matching is as good as being first (`Guard.lua`); on the *Auctions* tab it says how many were listed after yours.
+
 ## Where bargains come back, and how long they stay
 
 A bargain is an item under the most the app's rule pays for it ([the rule](#bargain-scorecard-scorecardjsongz)). Two things were measured on this project's hourly collection in December 2026.
@@ -571,6 +589,27 @@ day), `crumbs` (under 1s a unit over 200 units), `never` (gear the game
 cannot disenchant). It prints counts by kind and sign and the lines that
 earn most under each sign; `--tsv` prints every line instead. The gear to
 disenchant is not checked: the files carry no item levels.
+
+`capital market-data replay --items-from <dir>` plays the advice again on
+the files' history, day by day, with the engine's own functions and only
+what was known each evening, and prints what was said beside what came:
+the odds of a better price three days later, the chance of a loss on each
+bargain and its gold, the prices inside the range said, the falls of five
+and of one in a hundred, each with and without the units on sale. On the
+36 houses to 27 December 2026: a better price after three days said 5.1
+times in 10, came 4.8 (342,702 cases; squared error 0.2429, 0.2446 without
+the units on sale); a loss on a bargain said 0.8 times in 10, came 1.0
+(31,941 bargains; 0.0880 against 0.0896), for 17,654g said and 17,901g
+come; prices inside the range said for 8 in 10, 8.04 (1,355,808 prices one
+and three days later); falls said for 5 in 100, 4.6, for 1 in 100, 1.0.
+Still short: a bargain at its usual price among many more units than usual
+is lost 2.5 times in 10 where 1.1 is said.
+The same replay runs in the tests on a house made up on purpose
+(`replay.rs`), whose items crash, slide, are bought out and put back at
+four times the price, are flooded, rise, hardly sell or hide one absurd
+auction: from the evening after a price breaks, no more than one bargain
+in twenty may be lost, none may be bought against a price somebody has
+just inflated, and none proposed on what hardly sells.
 
 `--freeze <dir> --houses <key>,<key>` writes those houses instead (their
 prices, their last 8 days of history, the items they list and the

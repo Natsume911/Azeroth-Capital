@@ -2451,6 +2451,8 @@ fn a_price_that_moved_reads_as_in_the_addon() {
         assert_eq!(m.offer.map(|o| o.as_str().to_string()), want.get("offer").and_then(|v| v.as_str()).map(str::to_string), "{c:?}");
         assert_eq!(m.back.map(i64::from), int(want, "back"), "{c:?}");
     }
+    let fail = parity.get("crowded_fail").and_then(|v| v.as_table()).unwrap();
+    assert_eq!([1, 2].map(|i| fail.get_index(i).and_then(|v| v.as_i64()).unwrap()), capital_core::moves::CROWDED_FAIL.map(i64::from));
     let evens = list("line_even");
     assert!(evens.len() >= 7);
     for c in &evens {
@@ -2883,11 +2885,11 @@ fn sessions_a_day_come_from_the_setting_until_a_week_is_measured() {
 /// Tables that pass on every class: price errors and plan picks with a
 /// known spread, kept for `market` as a measurement would keep them.
 fn store_passing_tables(e: &Engine, market: &MarketKey) {
-    use capital_core::calibration::{MarginPersistence, PersistPair, Pick, PickBands, PriceBands, PriceError, PERSIST_DAYS};
+    use capital_core::calibration::{MarginPersistence, PersistPair, Pick, PickBands, PriceBands, PriceError, ANY, PERSIST_DAYS};
     use capital_core::outcome::{Draws, Quantiles3};
     let d = Draws::new(6_000, 3, 0.0);
     let q = Quantiles3::new(-0.25, 0.0, 0.3);
-    let errors: Vec<PriceError> = (0..6_000).map(|i| PriceError { t: i % 20, h: if i % 2 == 0 { 1 } else { 3 }, tier: (i % 5) as u8, rel: (i % 8) as u8, dear: false, r: q.at_z(d.z(i, 1)) }).collect();
+    let errors: Vec<PriceError> = (0..6_000).map(|i| PriceError { t: i % 20, h: if i % 2 == 0 { 1 } else { 3 }, tier: (i % 5) as u8, rel: (i % 8) as u8, offer: ANY, dear: false, r: q.at_z(d.z(i, 1)) }).collect();
     let mut price = PriceBands::fit(&errors);
     price.ships = true;
     let picks: Vec<Pick> = (0..600)
@@ -3056,8 +3058,9 @@ fn the_demo_shows_its_ranges_from_invented_tables_that_pass() {
         // A week ahead too, on its own flag; two weeks ahead the same.
         assert!(p.week_ships && p.week_state() == "passed" && p.week_test().is_some_and(|t| t.cases >= 1_000), "{h:?}: {:?}", p.week_test());
         assert!(p.two_weeks_ships && p.two_weeks_state() == "passed" && p.two_weeks_test().is_some_and(|t| t.cases >= 1_000), "{h:?}: {:?}", p.two_weeks_test());
-        let (q7, _) = p.week_band(2, 3).unwrap();
-        let (q14, _) = p.two_weeks_band(2, 3).unwrap();
+        let class = capital_core::calibration::Class { tier: 2, rel: 3, offer: capital_core::calibration::ANY };
+        let (q7, _) = p.week_band(class).unwrap();
+        let (q14, _) = p.two_weeks_band(class).unwrap();
         assert!(q14.p90 - q14.p10 > q7.p90 - q7.p10, "wider two weeks ahead: {q7:?} {q14:?}");
         let picks = b.picks.unwrap();
         assert!(picks.test.tested >= 200 && (0.75..=0.85).contains(&picks.test.coverage()) && picks.test.plan_days > 0, "{:?}", picks.test);
@@ -3771,6 +3774,57 @@ fn an_items_page_says_why_its_price_moved_and_whether_it_lasts() {
     // In game: the prices that moved alone.
     let lua = e.addon_payload(&m, None, &[], NOW).unwrap();
     assert_eq!(lua.moves, [crate::why::MoveExport { item_id: 1, on_sale: 480, usually: 250, kind: Some(0) }]);
+}
+
+/// A bargain on goods with much more on sale than usual says what became
+/// of the ones like it: in the apps, in Today's detail and in the game.
+#[test]
+fn a_bargain_among_a_flood_of_units_says_so() {
+    use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
+    use capital_core::item::ItemInfo;
+    let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+    let mut settings = e.settings().unwrap();
+    settings.language = "en".into();
+    e.save_settings(&settings).unwrap();
+    let m = e.active_market().unwrap();
+    let herbs: Vec<ItemInfo> = (1..=2).map(|i| ItemInfo { max_stack: Some(20), ..ItemInfo::named(i, format!("Herb {i}")) }).collect();
+    e.db().upsert_items(&herbs, NOW).unwrap();
+    let put = |at: i64, low: i64, first: u64| {
+        let quote = |id: u32, quantity: u64| PriceQuote {
+            item_id: id,
+            variant: String::new(),
+            min_buyout: low,
+            market_value: 10_000,
+            median: 10_000,
+            quantity,
+            auctions: 30,
+            sold_per_day: Some(40.0),
+            change_24h: None,
+            sale_rate: None,
+            avg_sale: None,
+            depth: Vec::new(),
+        };
+        let snapshot = MarketSnapshot { market: m.clone(), source: SourceKind::Umbral, taken_at: at, quotes: vec![quote(1, first), quote(2, 260)] };
+        e.db().insert_snapshot(&snapshot, at).unwrap();
+    };
+    for d in (1..=5).rev() {
+        put(NOW - d * capital_core::DAY, 9_900, 250);
+    }
+    put(NOW, 5_000, 480);
+    let t = e.trading(&m, Some(1_000_000), NOW).unwrap();
+    let of = |id| t.flips.iter().find(|f| f.item_id == id).expect("half price: a bargain");
+    let said = "Much more on sale than usual: of 100 bargains like this 12 did not pay, against 4 of the others.";
+    assert_eq!((of(1).crowded, of(1).warning.as_deref()), (Some(1.92), Some(said)));
+    assert_eq!((of(2).crowded, of(2).warning.as_deref()), (None, None));
+    // (To the game go the bargains its characters' gold can buy.)
+    let mut who = demo().0.db().characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+    (who.region, who.ruleset, who.money) = (m.region, m.ruleset.clone(), 1_000_000);
+    who.faction = if m.house == capital_core::market::House::Horde { "horde" } else { "alliance" }.into();
+    who.holdings.clear();
+    e.db().upsert_character(&who).unwrap();
+    let lua = e.addon_payload(&m, Some("demo-liraen"), &[], NOW).unwrap();
+    let crowded: Vec<(u32, bool)> = lua.deals.iter().map(|d| (d.item_id, d.crowded)).collect();
+    assert!(crowded.contains(&(1, true)) && crowded.contains(&(2, false)), "{crowded:?}");
 }
 
 #[test]

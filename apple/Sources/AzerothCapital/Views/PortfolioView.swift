@@ -74,8 +74,8 @@ struct PortfolioView: View {
                     }
                 }
                 Panel(title: L("Le tue aste", "Your auctions"), help: L(
-                    "Chi compra prende prima le unità più economiche: \"davanti a te\" sono quelle che venderanno prima della tua. La probabilità di vendita entro la scadenza usa il ritmo di vendita giornaliero (modello di Poisson). Le aste si aggiornano quando apri la casa d'aste in gioco.",
-                    "Buyers take the cheapest units first: \"ahead of you\" are the units that sell before yours. The chance of selling before expiry uses the daily sales pace (Poisson model). Auctions update when you open the auction house in game."
+                    "Chi compra prende prima le unità più economiche: \"davanti a te\" sono quelle che venderanno prima della tua. La probabilità di vendita entro la scadenza viene dalle vendite del giorno e dalle ore in cui un'asta così resta la più economica. Le aste si aggiornano quando apri la casa d'aste in gioco.",
+                    "Buyers take the cheapest units first: \"ahead of you\" are the units that sell before yours. The chance of selling before expiry comes from the day's sales and the hours such an auction stays the cheapest. Auctions update when you open the auction house in game."
                 )) {
                     if auctionRows.isEmpty {
                         ListGap(answered: auctions != nil, failed: failed, needsPrices: false, line: true, retry: { await load() }) {
@@ -112,6 +112,7 @@ struct PortfolioView: View {
                             TableColumn(L("Stato", "State"), value: \.auctionStateSortKey) { a in
                                 if a.priced {
                                     Chip(text: Fmt.queueState(a.state), color: Color.queue(a.state))
+                                        .help(a.state == "tied" ? L("A pari prezzo vende prima l'asta messa per ultima: chi si è aggiunto dopo di te passa davanti.", "At the same price the last auction listed sells first: whoever joined after you goes before you.") : "")
                                 } else {
                                     Chip(text: L("senza prezzi", "no prices"), color: .gray)
                                         .help(L("Prezzi di questa casa d'aste non scaricati.", "This auction house's prices are not downloaded."))
@@ -130,7 +131,7 @@ struct PortfolioView: View {
                             TableColumn(L("Prob. vendita", "Sell chance"), value: \.auctionChanceSortKey) { a in
                                 Text(a.sellProbability.map { Fmt.ratio($0) } ?? "—").monospacedDigit()
                                     .foregroundStyle((a.sellProbability ?? 1) < 0.5 ? Color.loss : Color.primary)
-                                    .help(L("Probabilità di vendere prima della scadenza (modello di Poisson sul ritmo giornaliero).", "Chance of selling before expiry (Poisson model on the daily pace)."))
+                                    .help(L("Probabilità di vendere prima della scadenza (dalle vendite del giorno e dalle ore in cui un'asta così resta la più economica).", "Chance of selling before expiry (from the day's sales and the hours such an auction stays the cheapest)."))
                             }.width(90)
                             TableColumn(L("Ripubblica a", "Repost at"), value: \.auctionRepostSortKey) { a in
                                 if let why = a.wait {

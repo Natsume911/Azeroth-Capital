@@ -1813,6 +1813,8 @@ fn resale_as_flip(r: &capital_core::merchant::MerchantResale) -> capital_core::t
         discount: 0.0,
         sold_per_day: r.sold_per_day,
         outcome: None,
+        crowded: None,
+        warning: None,
     }
 }
 

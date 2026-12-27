@@ -322,6 +322,8 @@ local function chipTooltip(self)
 		GameTooltip:AddLine(why, 0.75, 0.75, 0.75, true)
 		-- Where its market price stands, and whether it lasts (Why.lua).
 		for _, l in ipairs((e.kind == "deal" or e.kind == "carry") and ns.Why and ns.Why.Lines(e.i) or {}) do GameTooltip:AddLine(l, 0.75, 0.75, 0.75, true) end
+		local crowd = e.kind == "deal" and ns.Why and ns.Why.CrowdText(e)
+		if crowd then GameTooltip:AddLine(crowd, 0.85, 0.72, 0.4, true) end
 		local proof = e.kind == "deal" and ns.Proof and ns.Proof.Text(e)
 		if proof then GameTooltip:AddLine(proof, 0.75, 0.75, 0.75, true) end
 		-- A line of the path: the step it is for; with Shift the longer
@@ -1533,6 +1535,54 @@ function A.Undercut(info)
 	return cheapest, seller, ahead
 end
 
+-- One of your auctions of goods that stack, at the lowest price, with
+-- units listed after it at the same price: those sell first (Auctions.lua
+-- A.TiedAtPost). { behind (at least how many), mine, sold (a day, when
+-- known) }, or nil: undercut, alone, or nothing tells how many were there
+-- when it was posted.
+function A.Behind(info)
+	if type(info) ~= "table" or info.status == 1 or not info.buyoutAmount or not info.itemKey then return nil end
+	local before = ns.Auctions and ns.Auctions.TiedAtPost and ns.Auctions.TiedAtPost(info.auctionID)
+	if not before then return nil end
+	local id = info.itemKey.itemID
+	local mine = ns.OwnUnitPrice(info.buyoutAmount, info.quantity or 1)
+	local kind, from = judgedOn(info)
+	local now = 0
+	if kind == "live" then
+		for _, x in ipairs(from.levels or {}) do
+			if tonumber(x[1]) and x[1] < mine then return nil end
+			if x[1] == mine then now = now + (tonumber(x[2]) or 0) end
+		end
+	elseif kind == "scan" then
+		local flat = ns.Scan.ToBuy(from, id)
+		for k = 1, #flat - 1, 2 do
+			local unit = tonumber(flat[k])
+			if unit and unit < mine then return nil end
+			if unit == mine then now = now + (tonumber(flat[k + 1]) or 0) end
+		end
+	end
+	if now <= before then return nil end
+	local sold = select(3, ns.GetPrice(id))
+	if ns.Guard and ns.Guard.ForeignHouse and ns.Guard.ForeignHouse() then sold = ns.Guard.SoldHere(id) end
+	sold = tonumber(sold)
+	return { behind = now - before, mine = mine, sold = sold and sold > 0 and sold or nil }
+end
+
+-- Why, for the row's hover.
+function A.BehindLines(b)
+	local hours = b.sold and b.behind / b.sold * 24
+	local out = {
+		{ T("A pari prezzo vende prima chi mette per ultimo", "At the same price the last one listed sells first"), AMBER },
+		{ string.format(T("Almeno %d unità messe al tuo prezzo (%s) dopo la tua.", "At least %d units listed at your price (%s) after yours."), b.behind, ns.Coins(b.mine)) },
+	}
+	if hours and hours > 24 then
+		out[3] = { string.format(T("Più di quante se ne vendono in un giorno (%s). Annullata e rimessa allo stesso prezzo torna davanti; annullando perdi il deposito.", "More than sell in a day (%s). Cancelled and posted again at the same price, it is first again; cancelling loses the deposit."), ns.Count and ns.Count(b.sold) or tostring(b.sold)) }
+	elseif hours then
+		out[3] = { string.format(T("Circa %d ore di vendite, poi tocca alla tua.", "About %d hours of sales, then yours."), math.max(1, math.ceil(hours - 0.05))) }
+	end
+	return out
+end
+
 -- What to do with one of your auctions that is undercut: { cheapest,
 -- seller, ahead, mine, hold (AuctionQueue.lua Q.Hold: nil when a cancel and
 -- a new post pay, else "floor", "dip", "cost" or "soon"), floor (the usual
@@ -1700,9 +1750,11 @@ end
 
 function A.PaintRow(frame, elementData)
 	if type(frame) ~= "table" then return false end
-	local v = A.Verdict(rowInfo(frame, elementData))
+	local info = rowInfo(frame, elementData)
+	local v = A.Verdict(info)
+	local b = not v and A.Behind(info) or nil
 	local label = labels[frame]
-	if v and not label then
+	if (v or b) and not label then
 		-- In the bid column, which buyout-only auctions leave empty: as
 		-- wide as the column and on one line, so a long price is cut short
 		-- inside it rather than written over the item's name (0.10.0 ran
@@ -1731,6 +1783,15 @@ function A.PaintRow(frame, elementData)
 		reasons[frame] = A.VerdictLines(v)
 		hookHover(frame)
 		return true
+	end
+	if b then
+		-- (Not undercut: what stands before it, and no count of it.)
+		label:SetText(string.format(T("a pari prezzo, %d prima", "same price, %d first"), b.behind))
+		label:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
+		label:Show()
+		reasons[frame] = A.BehindLines(b)
+		hookHover(frame)
+		return false
 	end
 	reasons[frame] = nil
 	label:Hide()

@@ -120,7 +120,7 @@ fn new_book(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Optio
     // above it (a lone auction at ten times the price is no market). An
     // item a hotfix moved this week counts only its days since.
     let regimes = crate::hotfix::regimes(&items, market);
-    let (usual, fresh, unsettled) = crate::hotfix::usual_prices(db, market, snapshot.taken_at, &regimes)?;
+    let usual = crate::hotfix::usual_prices(db, market, snapshot.taken_at, &regimes)?;
     // Where the units on sale stand (the house's overview from
     // auctionhouse.tk.gg), for the batches' time to sell.
     let near = if settings.tk_sales { crate::tk::near_ask(db, market, snapshot.taken_at)? } else { HashMap::new() };
@@ -133,9 +133,10 @@ fn new_book(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Optio
     }
     let book = PriceBook::new(&snapshot, &items, settings.fees_for(market.house))
         .with_strategy(settings.sell_strategy)
-        .with_usual(usual)
-        .with_fresh(fresh)
-        .with_unsettled(unsettled)
+        .with_usual(usual.prices)
+        .with_usual_units(usual.units)
+        .with_fresh(usual.fresh)
+        .with_unsettled(usual.unsettled)
         .with_near_ask(near)
         .with_own(own);
     Ok(Some((Arc::new(snapshot), Arc::new(book))))
@@ -1154,6 +1155,7 @@ impl Engine {
         let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, price.rho);
         for f in flips.iter_mut() {
             f.outcome = Some(capital_core::outcome::flip_outcome(&book, price, f, &draws).0);
+            f.warning = f.crowded.map(|_| crate::why::crowd_words(&settings));
         }
 
         // Vendor resale: instant profit, no auction cut, no risk.

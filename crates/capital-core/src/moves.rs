@@ -30,6 +30,10 @@
 //! figure on every single day), for goods that sell fifty a day as for
 //! those that sell five. [`BACK`] holds the table, in tenths; the addon has
 //! the same (`Why.lua`, `fixtures/parity.lua`'s `moved`).
+//!
+//! The price ranges of a house are measured apart by the same three
+//! ([`crate::calibration::ClassKey`]), and a bargain bought with much more
+//! on sale than usual is said to be one ([`crowded`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -60,6 +64,20 @@ pub const KIND_ITEMS: usize = 8;
 /// then the units on sale (fewer, as many, more).
 pub const BACK: [[u8; 3]; 4] = [[6, 7, 8], [5, 6, 7], [6, 4, 3], [5, 4, 2]];
 
+/// How many times the usual units are on sale, when it is [`MORE`] or more:
+/// a bargain bought then fails more often. Of 3,678 of the app's bargains
+/// followed for three days on 36 houses (23 to 26 December 2026), the
+/// price they were to be sold at came for 96 in 100 with the usual units on
+/// sale or fewer, for 88 in 100 with this many ([`CROWDED_FAIL`]); 90 up to
+/// two and a half times, 84 beyond.
+pub fn crowded(on_sale: u64, usually: f64) -> Option<f64> {
+    (usually > 0.0).then_some(on_sale as f64 / usually).filter(|r| *r >= MORE)
+}
+
+/// Of a hundred bargains, those that did not pay: with much more on sale
+/// than usual, and the others.
+pub const CROWDED_FAIL: [u8; 2] = [12, 4];
+
 /// The units on sale against the days before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -76,6 +94,25 @@ impl Offer {
             Offer::Same => "same",
             Offer::More => "more",
         }
+    }
+}
+
+/// The usual units on sale of the days `before` (one a day): their median;
+/// `None` with fewer than [`MIN_DAYS`] of them.
+pub fn usual_units(before: &[u64]) -> Option<f64> {
+    (before.len() >= MIN_DAYS).then(|| median(before)).filter(|m| *m > 0.0)
+}
+
+/// The units `on_sale` against the usual ones.
+pub fn offer_against(on_sale: u64, usually: f64) -> Option<Offer> {
+    (usually > 0.0).then(|| offer_of(on_sale as f64 / usually))
+}
+
+fn offer_of(ratio: f64) -> Offer {
+    match ratio {
+        r if r <= FEWER => Offer::Fewer,
+        r if r >= MORE => Offer::More,
+        _ => Offer::Same,
     }
 }
 
@@ -121,12 +158,8 @@ pub fn moved(now: Copper, usual: Option<Copper>, on_sale: u64, before: &[u64], s
         return None;
     }
     let change = now as f64 / usual as f64 - 1.0;
-    let usually = (before.len() >= MIN_DAYS).then(|| median(before)).filter(|m| *m > 0.0);
-    let offer = usually.map(|m| match on_sale as f64 / m {
-        r if r <= FEWER => Offer::Fewer,
-        r if r >= MORE => Offer::More,
-        _ => Offer::Same,
-    });
+    let usually = usual_units(before);
+    let offer = usually.and_then(|m| offer_against(on_sale, m));
     let mut out = Moved { now, usual, change, on_sale, usually_on_sale: usually, offer, back: None };
     if let (true, Some(m), Some(offer)) = (out.away() && sold.is_some_and(|s| s >= MIN_SOLD), usually, offer) {
         if m >= MIN_OFFER {
@@ -215,5 +248,18 @@ mod tests {
         assert_eq!(company(-0.2, -0.06), Company::Together);
         assert_eq!(company(0.2, 0.049), Company::Alone);
         assert_eq!(company(0.2, -0.06), Company::Against);
+    }
+
+    #[test]
+    fn a_bargain_among_many_more_units_than_usual_is_a_crowded_one() {
+        let usually = usual_units(&[250, 240, 260]).unwrap();
+        assert_eq!(usually, 250.0);
+        assert_eq!(usual_units(&[250, 240]), None, "two days say nothing");
+        assert_eq!(usual_units(&[0, 0, 0]), None);
+        assert_eq!((crowded(399, usually), crowded(400, usually), crowded(400, 0.0)), (None, Some(1.6), None));
+        assert_eq!((offer_against(150, usually), offer_against(151, usually), offer_against(400, usually)), (Some(Offer::Fewer), Some(Offer::Same), Some(Offer::More)));
+        assert_eq!(offer_against(400, 0.0), None);
+        // (The classes of the price ranges are kept by these numbers.)
+        assert_eq!([Offer::Fewer as u8, Offer::Same as u8, Offer::More as u8], [0, 1, 2]);
     }
 }

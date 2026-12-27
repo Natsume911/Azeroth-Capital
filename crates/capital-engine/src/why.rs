@@ -171,6 +171,13 @@ pub(crate) fn words(settings: &Settings, m: &Moved, kind: Option<(usize, f64)>) 
     MoveView { moved: *m, headline, facts, outlook, so }
 }
 
+/// What is said of a bargain with much more on sale than usual
+/// ([`moves::crowded`]); the addon's `W.CrowdText`.
+pub(crate) fn crowd_words(settings: &Settings) -> String {
+    let [with, others] = moves::CROWDED_FAIL;
+    trf(settings, "In vendita ce n'è molto più del solito: di 100 affari così {a} non hanno reso, contro {b} degli altri.", "Much more on sale than usual: of 100 bargains like this {a} did not pay, against {b} of the others.", &[("a", &with), ("b", &others)])
+}
+
 /// The move with its kind's, in words ([`words`]).
 pub(crate) fn view(settings: &Settings, book: &PriceBook, m: &Moved, item: ItemId, kinds: &HashMap<usize, f64>) -> MoveView {
     let kind = book.item(item).and_then(kind_of).and_then(|k| Some((k, *kinds.get(&k)?)));

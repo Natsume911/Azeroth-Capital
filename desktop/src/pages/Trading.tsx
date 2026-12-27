@@ -12,7 +12,7 @@ import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad } from "../store";
 import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type SpotInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
-import { BudgetField, byNum, byText, Coins, EmptyState, Money, OutcomeFigure, Spinner, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
+import { BudgetField, byNum, byText, Chip, Coins, EmptyState, Money, OutcomeFigure, Spinner, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
 import { NoRows } from "../components/NoRows";
 import "./Trading.css";
 
@@ -265,7 +265,20 @@ function disenchantColumns(skill: number | null): Column<DisenchantDealInfo>[] {
 /** The bargains to resell at auction; the profit's bars share `scale`, the table's (none at the simple level of detail). */
 function flipColumns(scale: RangeScale | null, simple: boolean): Column<Flip>[] {
   return [
-    { key: "name", title: L("Oggetto", "Item"), sort: byText((f) => f.name), render: (f) => name(f.name) },
+    {
+      key: "name",
+      title: L("Oggetto", "Item"),
+      sort: byText((f) => f.name),
+      render: (f) =>
+        f.warning ? (
+          <span class="row" style={{ gap: "6px" }}>
+            {name(f.name)}
+            <Chip text={L("più rischio", "more risk")} color="var(--caution)" title={f.warning} />
+          </span>
+        ) : (
+          name(f.name)
+        ),
+    },
     { key: "buy", title: L("Prezzo l'uno", "Price each"), num: true, sort: byNum((f) => f.buy_unit), render: (f) => <Coins copper={f.buy_unit} />, help: L("Quanto paghi un'unità all'asta oggi.", "What one unit costs at auction today.") },
     {
       key: "qty",

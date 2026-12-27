@@ -149,6 +149,15 @@ impl DailyHouse {
         out
     }
 
+    /// The usual units on sale of an item at day `t`: the median of the
+    /// days before, a week back at most ([`crate::moves::usual_units`]).
+    pub fn usual_units(&self, item: ItemId, t: usize) -> Option<f64> {
+        let v = self.prices.get(&item)?;
+        let from = t.saturating_sub(crate::moves::DAYS as usize).max(self.level_from(item, t)).min(t);
+        let before: Vec<u64> = v[from..t.min(v.len())].iter().flatten().filter(|(p, _)| *p > 0).map(|(_, q)| *q).collect();
+        crate::moves::usual_units(&before)
+    }
+
     /// The book of day `t`: each item at its market value (the price of a
     /// typical hour), the units on sale, the sales a day; the usual price
     /// of the week before.
@@ -180,7 +189,7 @@ impl DailyHouse {
             taken_at: self.days.get(t).copied().unwrap_or(0) * DAY,
             quotes,
         };
-        PriceBook::new(&snapshot, items, FeeSchedule::for_house(self.house)).with_usual(self.usual(t)).with_strategy(SellStrategy::MarketValue)
+        PriceBook::new(&snapshot, items, FeeSchedule::for_house(self.house)).with_usual(self.usual(t)).with_usual_units(self.prices.keys().filter_map(|i| Some((*i, self.usual_units(*i, t)?))).collect()).with_strategy(SellStrategy::MarketValue)
     }
 
     /// Market values of days `t-n+1..=t`, oldest first; for an item a
@@ -522,19 +531,20 @@ pub fn price_errors(house: &DailyHouse, warmup: usize) -> Vec<crate::calibration
 /// [`price_errors`] at the horizons given (two weeks: on a longer history,
 /// [`crate::calibration::TWO_WEEK_HORIZON`]).
 pub fn price_errors_at(house: &DailyHouse, warmup: usize, horizons: &[u32]) -> Vec<crate::calibration::PriceError> {
-    use crate::calibration::{rel_class, tier, PriceError, DEAR};
+    use crate::calibration::{offer_class, rel_class, tier, PriceError, DEAR};
     let n = house.days.len();
     let mut out = Vec::new();
     for t in warmup..n {
         let usual = house.usual(t);
         for item in house.prices.keys() {
-            let Some((today, _)) = house.price(*item, t) else { continue };
+            let Some((today, units)) = house.price(*item, t) else { continue };
             let u = usual.get(item).copied();
             let class = (tier(house.sold_per_day.get(item).copied()), rel_class(today, u));
+            let offer = offer_class(house.usual_units(*item, t).and_then(|m| crate::moves::offer_against(units, m)));
             for &h in horizons {
                 let Some((actual, _)) = house.price(*item, t + h as usize) else { continue };
                 let sale = crate::pricing::expected_sale(today, u, f64::from(h), house.sold_per_day.get(item).copied()).max(1);
-                out.push(PriceError { t, h, tier: class.0, rel: class.1, dear: u.is_some_and(|u| today as f64 >= u as f64 * DEAR), r: (actual as f64 / sale as f64).ln() });
+                out.push(PriceError { t, h, tier: class.0, rel: class.1, offer, dear: u.is_some_and(|u| today as f64 >= u as f64 * DEAR), r: (actual as f64 / sale as f64).ln() });
             }
         }
     }

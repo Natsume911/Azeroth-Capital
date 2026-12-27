@@ -780,13 +780,13 @@ impl Engine {
             // What it should bring over the week.
             let center = book.sell_price_within(p, WEEK_DAYS);
             let fixed = cost + (h as f64) * vendor as f64 + book.expected_deposit_loss(p, units) as f64;
-            let (tier, rel) = item_class(&book, p);
+            let class = item_class(&book, p);
             // When it sells: to the reset, the middle of its lots (one a
             // day), half a day; the band of that horizon.
             let sale_days = to_reset + (n_lots.max(1) - 1) as f64 / 2.0 + 0.5;
             let band_days = if sale_days <= WEEK_DAYS { WEEK_HORIZON } else { TWO_WEEK_HORIZON };
             needed.insert(band_days);
-            let band = table.as_ref().ok_or(Evidence::FirstEstimate).and_then(|t| t.ahead_band(band_days, tier, rel));
+            let band = table.as_ref().ok_or(Evidence::FirstEstimate).and_then(|t| t.ahead_band(band_days, class));
             let (outcome, sample) = match (center, band) {
                 (Some(c), Ok((q, cases))) => {
                     let s = lot_sample_through(&q, c as f64, units as f64, fixed, book.fees.cut_bps, &draws, key(p, DRAW_SALT));

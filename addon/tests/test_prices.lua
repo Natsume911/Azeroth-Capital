@@ -386,6 +386,71 @@ do
 	ns.BreakEven = breakEven
 end
 
+-- ------------------------------- at the same price, the last one sells first
+-- (Two real hours of 36 houses, auction by auction: beside an auction sold
+-- in part, 15,350 newer ones at its price were gone and 3 were not.)
+do
+	local record, c = ns.Auctions, ns.Char()
+	local soldHere = ns.GetPrice
+	local market = function(sold) ns.GetPrice = function(id) if id == POTION then return 850, 850, sold end return soldHere(id) end end
+	local function search(levels) G.live[POTION] = { at = mock.now, commodity = true, total = 500, levels = levels } ns.Touch() end
+	local function post(id, price)
+		record.sent = {}
+		C_Item.GetItemID = C_Item.GetItemID or function() end
+		local get = C_Item.GetItemID
+		C_Item.GetItemID = function() return POTION end
+		record.RecordPost({}, 3, 20, price, true)
+		C_Item.GetItemID = get
+		record.OnCreated(id)
+	end
+	search({ { 850, 100 }, { 900, 40 } })
+	-- The guard, before posting.
+	local a = G.Evaluate(POTION, 850, 20, { commodity = true, duration = 3 })
+	local said = false
+	for _, l in ipairs(a.lines) do said = said or has(l.text, "la tua passa davanti alle 100 già in vendita") end
+	check(said, "at the lowest price: no need to go under it")
+	a = G.Evaluate(POTION, 850, 1, { duration = 3 })
+	for _, l in ipairs(a.lines) do check(not has(l.text, "la tua passa davanti"), "a thing that does not stack: the buyer picks") end
+	-- Posted at it, then others list at it too.
+	post(501, 850)
+	check(record.TiedAtPost(501) == 100 and record.TiedAtPost(502) == nil, "how many were there: " .. tostring(record.TiedAtPost(501)))
+	local info = { auctionID = 501, itemKey = { itemID = POTION }, quantity = 20, buyoutAmount = 850, status = 0 }
+	market(240)
+	check(A.Behind(info) == nil, "nobody after it: first")
+	search({ { 850, 80 } })
+	check(A.Behind(info) == nil, "some taken off")
+	search({ { 850, 160 }, { 900, 40 } })
+	local b = A.Behind(info)
+	check(b and b.behind == 60 and A.Verdict(info) == nil, "sixty after it, and it is not undercut: " .. tostring(b and b.behind))
+	local lines = A.BehindLines(b)
+	check(has(lines[1][1], "vende prima chi mette per ultimo") and has(lines[2][1], "Almeno 60 unità") and lines[3][1] == "Circa 6 ore di vendite, poi tocca alla tua.", "why, and how long: " .. tostring(lines[3][1]))
+	market(40)
+	lines = A.BehindLines(A.Behind(info))
+	check(has(lines[3][1], "Più di quante se ne vendono in un giorno (40)") and has(lines[3][1], "torna davanti"), "more than a day's sales: " .. tostring(lines[3][1]))
+	market(nil)
+	check(#A.BehindLines(A.Behind(info)) == 2, "sales not known: how many only")
+	-- In the Auctions tab: beside it, and not among those undercut.
+	local row = mock.widget()
+	row.rowData = info
+	check(A.PaintRow(row) == false and A.Added(row).label:GetText() == "a pari prezzo, 60 prima" and not A.Undercut(info), "its label: " .. tostring(A.Added(row) and A.Added(row).label:GetText()))
+	search({ { 840, 10 }, { 850, 160 } })
+	check(A.Behind(info) == nil and A.Verdict(info) ~= nil, "undercut: that is what it says")
+	-- From before this version, or posted without a search: nothing said.
+	search({ { 850, 160 } })
+	info.auctionID = 77
+	check(A.Behind(info) == nil, "not known how many were there")
+	G.live[POTION] = nil
+	post(503, 850)
+	check(record.TiedAtPost(503) == nil, "no search a moment before")
+	-- Forgotten two days on.
+	mock.now = mock.now + 2 * 86400 + 60
+	search({ { 850, 10 } })
+	post(504, 850)
+	check(record.TiedAtPost(501) == nil and record.TiedAtPost(504) == 10, "auctions over long ago leave nothing behind")
+	ns.GetPrice, G.live[POTION], c.ties = soldHere, nil, nil
+	record.sent = {}
+end
+
 -- ----------------------------------------------- a craft's profit shown
 do
 	local C, T, K, R = ns.CraftQueue, ns.Terminal, ns.NativeCraft, ns.RecipeItems

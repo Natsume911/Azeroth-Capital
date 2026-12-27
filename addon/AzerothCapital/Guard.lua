@@ -154,6 +154,14 @@ function G.Ahead(book, price)
 	return n
 end
 
+-- Units listed at `price` itself.
+function G.Tied(book, price)
+	for _, l in ipairs(book.levels) do
+		if l[1] == price then return l[2] end
+	end
+	return 0
+end
+
 -- The units a buyer takes before ours at `price`: those cheaper, half of
 -- those at the same price, and half of those past the levels known when
 -- the price is over them all.
@@ -183,6 +191,7 @@ end
 --   a.reset    the item's market reset (Anomaly.lua), when there is one,
 --              and a.held the price the guard writes for it
 --   a.hold     the price held while someone sells low (G.SellPrice's hold)
+--   a.stacks   the item stacks: any unit of it is as good as another
 -- Returns { level = "bad" | "warn" | "ok" | "none", lines, suggest, net }.
 function G.Assess(a)
 	local price = tonumber(a.price)
@@ -251,6 +260,15 @@ function G.Assess(a)
 
 	if floor and price < floor then
 		add("warn", string.format(T("Sotto il tuo minimo di %s: a meno vendi in perdita.", "Under your floor of %s: below it you sell at a loss."), money(floor)))
+	end
+
+	-- At the lowest price of goods that stack: the last one listed sells
+	-- first, so going a copper under it adds nothing.
+	if book and a.stacks and not low and not held and price == book.lowest then
+		local tied = G.Tied(book, price)
+		if tied > 0 then
+			add("ok", string.format(T("Allo stesso prezzo vende prima chi mette per ultimo: la tua passa davanti alle %d già in vendita.", "At the same price the last one listed sells first: yours goes before the %d already on sale."), tied))
+		end
 	end
 
 	-- How long the cheaper units take to sell before yours.
@@ -1389,7 +1407,7 @@ function G.Evaluate(itemID, price, qty, o)
 		price = price, qty = qty, book = book, mv = not variant and not book and value or nil,
 		vendor = G.VendorPrice(itemID), cut = G.Cut(), deposit = o.deposit, hours = HOURS[tonumber(o.duration) or 3],
 		sold = sold, floor = floor, duration = not variant and G.Duration(itemID, qty, price, book) or nil,
-		reset = reset, held = reset and written and written.price or nil, hold = written and written.hold or nil,
+		reset = reset, held = reset and written and written.price or nil, hold = written and written.hold or nil, stacks = o.commodity == true and not variant,
 	})
 	if a then
 		a.source, a.item = source or "none", itemID

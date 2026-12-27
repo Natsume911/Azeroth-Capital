@@ -44,14 +44,20 @@ pub(crate) fn regimes_of(db: &Store, market: &MarketKey) -> Result<Arc<Regimes>>
 /// none. Also those items, with when their level started (for
 /// `PriceBook::with_fresh`), and the items whose week a market reset moved
 /// (for `PriceBook::with_unsettled`), an item with a new level by its days
-/// since.
-#[allow(clippy::type_complexity)]
-pub(crate) fn usual_prices(db: &Store, market: &MarketKey, until: Timestamp, regimes: &Regimes) -> Result<(HashMap<ItemId, i64>, HashMap<ItemId, Timestamp>, HashSet<ItemId>)> {
+/// since; and the usual units on sale (for `PriceBook::with_usual_units`),
+/// under the same rule.
+pub(crate) fn usual_prices(db: &Store, market: &MarketKey, until: Timestamp, regimes: &Regimes) -> Result<Usual> {
     let mut usual = (*db.usual_prices(market, until)?).clone();
     let mut unsettled = (*db.unsettled_items(market, until)?).clone();
+    let mut units = (*db.usual_units(market, until)?).clone();
     let fresh = regimes.fresh(until, capital_store::USUAL_WINDOW_SECS);
     for (item, from) in &fresh {
-        let points: Vec<PricePoint> = db.history(market, *item, *from)?.iter().filter(|h| h.market_value > 0).map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
+        let rows = db.history(market, *item, *from)?;
+        match capital_core::moves::usual_units(&crate::why::offers_before(&rows, until, *from)) {
+            Some(u) => units.insert(*item, u),
+            None => units.remove(item),
+        };
+        let points: Vec<PricePoint> = rows.iter().filter(|h| h.market_value > 0).map(|h| PricePoint { at: h.at, price: h.market_value }).collect();
         unsettled.remove(item);
         match median_of_days(&points, *from, until, capital_store::USUAL_MIN_DAYS) {
             Some(u) => {
@@ -64,7 +70,16 @@ pub(crate) fn usual_prices(db: &Store, market: &MarketKey, until: Timestamp, reg
             None => usual.remove(item),
         };
     }
-    Ok((usual, fresh, unsettled))
+    Ok(Usual { prices: usual, units, fresh, unsettled })
+}
+
+/// What a house's last week says of its items ([`usual_prices`]).
+#[derive(Default)]
+pub(crate) struct Usual {
+    pub prices: HashMap<ItemId, i64>,
+    pub units: HashMap<ItemId, f64>,
+    pub fresh: HashMap<ItemId, Timestamp>,
+    pub unsettled: HashSet<ItemId>,
 }
 
 /// The points of an item's history from the start of its price level at

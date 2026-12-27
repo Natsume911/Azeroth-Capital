@@ -381,6 +381,9 @@ pub fn explain_line(settings: &Settings, l: &TodayLine, next: bool, reliability:
             why.push(t("Il prezzo di mercato è quello solito: a costare meno sono poche aste, non tutte.", "The market price is the usual one: a few auctions are cheaper, not all of them."));
         }
     }
+    if l.kind == "flip" && moved.is_some_and(|m| m.moved.offer == Some(capital_core::moves::Offer::More)) {
+        why.push(crate::why::crowd_words(settings));
+    }
     if let Some(d) = &l.doubt_text {
         why.push(trf(settings, "Da controllare in gioco prima di comprare: {d}.", "To check in game before you buy: {d}.", &[("d", &d)]));
     }

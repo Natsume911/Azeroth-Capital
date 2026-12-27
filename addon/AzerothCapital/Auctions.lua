@@ -242,8 +242,27 @@ local function keep(p, auctionID, made)
 	local posts = list(p.c, "posts")
 	posts[#posts + 1] = table.concat(f, ":")
 	p.c.posts = trim(posts)
+	if p.tied and f[1] > 0 then
+		local ties = list(p.c, "ties")
+		for id, x in pairs(ties) do
+			if type(x) ~= "table" or (tonumber(x[2]) or 0) < f[5] - 2 * 86400 then ties[id] = nil end
+		end
+		ties[f[1]] = { p.tied, f[5] }
+	end
 	if ns.Play then ns.Play.Count("posts") end
 	if ns.Learn then ns.Safe(ns.Learn.OnPost, p.c, f) end
+end
+
+-- The units of others at the very price of one of your auctions of goods
+-- that stack when it was posted, noted beside the record (nil when the
+-- window had not just searched it). At the same price the last one listed
+-- sells first (docs/MARKET-DATA.md, measured auction by auction on 36
+-- houses): what is there now over these was listed after it, and goes
+-- before it.
+function A.TiedAtPost(auctionID)
+	local c = ns.Char()
+	local x = c and type(c.ties) == "table" and c.ties[tonumber(auctionID) or 0]
+	return type(x) == "table" and tonumber(x[1]) or nil
 end
 
 -- A post the game just accepted (from any window: the hooks below), kept
@@ -267,11 +286,13 @@ function A.RecordPost(location, duration, qty, price, commodity)
 	end
 	-- Units of others listed cheaper, and the lowest price: from the book
 	-- the window just searched, when there is one.
-	local ahead, lowest
+	local ahead, lowest, tied
 	local G = ns.Guard
-	local book = G and G.BookFor and G.BookFor(item)
+	local book, from
+	if G and G.BookFor then book, from = G.BookFor(item) end
 	if book then
 		ahead, lowest = G.Ahead(book, price), book.lowest
+		if commodity and from == "live" then tied = G.Tied(book, price) end
 	end
 	-- The advice it answers: the app's sell list.
 	local advice
@@ -279,7 +300,7 @@ function A.RecordPost(location, duration, qty, price, commodity)
 		if l.i == item and tonumber(l.k) then advice = l.k end
 	end
 	local house = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "n" or "f"
-	A.sent[#A.sent + 1] = { c = c, at = ns.Now(), f = { 0, item, math.floor(qty), math.floor(price), ns.Now(), hours, math.floor(tonumber(deposit) or 0),
+	A.sent[#A.sent + 1] = { c = c, at = ns.Now(), tied = tied, f = { 0, item, math.floor(qty), math.floor(price), ns.Now(), hours, math.floor(tonumber(deposit) or 0),
 		ahead or "", lowest or "", advice or "", house } }
 end
 

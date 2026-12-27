@@ -192,13 +192,22 @@ pub struct TkItemState {
     pub daily_due: bool,
 }
 
+/// What an item's last week at a house says, for every item of it.
+struct UsualWeek {
+    market: String,
+    until: Timestamp,
+    prices: std::sync::Arc<HashMap<ItemId, i64>>,
+    unsettled: std::sync::Arc<std::collections::HashSet<ItemId>>,
+    units: std::sync::Arc<HashMap<ItemId, f64>>,
+}
+
 pub struct Store {
     conn: Connection,
     /// The database file (None in memory): its backups live beside it.
     path: Option<PathBuf>,
-    /// The last usual prices worked out: (market, until, prices). Dropped
+    /// The last usual week worked out ([`Store::usual_prices`]). Dropped
     /// whenever the history changes.
-    usual: std::cell::RefCell<Option<(String, Timestamp, std::sync::Arc<HashMap<ItemId, i64>>, std::sync::Arc<std::collections::HashSet<ItemId>>)>>,
+    usual: std::cell::RefCell<Option<UsualWeek>>,
     /// What was worked out from the database as it stands ([`Store::kept`]).
     kept: std::cell::RefCell<kept::Kept>,
     /// The rows [`Store::set_setting_aside`] wrote.
@@ -894,16 +903,16 @@ impl Store {
     /// changes.
     pub fn usual_prices(&self, market: &MarketKey, until: Timestamp) -> Result<std::sync::Arc<HashMap<ItemId, i64>>> {
         let id = market.id();
-        if let Some((m, at, prices, _)) = self.usual.borrow().as_ref() {
-            if *m == id && *at == until {
-                return Ok(prices.clone());
+        if let Some(w) = self.usual.borrow().as_ref() {
+            if w.market == id && w.until == until {
+                return Ok(w.prices.clone());
             }
         }
         let mut stmt = self.conn.prepare_cached(
-            "SELECT item_id, at, market_value FROM price_history
+            "SELECT item_id, at, market_value, quantity FROM price_history
              WHERE market = ?1 AND at >= ?2 AND at < ?3 AND market_value > 0 ORDER BY item_id, at",
         )?;
-        let rows = stmt.query_map(params![id, until - USUAL_WINDOW_SECS, until], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+        let rows = stmt.query_map(params![id, until - USUAL_WINDOW_SECS, until], |r| Ok((r.get::<_, ItemId>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?)))?;
         fn median(v: &mut [i64]) -> i64 {
             v.sort_unstable();
             let n = v.len();
@@ -938,14 +947,31 @@ impl Store {
             }
             days.clear();
         };
+        // The units on sale at the close of each day before `until`'s, of the
+        // item being read ([`Store::usual_units`]).
+        let mut units: HashMap<ItemId, f64> = HashMap::new();
+        let mut offered: Vec<(i64, u64)> = Vec::new();
+        let mut close_units = |item: Option<ItemId>, offered: &mut Vec<(i64, u64)>| {
+            let before: Vec<u64> = offered.drain(..).map(|(_, q)| q).collect();
+            if let (Some(item), Some(m)) = (item, capital_core::moves::usual_units(&before)) {
+                units.insert(item, m);
+            }
+        };
         for row in rows {
-            let (i, at, price) = row?;
+            let (i, at, price, quantity) = row?;
             if item != Some(i) {
                 close(item, day, &mut days, &mut today);
+                close_units(item, &mut offered);
                 item = Some(i);
                 day = None;
             }
             let d = at.div_euclid(DAY);
+            if d < last && quantity > 0 {
+                match offered.last_mut() {
+                    Some(o) if o.0 == d => o.1 = quantity as u64,
+                    _ => offered.push((d, quantity as u64)),
+                }
+            }
             if day != Some(d) {
                 if !today.is_empty() {
                     days.push(median(&mut today));
@@ -956,9 +982,18 @@ impl Store {
             today.push(price);
         }
         close(item, day, &mut days, &mut today);
+        close_units(item, &mut offered);
         let prices = std::sync::Arc::new(out);
-        self.usual.replace(Some((id, until, prices.clone(), std::sync::Arc::new(unsettled))));
+        self.usual.replace(Some(UsualWeek { market: id, until, prices: prices.clone(), unsettled: std::sync::Arc::new(unsettled), units: std::sync::Arc::new(units) }));
         Ok(prices)
+    }
+
+    /// The units each item usually has on sale at a house: the median of
+    /// the days before `until`'s ([`capital_core::moves::usual_units`]),
+    /// each day at its last count. Read with [`Store::usual_prices`].
+    pub fn usual_units(&self, market: &MarketKey, until: Timestamp) -> Result<std::sync::Arc<HashMap<ItemId, f64>>> {
+        self.usual_prices(market, until)?;
+        Ok(self.usual.borrow().as_ref().map(|w| w.units.clone()).unwrap_or_default())
     }
 
     /// The items of [`Store::usual_prices`] whose week a market reset moved:
@@ -966,7 +1001,7 @@ impl Store {
     /// less ([`capital_core::dip::settled`]).
     pub fn unsettled_items(&self, market: &MarketKey, until: Timestamp) -> Result<std::sync::Arc<std::collections::HashSet<ItemId>>> {
         self.usual_prices(market, until)?;
-        Ok(self.usual.borrow().as_ref().map(|(_, _, _, u)| u.clone()).unwrap_or_default())
+        Ok(self.usual.borrow().as_ref().map(|w| w.unsettled.clone()).unwrap_or_default())
     }
 
     /// The days from `since` on which a house's history has points of

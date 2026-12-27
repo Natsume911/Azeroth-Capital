@@ -718,6 +718,8 @@ export interface Flip {
   sold_per_day: number;
   /** The bargain's range and its chance of a loss ("+1g 80s (−40s to +3g); loses 2 times in 10"). */
   outcome: OutcomeInfo | null;
+  /** Much more is on sale than usual: what became of the bargains like this one, in words. */
+  warning: string | null;
 }
 
 export interface TradingView {
