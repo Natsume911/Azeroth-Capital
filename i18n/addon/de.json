@@ -1741,6 +1741,7 @@
  "The game hands its data to the app only when it saves. The first click saves and reloads; once the app has prepared the new data, “Load” (here or in Next step) loads it.": "Das Spiel gibt seine Daten nur beim Speichern an die App. Der erste Klick speichert und lädt neu; sobald die App die neuen Daten vorbereitet hat, lädt „Laden“ (hier oder im Nächsten Schritt) sie.",
  "The game has not loaded this item yet: try again in a moment.": "Das Spiel hat diesen Gegenstand noch nicht geladen: versuch es gleich noch einmal.",
  "The game has not loaded “%s” yet: try again in a moment.": "Das Spiel hat „%s“ noch nicht geladen: versuch es gleich noch einmal.",
+ "The game is still loading names (%d): wait a moment before you copy.": "Das Spiel lädt noch Namen (%d): warte einen Moment, bevor du kopierst.",
  "The game is still posting the others: wait for it to finish.": "Das Spiel stellt die anderen noch ein: warte, bis es fertig ist.",
  "The game says: %s": "Das Spiel sagt: %s",
  "The game's own frames instead of Obsidian's black and gold.": "Die Rahmen des Spiels statt Obsidians Schwarz und Gold.",

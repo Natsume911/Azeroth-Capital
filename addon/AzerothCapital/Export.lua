@@ -174,11 +174,11 @@ local function itemRows(list)
 	for _, e in ipairs(list) do
 		local v = values[e.spell]
 		if v then
-			local doubt, usually, make, running
-			if H and H.Cooldown then running = select(2, H.Cooldown(e.spell)) end
+			local doubt, usually, make, slow, running
+			if H and H.Cooldown then slow, running = H.Cooldown(e.spell) end
 			if v.profit and v.outlet == "auction" and H and H.Doubt then doubt, usually = H.Doubt(v.out, v.profit, num(v.cost), v.usual or v.ask, v.sold) end
 			local pays = v.profit and v.profit > 0 and not v.onlyToday and not doubt
-			if pays and v.outlet == "merchant" then make = "any"
+			if pays and v.outlet == "merchant" and not slow then make = "any"
 			elseif pays and H and H.CraftCount then make = H.CraftCount(v, mine, X.Most(v)) end
 			local merchant = not v.ask and v.merchant and v.yield and v.yield > 0 and v.merchant / v.yield or nil
 			rows[#rows + 1] = {
@@ -506,12 +506,15 @@ function X.Show(again)
 	local text, info = X.Text()
 	if not (text and I and I.Copy) then return false end
 	local title = format(ns.T("Scheda del personaggio · ricette: %d", "Character sheet · recipes: %d"), info.recipes)
-	if not I.Copy(text, title) then return false end
 	again = num(again)
+	-- Copied now it would have numbers in place of names: said under the box.
+	local more = info.waits > 0 and again < X.AGAIN and C_Timer and C_Timer.After
+	local hint = more and "|cffffd100" .. format(ns.T("Il gioco sta ancora caricando i nomi (%d): aspetta un momento prima di copiare.", "The game is still loading names (%d): wait a moment before you copy."), info.waits) .. "|r" or nil
+	if not I.Copy(text, title, { hint = hint }) then return false end
 	if again == 0 and #info.unread > 0 then
 		ns.Print(format(ns.T("Mancano le ricette di %s: apri la sua finestra una volta, poi rifai la scheda.", "The recipes of %s are missing: open its window once, then make the sheet again."), table.concat(info.unread, ", ")))
 	end
-	if info.waits > 0 and again < X.AGAIN and C_Timer and C_Timer.After then
+	if more then
 		C_Timer.After(X.WAIT, function()
 			local box = I.Box and I.Box()
 			if box and box:IsShown() and box.text == text then ns.Safe(X.Show, again + 1) end

@@ -167,6 +167,55 @@ sheet.OnClick(sheet)
 check(ns.Items.Box():IsShown() and has(ns.Items.Box().text, "--- END ---"), "and it shows the same sheet")
 ns.Items.Box():Hide()
 
+-- ---------------------------------------- names the client has not loaded
+do
+	local after, name, waiting = C_Timer.After, ns.Items.Name, true
+	local later
+	C_Timer.After = function(_, fn) later = fn end
+	ns.Items.Name = function(id, other) if waiting and id == 2447 then return nil end return name(id, other) or "Name " .. id end
+	ns.Command("export")
+	local box = ns.Items.Box()
+	check(has(box.text, "#2447") and has(box.hint:GetText(), "aspetta un momento prima di copiare") and later, "names still loading: the box says to wait: " .. tostring(box.hint:GetText()))
+	waiting = false
+	later()
+	check(not has(box.text, "#2447") and has(box.text, "Peacebloom") and has(box.hint:GetText(), "Ctrl+C"), "then the sheet with its names, ready to copy: " .. tostring(box.hint:GetText()))
+	-- One that never comes: no longer waited for after the last try.
+	waiting = true
+	ns.Command("export")
+	for _ = 1, X.AGAIN do later() end
+	check(has(box.text, "#2447") and has(box.hint:GetText(), "Ctrl+C"), "a name that never comes is not waited for without an end: " .. tostring(box.hint:GetText()))
+	-- A box closed meanwhile stays closed.
+	waiting, later = true, nil
+	ns.Command("export")
+	box:Hide()
+	waiting = false
+	later()
+	check(not box:IsShown(), "closed meanwhile, it does not come back")
+	C_Timer.After, ns.Items.Name = after, name
+end
+
+-- --------------------------- worth more to a merchant, and on a cooldown
+do
+	local valued, cooldown = C.Valued, ns.Home.Cooldown
+	C.Valued = function(list)
+		local out = valued(list)
+		local v = out[2330]
+		if v then
+			local w = {}
+			for k, x in pairs(v) do w[k] = x end
+			w.outlet = "merchant"
+			out = { [2330] = w }
+		end
+		return out
+	end
+	local function make(slow, running)
+		ns.Home.Cooldown = function(spell) if spell == 2330 then return slow, running end return cooldown(spell) end
+		for l in X.Text():gmatch("[^\n]+") do if l:sub(1, 24) == "Minor Healing Potion; 1 " then return fields(l)[9] end end
+	end
+	check(make(false, false) == "any" and make(true, false) == "1" and make(true, true) == "0", "a merchant buys them all, a cooldown makes one, none while it runs")
+	C.Valued, ns.Home.Cooldown = valued, cooldown
+end
+
 -- ------------------------------------------- five hundred recipes, quickly
 for id = 600000, 600499 do
 	AzerothCapitalDB.schematics[id] = { name = "Recipe " .. id, prof = "Alchemy", out = 118, min = 1, max = 1, r = { { 2447, 1 }, { 765, 2 } } }
