@@ -17,7 +17,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.dirname(HERE)
@@ -104,23 +103,15 @@ def of_type(page, kind):
 
 
 class Trailer(unittest.TestCase):
-    """A cut that shows a version's new things waits for that version."""
+    """The trailer's words, length and address agree, in each language."""
 
-    def serve(self, version):
-        with mock.patch.object(build, "version", lambda: version), mock.patch.dict(os.environ):
-            os.environ.pop("SITE_PREVIEW", None)
-            return [os.path.basename(build.video_file(f"promo-{n}.mp4")) for n in ("en", "it", "vertical-en", "vertical-it")], build.video_words("en")[0], build.video_ld("it")
-
-    def test_before_and_after_the_release(self):
-        files, title, ld = self.serve("0.25.0")
-        self.assertEqual(files, ["promo-en.mp4", "promo-it.mp4", "promo-vertical-en.mp4", "promo-vertical-it.mp4"])
-        self.assertIn("45 seconds", title)
-        self.assertEqual(ld["duration"], "PT44S")
-        files, title, ld = self.serve("0.26.0")
-        self.assertEqual(files, ["trailer-en.mp4", "trailer-it.mp4", "trailer-vertical-en.mp4", "trailer-vertical-it.mp4"])
-        self.assertIn("48 seconds", title)
-        self.assertEqual((ld["duration"], ld["name"]), ("PT48S", "L'addon e l'app in 48 secondi"))
-        self.assertTrue(ld["contentUrl"].endswith("/assets/video/promo-it.mp4"))
+    def test_its_words_say_its_length(self):
+        for lang, unit in (("en", "seconds"), ("it", "secondi")):
+            title, ld = build.video_words(lang)[0], build.video_ld(lang)
+            self.assertIn(f"{build.TRAILER[1]} {unit}", title)
+            self.assertEqual((ld["duration"], ld["name"]), (f"PT{build.TRAILER[1]}S", title))
+            name = ld["contentUrl"].rsplit("/", 1)[1]
+            self.assertTrue(os.path.exists(os.path.join(build.HERE, "assets", "video", name)), name)
 
 
 class Built(unittest.TestCase):

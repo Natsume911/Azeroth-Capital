@@ -19,10 +19,8 @@ T = {
         "nav_get": "Prendi l'addon",
         "hero_kicker": "Addon gratuito · World of Warcraft: Forever",
         "video_title": "L'addon e l'app in 48 secondi",
-        "video_title_before": "L'app per computer in 45 secondi",
         "story_title": "Cosa aggiunge l'app per computer all'addon",
         "video_sub": "La tua serata in gioco, le casse e commesse che convengono, un ordine a un artigiano; poi l'app per computer, dal piano di oggi alla strada più economica fino a 300. I prezzi sono quelli veri della casa d'aste EU Normale Alleanza. I personaggi sono inventati, e le finestre dell'addon sono ridisegnate a partire dal suo codice.",
-        "video_sub_before": "Un giro dell'app per computer sui prezzi reali della casa d'aste EU Normale Alleanza: il piano di oggi, il profitto di una ricetta, la strada più economica fino a 300. Il personaggio è inventato.",
         "hero_title": "Fai oro in WoW: Forever<br>senza fogli di calcolo.",
         "tagline": "Azeroth Capital è un addon gratuito per fare oro in World of Warcraft: Forever, con un'app facoltativa per Mac e Windows.",
         "definition": "Azeroth Capital è un addon gratuito per fare oro in World of Warcraft: Forever, con un'app facoltativa per Mac e Windows. In gioco legge la casa d'aste, le tue borse e le tue professioni, e ti dice cosa vendere, creare o comprare nel tooltip, nella finestra di professione e in quella di vendita. Ogni acquisto, ogni asta e ogni creazione restano un tuo clic.",
@@ -299,10 +297,8 @@ T = {
         "nav_get": "Get the addon",
         "hero_kicker": "Free addon · World of Warcraft: Forever",
         "video_title": "The addon and the app in 48 seconds",
-        "video_title_before": "The desktop app in 45 seconds",
         "story_title": "What the desktop app adds to the addon",
         "video_sub": "Your evening in game, the crates and writs that pay, an order to a crafter; then the desktop app, from today's plan to the cheapest path to 300. The prices are the real ones of the EU Normal Alliance auction house. The characters are made up, and the addon's windows are redrawn from its own code.",
-        "video_sub_before": "A tour of the desktop app on live prices of the EU Normal Alliance auction house: today's plan, a recipe's profit, the cheapest path to 300. The character is fictional.",
         "hero_title": "Make gold in WoW: Forever<br>without a spreadsheet.",
         # What Azeroth Capital is, in one sentence and in three: the same
         # words on the home, the addon page, About, the press kit, the footer

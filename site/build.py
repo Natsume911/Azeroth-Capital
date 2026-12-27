@@ -708,32 +708,19 @@ def app_ld(lang):
     }
 
 
-# The trailer (site/assets/video): one cut per language, its poster, its
-# length. The one that shows a version's new things waits for that version
-# (trailer-*.mp4 in the folder); until then the pages keep the cut before it
-# (promo-*.mp4) with its own words. Players find either at the same address.
-TRAILER_FROM = (0, 26, 0)
-
-
-def trailer_out():
-    return tuple(int(x) for x in version().split(".")[:3]) >= TRAILER_FROM or os.environ.get("SITE_PREVIEW") == "1"
-
-
-def video_file(name):
-    """The file served as assets/video/<name>."""
-    new = os.path.join(HERE, "assets", "video", name.replace("promo-", "trailer-", 1))
-    return new if trailer_out() and os.path.exists(new) else os.path.join(HERE, "assets", "video", name)
+# The trailer (site/assets/video, promo-*.mp4): one cut per language and its
+# poster; the day it went out and its length in seconds.
+TRAILER = ("2026-12-28", 48)
 
 
 def video_words(lang):
     """Its title and the line under it."""
-    before = "" if trailer_out() else "_before"
-    return T[lang]["video_title" + before], T[lang]["video_sub" + before]
+    return T[lang]["video_title"], T[lang]["video_sub"]
 
 
 def video_ld(lang):
     title, sub = video_words(lang)
-    day, seconds = ("2026-12-28", 48) if trailer_out() else ("2026-12-14", 44)
+    day, seconds = TRAILER
     return {
         "@type": "VideoObject", "@id": url(lang) + "#video", "name": title, "description": sub,
         "thumbnailUrl": SITE + f"assets/video/promo-{lang}-poster.webp", "contentUrl": SITE + f"assets/video/promo-{lang}.mp4",
@@ -744,7 +731,7 @@ def video_ld(lang):
 def video_src(p, name):
     """A video's address with its content's hash, so a browser that kept
     an earlier cut asks for the new one."""
-    with open(video_file(name), "rb") as f:
+    with open(os.path.join(HERE, "assets", "video", name), "rb") as f:
         return p.asset("video/" + name) + "?v=" + hashlib.sha256(f.read()).hexdigest()[:10]
 
 
@@ -5881,7 +5868,7 @@ def copy_assets():
     os.makedirs(os.path.join(dst, "video"))
     for name in sorted(os.listdir(os.path.join(src, "video"))):
         if name.startswith("promo-"):
-            shutil.copy2(video_file(name), os.path.join(dst, "video", name))
+            shutil.copy2(os.path.join(src, "video", name), os.path.join(dst, "video", name))
     with open(os.path.join(src, "site.css"), "rb") as f:
         css = f.read()
     # The stylesheet lives one folder down: its fonts are one folder up.
