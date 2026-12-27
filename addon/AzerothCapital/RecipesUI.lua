@@ -20,6 +20,11 @@ local function W() return T.W end
 local function num(v) return tonumber(v) or 0 end
 local function signed(v) return v < 0 and "-" .. coins(-v) or "+" .. coins(v) end
 local function name(id) return ns.Items.Name(id) or string.format("#%d", id) end
+-- A recipe's own name.
+local function nameOf(spell)
+	local e = R.Get(spell)
+	return e and e.name or "?"
+end
 
 local slug            -- the profession shown (nil: the page never opened)
 local order = "gain"  -- or "skill"
@@ -109,7 +114,7 @@ local function figure(e, whole)
 	local day = f.day and f.day >= 1
 	local gain = signed(day and f.day or v.profit / math.max(1, num(v.yield)))
 	if whole or U.lw >= 290 then gain = string.format(day and ns.T("%s al giorno", "%s a day") or ns.T("%s l'una", "%s each"), gain) end
-	return v.onlyToday and dim(gain) or W().GREEN .. gain .. "|r"
+	return f.sure and W().GREEN .. gain .. "|r" or dim(gain)
 end
 
 local function tipOf(e)
@@ -188,12 +193,17 @@ end
 -- How much of it sells, and the part of one seller.
 local function sales(e, f)
 	local v = f.v
+	local paid = v and v.profit and v.outlet == "auction"
+	if paid and v.onlyToday and v.usual then return ns.Guard.OnlyToday(v.usual) end
+	if paid and f.doubt and v.profit > 0 then return ns.Native.Capital(ns.Home.DoubtText(f.usually)) .. "." end
 	if f.slow then
 		local _, running = ns.Home.Cooldown(e.id)
-		return running and ns.T("Ha un tempo di ricarica, adesso in corso.", "It has a cooldown, running now.") or ns.T("Ha un tempo di ricarica: se ne fa una alla volta.", "It has a cooldown: one is made at a time.")
+		if running then return ns.T("Ha un tempo di ricarica, adesso in corso.", "It has a cooldown, running now.") end
+		local _, _, first = R.Crafts(e)
+		if first then return string.format(ns.T("Condivide il tempo di ricarica con %s: prima quella.", "It shares its cooldown with %s: that one comes first."), nameOf(first)) end
+		return ns.T("Ha un tempo di ricarica: se ne fa una alla volta.", "It has a cooldown: one is made at a time.")
 	end
-	if not (v and v.profit) or v.outlet ~= "auction" then return "" end
-	if v.onlyToday and v.usual then return ns.Guard.OnlyToday(v.usual) end
+	if not paid then return "" end
 	if not v.sold then return ns.T("Le vendite non si conoscono ancora.", "Its sales are not known yet.") end
 	if f.day and f.day >= 1 then return string.format(ns.T("Se ne vendono circa %s al giorno: la tua parte rende circa %s.", "About %s sell a day: your share earns about %s."), (ns.Count(v.sold)), coins(f.day)) end
 	return string.format(ns.T("Se ne vendono circa %s al giorno in questa casa d'aste.", "About %s sell a day at this auction house."), (ns.Count(v.sold)))
@@ -205,6 +215,7 @@ local SAY = {
 	held = function() return ns.T("Hai già l'oggetto che la insegna: usalo.", "You already have the item that teaches it: use it.") end,
 	merchant = function(w) return string.format(ns.T("La vende %s a %s.", "Sold by %s for %s."), w.text, coins(w.price)) end,
 	auction = function(w) return string.format(ns.T("È in vendita all'asta a %s.", "On sale at the auction house for %s."), coins(w.price)) end,
+	usual = function(w) return string.format(ns.T("All'asta di solito costa %s: una scansione dice se c'è adesso.", "At the auction house it usually costs %s: a scan tells if one is there now."), coins(w.price)) end,
 	favor = function(w) return string.format(ns.T("Si compra con %d Favore: %s.", "Bought with %d Favor: %s."), w.favor, w.text) end,
 	drop = function(w) return string.format(w.quest and ns.T("Si trova, durante la sua missione, da: %s.", "Found, on its quest, from: %s.") or ns.T("Si trova da: %s.", "Found from: %s."), w.text) end,
 	said = function(w) return w.text .. (w.text:find("%.$") and "" or ".") end,
@@ -228,7 +239,7 @@ local function learned(e, f, ways)
 		out = out .. " " .. string.format(ns.T("Chiede %s %s.", "It asks for %s %s."), ns.ProfessionLabel(e.slug), (ways.est and "~" or "") .. skill)
 	elseif skill > num(own) then
 		out = out .. " " .. string.format(ns.T("Chiede abilità %s, tu hai %d.", "It asks for skill %s, you have %d."), (ways.est and "~" or "") .. skill, num(own))
-	elseif w and w.price and f.v and num(f.v.profit) > 0 and f.v.outlet == "auction" and not f.v.onlyToday then
+	elseif w and w.price and f.v and num(f.v.profit) > 0 and f.v.outlet == "auction" and f.sure then
 		local crafts = ns.RecipeItems.Payback(w.price, f.v.profit, f.v.sold, f.slow)
 		if crafts then out = out .. " " .. string.format(crafts == 1 and ns.T("Si ripaga in %d creazione.", "It pays for itself in %d craft.") or ns.T("Si ripaga in %d creazioni.", "It pays for itself in %d crafts."), crafts) end
 	end
@@ -264,16 +275,18 @@ local function rows(e, f, ways)
 	end
 	if R.Known(e) then
 		if f.v and num(f.v.profit) > 0 then
-			local n, worthIt = R.Crafts(e)
+			local n, worthIt, first = R.Crafts(e)
 			out[#out + 1] = { ns.T("Da farne oggi", "To make today"), worthIt and tostring(n) or dim("0"), false,
 				{ ns.T("Da farne oggi", "To make today"), worthIt and ns.T("Quante se ne vendono in fretta, contando quelle che hai già pronte o in vendita.", "How many sell soon, counting those you already have ready or on sale.")
+					or not f.sure and ns.T("Aspetta che il prezzo sia confermato: oggi potrebbe non pagarlo nessuno.", "Wait for the price to be confirmed: today nobody may pay it.")
+					or first and string.format(ns.T("Condivide il tempo di ricarica con %s: prima quella.", "It shares its cooldown with %s: that one comes first."), nameOf(first))
 					or ns.T("Ne hai già abbastanza pronte o in vendita, o è in ricarica.", "You already have enough ready or on sale, or it is on cooldown.") }, function() T.ShowTab("production") end }
 		end
 	else
 		for k, w in ipairs(ways) do
 			if k <= 5 then
 				local right = w.price and coins(w.price) or w.favor and string.format(ns.T("%d Favore", "%d Favor"), w.favor) or ""
-				local left = w.how == "trainer" and ns.T("Da un istruttore", "From a trainer") or w.how == "auction" and ns.T("Ricetta all'asta", "Recipe at auction") or w.how == "held" and ns.T("Ricetta che hai già", "Recipe you already have")
+				local left = w.how == "trainer" and ns.T("Da un istruttore", "From a trainer") or (w.how == "auction" or w.how == "usual") and ns.T("Ricetta all'asta", "Recipe at auction") or w.how == "held" and ns.T("Ricetta che hai già", "Recipe you already have")
 					or w.how == "said" and w.text or string.format(w.how == "drop" and ns.T("Ricetta da: %s", "Recipe from: %s") or ns.T("Ricetta: %s", "Recipe: %s"), w.text or "?")
 				local tip = { w.item and name(w.item) or left, SAY[w.how](w) }
 				local click = w.item and toItem(w.item) or false
@@ -330,7 +343,7 @@ local function buttons(e, ways)
 			local text = ns.T("Mostra sulla mappa", "Show on the map")
 			out[#out + 1] = { text = text, tip = { text, ns.Places.Describe(w.place) }, click = function() ns.Places.Show(w.place) end }
 			return out
-		elseif w.how == "auction" then
+		elseif w.how == "auction" or w.how == "usual" then
 			local text = ns.T("Vedi la ricetta", "See the recipe")
 			out[#out + 1] = { text = text, tip = { name(w.item), ns.T(CLICK[1], CLICK[2]) }, click = toItem(w.item) }
 			return out
@@ -380,7 +393,7 @@ local function best()
 			if R.Known(e) then
 				if rank == 0 then make = make or e end
 				if R.Ready(e) > 0 then ready, first = ready + 1, first or e end
-			elseif rank == 0 and not learn and (not own or num(f.skill) <= own) and R.Ways(e)[1] then
+			elseif rank == 0 and not learn and own and num(f.skill) <= own and R.Ways(e)[1] then
 				learn = e
 			end
 		end

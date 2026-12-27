@@ -73,21 +73,34 @@ impl Recipe {
         merged.into_iter().map(|(item_id, quantity)| Reagent { item_id, quantity }).collect()
     }
 
-    /// Whether a crafting cooldown limits this recipe. Uses the explicit
-    /// value when present, otherwise recognises transmutations by name.
-    pub fn has_cooldown(&self) -> bool {
-        self.cooldown_secs.map(|c| c > 0).unwrap_or(false)
-            || self.name.to_ascii_lowercase().starts_with("transmute")
+    /// The numbers it goes by: the game's spell, and its aliases (a Web
+    /// API id among them is tagged, [`api_id`], and never a spell's).
+    fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        std::iter::once(self.spell_id).chain(self.aliases.iter().copied())
     }
 
-    /// The cooldown this recipe shares with others, by its name: an
-    /// alchemist's transmutes of a day or more (Arcanite, Legionite, the
-    /// elemental ones) run on one, as the times the game gives show (made
-    /// one, all of them come back together). `None`: one of its own (Iron to
-    /// Gold, Mooncloth), or none.
+    /// How many seconds its cooldown lasts: as a source gave it, else by
+    /// the game's spell (the client names a recipe in its own language),
+    /// else by its English name. `None`: no cooldown known.
+    pub fn cooldown(&self) -> Option<u32> {
+        self.cooldown_secs.filter(|c| *c > 0).or_else(|| self.ids().find_map(spell_cooldown)).or_else(|| known_cooldown(&self.name))
+    }
+
+    /// Whether a crafting cooldown limits this recipe: a length is known
+    /// ([`Self::cooldown`]), or it is a transmute by its name.
+    pub fn has_cooldown(&self) -> bool {
+        self.cooldown().is_some() || self.name.to_ascii_lowercase().starts_with("transmute")
+    }
+
+    /// The cooldown this recipe shares with others: an alchemist's
+    /// transmutes of a day or more (Arcanite, Legionite, the elemental
+    /// ones) run on one, as the times the game gives show (made one, all of
+    /// them come back together). By the game's spell, else by its English
+    /// name. `None`: one of its own (Iron to Gold, Mooncloth), or none.
     pub fn shared_cooldown(&self) -> Option<&'static str> {
-        let secs = self.cooldown_secs.or_else(|| known_cooldown(&self.name))?;
-        (i64::from(secs) >= crate::DAY / 2 && self.name.to_ascii_lowercase().starts_with("transmute")).then_some("transmute")
+        let spell = |id: u32| matches!(id, 17_187 | 17_559..=17_566 | 1_317_279);
+        let named = || self.name.to_ascii_lowercase().starts_with("transmute") && self.cooldown().is_some_and(|secs| i64::from(secs) >= crate::DAY / 2);
+        (self.ids().any(spell) || named()).then_some("transmute")
     }
 
     /// True if the character knows this recipe: `known` holds the spell
@@ -99,8 +112,22 @@ impl Recipe {
     }
 }
 
+/// [`known_cooldown`] by the game's spell, whatever language names it (the
+/// addon's `P.COOLDOWN`, Planner.lua).
+pub fn spell_cooldown(spell_id: u32) -> Option<u32> {
+    Some(match spell_id {
+        18_560 => 342_000,             // Mooncloth
+        17_187 | 1_317_279 => 169_200, // Arcanite, Legionite
+        17_559..=17_566 => 82_800,     // the elemental ones
+        11_479 | 11_480 => 3_600,      // Iron to Gold, Mithril to Truesilver
+        25_146 => 600,                 // Elemental Fire
+        _ => return None,
+    })
+}
+
 /// Crafting cooldowns of WoW Forever, from the client's spell data
-/// (build 1.60.1): used when a source does not report the cooldown.
+/// (build 1.60.1), by the English name: used when a source does not report
+/// the cooldown.
 pub fn known_cooldown(name: &str) -> Option<u32> {
     let n = name.trim().to_ascii_lowercase();
     const ELEMENTS: [&str; 4] = ["air", "earth", "fire", "water"];
@@ -158,6 +185,14 @@ mod tests {
         let of = |name: &str| Recipe { name: name.into(), ..r.clone() }.shared_cooldown();
         assert!(of("Transmute: Arcanite").is_some() && of("Transmute: Arcanite") == of("Transmute: Undeath to Water"));
         assert!(of("Transmute: Iron to Gold").is_none() && of("Mooncloth").is_none() && of("Elixir of Giants").is_none());
+        // By the game's spell, in a client of another language: under its
+        // own number or as an alias, a Web API id being no spell.
+        let spell = |id: u32, alias: u32| Recipe { name: "Transmutieren: Arkanit".into(), spell_id: id, aliases: vec![alias], ..r.clone() };
+        assert_eq!((spell(17_187, 0).cooldown(), spell(17_187, 0).shared_cooldown()), (Some(169_200), Some("transmute")));
+        assert_eq!((spell(5, 17_560).cooldown(), spell(5, 17_560).shared_cooldown()), (Some(82_800), Some("transmute")));
+        assert_eq!((spell(11_479, 0).cooldown(), spell(11_479, 0).shared_cooldown()), (Some(3_600), None));
+        assert!(!spell(5, api_id(17_560)).has_cooldown() && spell(18_560, 0).has_cooldown() && spell(18_560, 0).shared_cooldown().is_none());
+        assert_eq!(Recipe { cooldown_secs: Some(100), ..spell(17_187, 0) }.cooldown(), Some(100), "as a source gave it");
         // The item that teaches a recipe is no proof of knowing it, and a
         // recipe id of the Web API is not a spell id.
         let item: std::collections::HashSet<u32> = [99].into_iter().collect();

@@ -853,18 +853,19 @@ function N.Verdict(itemID, link, o)
 
 	-- Without the app: what the bags hold that pays more at auction.
 	if value and not noSale and not d and bags(itemID) > 0 and value.outlet == "auction" and value.ask then
+		-- (What is over what is kept: N.Spare.)
 		-- (While someone sells low, the price held: Guard.lua G.Hold.)
 		local hold = G.HoldNow and G.HoldNow(itemID)
-		local v = sellAt(itemID, hold and hold.price or value.ask, bags(itemID))
+		local v = sellAt(itemID, hold and hold.price or value.ask, math.min(spare, bags(itemID)))
 		if hold and hold.kind == "dip" then v.context = string.format(T("C'è chi svende: di solito %s", "Someone is selling low: usually %s"), coins(hold.usual)) end
 		v.value = value
 		return v
 	end
 
 	-- A merchant pays at once what the auction house would net at best (a
-	-- bound copy: only a merchant).
-	if value and value.outlet == "merchant" and value.merchant then
-		local v = N.MerchantVerdict(value.merchant, bags(itemID))
+	-- bound copy: only a merchant). Never what is kept.
+	if value and value.outlet == "merchant" and value.merchant and (spare > 0 or bags(itemID) == 0) then
+		local v = N.MerchantVerdict(value.merchant, math.min(spare, bags(itemID)))
 		v.value = value
 		return v
 	end

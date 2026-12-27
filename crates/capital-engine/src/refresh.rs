@@ -227,9 +227,9 @@ pub(crate) fn own_sales_key(market: &MarketKey) -> String {
 }
 
 /// The units the player's characters of this house sold at auction over the
-/// last `days` (their sale invoices), each with how many days ago: a
+/// last `days` (their sale invoices), each with when: a
 /// character's sales count at its faction's house.
-fn own_sales(db: &capital_store::Store, market: &MarketKey, days: i64, now: Timestamp) -> Result<Vec<(capital_core::ItemId, i64, u64)>> {
+fn own_sales(db: &capital_store::Store, market: &MarketKey, days: i64, now: Timestamp) -> Result<Vec<(capital_core::ItemId, Timestamp, u64)>> {
     let here: std::collections::HashSet<String> = db
         .characters()?
         .into_iter()
@@ -243,20 +243,20 @@ fn own_sales(db: &capital_store::Store, market: &MarketKey, days: i64, now: Time
         .ledger(now - days * DAY, now + 1)?
         .into_iter()
         .filter(|e| e.kind == capital_core::ledger::EntryKind::Sale && here.contains(&e.character_id))
-        .filter_map(|e| Some((e.item_id?, (now - e.at).max(0) / DAY, e.quantity)))
+        .filter_map(|e| Some((e.item_id?, e.at, e.quantity)))
         .collect())
 }
 
 /// How many of each item the player sells at this house on a day it sells
-/// any ([`capital_core::velocity::own_pace`]): the room a batch of it has,
+/// any ([`capital_core::velocity::own_pace_at`]): the room a batch of it has,
 /// when more than the share of the house's sales (the addon's `ns.OwnPace`).
 pub(crate) fn own_paces(db: &capital_store::Store, market: &MarketKey, now: Timestamp) -> Result<BTreeMap<capital_core::ItemId, f64>> {
-    use capital_core::velocity::{own_pace, OWN_PACE_DAYS};
-    let mut by: BTreeMap<capital_core::ItemId, Vec<u64>> = BTreeMap::new();
-    for (item, ago, n) in own_sales(db, market, OWN_PACE_DAYS, now)? {
-        by.entry(item).or_insert_with(|| vec![0; OWN_PACE_DAYS as usize])[ago.min(OWN_PACE_DAYS - 1) as usize] += n;
+    use capital_core::velocity::{own_pace_at, OWN_PACE_DAYS};
+    let mut by: BTreeMap<capital_core::ItemId, Vec<(Timestamp, u64)>> = BTreeMap::new();
+    for (item, at, n) in own_sales(db, market, OWN_PACE_DAYS, now)? {
+        by.entry(item).or_default().push((at, n));
     }
-    Ok(by.into_iter().filter_map(|(item, days)| Some((item, own_pace(&days)?))).collect())
+    Ok(by.into_iter().filter_map(|(item, sales)| Some((item, own_pace_at(&sales, now, market.region)?))).collect())
 }
 
 /// Observed first: the units the player's characters of this house sold

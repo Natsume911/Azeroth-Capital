@@ -45,7 +45,7 @@ local function moved() ns.Touch() ns.Moved() end
 
 local prices = {}
 local function price(id, p, sold) prices[id] = { p, p, sold } end
-AzerothCapitalAppData = { version = 3, generated = mock.now, basis = mock.now, priced = mock.now, market = "eu/normal/alliance", lang = "en", prices = prices, usual = {}, sell = {}, shopping = {}, crafts = {}, plan = {}, deals = {}, resales = {}, routes = {}, carry = {}, posts = {}, notices = {}, events = {}, recipes = {}, terminal = {} }
+AzerothCapitalAppData = { version = 3, generated = mock.now, basis = mock.now, priced = mock.now, market = "eu/normal/alliance", sales = { from = "observed" }, lang = "en", prices = prices, usual = {}, sell = {}, shopping = {}, crafts = {}, plan = {}, deals = {}, resales = {}, routes = {}, carry = {}, posts = {}, notices = {}, events = {}, recipes = {}, terminal = {} }
 ns.Pack = { Price = function() return nil end, WAIT = 0 }
 
 -- -------------------------------------------------------------- the list
@@ -197,6 +197,30 @@ do
 	moved()
 	check(#F.ToBuy() == 0 and not F.Wanted("quest", ANTHION), "handed in: off the list")
 	done = {}
+	-- One asked by several numbers (a side's, a class's): any of them.
+	local several
+	for _, q in ipairs(G.All()) do if #q.ids == 2 and not q.aim and G.ForMe(q) and G.Missing(q.id)[1] == nil then several = several or q end end
+	for _, g in ipairs(several.goods) do price(g[1], 3000, 50) end
+	moved()
+	check(F.Want("quest", several.id) == true and #F.ToBuy() > 0, "one of two numbers put on the list: " .. several.title)
+	done[several.ids[2]] = true
+	moved()
+	check(#F.ToBuy() == 0 and not F.Wanted("quest", several.id), "its second number handed in: off the list")
+	done = {}
+	-- A city's donation: each of the side's cities asks for it.
+	local wool
+	for _, q in ipairs(G.All()) do if q.aim == "city" and #q.ids == 10 then wool = wool or q end end
+	price(wool.goods[1][1], 200, 5000)
+	moved()
+	done[wool.ids[1]] = true
+	check(G.HandedIn(wool) == 1 and not G.Done(wool), "one city took it: the others still ask")
+	check(F.Want("quest", wool.id) == true and F.Wanted("quest", wool.id) and #F.ToBuy() == 1, "for the next one it can be bought again")
+	done[wool.ids[2]] = true
+	moved()
+	check(#F.ToBuy() == 0 and not G.Done(wool), "that one done too: off the list, still not over")
+	for k = 3, 5 do done[wool.ids[k]] = true end
+	check(G.Done(wool), "all five of the side: done")
+	done = {}
 	ns.Char().favorBuy = nil
 	moved()
 end
@@ -255,6 +279,15 @@ do
 	v = V.View(market)
 	check(v.was and v.days == 7 and v.share[6] == 0.8 and v.later[6] > 0.8, "a week later: against the week before: " .. tostring(v.later[6]))
 	check(V.Growth(v, 55) > 1 and V.Growth(v, 45) < 1, "who grows, who falls")
+	-- Two days are too few to carry on for two weeks.
+	local kept = ns.db.levels[market]
+	ns.db.levels[market] = { [day] = kept[day], [day - 2] = kept[day - 7] }
+	moved()
+	check(V.View(market).was == nil and V.View(market).ahead == nil, "two days apart: no comparison yet")
+	ns.db.levels[market] = { [day] = kept[day], [day - 5] = kept[day - 7], [day - 1] = kept[day - 7] }
+	moved()
+	eq(V.View(market).days, 5, "five days apart: compared")
+	ns.db.levels[market] = kept
 	-- Guessed sales are not compared.
 	sells[1], sells[2] = { day = 20, from = "guess" }, { day = 80, from = "guess" }
 	V.OnScan({ market = market, at = day * 86400 }, { [1] = 45, [2] = 55 })

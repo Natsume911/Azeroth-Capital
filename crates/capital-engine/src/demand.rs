@@ -19,6 +19,10 @@ use crate::{Engine, Result};
 const PROFILE_EVERY: i64 = 6 * 3_600;
 /// Comparison window and projection horizon.
 pub const WINDOW_DAYS: i64 = 7;
+/// The days between two profiles that can be compared, at least: a day's
+/// difference carried on for two weeks would be mostly chance (the addon's
+/// `V.APART`, Levels.lua).
+const MIN_DAYS: i64 = 5;
 pub const HORIZON_DAYS: f64 = 14.0;
 /// Goods quests ask for in the view, at most.
 const QUEST_GOODS: usize = 60;
@@ -93,11 +97,11 @@ pub struct DemandView {
 }
 
 /// The latest profile against the one closest to a week before it (at least
-/// a day older), projected.
+/// [`MIN_DAYS`] older), projected.
 fn levels_of(profiles: &[(Timestamp, std::collections::BTreeMap<String, f64>)]) -> Option<LevelForecast> {
     let (latest_at, latest) = profiles.last()?;
     let target = latest_at - WINDOW_DAYS * DAY;
-    let before = profiles.iter().filter(|(at, _)| *at <= latest_at - DAY).min_by_key(|(at, _)| (at - target).abs());
+    let before = profiles.iter().filter(|(at, _)| *at <= latest_at - MIN_DAYS * DAY).min_by_key(|(at, _)| (at - target).abs());
     Some(forecast(latest, before.map(|(at, p)| (p, (latest_at - at) as f64 / DAY as f64)), HORIZON_DAYS))
 }
 
@@ -220,6 +224,7 @@ impl Engine {
         // What quests ask players to bring: a unit's profit made here, and
         // where the buyers of the quest's level go.
         let known = known_in_market(&db.characters()?, market);
+        let paces = crate::refresh::own_paces(&db, market, now)?;
         let mut made: HashMap<ItemId, (Copper, f64)> = HashMap::new();
         for r in recipes.iter().filter(|r| r.is_known_by(&known) && !crate::quests::of(r.product_id, market.house).is_empty()) {
             let Some(c) = capital_core::crafting::evaluate(&book, r, true, &settings.crafting) else { continue };
@@ -228,7 +233,7 @@ impl Engine {
             }
             let unit = (c.profit as f64 / c.expected_yield.max(1.0)).round() as Copper;
             let sold = book.quote(r.product_id).and_then(|q| q.sold_per_day).unwrap_or(0.0);
-            let day = unit as f64 * capital_core::velocity::day_room(sold, settings.market_share, None);
+            let day = unit as f64 * capital_core::velocity::day_room(sold, settings.market_share, paces.get(&r.product_id).copied());
             if made.get(&r.product_id).map_or(true, |m| m.0 < unit) {
                 made.insert(r.product_id, (unit, day));
             }
@@ -268,6 +273,19 @@ mod tests {
     use std::sync::Arc;
 
     use capital_sources::http::MockClient;
+
+    #[test]
+    fn two_profiles_are_compared_only_days_apart() {
+        let p = |a: f64| std::collections::BTreeMap::from([("lvl:1".to_string(), a), ("lvl:2".to_string(), 1.0), ("total".to_string(), a + 1.0), ("median_level".to_string(), 15.0)]);
+        let at = |days: &[i64]| {
+            let list: Vec<(Timestamp, _)> = days.iter().map(|d| (100 * DAY - d * DAY, p(1.0 + *d as f64))).collect();
+            levels_of(&list).unwrap()
+        };
+        // (Two days carried on for two weeks would be mostly chance.)
+        assert_eq!((at(&[2, 0]).window_days, at(&[2, 0]).projected_median), (0.0, None));
+        assert_eq!(at(&[5, 1, 0]).window_days, 5.0);
+        assert_eq!(at(&[12, 8, 5, 0]).window_days, 8.0);
+    }
 
     #[test]
     fn demo_population_moves_up_and_materials_follow() {

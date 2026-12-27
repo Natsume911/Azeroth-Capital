@@ -31,6 +31,18 @@ impl Region {
             Region::Tw => "tw",
         }
     }
+
+    /// The hour (UTC) at which a player's day of selling ends and the next
+    /// one starts: the small hours there, so that an evening past midnight
+    /// stays one day and every machine counts the same days (the addon's
+    /// `ns.DAY_EDGE`, Market.lua).
+    pub fn day_edge(self) -> i64 {
+        match self {
+            Region::Eu => 4,
+            Region::Us => 11,
+            Region::Kr | Region::Tw => 20,
+        }
+    }
 }
 
 impl fmt::Display for Region {

@@ -480,8 +480,8 @@ pub struct ProductionPlan {
     /// product than it buys in [`MAX_LISTED_DAYS`].
     #[serde(default)]
     pub saturated: Vec<String>,
-    /// Recipes left out because they share their cooldown with one of the
-    /// plan that is worth more a day.
+    /// Recipes left out because one of the plan takes the cooldown they
+    /// share.
     #[serde(default)]
     pub shared: Vec<SharedCooldown>,
     /// Recipes left out because the player already has enough of the
@@ -559,11 +559,18 @@ pub fn plan_with(
     let below = params.min_batch_profit.min((p.cash_available as f64 * 0.05) as Copper).max(0);
     let mut crumbs: Vec<String> = Vec::new();
     let mut excluded: std::collections::HashSet<u32> = std::collections::HashSet::new();
-    // Freed budget can bring in other small recipes: a few rounds at most.
-    for _ in 0..4 {
+    let sharing: std::collections::HashSet<u32> = recipes.iter().filter(|r| r.shared_cooldown().is_some()).map(|r| r.spell_id).collect();
+    // Freed budget can bring in other small recipes: a few rounds at most
+    // (one that held a shared cooldown brings in the next of its own, which
+    // is no such round).
+    let mut rounds = 0;
+    while rounds < 4 {
         let small: Vec<&PlannedCraft> = p.crafts.iter().filter(|c| c.today_profit < below).collect();
         if small.is_empty() {
             break;
+        }
+        if !small.iter().any(|c| sharing.contains(&c.spell_id)) {
+            rounds += 1;
         }
         for c in small {
             excluded.insert(c.spell_id);
@@ -918,32 +925,35 @@ fn plan_once(
 
     // Recipes on one cooldown (an alchemist's transmutes of a day): one of
     // them can be made, the one worth the most a day that the gold pays.
-    let mut shared: Vec<SharedCooldown> = Vec::new();
+    // The others wait in that order: when the plan ends without it (the
+    // gold went to other crafts first), the next one has its turn.
     let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (i, c) in candidates.iter().enumerate() {
         if let Some(g) = c.recipe.shared_cooldown() {
             groups.entry(g).or_default().push(i);
         }
     }
+    // Each group's members, best first (those the gold cannot pay now last),
+    // with the crafts each may have, and whose turn it is.
+    let mut turns: Vec<(Vec<(usize, u32)>, usize)> = Vec::new();
     for members in groups.into_values().filter(|m| m.len() > 1) {
-        let mut best: Option<(usize, f64)> = None;
-        for &i in &members {
-            let c = &candidates[i];
-            let Some((cash, opportunity, _)) = marginal(c, &stock, &bought, &as_is, cash_left).filter(|m| m.0 <= cash_left) else { continue };
-            let secs = c.recipe.cooldown_secs.or_else(|| crate::recipe::known_cooldown(&c.recipe.name)).unwrap_or(0);
-            let a_day = (c.eval.plan_revenue() - cash - opportunity) as f64 / f64::from(secs).max(crate::DAY as f64);
-            if best.map_or(true, |b| a_day > b.1) {
-                best = Some((i, a_day));
-            }
+        let mut order: Vec<(usize, Option<f64>)> = members
+            .into_iter()
+            .map(|i| {
+                let c = &candidates[i];
+                let a_day = marginal(c, &stock, &bought, &as_is, cash_left).filter(|m| m.0 <= cash_left).map(|(cash, opportunity, _)| {
+                    let secs = c.recipe.cooldown().unwrap_or(0);
+                    (c.eval.plan_revenue() - cash - opportunity) as f64 / f64::from(secs).max(crate::DAY as f64)
+                });
+                (i, a_day)
+            })
+            .collect();
+        order.sort_by(|a, b| b.1.is_some().cmp(&a.1.is_some()).then(b.1.unwrap_or(0.0).total_cmp(&a.1.unwrap_or(0.0))));
+        let order: Vec<(usize, u32)> = order.into_iter().map(|(i, _)| (i, candidates[i].cap)).collect();
+        for (i, _) in &order[1..] {
+            candidates[*i].cap = 0;
         }
-        let Some((first, _)) = best else { continue };
-        let with = candidates[first].eval.product_name.clone();
-        for i in members.into_iter().filter(|i| *i != first) {
-            let c = &mut candidates[i];
-            c.cap = 0;
-            notes.push(format!("{}: shares its cooldown with {with}, excluded", c.eval.name));
-            shared.push(SharedCooldown { name: c.eval.name.clone(), product_id: c.eval.product_id, product_name: c.eval.product_name.clone(), with: with.clone() });
-        }
+        turns.push((order, 0));
     }
 
     // The plan's own sample, and its worst fifth (the prudent value).
@@ -1004,7 +1014,22 @@ fn plan_once(
                 best = Some((idx, ratio, cash, profit, usage, step, opportunity));
             }
         }
-        let Some((idx, _, cash, profit, usage, step, opportunity)) = best else { break };
+        let Some((idx, _, cash, profit, usage, step, opportunity)) = best else {
+            let mut next = false;
+            for (order, turn) in &mut turns {
+                if candidates[order[*turn].0].done == 0 && *turn + 1 < order.len() {
+                    candidates[order[*turn].0].cap = 0;
+                    *turn += 1;
+                    let (i, cap) = order[*turn];
+                    candidates[i].cap = cap;
+                    next = true;
+                }
+            }
+            if next {
+                continue;
+            }
+            break;
+        };
         if let Some((a, b)) = step {
             let v = Sample(candidates[idx].net.iter().map(|n| a * n + b).collect());
             plan_sample.add(&v);
@@ -1042,6 +1067,21 @@ fn plan_once(
         c.cash += cash;
         c.profit += profit;
         c.spent += cash + opportunity;
+    }
+
+    // The recipes whose cooldown one of the plan takes. (With none of them
+    // made, it is not their cooldown that leaves them out.)
+    let mut shared: Vec<SharedCooldown> = Vec::new();
+    for (order, turn) in &turns {
+        let made = &candidates[order[*turn].0];
+        if made.done == 0 {
+            continue;
+        }
+        for (i, _) in order.iter().filter(|o| o.0 != order[*turn].0) {
+            let (e, with) = (candidates[*i].eval, made.eval.product_name.clone());
+            notes.push(format!("{}: shares its cooldown with {with}, excluded", e.name));
+            shared.push(SharedCooldown { name: e.name.clone(), product_id: e.product_id, product_name: e.product_name.clone(), with });
+        }
     }
 
     // Why each batch stops where it does, and what the next unit would do.
@@ -1212,7 +1252,10 @@ fn plan_once(
 mod tests {
     use super::*;
     use crate::crafting::fixtures::*;
+    use crate::auctions::{MarketSnapshot, SourceKind};
     use crate::crafting::{evaluate_all, CraftingParams};
+    use crate::fees::FeeSchedule;
+    use crate::market::{House, MarketKey, Region};
     use crate::outcome::Draws;
     use std::collections::HashSet;
 
@@ -1249,6 +1292,92 @@ mod tests {
         left.sort();
         assert_eq!(left, vec!["Transmute: Arcanite", "Transmute: Water to Air"]);
         assert!(p.shopping.iter().flat_map(|s| &s.for_crafts).all(|(spell, _)| *spell == 13 || *spell == 14), "nothing bought for the others");
+    }
+
+    /// Transmutes by their spell alone (names in German), each with as many
+    /// more herbs as said.
+    fn transmutes(more: &[(u32, u32)]) -> (PriceBook, Vec<Recipe>, Vec<CraftEvaluation>) {
+        let book = demo_book();
+        let recipes: Vec<Recipe> = more
+            .iter()
+            .map(|(spell, herbs)| {
+                let mut r = elixir_recipe();
+                (r.spell_id, r.name, r.cooldown_secs) = (*spell, format!("Transmutieren: {spell}"), None);
+                r.reagents[0].quantity += herbs;
+                r
+            })
+            .collect();
+        let known: HashSet<u32> = more.iter().map(|m| m.0).collect();
+        let evals = evaluate_all(&book, &recipes, &known, &CraftingParams::default());
+        (book, recipes, evals)
+    }
+
+    #[test]
+    fn a_shared_cooldown_is_known_by_its_spells_in_every_language() {
+        // The same craft: a day's transmute is worth more a day than one of
+        // two days.
+        let (book, recipes, evals) = transmutes(&[(17_187, 0), (17_559, 0), (17_561, 1)]);
+        let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000_000, min_batch_profit: 0, ..Default::default() });
+        assert_eq!(p.crafts.iter().map(|c| (c.spell_id, c.crafts)).collect::<Vec<_>>(), vec![(17_559, 1)]);
+        assert_eq!(p.shared.len(), 2);
+    }
+
+    /// A quote's worth of products beside the elixir's 900: one at 200 made
+    /// of a vial, one at 500 made of a herb.
+    fn shared_market(transmutes: &[(u32, bool)]) -> (PriceBook, Vec<Recipe>, Vec<CraftEvaluation>) {
+        let book = PriceBook::new(
+            &MarketSnapshot {
+                market: MarketKey::new(Region::Eu, "normal", House::Alliance),
+                source: SourceKind::Demo,
+                taken_at: 1_000,
+                quotes: vec![quote(1, 200, 220, 1_000, Some(300.0)), quote(2, 20, 20, 500, Some(500.0)), quote(3, 900, 950, 180, Some(400.0)), quote(4, 200, 200, 180, Some(200.0)), quote(5, 500, 500, 180, Some(400.0))],
+            },
+            &[],
+            FeeSchedule::FACTION,
+        );
+        let mut recipes: Vec<Recipe> = vec![elixir_recipe()];
+        (recipes[0].spell_id, recipes[0].product_id) = (11, 4);
+        recipes[0].reagents.remove(0);
+        for (spell, dear) in transmutes {
+            let mut r = elixir_recipe();
+            (r.spell_id, r.name) = (*spell, format!("Transmutieren: {spell}"));
+            r.reagents.truncate(1);
+            (r.product_id, r.reagents[0].quantity) = if *dear { (3, 2) } else { (5, 1) };
+            recipes.push(r);
+        }
+        let known: HashSet<u32> = recipes.iter().map(|r| r.spell_id).collect();
+        let evals = evaluate_all(&book, &recipes, &known, &CraftingParams::default());
+        (book, recipes, evals)
+    }
+
+    #[test]
+    fn a_shared_cooldown_goes_to_the_next_when_the_gold_ran_out_for_the_best() {
+        // The vials' product takes 400 first: with 700 the best transmute
+        // (two herbs) cannot be paid any more, the other one can.
+        let (book, recipes, evals) = shared_market(&[(17_559, true), (17_561, false)]);
+        let at = |budget: Copper| {
+            let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget, reserve: 0.0, min_batch_profit: 0, ..Default::default() });
+            let mut made: Vec<u32> = p.crafts.iter().map(|c| c.spell_id).collect();
+            made.sort();
+            (made, p.shared.iter().map(|s| s.name.clone()).collect::<Vec<_>>())
+        };
+        assert_eq!(at(100_000), (vec![11, 17_559], vec!["Transmutieren: 17561".to_string()]));
+        assert_eq!(at(700), (vec![11, 17_561], vec!["Transmutieren: 17559".to_string()]));
+        // With gold for neither, no cooldown is said to be taken.
+        assert_eq!(at(450), (vec![11], vec![]));
+    }
+
+    #[test]
+    fn transmutes_too_small_to_list_do_not_use_up_the_turns_of_a_good_one() {
+        // Six that earn more a day, each under the least a batch is listed
+        // for, before the one of two days that is over it.
+        let (book, recipes, evals) = shared_market(&[(17_559, false), (17_560, false), (17_561, false), (17_562, false), (17_563, false), (17_564, false), (17_187, true)]);
+        let profit = |spell: u32| evals.iter().find(|e| e.spell_id == spell).unwrap().profit;
+        let (small, good) = (profit(17_559), profit(17_187));
+        assert!(small < good && small as f64 > good as f64 * 86_400.0 / 169_200.0, "{small} {good}");
+        let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000_000, min_batch_profit: (small + good) / 2, ..Default::default() });
+        assert!(p.crafts.iter().any(|c| c.spell_id == 17_187), "{:?}", p.crafts.iter().map(|c| c.spell_id).collect::<Vec<_>>());
+        assert_eq!(p.crumbs.iter().filter(|c| c.starts_with("Transmutieren")).count(), 6);
     }
 
     fn run(budget: Copper, stock: &[(ItemId, u64)], tweak: impl Fn(&mut PlannerParams)) -> ProductionPlan {

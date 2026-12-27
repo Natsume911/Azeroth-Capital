@@ -78,7 +78,7 @@ pub fn cooldown_length(recipe: &Recipe, read: &BTreeMap<u32, u32>) -> Option<(u3
     if let Some(secs) = std::iter::once(recipe.spell_id).chain(recipe.aliases.iter().copied()).find_map(|id| read.get(&id)) {
         return Some((*secs, false));
     }
-    recipe.cooldown_secs.filter(|c| *c > 0).map(|c| (c, true))
+    recipe.cooldown().map(|c| (c, true))
 }
 
 /// What a cooldown is worth a day: one craft's profit over the cooldown's

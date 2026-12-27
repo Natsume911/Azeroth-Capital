@@ -530,7 +530,7 @@ fn planner_notes_are_one_line_per_reason_in_the_users_language() {
     assert_eq!(crate::analysis::plan_notes(&s, &p), vec!["1 ricetta esclusa perché aspetterebbe oltre 3 giorni dietro quelli già in vendita: Fish Bowl.".to_string()]);
     p.behind.clear();
     p.shared = ["Transmute: Legionite", "Transmute: Earth to Life"].map(|n| capital_core::planner::SharedCooldown { name: n.into(), with: "Arcanite Bar".into(), ..Default::default() }).into();
-    assert_eq!(crate::analysis::plan_notes(&en, &p), vec!["2 recipes left out: they share their cooldown with Arcanite Bar, which is worth more a day: Transmute: Legionite, Transmute: Earth to Life.".to_string()]);
+    assert_eq!(crate::analysis::plan_notes(&en, &p), vec!["2 recipes left out: they share their cooldown with Arcanite Bar, one of them at a time: Transmute: Legionite, Transmute: Earth to Life.".to_string()]);
 }
 
 #[test]
@@ -1838,6 +1838,25 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &pace {
         let days: Vec<u64> = c.get("days").and_then(|v| v.as_table()).unwrap().entries.values().filter_map(|v| v.as_i64()).map(|n| n as u64).collect();
         assert_eq!(capital_core::velocity::own_pace(&days), num(c, "out"), "{c:?}");
+    }
+    let paces = cases("pace_at");
+    assert!(paces.len() >= 9);
+    for c in &paces {
+        let hour = |h: f64| (h * 3_600.0) as i64;
+        let now = 1_797_465_600 + hour(num(c, "now").unwrap());
+        let sales: Vec<(i64, u64)> = c
+            .get("sales")
+            .and_then(|v| v.as_table())
+            .unwrap()
+            .entries
+            .values()
+            .map(|s| {
+                let pair: Vec<f64> = s.as_table().unwrap().entries.values().filter_map(|v| v.as_f64()).collect();
+                (now - hour(pair[0]), pair[1] as u64)
+            })
+            .collect();
+        let region = c.get("region").and_then(|v| v.as_str()).unwrap().parse().unwrap();
+        assert_eq!(capital_core::velocity::own_pace_at(&sales, now, region), num(c, "out"), "{c:?}");
     }
     let room = cases("day_room");
     assert!(room.len() >= 5);
@@ -3261,6 +3280,8 @@ fn the_players_own_pace_makes_the_plans_batch() {
     let (e, m) = demo();
     let plan = e.addon_plan_at(&m, None, NOW).unwrap();
     let c = plan.crafts.iter().find(|c| c.limit == Some(capital_core::planner::QuantityLimit::Share)).expect("a batch its share stops").clone();
+    let ranked = |e: &Engine| e.recipe_ranking(&m, None, NOW).unwrap().recipes.into_iter().find(|r| r.eval.spell_id == c.spell_id).expect("ranked");
+    let before = ranked(&e);
     let who = plan.character_id.clone().unwrap();
     let db = e.db();
     let sold = db.latest_snapshot(&m).unwrap().unwrap().quotes.iter().find(|q| q.is_base() && q.item_id == c.product_id).unwrap().sold_per_day.unwrap();
@@ -3291,6 +3312,11 @@ fn the_players_own_pace_makes_the_plans_batch() {
     let paced = e.addon_plan_at(&m, None, NOW).unwrap();
     let p = paced.crafts.iter().find(|x| x.spell_id == c.spell_id).expect("still planned");
     assert!(p.crafts > c.crafts, "{} crafts at the player's pace, {} at its share", p.crafts, c.crafts);
+    // The recipe's own figures follow, and say why.
+    let after = ranked(&e);
+    assert!(after.daily > before.daily, "{:?} a day, {:?} before", after.daily, before.daily);
+    assert!(after.daily_why.starts_with("Quante ne vendi di solito") || after.daily_why.starts_with("As many as you usually sell"), "{}", after.daily_why);
+    assert!(after.weekly_crafts >= before.weekly_crafts);
     // At the other faction's house the player's sales count for nothing.
     let horde = m.with_house(if m.house == House::Alliance { House::Horde } else { House::Alliance });
     assert!(crate::refresh::own_paces(&e.db(), &horde, NOW).unwrap().is_empty());

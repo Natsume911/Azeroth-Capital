@@ -76,20 +76,43 @@ function ns.OwnFloor(sold, units)
 end
 
 -- How many of an item the player sells on a day it sells any: the middle
--- one of its selling days over the last two weeks (`days`: { [days ago] =
--- units }), three such days at least (nil under them). And the units it can
+-- one of its selling days over the last two weeks (`days`: { today's units
+-- so far, yesterday's… }), three such days at least (nil under them);
+-- today, not over yet, never makes it lower. And the units it can
 -- count on selling in a day, of the `sold` the house sells: the share it
 -- plans for, or its own pace when that is more; never more than the house
 -- sells. The app's rules (velocity.rs `own_pace`, `day_room`;
 -- fixtures/parity.lua).
 ns.OWN_PACE_DAYS, ns.OWN_PACE_ACTIVE = 14, 3
-function ns.PaceOf(days)
+local function middle(days, from)
 	local list = {}
-	for _, n in pairs(days) do if n > 0 then list[#list + 1] = n end end
+	for ago, n in pairs(days) do if n > 0 and ago >= from then list[#list + 1] = n end end
 	if #list < ns.OWN_PACE_ACTIVE then return nil end
 	table.sort(list)
 	local mid = math.floor(#list / 2)
 	return #list % 2 == 1 and list[mid + 1] or (list[mid] + list[mid + 1]) / 2
+end
+function ns.PaceOf(days)
+	local all, before = middle(days, 1), middle(days, 2)
+	return all and before and math.max(all, before) or all or before
+end
+
+-- The hour (UTC) at which a player's day of selling ends and the next one
+-- starts: the small hours of the region, so an evening past midnight stays
+-- one day, whenever it is asked (counted back from now, one evening's sales
+-- would fall in two days). The app's `Region::day_edge` (market.rs). And
+-- the pace of `sales`, { { at, n } }, at `now` (velocity.rs `own_pace_at`).
+ns.DAY_EDGE = { eu = 4, us = 11, kr = 20, tw = 20 }
+local function sellingDay(at, region)
+	return math.floor((at - (ns.DAY_EDGE[region] or ns.DAY_EDGE.eu) * 3600) / 86400)
+end
+function ns.PaceAt(sales, now, region)
+	local days, today = {}, sellingDay(now, region)
+	for _, s in ipairs(sales) do
+		local ago = math.max(0, today - sellingDay(s.at, region)) + 1
+		if ago <= ns.OWN_PACE_DAYS then days[ago] = (days[ago] or 0) + s.n end
+	end
+	return ns.PaceOf(days)
 end
 function ns.DayRoom(sold, share, pace)
 	sold = valid(sold) and sold or 0
@@ -98,14 +121,14 @@ end
 
 -- This account's units sold at auction, by house and item: { week = {
 -- [market] = { [itemID] = units of the last week } }, pace = { [market] = {
--- [itemID] = ns.PaceOf's } } }, from every character's sale
+-- [itemID] = ns.PaceAt's } } }, from every character's sale
 -- invoices (Capture.lua). A character's sales count at its faction's
 -- house: the invoice does not say which house sold. Its region is its own,
 -- else the one the save's client plays in (a character saved before its
 -- region was kept, as the app reads it); with neither, its sales count
 -- nowhere. Kept under the stamp.
 local function ownSalesIndex()
-	local out, days = { week = {}, pace = {} }, {}
+	local out, sales, regions = { week = {}, pace = {} }, {}, {}
 	local now = ns.Now()
 	local since, from = now - ns.OWN_SALES_DAYS * 86400, now - ns.OWN_PACE_DAYS * 86400
 	local client = ns.db and type(ns.db.client) == "table" and ns.db.client.region
@@ -123,18 +146,17 @@ local function ownSalesIndex()
 						out.week[market] = m
 						m[id] = (m[id] or 0) + n
 					end
-					local d = days[market] or {}
-					days[market] = d
-					d[id] = d[id] or {}
-					local ago = math.min(ns.OWN_PACE_DAYS - 1, math.floor(math.max(0, now - at) / 86400))
-					d[id][ago] = (d[id][ago] or 0) + n
+					local s = sales[market] or {}
+					sales[market], regions[market] = s, region:lower()
+					s[id] = s[id] or {}
+					s[id][#s[id] + 1] = { at = at, n = n }
 				end
 			end
 		end
 	end
-	for market, items in pairs(days) do
+	for market, items in pairs(sales) do
 		out.pace[market] = {}
-		for id, d in pairs(items) do out.pace[market][id] = ns.PaceOf(d) end
+		for id, s in pairs(items) do out.pace[market][id] = ns.PaceAt(s, now, regions[market]) end
 	end
 	return out
 end

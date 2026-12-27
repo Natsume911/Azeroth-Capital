@@ -614,7 +614,7 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
         (Some(o), _) => {
             let mut crafts_per_day = o.cap as f64 / expected_yield.max(1e-9);
             if recipe.has_cooldown() {
-                let per_day = recipe.cooldown_secs.filter(|c| *c > 0).map(|c| crate::DAY as f64 / c as f64).unwrap_or(1.0);
+                let per_day = recipe.cooldown().map(|c| crate::DAY as f64 / c as f64).unwrap_or(1.0);
                 crafts_per_day = crafts_per_day.min(per_day);
             }
             Some((profit as f64 * crafts_per_day).round() as Copper)
@@ -629,11 +629,7 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
             }
             let mut crafts_per_day = sold * params.market_share.clamp(0.0, 1.0) / expected_yield.max(1e-9);
             if recipe.has_cooldown() {
-                let per_day = recipe
-                    .cooldown_secs
-                    .filter(|c| *c > 0)
-                    .map(|c| crate::DAY as f64 / c as f64)
-                    .unwrap_or(1.0);
+                let per_day = recipe.cooldown().map(|c| crate::DAY as f64 / c as f64).unwrap_or(1.0);
                 crafts_per_day = crafts_per_day.min(per_day);
             }
             Some((profit as f64 * crafts_per_day).round() as Copper)

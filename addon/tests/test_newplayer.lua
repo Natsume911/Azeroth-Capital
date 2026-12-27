@@ -276,7 +276,7 @@ do
 	local ns = login({ profs = { { "Alchimia", 60, 75 } } })
 	-- A recipe a merchant pays for, materials for thirty: as many on the
 	-- profession window's step as on Today's row.
-	ns.Terminal.Recipes = function() return { { spell = 2330, out = 118, name = "Demo Kit", craftable = 30, crafts = 1, yield = 1, outlet = "merchant", reagents = {} } } end
+	ns.Terminal.Recipes = function() return { { spell = 2330, out = 118, name = "Demo Kit", craftable = 30, crafts = 1, yield = 1, profit = 100, outlet = "merchant", reagents = {} } } end
 	local n = ns.Home.CraftCount({ spell = 2330, out = 118, outlet = "merchant", yield = 1 }, ns.Home.Made())
 	local crafts = ns.Session.Crafts()
 	check(crafts[1] and crafts[1].spell == 2330 and crafts[1].n == n, string.format("one number of crafts: %s here, %s on Today", tostring(crafts[1] and crafts[1].n), tostring(n)))

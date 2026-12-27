@@ -136,10 +136,11 @@ end
 
 -- What a recipe's figures need said: where it goes when not to the
 -- auction house, a price that does not hold, what is missing.
-local function notes(v, doubt, usually, running, enough)
+local function notes(v, doubt, usually, running, enough, first)
 	local out = {}
 	local function say(...) out[#out + 1] = format(...) end
 	if running then say("on cooldown") elseif enough > 0 then say("%d of it to sell already", enough) end
+	if first then say("shares its cooldown with %s, which comes first", recipeName(first, tab(ns.db, "schematics")[first])) end
 	if #v.missing > 0 then say("no price for: %s", field(table.concat(v.missing, ", "))) end
 	if v.outlet == "merchant" then say("a merchant pays more than the auction house") end
 	if v.outlet == "disenchant" then say("worth more disenchanted") end
@@ -167,10 +168,12 @@ local function itemRows(list)
 		if v then
 			local doubt, usually, make, slow, running
 			if H and H.Cooldown then slow, running = H.Cooldown(e.spell) end
+			local turn, first = true, nil
+			if H and H.Turn then turn, first = H.Turn(e.spell) end
 			if v.profit and v.outlet == "auction" and H and H.Doubt then doubt, usually = H.Doubt(v.out, v.profit, num(v.cost), v.usual or v.ask, v.sold) end
 			local pays = v.profit and v.profit > 0 and not v.onlyToday and not doubt
 			if pays and v.outlet == "merchant" and not slow then make = "any"
-			elseif pays and H and H.CraftCount then make = H.CraftCount(v, mine) end
+			elseif pays and turn and H and H.CraftCount then make = H.CraftCount(v, mine) end
 			local merchant = not v.ask and v.merchant and v.yield and v.yield > 0 and v.merchant / v.yield or nil
 			rows[#rows + 1] = {
 				rank = not v.profit and 3 or pays and 0 or v.profit > 0 and 1 or 2, profit = v.profit or 0, name = recipeName(e.spell, e.rec),
@@ -178,7 +181,7 @@ local function itemRows(list)
 				cost = coins(v.cost), price = coins(v.ask or merchant), net = coins(v.revenue), gain = signed(v.profit),
 				roi = v.margin and format("%+d%%", floor(v.margin * 100 + 0.5)) or "?",
 				sold = aDay(v.sold), make = v.profit and tostring(make or 0) or "?", ready = tostring(num(v.craftable)),
-				note = notes(v, doubt, usually, running, pays and make == 0 and mine and num(mine(v.out)) or 0), mats = materials(v.reagents or {}), out = v.out,
+				note = notes(v, doubt, usually, running, pays and turn and make == 0 and mine and num(mine(v.out)) or 0, pays and first or nil), mats = materials(v.reagents or {}), out = v.out,
 			}
 		else
 			rows[#rows + 1] = { rank = 4, profit = 0, name = recipeName(e.spell, e.rec), bare = true }

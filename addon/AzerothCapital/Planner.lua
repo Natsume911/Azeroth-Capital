@@ -59,11 +59,12 @@ local MAKE_DEPTH = 2
 -- the sales a day below which a product goes to the merchant.
 local SHARE, SALE_DAYS, MIN_SOLD = 0.10, 7, 2
 
--- Recipes on a long cooldown (transmutes, Mooncloth): one craft every day
--- or more is no way to level.
+-- Recipes with a cooldown (transmutes, Mooncloth), and its seconds (the
+-- app's `spell_cooldown`, recipe.rs): one craft every day or more is no way
+-- to level.
 local COOLDOWN = {
-	[11479] = true, [11480] = true, [17187] = true, [17559] = true, [17560] = true, [17561] = true, [17562] = true,
-	[17563] = true, [17564] = true, [17565] = true, [17566] = true, [1317279] = true, [18560] = true,
+	[11479] = 3600, [11480] = 3600, [17187] = 169200, [17559] = 82800, [17560] = 82800, [17561] = 82800, [17562] = 82800,
+	[17563] = 82800, [17564] = 82800, [17565] = 82800, [17566] = 82800, [1317279] = 169200, [18560] = 342000,
 }
 P.COOLDOWN = COOLDOWN
 

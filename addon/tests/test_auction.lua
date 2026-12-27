@@ -799,9 +799,15 @@ do
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.crafts, AzerothCapitalAppData.posts, AzerothCapitalAppData.notices = {}, {}, {}, {}
 	S.Start()
 	mock.player.money = mock.player.money + 12345
-	-- (The plan done, a recipe that pays with what the bags hold is next.)
+	-- The plan done, a recipe that pays with what the bags hold is next: not
+	-- at a price nobody is known to have paid.
+	check(S.Card().done, "a price to check is no next craft")
+	local bought = ns.History.Bought
+	ns.History.Bought = function() return true end
+	ns.Touch()
 	card = S.Card()
 	check(not card.done and card.title:find("Minor Healing Potion", 1, true) ~= nil, "the plan done: the next craft that pays: " .. tostring(card.title))
+	ns.History.Bought = bought
 	local recipes = ns.Terminal.Recipes
 	ns.Terminal.Recipes = function() return {} end
 	ns.Touch()

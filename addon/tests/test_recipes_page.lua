@@ -73,7 +73,7 @@ local R = ns.AllRecipes
 local prices = {}
 local function price(id, p, sold) prices[id] = { p, p, sold } end
 local function moved() ns.Touch() ns.Moved() mock.now = mock.now + 10 end
-AzerothCapitalAppData = { version = 3, generated = mock.now, basis = mock.now, priced = mock.now, market = "eu/normal/alliance", lang = "en", prices = prices, usual = {}, sell = {}, shopping = {}, crafts = {}, plan = {}, deals = {}, resales = {}, routes = {}, carry = {}, posts = {}, notices = {}, events = {}, recipes = {}, terminal = {} }
+AzerothCapitalAppData = { version = 3, generated = mock.now, basis = mock.now, priced = mock.now, market = "eu/normal/alliance", sales = { from = "observed" }, lang = "en", prices = prices, usual = {}, sell = {}, shopping = {}, crafts = {}, plan = {}, deals = {}, resales = {}, routes = {}, carry = {}, posts = {}, notices = {}, events = {}, recipes = {}, terminal = {} }
 ns.Pack = { Price = function() return nil end, WAIT = 0 }
 price(90001, 10000, 200) price(90002, 50000, 100) price(90003, 90000, 40) price(90004, 1000, 100)
 price(90010, 1000, 500) price(90011, 100, 500) price(90012, 30000, 100) price(90013, 5000, 100) price(90014, 20000, 50)

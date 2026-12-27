@@ -648,6 +648,13 @@ function F.Missing(kind, id)
 	return out
 end
 
+-- How many of a quest's numbers are handed in: one more since it was put on
+-- the list, and it leaves it.
+local function handedIn(id)
+	local q = ns.QuestGoods and ns.QuestGoods.Quest(id)
+	return q and ns.QuestGoods.HandedIn(q) or 0
+end
+
 -- Puts what a crate, a writ or a quest (Quests.lua) lacks on the auction
 -- house's list, or takes it off. Returns whether it is on it now.
 function F.Want(kind, id)
@@ -659,7 +666,7 @@ function F.Want(kind, id)
 	else
 		local items = F.Missing(kind, id)
 		if #items == 0 then return false end
-		list[#list + 1] = { k = kind, id = id, at = ns.Now(), items = items }
+		list[#list + 1] = { k = kind, id = id, at = ns.Now(), items = items, f = kind == "quest" and handedIn(id) or nil }
 		while #list > F.WANTS do table.remove(list, 1) end
 	end
 	if ns.Moved then ns.Moved() end
@@ -677,7 +684,7 @@ function F.ToBuy()
 	local out, by, used = {}, {}, {}
 	for k = #list, 1, -1 do
 		local w = list[k]
-		if type(w) ~= "table" or type(w.items) ~= "table" or ns.Now() - num(w.at) > F.WANT_DAYS * 86400 or (w.k == "writ" or w.k == "quest") and F.Done(w.id) then table.remove(list, k) end
+		if type(w) ~= "table" or type(w.items) ~= "table" or ns.Now() - num(w.at) > F.WANT_DAYS * 86400 or w.k == "writ" and F.Done(w.id) or w.k == "quest" and handedIn(w.id) > num(w.f) then table.remove(list, k) end
 	end
 	for _, w in ipairs(list) do
 		local what

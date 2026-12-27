@@ -23,6 +23,10 @@ V.KEEP, V.WINDOW, V.AHEAD, V.MOST = 30, 7, 14, 2
 -- Two days are compared only when most of what sold on both was seen
 -- selling, not guessed.
 V.SEEN = 0.5
+-- The days between two records that can be compared, at least: a day's
+-- difference carried on for V.AHEAD days would be mostly chance (the app's
+-- `MIN_DAYS`, demand.rs).
+V.APART = 5
 
 local floor = math.floor
 local function num(v) return tonumber(v) or 0 end
@@ -180,7 +184,7 @@ function V.View(market)
 		if now.seen >= V.SEEN then
 			for day, s in pairs(h) do
 				local p = day < newest and read(s) or nil
-				if p and p.seen >= V.SEEN and (not days or math.abs(newest - day - V.WINDOW) < math.abs(days - V.WINDOW)) then best, days = p, newest - day end
+				if p and p.seen >= V.SEEN and newest - day >= V.APART and (not days or math.abs(newest - day - V.WINDOW) < math.abs(days - V.WINDOW)) then best, days = p, newest - day end
 			end
 		end
 		local out = V.Forecast(now, best, days, V.AHEAD)

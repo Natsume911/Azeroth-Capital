@@ -87,12 +87,27 @@ end
 
 -- ------------------------------------------------------- the character's own
 
-local function flagged(q, fn)
-	for _, id in ipairs(q.ids) do if call(fn, id) == true then return true end end
+-- How many of a quest's numbers (one for each side, class or city) the
+-- character has handed in.
+function G.HandedIn(q)
+	local n = 0
+	if C_QuestLog then
+		for _, id in ipairs(q.ids) do if call(C_QuestLog.IsQuestFlaggedCompleted, id) == true then n = n + 1 end end
+	end
+	return n
+end
+-- One of its numbers is enough; a city's donation is asked by each city of
+-- the character's side, half of the numbers.
+function G.Done(q)
+	local n = G.HandedIn(q)
+	return n > 0 and (q.aim ~= "city" or n * 2 >= #q.ids)
+end
+function G.InLog(q)
+	if C_QuestLog then
+		for _, id in ipairs(q.ids) do if call(C_QuestLog.IsOnQuest, id) == true then return true end end
+	end
 	return false
 end
-function G.Done(q) return C_QuestLog ~= nil and flagged(q, C_QuestLog.IsQuestFlaggedCompleted) end
-function G.InLog(q) return C_QuestLog ~= nil and flagged(q, C_QuestLog.IsOnQuest) end
 
 local function side()
 	local s = UnitFactionGroup and UnitFactionGroup("player")
@@ -200,8 +215,9 @@ end
 
 -- ------------------------------------------------------- what to bring them
 
--- The goods quests ask for, those the character can make at a profit first
--- (by what its share of the sales earns a day), then the others by the gold
+-- The goods quests ask for, those the character can make at a profit to
+-- count on first (Home.lua H.Sure; by what its share of the sales earns a
+-- day), then the others by the gold
 -- they move: { item, x (G.Of), low, sold, value (the recipe's, C.Value),
 -- day (gold a day), gold (moved a day) }.
 function G.Goods()
@@ -209,7 +225,7 @@ function G.Goods()
 		local C, H = ns.CraftQueue, ns.Home
 		local makes = {}
 		for _, v in ipairs(C and C.Recipes and C.Recipes(true) or NONE) do
-			if num(v.profit) > 0 and v.outlet == "auction" and not (makes[v.out] and num(makes[v.out].profit) >= v.profit) then makes[v.out] = v end
+			if num(v.profit) > 0 and v.outlet == "auction" and H and H.Sure(v) and not (makes[v.out] and num(makes[v.out].profit) >= v.profit) then makes[v.out] = v end
 		end
 		local out, seen = {}, {}
 		for _, q in ipairs(G.All()) do

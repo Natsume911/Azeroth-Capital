@@ -57,6 +57,7 @@ use capital_core::market::{House, MarketKey};
 use capital_core::planner::queue_days;
 use capital_core::pricing::PriceBook;
 use capital_core::recipe::Recipe;
+use capital_core::velocity::day_room;
 use capital_core::{ItemId, Timestamp, DAY};
 
 use crate::analysis::{book_for, coins, known_in_market, offered_recipes, origin_words, queue_words, tr, DisenchantOutlet};
@@ -393,6 +394,7 @@ impl Engine {
                 *held.entry(id).or_insert(0) += n;
             }
         }
+        let own_pace = crate::refresh::own_paces(&db, market, now)?;
         // Where recipes come from.
         let (seen_gold, seen_favor) = seen_merchants(&db, market)?;
         let trained = trained_facts(&db, &recipes)?;
@@ -504,7 +506,7 @@ impl Engine {
                 continue; // no source known: nothing to rank
             }
             src.items = items;
-            out.push(self.rank_one(&settings, &book, recipe, e, to_learn, src, &RankInputs { market, share, held: &held, origin: &origin, measure: measure.as_ref(), priced_days: &priced_days, since, now, has_catalogue }, &db)?);
+            out.push(self.rank_one(&settings, &book, recipe, e, to_learn, src, &RankInputs { market, share, held: &held, own_pace: &own_pace, origin: &origin, measure: measure.as_ref(), priced_days: &priced_days, since, now, has_catalogue }, &db)?);
         }
         let mut professions: Vec<String> = out.iter().map(|r| r.eval.profession.clone()).collect();
         professions.sort();
@@ -554,19 +556,24 @@ impl Engine {
         let de = e.to_disenchant().then(|| e.disenchant.as_ref().map_or(0, |o| o.cap));
         let sold = e.sold_per_day;
         let have = inp.held.get(&e.product_id).copied().unwrap_or(0) as f64;
+        // What the player usually sells in a day, when more than its share.
+        let pace = inp.own_pace.get(&e.product_id).copied();
+        let own = sold.map(|v| (v, day_room(v, inp.share, pace))).filter(|(v, room)| *room > v * inp.share);
+        let own_words = |v: f64, room: f64| trf(s, "Quante ne vendi di solito in un giorno ({n} su {v} vendite)", "As many as you usually sell in a day ({n} of {v} sales)", &[("n", &amount(room)), ("v", &amount(v))]);
         let unpriced = tr(s, "Sconosciuto: un materiale non ha prezzo qui.", "Unknown: a material has no price here.");
         let no_sales = tr(s, "Sconosciuto: non si sa quanto si vende il prodotto.", "Unknown: the product's sales are not known.");
 
         // ----------------------------------------------- crafts a day
         let demand = match de {
             Some(cap) => Some(cap as f64 / y),
-            None => sold.map(|v| v * inp.share / y),
+            None => sold.map(|v| day_room(v, inp.share, pace) / y),
         };
         let crafts_a_day = demand.map(|d| if cooldown { d.min(per_cooldown) } else { d }.min(max_crafts));
         let share_words = trf(s, "Il tuo {share} %", "Your {share} %", &[("share", &format!("{:.0}", inp.share * 100.0))]);
         let rate_words = |c: f64| -> String {
             let base = match (de, sold) {
                 (Some(cap), _) => trf(s, "Da disincantare: le vendite dei risultati ne reggono {cap} al giorno", "To disenchant: the results' sales take {cap} a day", &[("cap", &cap)]),
+                (None, Some(_)) if own.is_some() => own.map(|(v, room)| own_words(v, room)).unwrap_or_default(),
                 (None, Some(v)) => trf(s, "{share_words} di {v} vendite al giorno", "{share_words} of {v} sales a day", &[("share_words", &share_words), ("v", &amount(v))]),
                 (None, None) => String::new(),
             };
@@ -603,11 +610,16 @@ impl Engine {
             }
             (true, None, None) => (None, no_sales.clone()),
             (true, None, Some(v)) => {
-                let share_room = v * inp.share * WEEK_DAYS - have;
+                // (Never under what is made in one of its days.)
+                let day = own.filter(|(_, room)| *room > v * inp.share * WEEK_DAYS);
+                let share_room = day.map_or(v * inp.share * WEEK_DAYS, |(_, room)| room) - have;
                 let queue_room = v * WEEK_DAYS - ahead - have;
                 let room = share_room.min(queue_room).max(0.0);
                 let mut n = (room / y + 1e-9).floor();
-                let mut why = trf(s, "{share_words} delle vendite di 7 giorni ({v})", "{share_words} of 7 days' sales ({v})", &[("share_words", &share_words), ("v", &amount(v * inp.share * WEEK_DAYS))]);
+                let mut why = match day {
+                    Some((v, room)) => own_words(v, room),
+                    None => trf(s, "{share_words} delle vendite di 7 giorni ({v})", "{share_words} of 7 days' sales ({v})", &[("share_words", &share_words), ("v", &amount(v * inp.share * WEEK_DAYS))]),
+                };
                 if have > 0.0 {
                     why.push_str(&trf(s, ", meno i {have} che hai già da vendere", ", less the {have} you already have to sell", &[("have", &format!("{have:.0}"))]));
                 }
@@ -785,6 +797,8 @@ struct RankInputs<'a> {
     market: &'a MarketKey,
     share: f64,
     held: &'a BTreeMap<ItemId, u64>,
+    /// What the player sells of an item on a day it sells any.
+    own_pace: &'a BTreeMap<ItemId, f64>,
     origin: &'a crate::tk::SalesOrigin,
     measure: Option<&'a EventMeasure>,
     priced_days: &'a HashSet<i64>,

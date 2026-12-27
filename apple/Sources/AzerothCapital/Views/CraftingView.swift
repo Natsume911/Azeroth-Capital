@@ -529,8 +529,8 @@ struct PlannerView: View {
                         }
                         if !p.crafts.isEmpty { cycle(p) }
                         Panel(title: L("Produzione", "Production"), help: L(
-                            "Il piano condivide budget e scorte tra le ricette, riduce il prezzo atteso man mano che aumenti l'offerta e non supera la tua quota del volume giornaliero. Compra e vendi sempre manualmente in gioco.",
-                            "The plan shares budget and stock between recipes, lowers the expected price as you add supply and never exceeds your share of daily volume. Always buy and sell manually in game."
+                            "Il piano condivide budget e scorte tra le ricette, riduce il prezzo atteso man mano che aumenti l'offerta e non supera la tua quota del volume giornaliero, a meno che di solito tu non ne venda di più. Compra e vendi sempre manualmente in gioco.",
+                            "The plan shares budget and stock between recipes, lowers the expected price as you add supply and never exceeds your share of daily volume, unless you usually sell more. Always buy and sell manually in game."
                         )) {
                             let scale = RangeScale(p.crafts.map { $0.outcome })
                             ForEach(p.crafts) { c in

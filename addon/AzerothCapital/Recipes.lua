@@ -306,8 +306,9 @@ local function bags(id) return C_Item and C_Item.GetItemCount and num(C_Item.Get
 
 -- The ways a recipe is learned, the one to take first: { how, item, price
 -- (copper), favor, skill, est, text (who or where), place, waiting }:
---   known, trainer; an item: held, merchant, auction, favor, drop; said
---   (the game's words); nil: nobody says.
+--   known, trainer; an item: held, merchant, auction (seen on sale there),
+--   favor, drop, usual (what it usually costs at auction, no scan of the
+--   player's having looked); said (the game's words); nil: nobody says.
 function R.Ways(e)
 	local out = {}
 	local items, waiting = R.Teachers(e)
@@ -332,8 +333,11 @@ function R.Ways(e)
 			add(3, { how = "merchant", item = id, price = m.unit, place = m.place, text = m.name .. (zone and " (" .. zone .. ")" or ""), left = m.limit })
 		end
 		local gold, from = ns.RecipeItems.Price(id)
-		if gold and from == "auction" and not (ns.PriceSource and ns.PriceSource(id) == "pack" and ns.NobodySells and ns.NobodySells(id)) then
-			add(3, { how = "auction", item = id, price = gold })
+		if gold and from == "auction" then
+			-- (A starting price says what it usually costs, not that one is
+			-- there.)
+			if not (ns.PriceSource and ns.PriceSource(id) == "pack") then add(3, { how = "auction", item = id, price = gold })
+			elseif not (ns.NobodySells and ns.NobodySells(id)) then add(6, { how = "usual", item = id, price = gold }) end
 		end
 		local cost = F and F.Cost and F.Cost(id)
 		if cost then
@@ -345,7 +349,7 @@ function R.Ways(e)
 		if s then add(5, { how = "drop", item = id, text = W.SourceText(s.key) or "?", quest = s.quest }) end
 	end
 	local said = ns.Leveling and ns.Leveling.SourceText and ns.Leveling.SourceText(e.id)
-	if said then add(6, { how = "said", text = said }) end
+	if said then add(7, { how = "said", text = said }) end
 	table.sort(out, function(a, b)
 		if a.rank ~= b.rank then return a.rank < b.rank end
 		if num(a.price) ~= num(b.price) then return num(a.price) < num(b.price) end
@@ -357,7 +361,9 @@ end
 -- ------------------------------------------------------- what they earn
 
 -- [spell] = { v (Crafting.lua C.Value) or false, day (copper a day), slow
--- (a cooldown), mats (what one craft's materials cost), skill, est, key, at }.
+-- (a cooldown), sure (a gain to count on), doubt, usually (a price to check:
+-- Home.lua H.Sure), mats (what one craft's materials cost), skill, est, key,
+-- at }.
 local facts = {}
 
 local function work(list)
@@ -372,7 +378,8 @@ local function work(list)
 		f.skill, f.est = R.Skill(e, (R.Teachers(e)))
 		if v then
 			f.mats = v.cost
-			if num(v.profit) > 0 and v.outlet == "auction" and not f.slow and v.sold then
+			if H and H.Sure then f.sure, f.doubt, f.usually = H.Sure(v) end
+			if f.sure and v.outlet == "auction" and not f.slow and v.sold then
 				f.day = (H.DayRoom(e.out, v.sold) or 0) / math.max(1, num(v.yield)) * v.profit
 			end
 		elseif S and S.Materials then
@@ -433,8 +440,8 @@ function R.Work(list, after)
 end
 
 -- Where a recipe stands among those by gain: what earns every day first,
--- then what earns with its sales unknown, what pays at today's price only,
--- what has no price or is not sold, what loses. Second value: by what.
+-- then what earns with its sales unknown, what pays at today's price only
+-- or at one to check, what has no price or is not sold, what loses. Second value: by what.
 function R.Rank(e)
 	local f = facts[e.id]
 	if not f then return 6, -num(e.y) end
@@ -442,12 +449,9 @@ function R.Rank(e)
 	local profit = v and v.profit
 	if not profit then return 3, -num(f.skill) end
 	if profit <= 0 then return 4, -profit end
-	if v.onlyToday then return 2, -profit end
+	if not f.sure then return 2, -profit end
 	if f.day then return 0, -f.day end
-	if f.slow then
-		local every = num(ns.db and type(ns.db.cdlen) == "table" and ns.db.cdlen[e.id])
-		return 0, -profit * 86400 / math.max(86400, every)
-	end
+	if f.slow then return 0, -profit / ns.Home.CooldownDays(e.id) end
 	return 1, -profit
 end
 
@@ -477,10 +481,15 @@ end
 -- ------------------------------------------------- the shopping list
 
 -- How many of it to make: what sells (Home.lua H.CraftCount) for one the
--- character knows, else one.
+-- character knows, else one. Second value: whether it is to be made today
+-- (not one whose price is to check, nor one that shares a cooldown with a
+-- better one: the third value).
 function R.Crafts(e)
 	local f, H = facts[e.id], ns.Home
 	if not (R.Known(e) and f and f.v and num(f.v.profit) > 0 and H and H.CraftCount) then return 1, false end
+	if not f.sure then return 1, false end
+	local turn, first = H.Turn(e.id)
+	if not turn then return 1, false, first end
 	local n = H.CraftCount(f.v, H.Made and H.Made() or nil)
 	return math.max(1, num(n)), num(n) > 0
 end

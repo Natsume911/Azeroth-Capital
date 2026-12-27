@@ -94,6 +94,12 @@ check(#Parity.own_floor >= 6, "own_floor cases")
 for i, c in ipairs(Parity.own_pace) do
 	check(near(ns.PaceOf(c.days), c.out), string.format("own_pace %d: %s, not %s", i, tostring(ns.PaceOf(c.days)), tostring(c.out)))
 end
+for i, c in ipairs(Parity.pace_at) do
+	local now, sales = 1797465600 + c.now * 3600, {}
+	for _, s in ipairs(c.sales) do sales[#sales + 1] = { at = now - s[1] * 3600, n = s[2] } end
+	check(near(ns.PaceAt(sales, now, c.region), c.out), string.format("pace_at %d: %s, not %s", i, tostring(ns.PaceAt(sales, now, c.region)), tostring(c.out)))
+end
+check(#Parity.pace_at >= 9, "pace_at cases")
 for i, c in ipairs(Parity.day_room) do
 	check(near(ns.DayRoom(c.sold, c.share, c.pace), c.out), string.format("day_room %d: %s, not %s", i, tostring(ns.DayRoom(c.sold, c.share, c.pace)), tostring(c.out)))
 end

@@ -277,7 +277,15 @@ fn merge_recipes(db: &Store) -> Result<Vec<Recipe>> {
             }
         }
     }
-    Ok(out.into_iter().map(|(r, _)| r).collect())
+    // A cooldown no source gave: the game's own table, by the spell (a
+    // client that is not in English names a transmute its own way).
+    Ok(out
+        .into_iter()
+        .map(|(mut r, _)| {
+            r.cooldown_secs = r.cooldown();
+            r
+        })
+        .collect())
 }
 
 /// The character asked for, or the one a view of `market` is about: of the
@@ -747,8 +755,8 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
         notes.push(format!(
             "{}: {}.",
             match n {
-                1 => trf(settings, "1 ricetta esclusa perché condivide il cooldown con {name}, che rende di più al giorno", "1 recipe left out: it shares its cooldown with {name}, which is worth more a day", &[("name", &first.with)]),
-                _ => trf(settings, "{n} ricette escluse perché condividono il cooldown con {name}, che rende di più al giorno", "{n} recipes left out: they share their cooldown with {name}, which is worth more a day", &[("n", &n), ("name", &first.with)]),
+                1 => trf(settings, "1 ricetta esclusa perché condivide il cooldown con {name}: se ne fa una alla volta", "1 recipe left out: it shares its cooldown with {name}, one of them at a time", &[("name", &first.with)]),
+                _ => trf(settings, "{n} ricette escluse perché condividono il cooldown con {name}: se ne fa una alla volta", "{n} recipes left out: they share their cooldown with {name}, one of them at a time", &[("n", &n), ("name", &first.with)]),
             },
             list(&names)
         ));

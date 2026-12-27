@@ -144,14 +144,39 @@ Parity = {
 		{ sold = 300, units = 2000, out = 300, raised = false },
 	},
 	-- How many of an item the player sells on a day it sells any: the units
-	-- of each of the last 14 days (`days`), the middle one of the selling
-	-- days, three at least. velocity.rs `own_pace`, Market.lua `ns.PaceOf`.
+	-- of each of the last 14 days (`days`, today's so far first), the middle
+	-- one of the selling days, three at least; today, not over yet, never
+	-- makes it lower. velocity.rs `own_pace`, Market.lua `ns.PaceOf`.
 	own_pace = {
 		{ days = { 40, 60, 0, 90 }, out = 60 },
-		{ days = { 40, 60, 80, 90 }, out = 70 },
+		{ days = { 95, 60, 80, 90 }, out = 85 },
+		{ days = { 40, 60, 80, 90 }, out = 80 }, -- a low start of today
+		{ days = { 0, 60, 80, 90, 100 }, out = 85 },
+		{ days = { 10, 60, 90 }, out = 60 }, -- today is the third
 		{ days = { 400, 60, 0, 0 } }, -- two days are no pace
 		{ days = { 0, 0, 0 } },
 		{ days = { 5, 5, 5, 5, 200 }, out = 5 }, -- one lucky day is none either
+	},
+	-- The same from the sales themselves (`sales`: { hours before `now`,
+	-- units }; `now` in hours after a midnight, UTC): the days end in the
+	-- small hours of the region, so an evening is one day whenever it is
+	-- asked, past midnight too. velocity.rs `own_pace_at`, Market.lua
+	-- `ns.PaceAt`.
+	pace_at = {
+		-- Three evenings of 35 and 35, two hours apart: asked late, between
+		-- the two hours of the fourth evening, and in the morning.
+		{ region = "eu", now = 22, sales = { { 1, 35 }, { 3, 35 }, { 25, 35 }, { 27, 35 }, { 49, 35 }, { 51, 35 } }, out = 70 },
+		{ region = "eu", now = 20, sales = { { 23, 35 }, { 25, 35 }, { 47, 35 }, { 49, 35 }, { 71, 35 }, { 73, 35 } }, out = 70 },
+		{ region = "eu", now = 9, sales = { { 12, 35 }, { 14, 35 }, { 36, 35 }, { 38, 35 }, { 60, 35 }, { 62, 35 } }, out = 70 },
+		-- Two evenings are two days, not three.
+		{ region = "eu", now = 20, sales = { { 23, 35 }, { 25, 35 }, { 47, 35 }, { 49, 35 } } },
+		-- Past midnight the evening goes on; at the edge a new day starts.
+		{ region = "eu", now = 1, sales = { { 0.5, 30 }, { 2, 30 }, { 24, 60 }, { 48, 60 } }, out = 60 },
+		{ region = "eu", now = 5, sales = { { 0.5, 30 }, { 2, 30 }, { 24, 60 }, { 48, 60 } }, out = 60 },
+		{ region = "us", now = 6, sales = { { 1, 20 }, { 4, 20 }, { 25, 40 }, { 49, 40 } }, out = 40 },
+		-- The fifteenth day back is out; one to come is today's.
+		{ region = "kr", now = 12, sales = { { 1, 50 }, { 30, 50 }, { 332, 50 } } },
+		{ region = "kr", now = 12, sales = { { -1, 50 }, { 30, 50 }, { 322, 50 } }, out = 50 },
 	},
 	-- The units the player can count on selling in a day, of the `sold` the
 	-- house sells: its `share` or its own `pace` when more, never more than

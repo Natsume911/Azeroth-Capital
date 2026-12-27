@@ -45,7 +45,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::money::Copper;
-use crate::ItemId;
+use crate::{ItemId, Timestamp, DAY};
 
 /// Remaining-time band reported by the API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -267,16 +267,39 @@ pub const OWN_PACE_ACTIVE: usize = 3;
 
 /// How many of an item the player sells on a day it sells any: the middle
 /// one of its selling days over the last [`OWN_PACE_DAYS`] (`by_day`: the
-/// units of each day, days without a sale left out). Fewer than
-/// [`OWN_PACE_ACTIVE`] such days are no pace: `None`.
+/// units of each day, today's so far first; days without a sale left out).
+/// Fewer than [`OWN_PACE_ACTIVE`] such days are no pace: `None`. Today is
+/// not over: it counts when that makes the pace higher, never lower.
 pub fn own_pace(by_day: &[u64]) -> Option<f64> {
-    let mut days: Vec<u64> = by_day.iter().copied().filter(|n| *n > 0).collect();
-    if days.len() < OWN_PACE_ACTIVE {
-        return None;
+    let middle = |days: &[u64]| {
+        let mut days: Vec<u64> = days.iter().copied().filter(|n| *n > 0).collect();
+        if days.len() < OWN_PACE_ACTIVE {
+            return None;
+        }
+        days.sort_unstable();
+        let mid = days.len() / 2;
+        Some(if days.len() % 2 == 1 { days[mid] as f64 } else { (days[mid - 1] as f64 + days[mid] as f64) / 2.0 })
+    };
+    let before = by_day.get(1..).and_then(middle);
+    match (middle(by_day), before) {
+        (Some(all), Some(before)) => Some(all.max(before)),
+        (all, before) => all.or(before),
     }
-    days.sort_unstable();
-    let mid = days.len() / 2;
-    Some(if days.len() % 2 == 1 { days[mid] as f64 } else { (days[mid - 1] as f64 + days[mid] as f64) / 2.0 })
+}
+
+/// [`own_pace`] of the sales of an item: when each was, and its units. The
+/// days are those of the region ([`crate::market::Region::day_edge`]), so
+/// the pace is the same at any hour the app is opened: counted back from
+/// now, one evening's sales would fall in two of them.
+pub fn own_pace_at(sales: &[(Timestamp, u64)], now: Timestamp, region: crate::market::Region) -> Option<f64> {
+    let day = |at: Timestamp| (at - region.day_edge() * 3_600).div_euclid(DAY);
+    let mut by_day = [0_u64; OWN_PACE_DAYS as usize];
+    for (at, n) in sales {
+        if let Some(d) = by_day.get_mut((day(now) - day(*at).min(day(now))) as usize) {
+            *d += n;
+        }
+    }
+    own_pace(&by_day)
 }
 
 /// The units of an item the player can count on selling in a day, of the
@@ -633,7 +656,8 @@ mod tests {
         assert_eq!(own_floor(Some(f64::NAN), 0), (None, false));
         // The pace: the middle one of the selling days, three at least.
         assert_eq!(own_pace(&[40, 60, 0, 90]), Some(60.0));
-        assert_eq!(own_pace(&[40, 60, 80, 90]), Some(70.0));
+        assert_eq!(own_pace(&[95, 60, 80, 90]), Some(85.0));
+        assert_eq!(own_pace(&[40, 60, 80, 90]), Some(80.0), "today is not over: never lower for it");
         assert_eq!(own_pace(&[400, 60, 0, 0]), None, "two days are no pace");
         assert_eq!(day_room(300.0, 0.10, None), 30.0);
         assert_eq!(day_room(300.0, 0.10, Some(60.0)), 60.0);

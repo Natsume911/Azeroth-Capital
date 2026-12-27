@@ -334,11 +334,12 @@ function S.Crafts()
 	end
 	-- Without the app, or with nothing of its plan left to craft: the recipe
 	-- that pays most and the bags allow, whatever its profession, as many as
-	-- Today would make (Home.lua H.CraftCount; none while its cooldown runs).
+	-- Today would make (Home.lua H.CraftCount; none while its cooldown runs),
+	-- at a price to count on, and of those that share a cooldown the best.
 	if #out == 0 and not (ns.Guard.ForeignHouse and ns.Guard.ForeignHouse()) and ns.Terminal and ns.Terminal.Recipes then
-		for _, v in ipairs(ns.Terminal.Recipes(20, true)) do
-			if (v.craftable or 0) > 0 and not planned[v.spell] then
-				local Ho = ns.Home
+		local Ho = ns.Home
+		for _, v in ipairs(ns.Terminal.Recipes(nil, true)) do
+			if (v.craftable or 0) > 0 and not planned[v.spell] and not (Ho and Ho.Sure and not (Ho.Sure(v) and Ho.Turn(v.spell))) then
 				local n = Ho and Ho.CraftCount and math.min(v.craftable, (Ho.CraftCount(v, Ho.Made()))) or v.craftable
 				if n > 0 then
 					local sch = ns.db.schematics and ns.db.schematics[v.spell]

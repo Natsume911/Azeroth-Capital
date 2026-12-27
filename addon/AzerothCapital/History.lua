@@ -822,13 +822,20 @@ function H.Sold(itemID, market)
 end
 
 -- Whether anybody is known to have bought the item at the house: units seen
--- going between two scans, or sales in the starting prices. Without, its
--- price is only what a seller asks.
+-- going between two scans, sales in the starting prices, the player's own,
+-- or those the app measured there (not its estimate for the region).
+-- Without, its price is only what a seller asks.
+local MEASURED = { observed = true, house = true, inferred = true }
 function H.Bought(itemID, market)
 	market = marketOf(market)
 	if not (itemID and market) then return false end
 	local _, sold = packOf(itemID, market)
-	if (tonumber(sold) or 0) > 0 then return true end
+	if (tonumber(sold) or 0) > 0 or ns.OwnSales(itemID, market) > 0 then return true end
+	local d = ns.AppData and ns.AppData()
+	if d and d.market == market and type(d.sales) == "table" and MEASURED[d.sales.from] and type(d.prices) == "table" then
+		local p = d.prices[itemID]
+		if type(p) == "table" and (tonumber(p[3]) or 0) > 0 then return true end
+	end
 	local h = house(market)
 	local _, gone = ownOf(h and h.items[itemID], fromDay(itemID, regionOf(market), today()))
 	return gone > 0
