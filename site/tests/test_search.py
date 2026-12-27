@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SITE = os.path.dirname(HERE)
@@ -100,6 +101,26 @@ def graph(page):
 
 def of_type(page, kind):
     return [n for n in graph(page) if n["@type"] == kind]
+
+
+class Trailer(unittest.TestCase):
+    """A cut that shows a version's new things waits for that version."""
+
+    def serve(self, version):
+        with mock.patch.object(build, "version", lambda: version), mock.patch.dict(os.environ):
+            os.environ.pop("SITE_PREVIEW", None)
+            return [os.path.basename(build.video_file(f"promo-{n}.mp4")) for n in ("en", "it", "vertical-en", "vertical-it")], build.video_words("en")[0], build.video_ld("it")
+
+    def test_before_and_after_the_release(self):
+        files, title, ld = self.serve("0.25.0")
+        self.assertEqual(files, ["promo-en.mp4", "promo-it.mp4", "promo-vertical-en.mp4", "promo-vertical-it.mp4"])
+        self.assertIn("45 seconds", title)
+        self.assertEqual(ld["duration"], "PT44S")
+        files, title, ld = self.serve("0.26.0")
+        self.assertEqual(files, ["trailer-en.mp4", "trailer-it.mp4", "trailer-vertical-en.mp4", "trailer-vertical-it.mp4"])
+        self.assertIn("48 seconds", title)
+        self.assertEqual((ld["duration"], ld["name"]), ("PT48S", "L'addon e l'app in 48 secondi"))
+        self.assertTrue(ld["contentUrl"].endswith("/assets/video/promo-it.mp4"))
 
 
 class Built(unittest.TestCase):

@@ -707,35 +707,55 @@ def app_ld(lang):
     }
 
 
-# The promotional video (site/assets/video): one cut per language, its
-# poster, its length.
-VIDEO_SECONDS = {"en": 44, "it": 44}
+# The trailer (site/assets/video): one cut per language, its poster, its
+# length. The one that shows a version's new things waits for that version
+# (trailer-*.mp4 in the folder); until then the pages keep the cut before it
+# (promo-*.mp4) with its own words. Players find either at the same address.
+TRAILER_FROM = (0, 26, 0)
+
+
+def trailer_out():
+    return tuple(int(x) for x in version().split(".")[:3]) >= TRAILER_FROM or os.environ.get("SITE_PREVIEW") == "1"
+
+
+def video_file(name):
+    """The file served as assets/video/<name>."""
+    new = os.path.join(HERE, "assets", "video", name.replace("promo-", "trailer-", 1))
+    return new if trailer_out() and os.path.exists(new) else os.path.join(HERE, "assets", "video", name)
+
+
+def video_words(lang):
+    """Its title and the line under it."""
+    before = "" if trailer_out() else "_before"
+    return T[lang]["video_title" + before], T[lang]["video_sub" + before]
 
 
 def video_ld(lang):
-    t = T[lang]
+    title, sub = video_words(lang)
+    day, seconds = ("2026-12-28", 48) if trailer_out() else ("2026-12-14", 44)
     return {
-        "@type": "VideoObject", "@id": url(lang) + "#video", "name": t["video_title"], "description": t["video_sub"],
+        "@type": "VideoObject", "@id": url(lang) + "#video", "name": title, "description": sub,
         "thumbnailUrl": SITE + f"assets/video/promo-{lang}-poster.webp", "contentUrl": SITE + f"assets/video/promo-{lang}.mp4",
-        "uploadDate": "2026-12-14", "duration": f"PT{VIDEO_SECONDS[lang]}S", "inLanguage": lang, "publisher": {"@id": SITE + "#organization"},
+        "uploadDate": day, "duration": f"PT{seconds}S", "inLanguage": lang, "publisher": {"@id": SITE + "#organization"},
     }
 
 
 def video_src(p, name):
     """A video's address with its content's hash, so a browser that kept
     an earlier cut asks for the new one."""
-    with open(os.path.join(HERE, "assets", "video", name), "rb") as f:
+    with open(video_file(name), "rb") as f:
         return p.asset("video/" + name) + "?v=" + hashlib.sha256(f.read()).hexdigest()[:10]
 
 
 def video_html(p, lang, cls="", kicker=""):
-    """The film: its poster, and nothing of the video itself until the
+    """The trailer: its poster, and nothing of the video itself until the
     visitor presses play (motion.js puts one large button over it; without
     the script the browser's own controls do the same)."""
     t = T[lang]
-    return (f'<section class="section film{(" " + cls) if cls else ""}"><div class="wrap">{section_head(t["video_title"], t["video_sub"], kicker)}'
+    title, sub = video_words(lang)
+    return (f'<section class="section film{(" " + cls) if cls else ""}"><div class="wrap">{section_head(title, sub, kicker)}'
             f'<div class="frame promo" data-p="enter"><video controls playsinline preload="none" width="1920" height="1080" '
-            f'poster="{video_src(p, f"promo-{lang}-poster.webp")}" aria-label="{esc(t["video_title"])}">'
+            f'poster="{video_src(p, f"promo-{lang}-poster.webp")}" aria-label="{esc(title)}">'
             f'<source src="{video_src(p, f"promo-{lang}.mp4")}" type="video/mp4"></video>'
             f'<button class="play" type="button" hidden aria-label="{esc(t["film_play"])}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>'
             f'</div></div></section>')
@@ -1341,7 +1361,7 @@ def home(lang, guides):
         f"## {t['home_net_title']}\n\n{t['home_net_text']}\n\n{md_list(t['home_net_points'])}\n\nMore: {url(lang, 'crafters/')}",
         f"## {t['ator_title']}\n\n{t['ator_sub']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["ator_cols"]) + f"\n\n{t['ator_note']}",
         f"## {t['home_app_title']}\n\n{t['home_app_text']}\n\n{md_list(t['home_app_points'])}\n\nMore: {url(lang, 'app/')}",
-        f"## {t['video_title']}\n\n{t['video_sub']}\n\n{SITE}assets/video/promo-{lang}.mp4",
+        "## " + "\n\n".join(video_words(lang)) + f"\n\n{SITE}assets/video/promo-{lang}.mp4",
         f"## {t['faq_home_title']}\n\n{faq_md(home_faq)}\n\nMore: {url(lang, 'faq/')}",
         f"## {t['dl_title']}\n\n{t['cta_band_text']}\n\n- {t['cta_addon']}: {CURSEFORGE}\n- {t['cta_app']}: {url(lang, 'download/')}",
         f"{t['cta_band_ask']}\n\n- Discord: {DISCORD}\n- {t['nav_feedback']}: {url(lang, 'feedback/')}",
@@ -1499,7 +1519,7 @@ def app_page(lang):
 {cta_band(p)}"""
     p.md = "\n\n".join([
         f"# {t['app_h1']}", t["app_lead"], f"## {t['story_title']}\n\n{t['showcase_sub']}", showcase_md(items),
-        f"## {t['video_title']}\n\n{t['video_sub']}\n\n{SITE}assets/video/promo-{lang}.mp4",
+        "## " + "\n\n".join(video_words(lang)) + f"\n\n{SITE}assets/video/promo-{lang}.mp4",
         proof_md(lang),
         f"## {t['app_more_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["app_more"]),
         f"## {t['platforms_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in t["platforms"]),
@@ -2169,10 +2189,10 @@ def press_page(lang):
         extra = f' · <a href="{p.asset("shot-" + k + "-it-2000.webp")}" download>WebP (italiano)</a>' if lang == "it" else ""
         shots += (f'<article class="asset wide"><div class="asset-preview shot">{shot(p, k, label)}</div><h3>{esc(label)}</h3>'
                   f'<p class="files"><a href="{p.asset("press/" + k + ".jpg")}" download>JPEG</a> · <a href="{p.asset("shot-" + k + "-2000.webp")}" download>WebP</a>{extra}</p></article>')
-    # The promotional video: the wide cut and the vertical one (Shorts,
+    # The trailer: the wide cut and the vertical one (Shorts,
     # Reels, TikTok), in both languages.
     video_card = (f'<article class="asset wide"><div class="asset-preview shot"><img src="{video_src(p, f"promo-{lang}-poster.webp")}" width="1920" height="1080" '
-                  f'alt="{esc(t["video_title"])}" loading="lazy" decoding="async"></div><h3>{esc(t["video_title"])}</h3><p class="files">'
+                  f'alt="{esc(video_words(lang)[0])}" loading="lazy" decoding="async"></div><h3>{esc(video_words(lang)[0])}</h3><p class="files">'
                   + " · ".join(f'<a href="{p.asset("video/" + f)}" download>{esc(label)}</a>' for f, label in (
                       ("promo-en.mp4", "MP4 16:9 (English)"), ("promo-it.mp4", "MP4 16:9 (italiano)"),
                       ("promo-vertical-en.mp4", "MP4 9:16 (English)"), ("promo-vertical-it.mp4", "MP4 9:16 (italiano)")))
@@ -5835,9 +5855,13 @@ def copy_assets():
     for name in sorted(os.listdir(src)):
         if name.endswith((".webp", ".svg")) or name in ("favicon.png", "apple-touch-icon.png", "icon-1024.png", "og.png"):
             shutil.copy2(os.path.join(src, name), os.path.join(dst, name))
-    for folder in ("og", "press", "video"):
+    for folder in ("og", "press"):
         if os.path.isdir(os.path.join(src, folder)):
             shutil.copytree(os.path.join(src, folder), os.path.join(dst, folder))
+    os.makedirs(os.path.join(dst, "video"))
+    for name in sorted(os.listdir(os.path.join(src, "video"))):
+        if name.startswith("promo-"):
+            shutil.copy2(video_file(name), os.path.join(dst, "video", name))
     with open(os.path.join(src, "site.css"), "rb") as f:
         css = f.read()
     # The stylesheet lives one folder down: its fonts are one folder up.
@@ -5931,7 +5955,7 @@ def og_manifest(guides):
         out.append({"file": og_file(p.lang, p.key), "lang": p.lang, "key": p.key, "title": p.og_title, "sub": og_line(p.description, 118 if shot_name else 150),
                     "kicker": kicker, "shot": shot_name,
                     "foot": {"en": "Free · Mac · Windows · in game", "it": "Gratis · Mac · Windows · in gioco"}[p.lang]})
-    # The promotional video's poster, in each language: the home page's
+    # The trailer's poster, in each language: the home page's
     # promise in two lines (its title's <br>) and one line under it.
     for lang in LANGS:
         t = T[lang]
