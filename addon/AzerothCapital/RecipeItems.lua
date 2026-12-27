@@ -26,6 +26,7 @@ local R = {}
 ns.RecipeItems = R
 
 local SHARE = 0.10 -- the part of a product's sales one seller can count on
+R.SHARE = SHARE
 local THIN = 0.2   -- sold a day below which a product hardly sells
 
 -- A recipe bought at `price`: in how many crafts and days (selling SHARE of

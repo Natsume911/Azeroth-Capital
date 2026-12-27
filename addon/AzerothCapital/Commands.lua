@@ -54,6 +54,8 @@ local function help(all)
 	print("  /ac level <" .. T("media", "average") .. "|95|99> — " .. T("quanto è sicura la spesa del percorso: la media, o quanto basta 95 o 99 volte su 100", "how sure the path's shopping is: the average, or what is enough 95 or 99 times in 100") .. OPT)
 	print("  /ac shop — " .. T("lista della spesa del piano", "the plan's shopping list") .. APP)
 	print("  /ac recipes — " .. T("ricette in vendita che si ripagano per le tue professioni", "recipes on sale that pay for themselves for your professions") .. APP)
+	print("  /ac crates [writs|rewards] — " .. T("le casse dal Favore più economico, le commesse per quello che costano e pagano, le ricette che compri col Favore; il pulsante apre la mappa sul posto",
+		"the crates from the cheapest Favor, the writs by what they cost and pay, the recipes Favor buys; the button opens the map on the place"))
 	print("  /ac export — " .. T("la scheda del personaggio da copiare: professioni, ogni ricetta con costo, profitto e vendite al giorno, tempi di ricarica, aste, vendite; senza il tuo nome", "the character's sheet to copy: professions, every recipe with cost, profit and sales a day, cooldowns, auctions, sales; without your name"))
 	heading("Mondo", "World")
 	print("  /ac go <" .. T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. T("ti porta al luogo con TomTom (o il segnalino della mappa)", "takes you to the place with TomTom (or the map pin)"))
@@ -471,6 +473,12 @@ local function handler(msg)
 	elseif cmd == "crafters" or cmd == "artigiani" then
 		-- The crafter book, on an item or a recipe when one is given.
 		if not ns.Waits("ArtisansUI") then ns.ArtisansUI.Open(rest) end
+	elseif cmd == "crates" or cmd == "casse" then
+		-- Crates and writs: the view on its list (crates, writs, rewards).
+		local word = (rest or ""):lower()
+		if not ns.Waits("FavorUI") then ns.FavorUI.Open((word == "writs" or word == "commesse") and "writs" or (word == "rewards" or word == "ricompense") and "goods" or "crates") end
+	elseif cmd == "writs" or cmd == "commesse" then
+		if not ns.Waits("FavorUI") then ns.FavorUI.Open("writs") end
 	elseif cmd == "network" or cmd == "rete" then
 		-- The crafters' network: on, off (its switch), or how it is.
 		if ns.Waits("Network") then return end
@@ -560,6 +568,10 @@ ns.COMMAND_GROUPS = {
 		{ cmd = "export", label = { "Scheda da copiare", "Sheet to copy" },
 			tip = { "Professioni, ogni ricetta che sai con costo, prezzo, profitto e vendite al giorno, tempi di ricarica, aste, vendite e merce, in un testo solo da copiare. Senza il tuo nome.",
 				"Professions, every recipe you know with cost, price, profit and sales a day, cooldowns, auctions, sales and goods, in one text to copy. Without your name." } },
+		{ cmd = "crates", usage = { "crates [casse|commesse|ricompense]", "crates [crates|writs|rewards]" }, label = { "Casse e commesse", "Crates and writs" }, bare = true,
+			picks = { { "crates", { "casse", "crates" } }, { "writs", { "commesse", "writs" } }, { "rewards", { "ricompense", "rewards" } } },
+			tip = { "Le casse dal Favore più economico, le commesse per quello che costano e pagano, le ricette che compri col Favore. Col pulsante che apre la mappa sul posto.",
+				"The crates from the cheapest Favor, the writs by what they cost and pay, the recipes Favor buys. With the button that opens the map on the place." } },
 		{ cmd = "level", label = { "Spesa del percorso", "Path shopping" },
 			picks = { { "media", { "media", "average" } }, { "95", { "95 su 100", "95 in 100" } }, { "99", { "99 su 100", "99 in 100" } } },
 			state = function()
@@ -682,7 +694,7 @@ local SAME = {
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
 	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errori = "errors", prestazioni = "perf", esporta = "export", dump = "export",
-	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
+	casse = "crates", cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
 }
 
 -- The name of what a typed command answers, for its result's title: the

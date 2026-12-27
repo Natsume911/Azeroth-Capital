@@ -2598,11 +2598,22 @@ end
 
 -- ------------------------------------------------- the chat box, no send
 
+-- In a battleground or during a raid boss the game refuses a message an
+-- addon wrote in the chat box, even with the player's own Enter: there the
+-- same line is given to copy, and pasted by hand it goes. Returns whether
+-- it was given.
+local function toCopy(line)
+	if S.Blocked() ~= "chat" or not (ns.Items and ns.Items.Copy) then return false end
+	ns.Print(T("Qui il gioco blocca i messaggi scritti da un addon: copia il testo e incollalo tu nella chat.", "Here the game blocks messages written by an addon: copy the text and paste it in the chat yourself."))
+	return ns.Items.Copy(line, T("Da incollare nella chat", "To paste in the chat")) ~= false
+end
+
 -- Opens the chat box with `text` written in it, never sent: the player
 -- presses Enter. The client's ChatFrameUtil (Forever's own UI source); the
 -- old global only where the client still has it.
 function S.OpenChat(text)
 	text = cut(clean(text), 255)
+	if toCopy(text) then return true end
 	local U = ChatFrameUtil
 	local open = (type(U) == "table" and type(U.OpenChat) == "function" and U.OpenChat) or (type(ChatFrame_OpenChat) == "function" and ChatFrame_OpenChat) or nil
 	if not open then return false end
@@ -2613,7 +2624,7 @@ end
 function S.OpenWhisper(who, text)
 	who = clean(who)
 	local U = ChatFrameUtil
-	if type(U) == "table" and type(U.SendTellWithMessage) == "function" then
+	if type(U) == "table" and type(U.SendTellWithMessage) == "function" and S.Blocked() ~= "chat" then
 		return (pcall(U.SendTellWithMessage, who, cut(clean(text), 255)))
 	end
 	return S.OpenChat("/w " .. who .. " " .. cut(clean(text), 255 - #who - 4))
@@ -2761,7 +2772,7 @@ end
 -- Whether the chat box may open by itself now: out of combat, standing
 -- still, no chat box already open.
 function S.MayOpenChat()
-	if ns.InCombat() then return false end
+	if ns.InCombat() or S.Blocked() == "chat" then return false end
 	local speed = call(GetUnitSpeed, "player")
 	if type(speed) == "number" and speed > 0 then return false end
 	local U = ChatFrameUtil

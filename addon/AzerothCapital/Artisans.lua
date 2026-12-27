@@ -858,6 +858,7 @@ local function bought(item, units, low)
 	if not last then return math.floor(low * units + 0.5) end
 	return math.floor(cost + need * last + 0.5)
 end
+A.Bought = bought
 
 -- What having it made is worth, at this auction house: { m (one craft's
 -- materials: Services.lua S.Materials), cost, out, units, auction (that many

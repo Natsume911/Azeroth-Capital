@@ -436,7 +436,8 @@ function L.FavorOf(item)
 	for _, o in ipairs(offersOf(item)) do
 		if o.favor and (not best or o.favor < best.favor) then best = o end
 	end
-	if not best then return nil end
+	-- (None seen yet: what the addon's own list of the goods for Favor says.)
+	if not best then return ns.Favor and ns.Favor.Cost and ns.Favor.Cost(item) or nil end
 	local who = whoIs(best.id, best.m)
 	who.favor = best.favor
 	return who

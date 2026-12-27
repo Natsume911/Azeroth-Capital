@@ -3123,5 +3123,21 @@ check(#mock.chatSent == 0, "SendChatMessage never called")
 check(#mock.violations == 0, "no restricted call: " .. table.concat(mock.violations, "; "))
 check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. table.concat((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)(), " | "))
 
+-- ---------------------- where the game blocks what an addon writes in chat
+do
+	local S, U = ns.Services, ChatFrameUtil
+	local wrote, copied
+	ChatFrameUtil = { OpenChat = function(t) wrote = t end, SendTellWithMessage = function(who, t) wrote = who .. ": " .. t end }
+	local copy = ns.Items.Copy
+	ns.Items.Copy = function(t) copied = t return true end
+	mock.chatLockdown = nil
+	check(S.OpenWhisper("Liraen", "hello") and wrote == "Liraen: hello" and copied == nil, "anywhere else: written in the chat box")
+	wrote, mock.chatLockdown = nil, true
+	check(S.OpenWhisper("Liraen", "hello") and wrote == nil and copied == "/w Liraen hello", "a battleground or a raid boss: the whole line to copy: " .. tostring(copied))
+	check(S.OpenChat("/p hello") and wrote == nil and copied == "/p hello", "the group's line as well")
+	check(S.MayOpenChat() == false, "and nothing opens by itself")
+	mock.chatLockdown, ns.Items.Copy, ChatFrameUtil = nil, copy, U
+end
+
 io.write(string.format("services tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

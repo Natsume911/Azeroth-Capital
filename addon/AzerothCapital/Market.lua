@@ -666,7 +666,9 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	-- A sealed crate (CrateFavor.lua): the Merchant's Favor your last
 	-- hand-ins of it paid.
 	local crate = ns.CrateFavor and ns.CrateFavor.TooltipLine(itemID) or nil
-	if not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid and not crate and not resale then return end
+	-- A crate to fill, a writ or what a writ asks (Favor.lua).
+	local favor = ns.Favor and ns.Favor.TooltipLine(itemID) or nil
+	if not favor and not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid and not crate and not resale then return end
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
 	local N = ns.Native
@@ -722,6 +724,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 		head, from = { text = ns.T("Prezzo", "Price"), color = INFO, figureText = shift and priceRight() or money(min), figureColor = COLORS.gold }, "price"
 	end
 	if not head and crate then head, from = { text = crate, color = COLORS.grey }, "crate" end
+	if not head and favor then head, from = { text = favor.text, color = favor.done and COLORS.amber or COLORS.grey }, "favor" end
 	if not head and paid then head, from = { text = paid, color = COLORS.grey }, "paid" end
 
 	-- ------------------------------------------------- the context, one line
@@ -732,6 +735,8 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 		if text and text ~= "" then contexts[#contexts + 1] = { key = key, text = N.Capital(text), color = color or INFO } end
 	end
 	local reset = (min or verdict or de) and plain and ns.Anomaly and ns.Anomaly.TooltipLine(itemID) or nil
+	-- (A writ this character already did comes before all: it is to sell.)
+	if favor and from ~= "favor" then add("favor", favor.text, favor.done and COLORS.amber or favor.good and COLORS.green or nil) end
 	add("reset", reset, COLORS.amber)
 	-- A hotfix moved its price level this week: its usual price counts only
 	-- the days since (History.lua H.LevelNote).

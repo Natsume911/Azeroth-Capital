@@ -2077,22 +2077,26 @@ local function statCard(parent)
 	return b
 end
 
--- The cards as wide as the pane gives; narrow, without their icon.
+-- A card placed at `x`, `y` of its pane, `w` wide; narrow, without its icon.
+local function placeStat(b, parent, left, top, w)
+	local icon = b.glyph and w >= 168
+	local x = icon and 52 or 12
+	b:SetSize(w, HOME.cardH)
+	b:ClearAllPoints()
+	b:SetPoint("TOPLEFT", parent, "TOPLEFT", left, top)
+	for k, fs in ipairs({ b.label, b.figure, b.sub }) do
+		fs:SetWidth(w - x - 8)
+		fs:ClearAllPoints()
+		fs:SetPoint("TOPLEFT", b, "TOPLEFT", x, ({ -6, -18, -38 })[k])
+	end
+	if icon then b.well:Show() b.glyph:Show() else b.well:Hide() if b.glyph then b.glyph:Hide() end end
+end
+T.W.statCard, T.W.placeStat = statCard, placeStat
+
+-- The cards as wide as the pane gives.
 local function layoutStats(p)
 	local w = math.floor((HOME.width - (HOME.cards - 1) * HOME.cardGap) / HOME.cards)
-	for i, b in ipairs(p.stats) do
-		local icon = b.glyph and w >= 168
-		local x = icon and 52 or 12
-		b:SetSize(w, HOME.cardH)
-		b:ClearAllPoints()
-		b:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left + (i - 1) * (w + HOME.cardGap), HOME.cardTop)
-		for k, fs in ipairs({ b.label, b.figure, b.sub }) do
-			fs:SetWidth(w - x - 8)
-			fs:ClearAllPoints()
-			fs:SetPoint("TOPLEFT", b, "TOPLEFT", x, ({ -6, -18, -38 })[k])
-		end
-		if icon then b.well:Show() b.glyph:Show() else b.well:Hide() if b.glyph then b.glyph:Hide() end end
-	end
+	for i, b in ipairs(p.stats) do placeStat(b, p, HOME.left + (i - 1) * (w + HOME.cardGap), HOME.cardTop, w) end
 end
 
 local function fillStats(p)
@@ -3671,13 +3675,13 @@ local function fillProduction(p)
 	-- Without the app: what the auction house's list holds (the path to
 	-- 300, the bargains and trades from your scans), each with its purpose;
 	-- the bargains the gold does not pay, when that leaves nothing. With it,
-	-- what your raid nights lack after the plan's.
+	-- what your raid nights, the crates and the writs lack, after the plan's.
 	local unpaid
 	local A = ns.NativeAuction
 	local lines = {}
 	if data() then
 		for _, e in ipairs(A and A.AllLines and A.AllLines() or {}) do
-			if e.kind == "raid" then lines[#lines + 1] = e end
+			if e.kind == "raid" or e.kind == "favor" then lines[#lines + 1] = e end
 		end
 	elseif A and A.ToBuy then
 		local own
@@ -4539,14 +4543,14 @@ T.TABS = TABS
 
 -- The tabs, one button each: a tab holds one view, or several chosen by
 -- the small buttons under the tabs (Professions: your professions, what to
--- craft and buy; Trade: what to sell, the vendor flips). Fewer tabs, every
+-- craft and buy, crates and writs; Trade: what to sell, the vendor flips). Fewer tabs, every
 -- view still there: a command that opens a view opens its tab on it.
 -- (A list of views ends with a comma: two words in braces would read as a
 -- text and its translation.)
 local GROUPS = {
 	{ id = "today", label = { "Oggi", "Today" }, views = { "today" } },
 	{ id = "market", label = { "Mercato", "Market" }, views = { "market" } },
-	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", } },
+	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", "favor", } },
 	{ id = "trade", label = { "Compravendita", "Trade" }, views = { "sell", "vendor", } },
 	-- (An id of its own: «services» is the enchanting requests' view. `alone`:
 	-- with one view to show, for who does not enchant, the tab goes by its
@@ -4879,6 +4883,29 @@ function T.Layout()
 			end
 		end
 	end
+end
+
+-- The window lies over the game's map: opened from one of its buttons, the
+-- map would be behind it. It goes under the map until the map closes (the
+-- game's own notice, EventRegistry "WorldMapOnHide"), after the fight if
+-- one began meanwhile: the window holds the game's own secure buttons.
+function T.UnderMap()
+	local f, E = T.frame, EventRegistry
+	if not f or not f:IsShown() or ns.InCombat() or not (E and E.RegisterCallback) then return false end
+	if not T.mapHeard then
+		T.mapHeard = pcall(E.RegisterCallback, E, "WorldMapOnHide", function() T.OverMap() end, T)
+		if not T.mapHeard then return false end
+	end
+	T.lowered = true
+	f:SetFrameStrata("LOW")
+	return true
+end
+
+function T.OverMap()
+	if not T.lowered or ns.InCombat() or not T.frame then return false end
+	T.lowered = nil
+	T.frame:SetFrameStrata("HIGH")
+	return true
 end
 
 local function build()
@@ -5358,6 +5385,7 @@ local function refit()
 end
 for _, event in ipairs({ "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do ns.On(event, refit) end
 ns.On("PLAYER_REGEN_ENABLED", function()
+	if not (WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()) then T.OverMap() end
 	if T.placeLater then
 		T.placeLater = nil
 		ns.Safe(T.ResetPlace)

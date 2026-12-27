@@ -225,6 +225,48 @@ if wants("crafters") or wants("maker") or wants("question") then
 	ns.ArtisansUI.asked = nil
 end
 
+-- ------------------------------------------- crates, writs and rewards
+-- AC_MARKET and AC_GOODS: Lua files with items' names and prices
+-- ([id] = { en, it, de, fr, es, quality, class, subclass, price, usual,
+-- units, sold a day }) and the names of the goods sold for Favor ([id] =
+-- { name, class, subclass }); without them, the few items of above.
+if wants("crates") or wants("writs") or wants("goods") then
+	C_TradeSkillUI.GetTradeSkillTexture = function(id) return 130000 + id end
+	local F = ns.Favor
+	local data = AzerothCapitalAppData
+	local column = ({ it = 2, de = 3, fr = 4, es = 5 })[LANG] or 1
+	local file = os.getenv("AC_MARKET")
+	for id, x in pairs(file and realDofile(file) or {}) do
+		mock.itemInfo[id] = mock.itemInfo[id] or { x[column], x[6], 40, 35, 20, 300, 7, 9, 0 }
+		mock.cachedItems[id], ITEMS[id] = true, x[column]
+		if x[9] then data.prices[id] = { x[9], x[10], x[12] } end
+	end
+	file = os.getenv("AC_GOODS")
+	for id, x in pairs(file and realDofile(file) or {}) do
+		mock.itemInfo[id] = { x[1], 2, 1, 35, 1, 300, x[2], x[3], 1 }
+		mock.cachedItems[id], ITEMS[id] = true, x[1]
+	end
+	ITEM_REQ_REPUTATION, ITEM_SPELL_KNOWN = "Requires %s - %s", "Already known"
+	for k, w in ipairs({ "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }) do _G["FACTION_STANDING_LABEL" .. k] = w end
+	-- (What the profession window lists to learn, so that a recipe has its
+	-- profit: two of them here.)
+	db.unlearned = { [90001] = { prof = "Alchemy", out = 13442, r = { { 8846, 3 }, { 8925, 1 } }, name = "Elixir of Lesser Spirit" }, [90002] = { prof = "Alchemy", out = 13453, r = { { 4625, 4 }, { 8925, 1 } }, name = "Frenzy Potion" } }
+	data.prices[13442][3], data.prices[13453][3] = 60, 40
+	C_TooltipInfo = C_TooltipInfo or {}
+	C_TooltipInfo.GetItemByID = function(id)
+		return { lines = { { leftText = ITEMS[id] }, { leftText = "Requires Azeroth Commerce Authority - " .. _G["FACTION_STANDING_LABEL" .. (5 + id % 3)] }, id % 5 == 0 and { leftText = "Already known" } or nil } }
+	end
+	C_QuestLog = { IsQuestFlaggedCompleted = function(q) return q % 11 == 0 end, IsOnQuest = function() return false end }
+	bags[ns.FavorData.crates[4][1]] = 1
+	bags[ns.FavorData.crates[4][4][1]] = 40
+	ns.Touch()
+	for _, view in ipairs(ns.FavorUI.VIEWS) do
+		ns.FavorUI.View(view)
+		if view == "goods" then ns.FavorUI.pick.goods = "alchemy" end
+		tab(view, "favor")
+	end
+end
+
 -- ------------------------------------------- the network's window
 if wants("orders") then
 	local N, O, U, A = ns.Network, ns.Orders, ns.OrdersUI, ns.Artisans

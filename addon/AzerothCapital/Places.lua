@@ -325,6 +325,23 @@ function P.Go(p)
 	return nil
 end
 
+-- The same way, with the world map opened on it (C_Map.OpenWorldMap: the
+-- game opens its own map, and nothing of it is touched from here). In a
+-- fight the way alone: the map covers the screen. Returns what P.Go does.
+function P.Show(p)
+	local how = P.Go(p)
+	if type(p) ~= "table" or num(p.map) <= 0 or (ns.InCombat and ns.InCombat()) then return how end
+	if C_Map and type(C_Map.OpenWorldMap) == "function" and pcall(C_Map.OpenWorldMap, p.map) then
+		if ns.Terminal and ns.Terminal.UnderMap then ns.Terminal.UnderMap() end
+		-- (The game's own mark shines on the map just opened.)
+		if how == "pin" and EventRegistry and EventRegistry.TriggerEvent and C_Timer and C_Timer.After then
+			C_Timer.After(0.3, function() pcall(EventRegistry.TriggerEvent, EventRegistry, "MapCanvas.PingWaypointLocation") end)
+		end
+		return how or "map"
+	end
+	return how
+end
+
 -- Of a rank step's places ({ faction, who, zone, area }), the one for this
 -- character: its faction's or anyone's, one with a position first.
 function P.ForRank(places)

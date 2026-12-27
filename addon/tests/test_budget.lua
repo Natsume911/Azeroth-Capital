@@ -32,6 +32,7 @@ local BUDGET = {
 	["terminal: market"] = { 20, 20 },
 	["terminal: production"] = { 400, 350 },
 	["terminal: sell"] = { 270, 270 },
+	["terminal: favor"] = { 1250, 1350 },
 	["auction house opened"] = { 30, 30 },
 	["merchant opened"] = { 90, 30 },
 	["chat: a line of trade talk"] = { 15, 15 },

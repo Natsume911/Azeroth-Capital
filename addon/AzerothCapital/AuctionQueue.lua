@@ -303,7 +303,10 @@ function Q.BuyList()
 	-- What the next raid nights lack, while it is under its usual price
 	-- (Raid.lua): at the house whose prices those are.
 	local raid = (matches or alone) and ns.Raid and ns.Raid.ToBuy and ns.Raid.ToBuy() or {}
-	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 and #raid == 0 then return {}, sets end
+	-- What the crates and the writs the player chose lack (Favor.lua): asked
+	-- by hand, at any house.
+	local favor = ns.Favor and ns.Favor.ToBuy and ns.Favor.ToBuy() or {}
+	if not matches and #carry == 0 and #level == 0 and #ownDeals == 0 and #raid == 0 and #favor == 0 then return {}, sets end
 	local ledger = Q.Ledger()
 	local list = {}
 	-- Nothing beyond the gold the plan's sets leave, less the reserve (the
@@ -347,6 +350,13 @@ function Q.BuyList()
 				list[#list + 1] = { kind = "shop", i = l.i, name = ns.Plain(l.name) .. (l.recipe and ns.T(" (da imparare)", " (to learn)") or ""), need = n, max = l.max, level = true, recipe = l.recipe or nil, cv = cv }
 			end
 		end
+	end
+	-- (Chosen by the player: before the bargains take the gold.)
+	for _, l in ipairs(favor) do
+		local same
+		for _, e in ipairs(list) do if e.i == l.i then same = e end end
+		local need = not same and fits(l.units, l.max) or 0
+		if need > 0 then list[#list + 1] = { kind = "favor", i = l.i, name = ns.Plain(l.name), need = need, max = l.max, why = l.why } end
 	end
 	-- The bargains, the gear to disenchant among them (`de`: bought to
 	-- disenchant, never sold again).
