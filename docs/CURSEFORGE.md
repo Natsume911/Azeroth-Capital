@@ -74,25 +74,27 @@ No new auction house to learn. Azeroth Capital adds what to do, and why, to the 
 - **Mailbox and bank**: auction mail collected as the mailbox opens; the bank hands over the reagents you need.
 
 One window of its own, the terminal, opens with the minimap button: *Today*, *Market* with a week of prices,
-*Professions*, *Trade* and *Crafters* (*Services*, with the enchanting requests too, if you enchant). Every command is a
+*Professions* with *Crates and writs*, *Trade* and *Crafters* (*Services*, with the enchanting requests too, if you enchant). Every command is a
 button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, with the game's own frames.
 
-## New in 0.25: the proof beside the advice, and one click for today's bargains
+## New in 0.26: a new look, and gold in crates and writs
 
-- **Find bargains.** A button over the auction house's search asks the price of the 90 items likeliest to be a bargain at
-  your house, up to 270, and leaves in the results only the ones you can resell with a fifth earned. It searches, you buy.
-- **Did it work? It says so.** Every bargain found is followed for three days at every auction house, and the result stands
-  beside the next one: *93 in 100 worked*. When far too many of the same item are on sale, it says *more risk*.
-- **Why the price is where it is, and whether it lasts.** How far from usual, how many are on sale, whether its whole kind
-  moved with it, and how often such a price comes back.
-- **Your character in one text.** Type `/ac export`: your professions, every recipe you know with cost, price, profit, return
-  and sales a day, cooldowns, auctions, sales and goods, ready to copy into a spreadsheet or to whoever does the
-  sums with you. Without your name.
-- **At the lowest price and still waiting?** At the same price the last auction listed sells first. The game's *Auctions* tab
-  now says how many are before you (*same price, 342 first*) and when posting again is worth its deposit.
-- **Tell me when they're back.** The crafter you need is not there? Shift-click them in *Crafters* and you are told once,
-  with a sound, when they are.
-- **Since 0.24**: order from a crafter in three clicks on the crafters' network, which stays off until you say yes.
+- **Every window redrawn.** Cards, clear letters, an icon on every line, the game's own coins in every price. *Today* opens
+  on four figures: your gold, the best pay right now, what you have on sale, what waits at the mailbox. Nothing was taken
+  out, and *Classic style* keeps the game's frames.
+- **Crates and writs.** Type `/ac crates`. Every Waylaid Crate with its cheapest filling today and what a point of
+  Merchant's Favor costs you. Every Craftsman's Writ with its cost, its reputation and the gold it can pay back: at a
+  typical auction house 34 of them cost less than half of the most they can pay. They pay once a character, and those you
+  did are marked, on their tooltip too.
+- **What Favor buys.** The recipes by profession, the one that earns the most a day first, with what you still lack and
+  what it costs to get there. One button puts what is missing on the auction house's list, another opens the world map
+  with the pin on the place.
+- **Bargains in the order that suits your gold.** With little of it, first those that earn the most on what they cost; with
+  gold to spare, those that earn the most.
+- **Since 0.25**: *Find bargains*, one click over the auction house's search, how the bargains like each one turned out
+  (*93 in 100 worked*), and `/ac export`, your character in one text to copy.
+
+After this update quit the game and start it again: there are new files, and `/reload` is not enough.
 
 ## Start in one minute
 

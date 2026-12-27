@@ -3,12 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.26.0
 
 ### Added
 - **App: is it cheap here, or everywhere?** The app now knows what each item's price did at all the auction houses together. A price that moved everywhere stays where it went; one that moved only at yours comes back, four tenths of the way in a day and six in three. Every price it expects takes that into account, and it comes nearer to the price that follows than before: one more reason to sell now or to wait, to buy or to leave it.
 - **App: bargains that count on the days ahead.** Beside the goods on sale under today's price, *Today* and *Trade* now find those cheap for the price they are going back to: down at your auction house alone, or up everywhere and staying there. More is asked of them, and each says what it counts on and how many of ten like it paid (8 and 9). The addon shows them with the same words. With 100g to spend, on four evenings of 36 auction houses, 43g earned an evening instead of 36.
-
 - **Addon: *Crates and writs*, a page of its own.** Under *Professions* (or `/ac crates`). Every Waylaid Crate with its cheapest filling today and the gold a point of Merchant's Favor costs you; every Craftsman's Writ with what it costs bought or made by you, the reputation it gives and the gold it can pay back (they pay once a character: those you did are marked, on their tooltip too); every recipe Favor buys, by profession, the one that earns the most a day for its Favor first, with what you still lack and what it costs to get there. One button puts what is missing on the auction house's list, another opens the world map with the pin on the place. At the typical one of the 36 auction houses we follow, 34 writs cost less than half of the most they can pay (27 December).
 - **Addon: a message where the game blocks them.** In a battleground or during a raid boss the game refuses what an addon writes in the chat box. There the line now comes in a box to copy, instead of a message that never leaves.
 

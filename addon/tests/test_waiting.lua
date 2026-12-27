@@ -20,12 +20,13 @@ end
 
 -- The files each version added: who updates from before it waits for them
 -- until the game is restarted. A version that adds files puts them here.
--- (Run as updated from 0.21 or before; then again, at the end, as from 0.22
--- and from 0.24.)
+-- (Run as updated from 0.21 or before; then again, at the end, as from 0.22,
+-- from 0.24 and from 0.25.)
 local ADDED = {
 	{ "0.22", { "Artisans.lua", "Network.lua", "ArtisansUI.lua" } },
 	{ "0.23", { "Orders.lua", "OrdersUI.lua" } },
 	{ "0.25", { "Proof.lua", "Why.lua", "Spots.lua", "Export.lua" } },
+	{ "0.26", { "FavorData.lua", "Favor.lua", "FavorUI.lua" } },
 }
 local FROM = arg and arg[1] or "0.21"
 local NEW = {}
@@ -121,7 +122,7 @@ elseif FROM == "0.21" then
 	ns.Command("crafters")
 	check(table.concat(mock.printed, "\n"):find("riapri il gioco", 1, true) ~= nil, "so does /ac crafters")
 	check(ns.db.settings.network == nil, "and turns nothing on")
-	for _, from in ipairs({ "0.22", "0.24" }) do
+	for _, from in ipairs({ "0.22", "0.24", "0.25" }) do
 		local again = os.execute("lua5.1 test_waiting.lua " .. from)
 		check(again == 0 or again == true, "the same, updated from " .. from)
 	end

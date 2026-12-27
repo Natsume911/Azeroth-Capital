@@ -147,7 +147,7 @@ pub fn find_saved_variables(forever_root: &Path) -> Vec<PathBuf> {
 /// ignored when installing.
 fn allowed_addon_file(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    !lower.starts_with('.') && [".toc", ".lua", ".xml", ".md", ".txt", ".tga", ".blp"].iter().any(|ext| lower.ends_with(ext))
+    !lower.starts_with('.') && [".toc", ".lua", ".xml", ".md", ".txt", ".tga", ".blp", ".ttf"].iter().any(|ext| lower.ends_with(ext))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -455,6 +455,39 @@ mod tests {
         // The addon's saves say it too.
         fake_install(&root("new"));
         assert_eq!(played_last(candidates()), Some(root("new")));
+    }
+
+    /// Every file of the addon in this repository reaches the game: a kind
+    /// of file the copy does not know would be left out in silence.
+    #[test]
+    fn installs_every_file_of_the_real_addon() {
+        fn files(dir: &Path, base: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                if entry.file_name().to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                let path = entry.path();
+                if path.is_dir() { files(&path, base, out) } else { out.push(path.strip_prefix(base).unwrap().to_path_buf()) }
+            }
+        }
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../addon/AzerothCapital");
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("_forever_");
+        fake_install(&root);
+        install_addon(&source, &root).unwrap();
+        let (mut ours, mut theirs) = (Vec::new(), Vec::new());
+        files(&source, &source, &mut ours);
+        files(&addon_dir(&root), &addon_dir(&root), &mut theirs);
+        ours.sort();
+        theirs.sort();
+        assert!(ours.iter().any(|p| p.ends_with("Media/Fonts/Text.ttf")));
+        assert_eq!(ours, theirs);
+        assert_ne!(addon_state(&source, &root), AddonState::Outdated);
+        // One left out by an earlier app is put back, with the game to restart.
+        std::fs::remove_file(addon_dir(&root).join("Media/Fonts/Text.ttf")).unwrap();
+        assert_eq!(addon_state(&source, &root), AddonState::Outdated);
+        assert!(install_addon(&source, &root).unwrap().restart_game);
+        assert!(addon_dir(&root).join("Media/Fonts/Text.ttf").is_file());
     }
 
     #[test]
