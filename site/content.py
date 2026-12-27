@@ -1924,7 +1924,7 @@ MARKET_TEXT = {
     "weeks_days": "Day by day",
     # Method against method (methods.py).
     "me_kicker": "Tested on real prices",
-    "me_title": "WoW Forever Flipping: Which Method Finds the Bargains That Pay?",
+    "me_title": "WoW Forever Flipping: Which Method Finds Real Bargains?",
     "me_h1": "Which way of finding bargains earns more?",
     "me_description": "Our rule and the classical averages, the two-week one among them, buying on the same evenings of WoW Forever's auction houses with the same gold: what each earned and lost.",
     "me_lead": "Our app's rule and the classical ways of telling a bargain, buying on the same evenings, at the same {houses} auction houses, with the same gold. What they buy is resold within three days at the average price of those days, the auction house's cut paid.",

@@ -109,7 +109,8 @@ class Built(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.dist = os.path.join(cls.tmp.name, "dist")
-        env = dict(os.environ, MARKET_DATA=FIXTURE, SITE_DIST=cls.dist)
+        # (SITE_PREVIEW: the pages waiting for a release too, before it is out.)
+        env = dict(os.environ, MARKET_DATA=FIXTURE, SITE_DIST=cls.dist, SITE_PREVIEW="1")
         env.pop("SITE_URL", None)
         subprocess.run([sys.executable, os.path.join(SITE, "build.py")], env=env, check=True, capture_output=True)
         subprocess.run([sys.executable, os.path.join(SITE, "check.py")], env=env, check=True, capture_output=True)
