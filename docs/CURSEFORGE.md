@@ -65,30 +65,34 @@ No new auction house to learn. Azeroth Capital adds what to do, and why, to the 
 
 - **Tooltips**: a verdict and its number on every item; the gold a kill is worth on creatures.
 - **Profession window**: each recipe's profit, the plan's quantity written in the game's box, your path to 300.
-- **Auction house**: your shopping list over the search, never half a recipe and never more than your gold pays.
+- **Auction house**: your shopping list over the search, never half a recipe and never more than your gold pays, and
+  *Find bargains* beside it.
 - **Sell window**: the price written for you.
 - **Merchants**: goods that resell at auction for more get a label (*+42s at auction*).
-- **Bags and auctions**: what to sell today marked in green; undercut auctions marked in red with the seller.
+- **Bags and auctions**: what to sell today marked in green; undercut auctions marked in red with the seller, and how
+  many sell before you at your own price.
 - **Mailbox and bank**: auction mail collected as the mailbox opens; the bank hands over the reagents you need.
 
 One window of its own, the terminal, opens with the minimap button: *Today*, *Market* with a week of prices,
 *Professions*, *Trade* and *Crafters* (*Services*, with the enchanting requests too, if you enchant). Every command is a
 button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, with the game's own frames.
 
-## New in 0.24: the same things, in fewer steps
+## New in 0.25: the proof beside the advice, and one click for today's bargains
 
-- **Order from a crafter in three clicks**: the thing, who can make it, send. Type `/ac crafters`, choose what you need, and
-  whoever is online on the crafters' network and can make it shows up by themselves. The order is ready with a fair fee,
-  beside what the thing costs already made; they accept with a click, or ask another price.
-- **The network asks once, where you need it.** It is off until you say yes; the others then see that you are
-  online, your name, your professions with their skill, what you look for among the crafters and whether you can make a
-  thing. Your zone is seen only by whom you order from, or whose order you accept.
-- **Tell your guild.** One button writes the invitation in the guild's chat box, and you send it.
-- **Five tabs instead of six.** Every command as a button is under the options. Nothing was taken out.
-- **A question is never lost.** Asked while connecting, in a boss fight or with the channel just gone, it waits and leaves
-  by itself, once.
-- **Since 0.23**: a chat apart from Trade (`/ac chat`), and under the game's trade window what you agreed beside what is
-  there. Gold never moves by itself, and you accept.
+- **Find bargains.** A button over the auction house's search asks the price of the 90 items likeliest to be a bargain at
+  your house, up to 270, and leaves in the results only the ones you can resell with a fifth earned. It searches, you buy.
+- **Did it work? It says so.** Every bargain found is followed for three days at every auction house, and the result stands
+  beside the next one: *93 in 100 worked*. When far too many of the same item are on sale, it says *more risk*.
+- **Why the price is where it is, and whether it lasts.** How far from usual, how many are on sale, whether its whole kind
+  moved with it, and how often such a price comes back.
+- **Your character in one text.** Type `/ac export`: your professions, every recipe you know with cost, price, profit, return
+  and sales a day, cooldowns, auctions, sales and goods, ready to copy into a spreadsheet or to whoever does the
+  sums with you. Without your name.
+- **At the lowest price and still waiting?** At the same price the last auction listed sells first. The game's *Auctions* tab
+  now says how many are before you (*same price, 342 first*) and when posting again is worth its deposit.
+- **Tell me when they're back.** The crafter you need is not there? Shift-click them in *Crafters* and you are told once,
+  with a sound, when they are.
+- **Since 0.24**: order from a crafter in three clicks on the crafters' network, which stays off until you say yes.
 
 ## Start in one minute
 

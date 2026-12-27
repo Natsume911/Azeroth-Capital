@@ -18,11 +18,20 @@ local function check(cond, msg)
 	end
 end
 
--- The files 0.22 and 0.23 added: 0.24 has no new ones, and who comes from an
--- older version still waits for these. A version that adds files puts them here.
--- (Updated from 0.21 or before; run again, at the end, as from 0.22.)
-local FROM_22 = arg and arg[1] == "0.22"
-local NEW = FROM_22 and { "Orders.lua", "OrdersUI.lua" } or { "Artisans.lua", "Network.lua", "ArtisansUI.lua", "Orders.lua", "OrdersUI.lua" }
+-- The files each version added: who updates from before it waits for them
+-- until the game is restarted. A version that adds files puts them here.
+-- (Run as updated from 0.21 or before; then again, at the end, as from 0.22
+-- and from 0.24.)
+local ADDED = {
+	{ "0.22", { "Artisans.lua", "Network.lua", "ArtisansUI.lua" } },
+	{ "0.23", { "Orders.lua", "OrdersUI.lua" } },
+	{ "0.25", { "Proof.lua", "Why.lua", "Spots.lua", "Export.lua" } },
+}
+local FROM = arg and arg[1] or "0.21"
+local NEW = {}
+for _, v in ipairs(ADDED) do
+	if v[1] > FROM then for _, name in ipairs(v[2]) do NEW[#NEW + 1] = name end end
+end
 local skip = {}
 for _, name in ipairs(NEW) do
 	local f = io.open("../AzerothCapital/" .. name)
@@ -64,7 +73,7 @@ end
 clean("the pages")
 local ok, err = pcall(T.ShowItem or function() end, 2447)
 check(ok, "an item's page: " .. tostring(err))
-for _, key in ipairs(FROM_22 and {} or { "crafters", "network" }) do
+for _, key in ipairs(FROM ~= "0.21" and {} or { "crafters", "network" }) do
 	mock.printed = {}
 	local good, e = pcall(function()
 		check(not ns.Options.State(key), "the option " .. key .. " is off")
@@ -84,10 +93,12 @@ for _, cmd in ipairs(commands) do
 	check(good, "/ac " .. cmd .. ": " .. tostring(e))
 end
 clean("the commands")
-mock.printed = {}
-ns.Command("chat")
-check(table.concat(mock.printed, "\n"):find("riapri il gioco", 1, true) ~= nil, "/ac chat says what to do")
-if FROM_22 then
+if FROM < "0.23" then
+	mock.printed = {}
+	ns.Command("chat")
+	check(table.concat(mock.printed, "\n"):find("riapri il gioco", 1, true) ~= nil, "/ac chat says what to do")
+end
+if FROM == "0.22" then
 	-- The network without the orders: it answers, and a letter it cannot
 	-- follow is left alone.
 	ns.Command("network on")
@@ -101,7 +112,7 @@ if FROM_22 then
 	mock.fire("TRADE_CLOSED")
 	ns.Command("network off")
 	clean("the network without the orders")
-else
+elseif FROM == "0.21" then
 	mock.printed = {}
 	ns.Command("network on")
 	local answer = table.concat(mock.printed, "\n")
@@ -110,8 +121,10 @@ else
 	ns.Command("crafters")
 	check(table.concat(mock.printed, "\n"):find("riapri il gioco", 1, true) ~= nil, "so does /ac crafters")
 	check(ns.db.settings.network == nil, "and turns nothing on")
-	local again = os.execute("lua5.1 test_waiting.lua 0.22")
-	check(again == 0 or again == true, "the same, updated from 0.22")
+	for _, from in ipairs({ "0.22", "0.24" }) do
+		local again = os.execute("lua5.1 test_waiting.lua " .. from)
+		check(again == 0 or again == true, "the same, updated from " .. from)
+	end
 end
 
 io.write(string.format("waiting files tests: %d passed, %d failed\n", passed, failures))

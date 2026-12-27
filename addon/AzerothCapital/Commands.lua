@@ -54,6 +54,7 @@ local function help(all)
 	print("  /ac level <" .. T("media", "average") .. "|95|99> — " .. T("quanto è sicura la spesa del percorso: la media, o quanto basta 95 o 99 volte su 100", "how sure the path's shopping is: the average, or what is enough 95 or 99 times in 100") .. OPT)
 	print("  /ac shop — " .. T("lista della spesa del piano", "the plan's shopping list") .. APP)
 	print("  /ac recipes — " .. T("ricette in vendita che si ripagano per le tue professioni", "recipes on sale that pay for themselves for your professions") .. APP)
+	print("  /ac export — " .. T("la scheda del personaggio da copiare: professioni, ogni ricetta con costo, profitto e vendite al giorno, tempi di ricarica, aste, vendite; senza il tuo nome", "the character's sheet to copy: professions, every recipe with cost, profit and sales a day, cooldowns, auctions, sales; without your name"))
 	heading("Mondo", "World")
 	print("  /ac go <" .. T("nome|zona|banca|posta|asta|mercante|istruttore", "name|zone|bank|mail|auction|merchant|trainer") .. "> — " .. T("ti porta al luogo con TomTom (o il segnalino della mappa)", "takes you to the place with TomTom (or the map pin)"))
 	print("  /ac farm [n] — " .. T("i 5 posti migliori dove farmare al tuo livello qui e nelle zone vicine; con n ti porta al posto n", "the 5 best spots to farm at your level here and in the nearby zones; with n takes you to spot n"))
@@ -397,6 +398,9 @@ local function handler(msg)
 	elseif cmd == "share" or cmd == "condividi" then
 		-- The week's results to copy (Share.lua): nothing leaves the game.
 		if ns.Share then ns.Share.Command() end
+	elseif cmd == "export" or cmd == "esporta" or cmd == "dump" then
+		-- The character's sheet to copy (Export.lua): nothing leaves the game.
+		if not ns.Waits("Export") then ns.Export.Show() end
 	elseif cmd == "discord" then
 		ns.ShowDiscord()
 	elseif cmd == "lang" then
@@ -553,6 +557,9 @@ ns.COMMAND_GROUPS = {
 			tip = { "La spesa del piano per set completi, con la creazione di ogni riga; senza l'app, la lista sopra la ricerca della casa d'aste.", "The plan's shopping by complete sets, each line with its craft; without the app, the list over the auction house's search." } },
 		{ cmd = "recipes", label = { "Ricette che rendono", "Recipes that pay" },
 			tip = { "Le ricette in vendita che si ripagano prima, per le tue professioni (serve l'app).", "Recipes on sale that pay for themselves soonest, for your professions (needs the app)." } },
+		{ cmd = "export", label = { "Scheda da copiare", "Sheet to copy" },
+			tip = { "Professioni, ogni ricetta che sai con costo, prezzo, profitto e vendite al giorno, tempi di ricarica, aste, vendite e merce, in un testo solo da copiare. Senza il tuo nome.",
+				"Professions, every recipe you know with cost, price, profit and sales a day, cooldowns, auctions, sales and goods, in one text to copy. Without your name." } },
 		{ cmd = "level", label = { "Spesa del percorso", "Path shopping" },
 			picks = { { "media", { "media", "average" } }, { "95", { "95 su 100", "95 in 100" } }, { "99", { "99 su 100", "99 in 100" } } },
 			state = function()
@@ -674,7 +681,7 @@ local SAME = {
 	aiuto = "help", tutti = "all", rivali = "rivals", vai = "go", chiudi = "close", versione = "version", info = "about",
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
-	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errori = "errors", prestazioni = "perf",
+	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errori = "errors", prestazioni = "perf", esporta = "export", dump = "export",
 	cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
 }
 

@@ -364,6 +364,23 @@ The app works the figures out: the public recipe catalogue says which items teac
 
 `/ac recipes` lists in chat the recipes on sale worth buying now for this character: of a profession it has at the skill needed, not known yet, paying for themselves within a month at the cheaper of the lowest auction and a merchant you saw, the quickest first. It needs the app's catalogue; without it, it says so once, with the link, and points to the recipe's tooltip. In Italian a craft is a *creazione* (*Profitto a creazione*, *si ripaga in 42 creazioni*).
 
+## The character in one text
+
+`/ac export`, or *Sheet to copy* under the cards of *Professions*, shows one plain text in the copy box, all of it selected (`Export.lua`). It is for a spreadsheet, a script, or whoever does the sums with you: the headings and the fields are in English and in the same place whatever the addon's language (the first line has the layout's number, `format 1`), one line a row, fields split by `;`, `?` for what is not known. Only the game's own names are the client's.
+
+| Section | What it has |
+|---|---|
+| the head | the addon's version, the day and time, level, race and class, the auction house, the gold, where the prices come from and how old they are |
+| `PROFESSIONS` | each with its skill and cap; one whose recipes were never read says to open its window once (the chat says it too) |
+| `KNOWN RECIPES: …` | one list a profession. For each recipe: what it makes, one craft's materials, the price of a unit, what the craft nets after the cut and the deposits it should lose, the profit, the return, the units sold a day here, how many crafts the market should take today, how many the bags allow, notes, the materials with their price. Those that pay come first, then those with a price to check, those that lose, those with no price |
+| the same, for enchants | the materials, the player's own fee, how often it was asked for in chat in the last 7 days listened to, whether the materials are held |
+| `PROFESSION COOLDOWNS` | *Ready*, or in how long, and how long it lasts once the addon has seen it start |
+| `AUCTIONS` | the auction house's own list of your auctions as last read, moved on by what the record knows since: *on sale* with the time left, *sold*, *cancelled*, *expired*, *ended* |
+| `SALES, LAST 30 DAYS` | by item: units, sales, gold after the cut, a unit's, how many auctions of it expired, the last sale |
+| `GOODS HELD` | bags, bank and mail, what is not bound and has a price, the most gold first (150 rows) |
+
+The figures are not worked out again: they are the profession window's (`C.Valued`, the same kept values), with the doubts *Today* uses (a price nobody is known to have paid, one that holds today only). *Make today* counts half of a day's sales, less the units already made or on sale, up to ten crafts or a quarter of the day's sales, whichever is more. The sheet has no name, realm nor buyer in it, and `--- END ---` closes it, so that one cut short shows. Five hundred recipes take under a tenth of a second.
+
 ## Disenchanting
 
 On the tooltip of a piece of gear that can be disenchanted (a green, blue or epic armor or weapon), its verdict says what to do with it and, on its right, what the better option gives: *Disenchant it — ~94s* (*Disincantalo — ~94s*), *Sell it to a merchant — 86s*, *Sell it at auction — ~1g 1s* (green: it earns). It is the one verdict for the piece: by one valuation, no second figure elsewhere in the tooltip. The options side by side (the line's right before 0.16.0) wait for Shift.
@@ -804,6 +821,7 @@ Five to remember; `/ac help` lists only these:
 | `/ac price <item, link or ID>` | the item's name, lowest price, market value and sales a day, and where they come from (your scan, the app, Auctionator) |
 | `/ac close` (or `/ac chiudi`) | closes every window of the addon at once; again, opens the terminal it closed (like the game's bag key). The same as the key *Close (or reopen) every Azeroth Capital window* (the game's Options › Keybindings › AddOns); Esc also closes every window |
 | `/ac share` (or `/ac condividi`) | the week's results as a card with no names (the last week's and this one's), to copy; the page azerothcapital.com/share reads it, sends it on your click and deletes it on request. The addon itself sends nothing ([SHARED-RESULTS.md](SHARED-RESULTS.md)) |
+| `/ac export` (or `/ac esporta`, `/ac dump`) | the character's sheet, one text to copy: professions, recipes with their figures, cooldowns, auctions, sales, goods ([below](#the-character-in-one-text)). The same as *Sheet to copy* under the professions |
 | `/ac feedback` (or `/ac bug`) | a problem or an idea: the feedback page's link to copy, in your language, with the addon's version and the game client's filled in (`?v=…&p=addon&c=…`), and the Discord invite under it; the options page has the same button (*Feedback and Discord*), and the self-test ends with it. The game opens no link and the addon sends nothing: you copy it into your browser |
 
 `/ac help all` lists every command under five headings (*Asta*, *Professioni*, *Mondo*, *Servizi*, *Addon* / *Auction house*, *Professions*, *World*, *Services*, *Addon*); those that need the app are tagged *(app)* with its link once, and the switches the options page also has are tagged *(anche nelle Opzioni)* / *(also in Options)*. A switch's command answers in the page's words (*Prezzo giusto quando vendi: spento*); one that hides the way back says where it is (*Pulsante sulla minimappa: spento. Lo riaccendi in /ac options*). Every command below still works.

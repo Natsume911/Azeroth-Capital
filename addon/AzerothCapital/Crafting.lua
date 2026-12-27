@@ -690,6 +690,16 @@ local function recipesOf(prof)
 	end)
 	return out
 end
+-- One craft of each of these recipes ({ spell } each), by spell, whatever
+-- their profession, from what is kept (the character's sheet, Export.lua).
+function C.Valued(list)
+	local out, memo = {}, valuesMemo()
+	for _, e in ipairs(list) do
+		local s = ns.db and ns.db.schematics and ns.db.schematics[e.spell]
+		if type(s) == "table" then out[e.spell] = keptValue(e.spell, s, memo) end
+	end
+	return out
+end
 function C.Recipes()
 	local prof = currentProfession()
 	return ns.Memo("crafts:" .. tostring(prof or ""), function() return recipesOf(prof) end)

@@ -26,13 +26,14 @@
 
 ---
 
-## New in 0.24: the same things, in fewer steps
+## New in 0.25: the proof beside the advice, and one click for today's bargains
 
-- **Order from a crafter in three clicks.** The thing, who can make it, send. Whoever is online on the crafters' network and can make it shows up by themselves; the first time, the page asks you once whether to turn the network on, with what the others will see written under it.
-- **Tell your guild.** One button writes the invitation in the guild's chat box; you send it. A network is worth who is in it, and a guild is the quickest start.
-- **Five tabs in the game's window instead of six.** Every command as a button is under the options: nothing was taken out.
-- **The app follows the character you play.** Play one on another auction house, the other faction's included, and the app moves there by itself. Before, a plan could be worked out on the wrong house's prices.
-- **Buttons that are gone because nothing needs them.** Budgets count as you type them, price alerts save when you leave the field, the plan's list goes to the game by itself, and *Today* opens on what to do.
+- **Did it work? It says so.** Every bargain the rule finds is followed for three days at every auction house, and the result stands beside the next one: *93 in 100 worked*. A bargain among far too many of the same item is marked as more of a risk.
+- **Why the price is where it is, and whether it lasts.** How far from usual, how many are on sale, whether its whole kind moved with it, and how often such a price comes back.
+- ***Find bargains*, in game.** One click over the auction house's search asks the price of the items likeliest to be a bargain at your house, and leaves the ones you can resell with a fifth earned. You press Buy.
+- **Your character in one text.** `/ac export`: professions, every recipe you know with cost, price, profit, return and sales a day, cooldowns, auctions, sales and goods, to copy into a spreadsheet or to whoever does the sums with you. Without your name.
+- **At the lowest price and still waiting?** At the same price the last auction listed sells first: your *Auctions* tab now says how many are before you, and when posting again is worth its deposit.
+- **Tell me when that crafter is back**, and on the website the [market index](https://azerothcapital.com/markets/market-index/) and [the week on the market](https://azerothcapital.com/reports/), every Monday.
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 
@@ -112,6 +113,8 @@ The app opens on **Today**: what to do now to make gold, in plain words, at one 
 - **One way to buy, sell and craft**: the game's own windows. The addon's own Auction, Profession and Next step panels of earlier versions were retired in 0.15.0; a player who had them on is told once, at login, where everything is now.
 - **With Auctionator**: the app's lists become Auctionator shopping lists (*Azeroth Capital · Shopping* and *Azeroth Capital · Bargains*), with quantity and price ceiling; the chips stay over the game's window too; an option has the Next step send the plan's buying to Auctionator's list.
 - **Price check when you sell** (the seller's guard): when you put something up for sale, it writes the right price in the game's sell window and one line under the Post button says if a price copies a bait listing (*only 1 at 50s, then 4,200 at 1g*), is below what a merchant pays, far under today's price or under your cost, or that it is right and what it earns. When someone bought out an item's whole offer and listed it again far above its usual price (a *market reset*, also said in the item's tooltip and on its page in the app), it keeps the usual price and says why until units are seen sold at the new one, then writes just under it for no more than sells. One click takes the advised price; posting stays yours. It needs no desktop app.
+- **Find bargains**: a button over the auction house's search asks the price of the 90 items likeliest to be a bargain at your house (up to 270) and leaves in the results only those you can resell with a fifth earned. It searches; you buy.
+- **Your character in one text** (`/ac export`, or *Sheet to copy* under your professions): professions and skill, every recipe known with one craft's cost, price, net, profit, return, sales a day and how many the market should take today, enchants with materials and fee, cooldowns, auctions, a month of sales and the goods held. One line a row, the same layout in every language, no name in it.
 - **Is this recipe worth buying?** The tooltip of an item that teaches a recipe says, before you buy it, what a craft earns at today's prices, how many of the product sell a day, in how many crafts the recipe pays for itself, and whether one of your characters already knows it.
 - **Profit on every recipe** in the profession window's own list: each recipe you know with its profit per craft at today's prices (product net of the cut, at its usual price when that is lower, reagents at a merchant's or the auction house's price). It needs no desktop app.
 - **The path to 300 of each profession**: its next recipe marked *to level* in the game's list with the crafts its stretch takes written in the count box, and the recipe's pane with the next step, what it costs a skill point at your auction house's prices and, with Shift, the rest of the rank and of the path; the ranks and where to learn them (trainer, book or quest), the recipes to learn and where (your trainer's own skill and price, or the item to buy and what it costs today); the next step's shopping, recipes included, goes on the list over the auction house's search by itself. When the next recipe is still to learn, the profession window and the Next step key say so first (*To level: first learn … at the trainer (from skill 250, to be confirmed), then 10 crafts to 260.*); with Shift the recipe's pane shows what else the path weighed for the stretch. It needs no desktop app: the addon works it out from the recipes the game lists, the game's skill thresholds and your scan's prices; with the app the path also sells what the market takes of each product.
@@ -136,7 +139,7 @@ The app opens on **Today**: what to do now to make gold, in plain words, at one 
 - **Self-test** at every login: the app shows the result in Settings → *Addon health* (`/ac selftest` runs it in game).
 
 ### Trade
-- **Bargains** below the historical median.
+- **Bargains**: what can be resold with at least a fifth earned after the cut and the deposits, and sells enough a day to go again. Each says how the ones like it turned out (*93 in 100 worked*), how likely it is to be still there, and when far too many of the same item are on sale. *Recurring bargains* lists the items that are one again and again at your house, with the most to pay today.
 - **Vendor flipping**: every auction listing that costs less than what a merchant pays, found in game during the full scan with the merchant prices of the game client itself, profit in whole copper on the units really on sale, and the purchases your gold pays for (exact). Checked again live before each purchase, which stays your click; the app keeps the record and the merchant sales in the accounts. [Details](docs/VENDOR_FLIPPING.md).
 - **Merchant to auction**: what a merchant the addon saw, or a merchant of the world catalogue (marked *not met yet*, with where it stands), sells for less than it nets at auction (after the cut and the deposits), sized on your share of a day's sales and the merchant's supply; your own price wins over the catalogue's.
 - **Where to find it** (item page): the merchants selling an item (zone, coordinates with a `/way` command to copy for TomTom, the price at Friendly or Neutral, limited stock), what drops it (creature, node, fishing spot, with its level range and the chance, or *seen dropping 2 times in 5* when the counts are too few for a percentage) and the recipes making it with who teaches them.
@@ -275,6 +278,7 @@ The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capit
 /ac network           the crafters' network between players with the addon, off until you turn it on
 /ac chat              the network's window: the chat of who has it on, and your orders
 /ac close             closes every window of the addon; again, reopens them
+/ac export            your professions, recipes with their profit, cooldowns, auctions and sales, in one text to copy
 /ac share             the week's results as a card with no names, to copy and send if you want
 /ac feedback          a problem or an idea: the link to tell us, and the Discord
 /ac help all          every other command, under five headings (each a button in Commands, from the options)

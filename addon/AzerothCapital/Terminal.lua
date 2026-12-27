@@ -3020,6 +3020,16 @@ local function buildProfessions(p)
 	p.empty = text(p, Th.Font("muted"), 600)
 	if p.empty.SetWordWrap then p.empty:SetWordWrap(true) end
 	p.empty:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -12)
+	-- The character's sheet to copy (Export.lua), under the cards.
+	p.sheet = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
+	p.sheet:SetSize(PROF.buttonW, 22)
+	p.sheet:SetScript("OnClick", function() if not ns.Waits("Export") then ns.Safe(ns.Export.Show) end end)
+	p.sheet:SetScript("OnEnter", function(self)
+		showLines(self, { ns.T("Scheda da copiare", "Sheet to copy"), ns.T("Professioni, ogni ricetta che sai con costo, prezzo, profitto e vendite al giorno, tempi di ricarica, aste, vendite e merce, in un testo solo da copiare. Senza il tuo nome.",
+			"Professions, every recipe you know with cost, price, profit and sales a day, cooldowns, auctions, sales and goods, in one text to copy. Without your name.") })
+	end)
+	p.sheet:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	p.sheet:Hide()
 end
 
 -- The cards one under the other, as wide as the pane; as many as fit.
@@ -3046,10 +3056,21 @@ function T.LayoutProfessions(p, w, h)
 		b.two:SetWidth(barW)
 	end
 	p.empty:SetWidth(math.max(200, w - 32))
+	p.tall = h
 end
 
 local function fillProfessions(p)
 	local cards = T.ProfessionCards()
+	-- Under the last card, where the pane has the room (/ac export always).
+	local under = 4 + math.min(#cards, p.fits or PROF.cards) * (PROF.cardH + PROF.gap)
+	if #cards > 0 and under + 26 <= (p.tall or 388) then
+		p.sheet:SetText(ns.T("Scheda da copiare", "Sheet to copy"))
+		p.sheet:ClearAllPoints()
+		p.sheet:SetPoint("TOPRIGHT", p, "TOPRIGHT", -22, -under - 2)
+		p.sheet:Show()
+	else
+		p.sheet:Hide()
+	end
 	local combat = InCombatLockdown and InCombatLockdown()
 	for i, b in ipairs(p.cards) do
 		local card = cards[i]
