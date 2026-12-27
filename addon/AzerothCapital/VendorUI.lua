@@ -248,7 +248,7 @@ local function rowButton(p, r)
 	b.sel:SetAllPoints(b)
 	ns.Theme.Tint(b.sel, "accent", 0.14)
 	b.sel:Hide()
-	b.icon = b:CreateTexture(nil, "ARTWORK")
+	b.icon = ns.Theme.Icon(b:CreateTexture(nil, "ARTWORK"))
 	b.icon:SetSize(16, 16)
 	b.icon:SetPoint("LEFT", b, "LEFT", 0, 0)
 	b.cells = {}
@@ -352,9 +352,10 @@ function U.Build(p)
 	p.bags:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	if CreateFrame then
 		local box = CreateFrame("EditBox", nil, p, "InputBoxTemplate")
-		box:SetSize(136, 20)
-		box:SetPoint("TOPLEFT", p, "TOPLEFT", 614, -40)
+		box:SetSize(132, 20)
+		box:SetPoint("TOPLEFT", p, "TOPLEFT", 618, -40)
 		if box.SetAutoFocus then box:SetAutoFocus(false) end
+		p.hint = ns.Theme.Search(box, ns.T("Cerca", "Search"), 100)
 		box:SetScript("OnTextChanged", function(self)
 			U.query = tostring(self:GetText() or ""):lower()
 			U.offset = 0
@@ -448,7 +449,7 @@ function U.Fill(p)
 			b.g = g
 			local planned = U.PlanUnits(g)
 			local mark = planned and (planned < g.n and string.format("|cffd9b866● %d/%d|r ", planned, g.n) or "|cffd9b866●|r ") or ""
-			b.cells.name:SetText(mark .. v.name .. (g.k ~= "" and " |cff9d9d9d*|r" or ""))
+			b.cells.name:SetText(mark .. v.name .. (g.k ~= "" and " |cffb3a998*|r" or ""))
 			b.cells.buy:SetText(ns.Coins(v.buy))
 			b.cells.vs:SetText(ns.Coins(v.vs))
 			b.cells.n:SetText(tostring(v.n))

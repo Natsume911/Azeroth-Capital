@@ -316,7 +316,7 @@ function ns.ShowNotices(limit)
 	for k = 1, math.min(#list, limit or #list) do
 		-- What probably sold is good news, in green; the rest wants a look.
 		-- Undercut but not worth chasing, in grey: its reason is in the text.
-		local dot = list[k].kind == "sold" and "|cff66db80•|r " or list[k].kind == "undercut_hold" and "|cff9d9d9d•|r " or "|cffff9030•|r "
+		local dot = list[k].kind == "sold" and "|cff66db80•|r " or list[k].kind == "undercut_hold" and "|cffb3a998•|r " or "|cffff9030•|r "
 		print("  " .. dot .. ns.Plain(list[k].text))
 	end
 	if limit and #list > limit then

@@ -448,7 +448,7 @@ function R.TerminalLines(room, onHead)
 	local out = {}
 	if not room or room < 1 then return out end
 	local v = R.View()
-	local GOLD_TEXT, GREY, GREEN = "|cffd9b866", "|cff9d9d9d", "|cff3fbf7f"
+	local GOLD_TEXT, GREY, GREEN = "|cffd9b866", "|cffb3a998", "|cff3cc48f"
 	local how = ns.T("Dentro un'istanza di raid l'addon conta i consumabili che lasciano le borse; non quelli scambiati, spediti, messi in banca, venduti o distrutti. Una serata sono i raid di una sera; contano le ultime 8, ogni oggetto alla mediana delle serate, ai prezzi di oggi.",
 		"Inside a raid instance the addon counts the consumables that leave your bags; not those traded, mailed, banked, sold or destroyed. A night is one evening's raids; the last 8 count, each item at the median of the nights, at today's prices.")
 	if v.nights == 0 then return out end

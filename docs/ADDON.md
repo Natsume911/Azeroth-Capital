@@ -273,7 +273,7 @@ A goal set in the app reaches the game through the app's data (`chars[guid].goal
 
 ### Styles: Obsidian and Classic
 
-The terminal and the next-step bar take their look from `Theme.lua` (`ns.Theme`): named colours, the fonts of each part and the frames' backdrops, in two styles:
+The addon's windows take their look from `Theme.lua` (`ns.Theme`), the one drawing kit: named colours, a few letter sizes by what a text is for (`Th.TYPE`), round-cornered cards, line icons and three kinds of button, in two styles:
 
 - **Obsidian** (the default): the app's look, warm near-black surfaces with a thin gold edge, gold titles;
 - **Classic** (*Classico*): closer to the game's own windows: the game's dialog frame (its marble ground and silver border) for the windows, the tooltip's frame for the blocks inside them, the game's yellow for titles, its green and red for gains and costs, its status bar for the professions' bars.
@@ -281,6 +281,10 @@ The terminal and the next-step bar take their look from `Theme.lua` (`ns.Theme`)
 One switch: the options' **Classic style** (*Stile classico*), `/ac theme` (both ways), `/ac theme classic|obsidian` (*classico*, *ossidiana* too). It changes at once, without a reload: the colours are live tables whose values change in place, and what was drawn with a style (a backdrop, a texture's colour, a title's colour) is drawn again. Saved: `settings.theme = "classic"` (nil: Obsidian).
 
 **The buttons (0.17).** The addon's own buttons (`Th.Button`: the terminal's, the next-step bar's, the results', the enchanting panel's; never one of the game's, so the button on the game's auction house window and the close buttons keep the game's look) follow the style too. In **Obsidian** the addon draws them itself with colour textures, no image file: a dark ground, a thin gold edge and gold text; the one action of *Today* and of the next-step bar filled in muted gold with dark text (the **primary** button: one on screen at a time); brighter under the mouse, darker while pressed, dim when disabled; a short list's choice in force keeps its glow. In **Classic** they are the game's red buttons, as they were. Either way a button keeps the size of its own text: the style's fonts are made from the font it was built with (the enchanting panel's ten slot buttons stay in the small font). The game's template stays under the drawing (its textures made transparent, never taken away), so a **secure** button (a profession opened by the player's click) keeps working as it is; it is never touched in a fight: a style changed then, or a secure button made then, is drawn once the fight ends. Switching style redraws every button already built.
+
+**The drawing material (0.26).** `Media/` holds what the kit draws with: round corners and rings (`Round*.tga`, `Ring*.tga`, stretched by the client's nine-slice, `SetTextureSliceMargins`), the soft shadow under a window, the mask that rounds an item's icon, one sheet of line icons (`Icons.tga`, names in `Th.GLYPHS`) and two typefaces under the SIL Open Font License 1.1 (`Media/Fonts/OFL.txt`): Inter Tight for words and figures, Cinzel for the addon's name alone. `scripts/gen-addon-media.py` makes them all from numbers (`--check` in the test suite); nothing comes from the game or from another addon. A client in Korean or Chinese keeps the game's own letters, and items keep the game's own icons.
+
+**Seeing a window without the game.** `scripts/addon-preview/` runs the real addon on a small model of the client's frames and draws what it shows: `lua5.1 scene.lua [language] [style] [scene …]`, then `draw.cjs` (see the head of each file). It says which texts are cut, in every language and size (`AC_SIZE=640x420`). The pictures are reconstructions, with stand-ins for the game's icons: for our eyes, never shown as screenshots.
 
 ### Commands and their results
 

@@ -228,7 +228,7 @@ end
 -- Vendi 6× …»; what is not known left out.
 function R.Text(sum)
 	local X = ns.Theme and ns.Theme.X or {}
-	local gain = sum.gold < 0 and (X.loss or "|cffe0604a") or (X.gain or "|cff3fbf7f")
+	local gain = sum.gold < 0 and (X.loss or "|cfff2685f") or (X.gain or "|cff3cc48f")
 	local gold = gain .. ns.Signed(sum.gold) .. "|r"
 	local parts = { string.format(sum.when == "yesterday" and ns.T("Il tuo oro ieri: %s", "Your gold yesterday: %s") or ns.T("Il tuo oro oggi: %s", "Your gold today: %s"), gold) }
 	if sum.hour and sum.hour > 0 then parts[#parts + 1] = string.format(ns.T("%s all'ora", "%s an hour"), ns.Coins(sum.hour)) end
@@ -332,29 +332,21 @@ end
 
 local function build()
 	local Th = ns.Theme
-	local f = CreateFrame("Frame", "AzerothCapitalRecap", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	f:SetSize(W, H)
-	f:SetFrameStrata("HIGH")
-	if Th then Th.Surface(f, "window") end
+	local f = Th.Window("AzerothCapitalRecap", W, H, "HIGH", "AZEROTH CAPITAL")
 	if ns.Windows then
 		ns.Windows.Attach(f, "recap", nil, defaultPlace)
 		ns.Windows.Escape("AzerothCapitalRecap")
 	end
-	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -10)
-	f.title:SetText("AZEROTH CAPITAL")
-	if Th then Th.Ink(f.title, "accent") end
-	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
-	f.close:SetScript("OnClick", function() f:Hide() end)
-	f.line = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	Th.Role(f.title, "small")
+	Th.Ink(f.title, "accent")
+	f.line = Th.Text(f, "normal")
 	f.line:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -30)
 	f.line:SetWidth(INNER)
 	f.line:SetJustifyH("LEFT")
 	if f.line.SetWordWrap then f.line:SetWordWrap(true) end
 	if f.line.SetMaxLines then f.line:SetMaxLines(2) end
 	-- With a goal: the session against the plan, the goal's odds.
-	f.goal = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	f.goal = Th.Text(f, "body")
 	f.goal:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -58)
 	f.goal:SetWidth(INNER)
 	f.goal:SetJustifyH("LEFT")
@@ -362,19 +354,19 @@ local function build()
 	if f.goal.SetMaxLines then f.goal:SetMaxLines(2) end
 	f.goal:Hide()
 	-- What was planned and made over the last sessions (R.SaidText).
-	f.said = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.said = Th.Text(f, "muted")
 	f.said:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -58 - GOAL_H)
 	f.said:SetWidth(INNER)
 	f.said:SetJustifyH("LEFT")
 	f.said:Hide()
 	-- Once per account: the review's line and its link to copy.
-	f.ask = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.ask = Th.Text(f, "muted")
 	f.ask:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -68)
 	f.ask:SetWidth(INNER - 150)
 	f.ask:SetJustifyH("LEFT")
 	if f.ask.SetWordWrap then f.ask:SetWordWrap(true) end
 	f.link = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-	if Th then Th.Button(f.link) end
+	Th.Button(f.link)
 	f.link:SetSize(140, 20)
 	f.link:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -66)
 	f.link:SetScript("OnClick", function() ns.Safe(R.CopyLink) end)

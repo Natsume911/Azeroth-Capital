@@ -10,6 +10,7 @@ The addon's section is also its release notes on CurseForge.
 - **App: bargains that count on the days ahead.** Beside the goods on sale under today's price, *Today* and *Trade* now find those cheap for the price they are going back to: down at your auction house alone, or up everywhere and staying there. More is asked of them, and each says what it counts on and how many of ten like it paid (8 and 9). The addon shows them with the same words. With 100g to spend, on four evenings of 36 auction houses, 43g earned an evening instead of 36.
 
 ### Changed
+- **Addon: a new look.** Every window of the addon redrawn: round-cornered cards, clear letters of its own, an icon on every tab and every line, one filled button for the thing to do. *Today* opens on four figures: your gold and what this session made, the best pay right now, what you have on sale, what waits at the mailbox. In *To craft and buy* each craft has its materials under it, with how many you have of how many. Lists give a name all the room its row has, in every language. Everything that was there still is, and *Classic style* keeps the game's frames. (New files: quit the game and start it again after updating, `/reload` is not enough.)
 - **The bargains are in the order that suits your gold.** With little gold, first those that earn the most on what they cost; with gold to spare, those that earn the most. In the app and in game, with or without the app.
 
 ## 0.25.0

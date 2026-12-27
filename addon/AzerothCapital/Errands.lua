@@ -16,7 +16,6 @@ local _, ns = ...
 local E = {}
 ns.Errands = E
 
-local GOLD = { 0.85, 0.72, 0.4 }
 local STEP = 0.35 -- seconds between two mail, bank or merchant moves
 local MAX_STEPS = 200
 -- A move the bags do not show yet is looked at again this many times (a
@@ -123,30 +122,23 @@ end
 -- when another addon replaces that window): a title, a few lines, one
 -- button.
 local function panel(name, title, onClick, station)
-	local f = CreateFrame("Frame", name, UIParent, "BasicFrameTemplateWithInset")
-	f:SetSize(260, 190)
-	f:SetFrameStrata("HIGH")
+	local Th = ns.Theme
+	local f = Th.Window(name, 260, 190, "HIGH", title)
 	-- Dragged, it stays where it is put; it closes with its game window.
 	ns.Windows.Attach(f, station, station, function(frame, host)
 		if host then frame:SetPoint("TOPLEFT", host, "TOPRIGHT", 2, 0) else frame:SetPoint("LEFT", UIParent, "LEFT", 20, 60) end
 	end)
 	f:Hide()
-	local t = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	t:SetPoint("TOP", f, "TOP", 0, -6)
-	t:SetText(title)
 	f.lines = {}
 	for r = 1, 6 do
-		local l = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		l:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -32 - (r - 1) * 16)
-		l:SetWidth(232)
-		l:SetJustifyH("LEFT")
+		local l = Th.Text(f, "body", 232, "LEFT")
+		l:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -34 - (r - 1) * 16)
 		f.lines[r] = l
 	end
-	f.status = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	f.status = Th.Text(f, "muted", nil, "LEFT")
 	f.status:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 46)
 	f.status:SetWidth(232)
-	f.status:SetJustifyH("LEFT")
-	f.button = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.button = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"), "primary")
 	f.button:SetSize(232, 26)
 	f.button:SetPoint("BOTTOM", f, "BOTTOM", 0, 14)
 	f.button:SetScript("OnClick", function() ns.Safe(onClick) end)
@@ -157,7 +149,7 @@ local function setLines(f, lines)
 	for r = 1, #f.lines do
 		local text = lines[r]
 		f.lines[r]:SetText(text or "")
-		if r == 1 and text then f.lines[r]:SetTextColor(GOLD[1], GOLD[2], GOLD[3]) else f.lines[r]:SetTextColor(0.85, 0.85, 0.85) end
+		ns.Theme.Ink(f.lines[r], r == 1 and text and "accent" or "ink")
 	end
 end
 

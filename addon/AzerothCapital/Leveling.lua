@@ -48,6 +48,7 @@ local SKILL_LINE = {
 	alchemy = 171, blacksmithing = 164, cooking = 185, enchanting = 333, engineering = 202, ["first-aid"] = 129, leatherworking = 165,
 	tailoring = 197, mining = 186, fishing = 356, herbalism = 182, skinning = 393,
 }
+L.SKILL_LINE = SKILL_LINE
 local BY_NAME = {}
 for slug, names in pairs(PROFESSIONS) do
 	BY_NAME[slug] = slug

@@ -14,8 +14,10 @@ local A = ns.Artisans
 local U = {}
 ns.ArtisansUI = U
 
--- Where the parts sit; the right column takes the width left.
-local P = { x = 12, w = 340, rx = 372, listTop = -34, rows = 24, netH = 84, right = 100, crafters = 14, asks = 8 }
+-- Where the parts sit, each on a card (`pad` in); the right column takes
+-- the width left. `top`: the crafters' title, under the card of the thing
+-- chosen; `gap`: from a card's last row to the next one's title.
+local P = { x = 16, w = 330, rx = 384, pad = 12, listTop = -46, rows = 24, netH = 88, right = 100, crafters = 14, asks = 8, top = 128, gap = 24 }
 U.P = P
 
 U.text = ""        -- what is searched
@@ -181,7 +183,7 @@ function U.ListLines(limit)
 		local on = U.entry and not U.entry.spell and U.entry.slug == slug
 		local name = ns.ProfessionLabel(slug)
 		lines[#lines + 1] = { on and (W().GOLD_TEXT .. name .. "|r") or name, count(by[slug] or 0), false,
-			{ name, ns.T("Clic: chi ha questa professione.", "Click: who has this profession.") }, function() U.Choose({ slug = slug, name = name }) end }
+			{ name, ns.T("Clic: chi ha questa professione.", "Click: who has this profession.") }, function() U.Choose({ slug = slug, name = name }) end, nil, nil, T.SkillIcon(slug) }
 	end
 	return lines, string.format(ns.T("La rubrica: %d in 30 giorni", "The book: %d in 30 days"), total)
 end
@@ -341,8 +343,8 @@ end
 function U.Build(p)
 	local w = W()
 	p.search = CreateFrame("EditBox", "AzerothCapitalCrafterSearch", p, "InputBoxTemplate")
-	p.search:SetSize(200, 22)
-	p.search:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + 8, -6)
+	p.search:SetSize(P.w, 24)
+	p.search:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + 4, -4)
 	p.search:SetAutoFocus(false)
 	p.search:SetText(U.text)
 	p.search:SetScript("OnTextChanged", function(self, byHand)
@@ -357,17 +359,15 @@ function U.Build(p)
 		if self.ClearFocus then self:ClearFocus() end
 		U.Search("")
 	end)
-	p.hint = w.text(p, "GameFontDisableSmall", P.w - 220)
-	p.hint:SetPoint("LEFT", p.search, "RIGHT", 10, 0)
-	p.hint:SetText(ns.T("cosa, o chi", "what, or who"))
-	p.list = w.column(p, "", P.x, P.listTop, P.w, P.rows, P.right)
+	p.hint = ns.Theme.Search(p.search, ns.T("Cerca una cosa da far creare, o un artigiano", "Search a thing to have made, or a crafter"), P.w - 30)
+	p.head, p.netCard = ns.Theme.Panel(p), ns.Theme.Panel(p)
+	p.list = w.column(p, "", P.x, P.listTop, P.w, P.rows, P.right, true):Card()
 	wheel(p.list, "list")
 
 	-- The network's card (Network.lua).
 	p.netTitle = w.text(p, "GameFontNormalSmall", P.w - 84)
 	p.net = wrapped(p, 3)
 	p.net:SetWidth(P.w)
-	p.netRule = w.hairline(p, P.x, -300, P.w)
 	-- (On, off at once; off, the question first: what the others will see.)
 	p.netButton = button(p, 76, 20, function()
 		if not ns.Network then return end
@@ -387,11 +387,11 @@ function U.Build(p)
 	p.netGuild:SetText(ns.T("Dillo alla gilda", "Tell your guild"))
 
 	p.name = w.text(p, "GameFontNormalLarge", 372)
-	p.name:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -8)
+	p.name:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -10)
 	p.cost = wrapped(p, 2)
-	p.cost:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -30)
+	p.cost:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -32)
 	p.verdict = wrapped(p, 2)
-	p.verdict:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -58)
+	p.verdict:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -60)
 	-- What is chosen, asked in the Trade channel; with the book off, on.
 	p.ask = button(p, 160, 22, function()
 		if not A.On() then
@@ -424,9 +424,10 @@ function U.Build(p)
 				"Asks those with this addon, with a hidden message: nothing shows in the chat. Those who can make it find it among their requests and show up below; for half an hour, those who come later too.") }
 	end)
 	p.askNet:SetPoint("LEFT", p.ask, "RIGHT", 8, 0)
-	p.crafters = w.column(p, "", P.rx, -120, 372, P.crafters, 90)
+	p.crafters = w.column(p, "", P.rx, -P.top, 372, P.crafters, 90, true):Card()
 	wheel(p.crafters, "crafters")
-	p.asks = w.column(p, "", P.rx, -270, 372, P.asks, 90)
+	p.asks = w.column(p, "", P.rx, -270, 372, P.asks, 90, true):Card()
+	p.asks.emptyLines = 3
 	wheel(p.asks, "asks")
 
 	-- The network's one question, in the place of the requests while it is
@@ -505,35 +506,50 @@ function U.About()
 		"Reads who offers their services in the chat channels and keeps them here for 30 days, on your computer only. It writes to nobody.")
 end
 
--- The view at the pane's size: the left column as it is, the right one as
--- wide as what is left; the rows by the height, the requests a third.
+-- The view at the pane's size: the left column as it is (narrower in a
+-- narrow terminal), the right one as wide as what is left; the rows by the
+-- height, the requests a third.
 function U.Layout(p, w, h)
 	p.w, p.h = w, h
+	local pad = P.pad
 	local net = ns.Network ~= nil and P.netH or 0
-	p.list:Place(P.listTop, math.max(3, math.min(P.rows, math.floor((h + P.listTop - 20 - net - 6) / 20))))
-	p.netRule:ClearAllPoints()
-	p.netRule:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net))
-	p.net:ClearAllPoints()
-	p.net:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net) - 27)
+	local lw = math.max(270, math.min(P.w, math.floor(w * 0.44)))
+	P.rx = P.x + lw + 2 * pad + 8
+	local rw = math.max(240, w - P.rx - P.x)
+	p.search:SetWidth(lw)
+	p.list:Resize(P.x, lw)
+	p.list.boxH = h - net + P.listTop + 10 - (net > 0 and 6 or 0)
+	p.list:Place(P.listTop, math.max(3, math.min(P.rows, math.floor((h + P.listTop - 20 - net - 10) / 20))))
+	-- (The network's card at the bottom left: `at` is its top.)
+	local at = h - net
+	p.netCard:Place(P.x - pad, -at, lw + 2 * pad, net)
+	p.netCard:SetShown(net > 0)
+	p.netTop = at
+	p.netTitle:SetWidth(lw - 84)
 	p.netTitle:ClearAllPoints()
-	p.netTitle:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net) - 9)
+	p.netTitle:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -at - 10)
+	p.net:SetWidth(lw)
+	p.net:ClearAllPoints()
+	p.net:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -at - 30)
 	p.netButton:ClearAllPoints()
-	p.netButton:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + P.w - 76, -(h - net) - 4)
+	p.netButton:SetPoint("TOPLEFT", p, "TOPLEFT", P.x + lw - 76, -at - 6)
 	p.netChat:ClearAllPoints()
-	p.netChat:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -(h - net) - 60)
+	p.netChat:SetPoint("TOPLEFT", p, "TOPLEFT", P.x, -at - 62)
 	p.netGuild:ClearAllPoints()
 	p.netGuild:SetPoint("LEFT", p.netChat, "RIGHT", 4, 0)
-	local rw = math.max(240, w - P.rx - 12)
-	p.name:SetWidth(rw)
-	p.cost:SetWidth(rw)
-	p.verdict:SetWidth(rw)
+	-- What is chosen: its card, on the right.
+	for _, fs in ipairs({ p.name, p.cost, p.verdict }) do fs:SetWidth(rw) end
 	local half = math.min(180, math.floor((rw - 8) / 2))
 	p.ask:SetWidth(half)
 	p.askNet:SetWidth(half)
-	-- (Two titles of 20 and a gap of 10 over the rows of both; the network's
+	for _, x in ipairs({ { p.name, 10 }, { p.cost, 32 }, { p.verdict, 60 }, { p.ask, 88 } }) do
+		x[1]:ClearAllPoints()
+		x[1]:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -x[2])
+	end
+	-- (Two titles of 20 and a gap over the rows of both; the network's
 	-- question, while it is open, instead of the requests.)
 	p.asking = U.Asking()
-	local rows = math.max(4, math.floor((h - 120 - 50) / 20))
+	local rows = math.max(4, math.floor((h - P.top - 40 - P.gap - 6) / 20))
 	local asks = math.max(2, math.min(P.asks, math.floor(rows / 3)))
 	local crafters = math.max(2, math.min(P.crafters, rows - asks))
 	-- (In a low window it takes the crafters' place too, and as much of what
@@ -541,25 +557,28 @@ function U.Layout(p, w, h)
 	p.over = false
 	if p.asking then
 		local q = p.question
-		q.tall = drawQuestion(q, rw)
-		local room = math.floor((h - 120 - 20 - 10 - q.tall - 6) / 20)
+		q.tall = drawQuestion(q, rw + 2 * pad)
+		local room = math.floor((h - P.top - 20 - 10 - q.tall - 6) / 20)
 		if room >= 2 then
 			crafters = math.min(P.crafters, room)
-			q.top = 120 + 20 + crafters * 20 + 10
+			q.top = P.top + 20 + crafters * 20 + 12
 		else
-			q.top = math.max(28, math.min(120, h - q.tall - 4))
+			q.top = math.max(28, math.min(P.top, h - q.tall - 4))
 			p.over = q.top
 		end
 		q:ClearAllPoints()
-		q:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx, -q.top)
+		q:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx - pad, -q.top)
 		q:Show()
 	else
 		p.question:Hide()
 	end
+	p.head:Place(P.rx - pad, 0, rw + 2 * pad, (p.over and p.over - 6 or P.top - 16))
+	p.crafters.panel:SetShown(not p.over)
+	p.asks.panel:SetShown(not p.asking)
 	p.crafters:Resize(P.rx, rw)
-	p.crafters:Place(-120, crafters)
+	p.crafters:Place(-P.top, crafters)
 	p.asks:Resize(P.rx, rw)
-	p.asks:Place(-120 - 20 - crafters * 20 - 10, asks)
+	p.asks:Place(-P.top - 20 - crafters * 20 - P.gap, asks)
 end
 
 function U.Fill(p)
@@ -604,6 +623,8 @@ function U.Fill(p)
 			p.verdict:SetText("")
 		end
 	end
+	-- (A sentence alone has the room of the two lines under it.)
+	if p.cost.SetMaxLines then p.cost:SetMaxLines((p.verdict:GetText() or "") == "" and 4 or 2) end
 	p.unnamed = price ~= nil and p.cost:GetText() ~= nil and p.cost:GetText():find("#%d") ~= nil
 	p.ask:SetText(not on and ns.T("Accendi la rubrica", "Turn the book on") or e and e.who and (A.Waits(e.who) and ns.T("Non avvisarmi più", "No longer tell me") or ns.T("Avvisami quando torna", "Tell me when they're back"))
 		or ns.T("Chiedi in chat", "Ask in chat"))
@@ -632,7 +653,7 @@ function U.Fill(p)
 		p.netButton:SetText(label)
 		p.net:SetText(w.GREY .. text .. "|r")
 	end
-	for _, x in ipairs({ p.net, p.netTitle, p.netButton, p.netRule }) do if N then x:Show() else x:Hide() end end
+	for _, x in ipairs({ p.net, p.netTitle, p.netButton }) do if N then x:Show() else x:Hide() end end
 	local unread = ns.Orders and ns.Orders.Unread() + ns.Orders.Waiting() or 0
 	p.netChat:SetText(unread > 0 and string.format(ns.T("Chat (%d)", "Chat (%d)"), math.min(99, unread)) or ns.T("Chat", "Chat"))
 	if N and N.On() and ns.OrdersUI then p.netChat:Show() else p.netChat:Hide() end

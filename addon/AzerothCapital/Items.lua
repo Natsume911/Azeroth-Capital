@@ -142,24 +142,15 @@ ns.On("AUCTION_HOUSE_CLOSED", function() I.waiting = nil end)
 local box
 
 local function build()
-	local f = CreateFrame("Frame", "AzerothCapitalCopyBox", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+	local Th = ns.Theme
+	local f = Th.Window("AzerothCapitalCopyBox", 320, 74, "DIALOG")
 	ns.Windows.Escape("AzerothCapitalCopyBox")
-	f:SetSize(320, 74)
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 160)
-	f:SetFrameStrata("DIALOG")
-	if f.SetBackdrop then
-		f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
-		f:SetBackdropColor(0.06, 0.06, 0.07, 0.95)
-		f:SetBackdropBorderColor(0.85, 0.72, 0.4, 0.6)
-	end
-	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
-	f.title:SetWidth(296)
-	f.title:SetJustifyH("LEFT")
 	f.edit = CreateFrame("EditBox", "AzerothCapitalCopyEdit", f, "InputBoxTemplate")
 	f.edit:SetSize(290, 22)
 	f.edit:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -30)
 	f.edit:SetAutoFocus(false)
+	Th.Input(f.edit)
 	-- The text stays what it is: a key typed by mistake puts it back.
 	f.edit:SetScript("OnTextChanged", function(self, user)
 		if user and self:GetText() ~= f.text then
@@ -171,7 +162,7 @@ local function build()
 	f.edit:SetScript("OnEnterPressed", function() f:Hide() end)
 	-- A second text to copy, under its own title (/ac feedback: the
 	-- Discord invite under the feedback page); hidden otherwise.
-	f.title2 = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	f.title2 = Th.Text(f, "heading")
 	f.title2:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -58)
 	f.title2:SetWidth(296)
 	f.title2:SetJustifyH("LEFT")
@@ -179,6 +170,7 @@ local function build()
 	f.edit2:SetSize(290, 22)
 	f.edit2:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -76)
 	f.edit2:SetAutoFocus(false)
+	Th.Input(f.edit2)
 	f.edit2:SetScript("OnTextChanged", function(self, user)
 		if user and self:GetText() ~= f.second then
 			self:SetText(f.second or "")
@@ -188,7 +180,7 @@ local function build()
 	f.edit2:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
 	f.edit2:SetScript("OnEscapePressed", function() f:Hide() end)
 	f.edit2:SetScript("OnEnterPressed", function() f:Hide() end)
-	f.hint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.hint = Th.Text(f, "muted")
 	f.hint:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -56)
 	f.hint:SetWidth(296)
 	f.hint:SetJustifyH("LEFT")

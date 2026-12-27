@@ -287,12 +287,12 @@ do
 	check(mock.reloads == 1 and S.SyncPending(), "the second press reloads")
 	AzerothCapitalDB.sync, S.syncAsked = nil, nil
 	ns.Items.Box():Hide()
-	-- Section titles keep their accents in capitals.
+	-- Section titles, written as they are (no capitals), accents and all.
 	T.Select("market")
-	check(T.panes.market.best.title:GetText() == "PIÙ SCAMBIATI (ORO AL GIORNO)" and T.panes.market.movers.title:GetText() == "SI MUOVONO DI PIÙ (24 H)", "capitals keep the accents: " .. T.panes.market.best.title:GetText())
+	check(T.panes.market.best.title:GetText() == "Più scambiati (oro al giorno)" and T.panes.market.movers.title:GetText() == "Si muovono di più (24 h)", "the titles as written: " .. T.panes.market.best.title:GetText())
 	T.Select("sell")
 	local notices = T.panes.sell.notices
-	check(notices.title:GetText() == "LE TUE ASTE" and has(notices.rows[1].left:GetText(), "scheda Aste: un'etichetta rossa dice chi vende sotto di te"), "no app: the Auctions tab instead of the app's notices")
+	check(notices.title:GetText() == "Le tue aste" and has(notices.rows[1].left:GetText(), "scheda Aste: un'etichetta rossa dice chi vende sotto di te"), "no app: the Auctions tab instead of the app's notices")
 	T.Select("today")
 	T.frame:Hide()
 	chat()

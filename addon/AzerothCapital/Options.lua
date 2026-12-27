@@ -355,7 +355,7 @@ function O.Tip(key)
 	if not it then return nil end
 	local body = tr(it.help)
 	local cmd = key == "lang" and ("lang " .. O.LanguageUsage()) or it.cmd
-	if cmd then body = body .. "\n|cff9d9d9d/ac " .. cmd .. "|r" end
+	if cmd then body = body .. "\n|cffb3a998/ac " .. cmd .. "|r" end
 	return tr(it.label), body
 end
 
@@ -531,6 +531,7 @@ local function layout(f)
 		y = y - h
 	end
 	y = y - 4
+	out.rowsBottom = y + 4
 	place(f.sure, f.advanced, 16, y)
 	place(f.smaller, f.advanced, 312, y)
 	place(f.scale, f.advanced, 344, y)
@@ -545,11 +546,13 @@ local function layout(f)
 	place(f.levels, f.advanced, 16, y)
 	y = y - 26
 	out.advancedBottom = y
-	local footer = math.min(out.mainBottom, out.advancedBottom) - GAP
+	local footer = math.min(out.mainBottom, out.advancedBottom) - GAP - 6
 	place(f.more, f, 16, footer)
 	place(f.terminal, f, 160, footer)
 	place(f.commands, f, 324, footer)
 	place(f.feedback, f, 438, footer)
+	-- The card behind the rows of the page shown.
+	f.card:Place(8, TOP + 10, O.WIDTH - 16, TOP + 10 - (footer + GAP))
 	out.footer = footer
 	out.height = 16 - footer + 24
 	f:SetHeight(out.height)
@@ -619,27 +622,28 @@ function fill(f)
 	local P = ns.Perf
 	local t0 = P and P.Clock()
 	f.texts = {}
-	local function text(parent, font, get)
-		local fs = parent:CreateFontString(nil, "OVERLAY", font)
-		fs:SetJustifyH("LEFT")
+	local Th = ns.Theme
+	f.card = Th.Panel(f)
+	local function text(parent, role, get)
+		local fs = Th.Text(parent, role, nil, "LEFT")
 		f.texts[#f.texts + 1] = { fs, get }
 		return fs
 	end
-	local function button(parent, width, get, run)
-		local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	local function button(parent, width, get, run, kind)
+		local b = Th.Button(CreateFrame("Button", nil, parent, "UIPanelButtonTemplate"), kind)
 		b:SetSize(width, 24)
 		b:SetScript("OnClick", function() ns.Safe(run) end)
 		f.texts[#f.texts + 1] = { b, get }
 		return b
 	end
 
-	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	local title = Th.Text(f, "name")
 	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
 	title:SetText("Azeroth Capital")
-	local sub = text(f, "GameFontHighlightSmall", function() return ns.T("Ogni acquisto, vendita e annullamento resta un tuo clic: qui scegli cosa fa l'addon da solo.", "Every purchase, post and cancel stays your click: here you choose what the addon does by itself.") end)
+	local sub = text(f, "muted", function() return ns.T("Ogni acquisto, vendita e annullamento resta un tuo clic: qui scegli cosa fa l'addon da solo.", "Every purchase, post and cancel stays your click: here you choose what the addon does by itself.") end)
 	sub:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -40)
 	sub:SetWidth(588)
-	f.section = text(f, "GameFontNormal", function()
+	f.section = text(f, "label", function()
 		if O.page == "advanced" then return ns.T("Avanzate: ogni interruttore, uno per uno", "Advanced: every switch, one by one") end
 		return ns.T("Principali (passa il mouse su una riga per sapere tutto)", "Main (hover a row to know everything)")
 	end)
@@ -658,7 +662,7 @@ function fill(f)
 		if it == LANG then
 			anchor = CreateFrame("Frame", nil, parent)
 		else
-			anchor = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+			anchor = Th.Check(CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate"))
 			-- The name is part of what a click and a hover reach.
 			anchor:SetHitRectInsets(0, -width, 0, 0)
 			anchor:SetScript("OnClick", function() ns.Safe(O.Toggle, it.key) end)
@@ -667,10 +671,10 @@ function fill(f)
 		anchor:SetSize(24, 24)
 		anchor:SetScript("OnEnter", function(self) showTip(self, it.key) end)
 		anchor:SetScript("OnLeave", hideTip)
-		local label = text(parent, "GameFontHighlight", function() return tr(it.label) end)
+		local label = text(parent, "normal", function() return tr(it.label) end)
 		label:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, -3)
 		label:SetWidth(width)
-		local line = text(parent, "GameFontDisableSmall", function() return tr(it.line) end)
+		local line = text(parent, "small", function() return tr(it.line) end)
 		line:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -2)
 		line:SetWidth(width)
 		local r = { anchor = anchor, label = label, line = line, width = width }
@@ -720,7 +724,7 @@ function fill(f)
 		show(Te)
 		if Te.frame and Te.frame:IsShown() and Te.frame.Raise then Te.frame:Raise() end
 	end
-	f.terminal = button(f, 160, function() return ns.T("Apri Azeroth Capital", "Open Azeroth Capital") end, function() terminal(function(Te) Te.Show() end) end)
+	f.terminal = button(f, 160, function() return ns.T("Apri Azeroth Capital", "Open Azeroth Capital") end, function() terminal(function(Te) Te.Show() end) end, "primary")
 	f.commands = button(f, 110, function() return ns.T("Comandi", "Commands") end, function() terminal(function(Te) Te.ShowTab("commands") end) end)
 	f.feedback = button(f, 166, function() return ns.T("Feedback e Discord", "Feedback and Discord") end, function() ns.ShowFeedback() end)
 
@@ -737,13 +741,9 @@ local function build()
 	f:Hide()
 	-- As a window of its own (no game options list) it needs a ground and
 	-- a close button; in the game's options the canvas has both.
-	f.bg = f:CreateTexture(nil, "BACKGROUND")
-	f.bg:SetAllPoints(f)
-	if f.bg.SetColorTexture then f.bg:SetColorTexture(0.06, 0.06, 0.07, 0.94) end
+	f.bg = ns.Theme.Block(f, "BACKGROUND", "canvas", 0.97, 10, -8)
 	f.bg:Hide()
-	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
-	f.close:Hide()
+	ns.Theme.Close(f):Hide()
 	f:SetScript("OnShow", function()
 		ns.Safe(fill, f)
 		ns.Safe(O.Refresh)

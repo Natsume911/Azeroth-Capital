@@ -119,7 +119,7 @@ H.FILTERS = {
 local function num(v) return tonumber(v) or 0 end
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 -- The style's text colours (Theme.lua), read when drawn.
-local function Th() return ns.Theme and ns.Theme.X or { gain = "|cff3fbf7f" } end
+local function Th() return ns.Theme and ns.Theme.X or { gain = "|cff3cc48f" } end
 
 -- An amount to have or to spend, rounded up as it is said: whole gold from
 -- ten up, whole silver under it.

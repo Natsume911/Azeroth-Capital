@@ -145,22 +145,22 @@ local function build()
 		-- Dragged by any part of it: no title bar to keep free.
 		if f.dragHandle then f.dragHandle:Hide() end
 	end
-	f.icon = f:CreateTexture(nil, "ARTWORK")
+	f.icon = Th.Icon(f:CreateTexture(nil, "ARTWORK"))
 	f.icon:SetSize(28, 28)
 	f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -8)
-	f.title = f:CreateFontString(nil, "OVERLAY", Th.Font("normal"))
+	f.title = Th.Text(f, "strong")
 	f.title:SetJustifyH("LEFT")
 	if f.title.SetWordWrap then f.title:SetWordWrap(true) end
 	if f.title.SetMaxLines then f.title:SetMaxLines(2) end
 	f.title:SetWidth(U.W - 44 - U.BUTTON_W - 14)
 	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -8)
-	f.sub = f:CreateFontString(nil, "OVERLAY", Th.Font("muted"))
+	f.sub = Th.Text(f, "muted")
 	f.sub:SetJustifyH("LEFT")
 	if f.sub.SetWordWrap then f.sub:SetWordWrap(false) end
 	f.sub:SetWidth(U.W - 44 - U.BUTTON_W - 14)
 	f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -25)
 	-- The goal's line: its words, and a thin bar along the bottom edge.
-	f.goal = f:CreateFontString(nil, "OVERLAY", Th.Font("muted"))
+	f.goal = Th.Text(f, "muted")
 	f.goal:SetJustifyH("LEFT")
 	if f.goal.SetWordWrap then f.goal:SetWordWrap(false) end
 	f.goal:SetWidth(U.W - 44 - 14)

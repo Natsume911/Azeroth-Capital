@@ -23,7 +23,7 @@ R.KEEP = 10
 R.LONG = 3
 R.SIZE_MIN, R.SIZE_MAX, R.SIZE_DEFAULT = 9, 20, 12
 
-local GOLD_TEXT, RED, GREY = "|cffd9b866", "|cffe0604a", "|cff9d9d9d"
+local GOLD_TEXT, RED, GREY = "|cffd9b866", "|cfff2685f", "|cffb3a998"
 local DOT, DASH = " · ", " — "
 
 -- ------------------------------------------------------------- text
@@ -526,14 +526,13 @@ function R.Window()
 		ns.Windows.Attach(f, "results", nil, function(frame) frame:SetPoint("CENTER", UIParent, "CENTER", 0, 60) end)
 		ns.Windows.Escape("AzerothCapitalResults")
 	end
-	local title = w.text(f, "GameFontNormalSmall", width - 60)
-	title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -8)
-	title:SetText("AZEROTH CAPITAL · " .. ns.Upper(ns.T("Risultati", "Results")))
-	if ns.Theme then ns.Theme.Ink(title, "accent") else title:SetTextColor(w.GOLD[1], w.GOLD[2], w.GOLD[3]) end
-	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
+	local title = ns.Theme.Text(f, "small", width - 60, "LEFT")
+	title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -9)
+	title:SetText("AZEROTH CAPITAL")
+	ns.Theme.Ink(title, "accent")
+	ns.Theme.Close(f)
 	f.viewer = R.NewViewer(f, "AzerothCapitalResultsWindow")
-	f.viewer:Place(10, -26, width - 20, height - 36)
+	f.viewer:Place(10, -32, width - 20, height - 42)
 	f:Hide()
 	R.frame = f
 	return f

@@ -1,0 +1,344 @@
+-- The addon's windows on a made-up evening, written to out/<name>.json for
+-- draw.cjs. From this folder:
+--
+--   lua5.1 scene.lua [it|en|de|fr|es] [obsidian|classic|…] [scene …]
+--
+-- The market, the character and the names are examples, not real data.
+
+local LANG, STYLE = arg[1] or "it", arg[2] or "obsidian"
+local wanted = {}
+for i = 3, #arg do wanted[arg[i]] = true end
+
+local TESTS = "../../addon/tests/"
+local realDofile = dofile
+local mock = dofile(TESTS .. "wow_mock.lua")
+local D = dofile("frames.lua")
+D.install(mock)
+if type(Minimap) == "table" then
+	Minimap = CreateFrame("Frame", "Minimap", UIParent)
+	Minimap:SetSize(140, 140)
+	Minimap:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -20, -20)
+end
+mock.traceErrors = os.getenv("TRACE") == "1"
+
+C_AddOns.GetAddOnInfo = function(name)
+	if name ~= "AzerothCapital_World" then return nil, nil, nil, false, "MISSING" end
+	return name, "Azeroth Capital - World", "", true, "DEMAND_LOADED"
+end
+C_AddOns.LoadAddOn = function(name)
+	if name ~= "AzerothCapital_World" then return false, "MISSING" end
+	dofile(TESTS .. "world_fixture.lua")
+	return true
+end
+local NAMES = { [1429] = "Elwynn Forest", [1436] = "Westfall", [1453] = "Stormwind City" }
+C_Map.GetMapInfo = function(id) return { mapID = id, name = NAMES[id] or "?", parentMapID = 0 } end
+
+local ITEMS = {
+	[4625] = "Firebloom", [6371] = "Fire Oil", [8925] = "Crystal Vial", [8846] = "Gromsblood", [4368] = "Flying Tiger Goggles",
+	[21546] = "Elixir of Greater Firepower", [13453] = "Elixir of Brute Force", [13444] = "Major Mana Potion", [13463] = "Dreamfoil",
+	[13465] = "Mountain Silversage", [13467] = "Icecap", [3858] = "Mithril Ore", [3860] = "Mithril Bar", [7910] = "Star Ruby",
+	[14047] = "Runecloth", [12811] = "Righteous Orb", [16203] = "Greater Eternal Essence", [14344] = "Large Brilliant Shard",
+	[8838] = "Sungrass", [4338] = "Mageweave Cloth", [13512] = "Flask of Supreme Power", [12803] = "Living Essence", [13442] = "Mighty Rage Potion",
+}
+for id, name in pairs(ITEMS) do
+	mock.itemInfo[id] = mock.itemInfo[id] or { name, id % 3 == 0 and 2 or 1, 40, 35, 20, 300, 7, 9, 0 }
+	mock.cachedItems[id] = true
+end
+C_Item.GetItemNameByID = function(id) return ITEMS[id] or (mock.itemInfo[id] and mock.itemInfo[id][1]) end
+
+GetLocale = function() return ({ it = "itIT", de = "deDE", fr = "frFR", es = "esES" })[LANG] or "enUS" end
+local ns = mock.loadAddon("../../addon/AzerothCapital")
+mock.fire("ADDON_LOADED", "AzerothCapital")
+local soon = C_Timer.After
+C_Timer.After = function(s, f) if s ~= ns.Pack.WAIT then soon(s, f) end end
+mock.fire("PLAYER_LOGIN")
+mock.fire("PLAYER_ENTERING_WORLD", true, false)
+C_Timer.After = soon
+if AuctionHouseFrame then AuctionHouseFrame:Hide() end
+if ProfessionsFrame then ProfessionsFrame:Hide() end
+ns.SetLanguage(LANG)
+local db = AzerothCapitalDB
+GetCoinTextureString = nil
+db.settings.autoScan = false
+db.settings.goalInvite = false
+db.guide = { done = mock.now }
+if STYLE ~= "obsidian" then ns.Theme.Set(STYLE) end
+
+-- AC_SIZE=640x420: the window at another size.
+local WIDE, TALL = (os.getenv("AC_SIZE") or ""):match("^(%d+)x(%d+)$")
+if WIDE then db.settings.terminalSize = { tonumber(WIDE), tonumber(TALL) } end
+
+mock.player.money = 3128450
+mock.player.level = 58
+mock.position = { map = 1429, x = 0.4125, y = 0.655, name = "Elwynn Forest" }
+
+local function app()
+	local now = mock.now
+	local prices = {
+		[4625] = { 100, 118, 5000 }, [6371] = { 250, 270, 3000 }, [8846] = { 2350, 2600, 900 }, [4368] = { 9000, 15000, 30 },
+		[21546] = { 9800, 11200, 640 }, [13453] = { 7400, 8300, 510 }, [13444] = { 21500, 23000, 900 }, [13463] = { 6100, 7300, 2600 },
+		[13465] = { 9900, 10400, 1500 }, [3858] = { 1850, 2400, 4100 }, [3860] = { 2700, 2750, 3800 }, [14047] = { 640, 700, 22000 },
+		[12811] = { 182000, 239000, 24 }, [16203] = { 71000, 88000, 110 }, [14344] = { 38500, 41000, 260 }, [8838] = { 1700, 1750, 2900 },
+		[13512] = { 498000, 540000, 12 }, [12803] = { 46000, 61000, 85 }, [13442] = { 12600, 13400, 330 },
+	}
+	local history = {}
+	for id, p in pairs(prices) do
+		local h = {}
+		for k = 1, 30 do h[k] = math.floor(p[2] * (1 + 0.12 * math.sin(k / 3 + id) + 0.05 * math.sin(k * 1.7)) + 0.5) end
+		history[id] = h
+	end
+	return {
+		version = 3, generated = now - 1500, basis = now - 1500, priced = now - 1500, market = "eu/normal/alliance", attribution = "Data by Umbral Market", lang = LANG,
+		prices = prices, usual = {}, paid = {}, sell = {},
+		shopping = {
+			{ i = 13463, n = 60, cost = 366000, max = 6900, vendor = false, u = { { s = 17580, n = 60 } }, name = "Dreamfoil" },
+			{ i = 6371, n = 60, cost = 15000, max = 300, vendor = false, u = { { s = 26277, n = 60 } }, name = "Fire Oil" },
+			{ i = 4625, n = 80, cost = 8000, max = 110, vendor = false, u = { { s = 26277, n = 60 }, { s = 17557, n = 20 } }, name = "Firebloom" },
+			{ i = 8925, n = 50, cost = 1000, max = 20, vendor = true, u = { { s = 26277, n = 20 }, { s = 17557, n = 10 } }, name = "Crystal Vial" },
+		},
+		crafts = {
+			{ spell = 17580, n = 20, profit = 148000, name = "Major Mana Potion", i = 13444, r = { { i = 13463, n = 3 }, { i = 8925, n = 1, v = true, p = 20 } } },
+			{ spell = 26277, n = 20, profit = 96000, name = "Elixir of Greater Firepower", i = 21546, r = { { i = 4625, n = 3 }, { i = 8925, n = 1, v = true, p = 20 }, { i = 6371, n = 3 } } },
+			{ spell = 17557, n = 10, profit = 41000, name = "Elixir of Brute Force", i = 13453, r = { { i = 4625, n = 2 }, { i = 8846, n = 2 }, { i = 8925, n = 1, v = true, p = 20 } } },
+		},
+		plan = { profit = 285000, cash = 390000, gold = 3128450, reserve = 0.25, who = mock.player.guid },
+		deals = {
+			{ i = 12811, n = 1, max = 185000, sell = 239000, name = "Righteous Orb" },
+			{ i = 16203, n = 2, max = 72000, sell = 88000, name = "Greater Eternal Essence" },
+			{ i = 12803, n = 2, max = 47000, sell = 61000, name = "Living Essence" },
+			{ i = 4368, n = 2, max = 9500, sell = 15000, name = "Flying Tiger Goggles" },
+			{ i = 3858, n = 60, max = 1900, sell = 2400, name = "Mithril Ore" },
+		},
+		resales = {}, routes = {}, carry = {},
+		posts = {
+			{ i = 13442, n = 10, min = 11800, normal = 13400, max = 14900, name = "Mighty Rage Potion" },
+			{ i = 14047, n = 60, min = 600, normal = 700, max = 760, name = "Runecloth" },
+			{ i = 8838, n = 20, min = 1600, normal = 1750, max = 1900, name = "Sungrass" },
+		},
+		notices = { { kind = "undercut", i = 13444, text = "Major Mana Potion: superata da 40s" } },
+		events = { { at = now + 2 * 86400, title = "Darkmoon Faire", items = { 13444, 21546 } } },
+		terminal = {
+			trend = { up = 34, down = 21, flat = 45, index = 1.8 },
+			movers = { { i = 12811, pct = 18.4 }, { i = 13463, pct = -12.1 }, { i = 14344, pct = 9.3 }, { i = 13442, pct = -7.2 }, { i = 8838, pct = 5.1 } },
+			best = { { i = 13512, day = 6480000 }, { i = 13444, day = 2070000 }, { i = 13463, day = 1898000 }, { i = 14047, day = 1540000 }, { i = 3860, day = 1045000 }, { i = 3858, day = 984000 }, { i = 21546, day = 716800 }, { i = 12811, day = 573600 } }, history = history, stock = {},
+		},
+		recipes = {},
+	}
+end
+db.schematics = {
+	[17580] = { prof = "Alchemy", out = 13444, r = { { 13463, 3 }, { 8925, 1 } }, name = "Major Mana Potion" },
+	[26277] = { prof = "Alchemy", out = 21546, r = { { 4625, 3 }, { 8925, 1 }, { 6371, 3 } }, name = "Elixir of Greater Firepower" },
+	[17557] = { prof = "Alchemy", out = 13453, r = { { 4625, 2 }, { 8846, 2 }, { 8925, 1 } }, name = "Elixir of Brute Force" },
+}
+AzerothCapitalAppData = app()
+local bags = { [13442] = 10, [14047] = 60, [8838] = 20, [13463] = 60, [8925] = 12, [4625] = 31 }
+C_Item.GetItemCount = function(id) return bags[id] or 0 end
+ns.Touch()
+
+local T = ns.Terminal
+local function shot(name, frame, margin)
+	D.write("out/" .. name .. ".json", frame, margin, name)
+	for _, c in ipairs(D.cuts(frame)) do
+		io.write(string.format("  cut in %s: %s (%.0f of %.0f)\n", name, (c[1]:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), c[2], c[3]))
+	end
+	io.write("written out/" .. name .. ".json\n")
+end
+local function wants(name) return next(wanted) == nil or wanted[name] end
+
+local function tab(name, id)
+	if not wants(name) then return end
+	T.Show()
+	T.ShowTab(id)
+	T.Refresh()
+	shot(name, T.frame, 14)
+	T.frame:Hide()
+end
+
+tab("today", "today")
+tab("market", "market")
+if wants("item") then
+	T.Show()
+	T.ShowItem(13444)
+	shot("item", T.frame, 14)
+	T.item = nil
+	T.frame:Hide()
+end
+if wants("goal") then
+	ns.Goal.Set(1000 * 10000, 14)
+	tab("goal", "today")
+	ns.Goal.Clear()
+end
+tab("professions", "professions")
+tab("production", "production")
+tab("sell", "sell")
+tab("services", "services")
+tab("commands", "commands")
+
+
+-- ------------------------------------------- the enchanter's requests
+local function open(name, frame, margin)
+	if frame then shot(name, frame, margin or 14) frame:Hide() end
+end
+if wants("requests") or wants("idle") then
+	local S = ns.Services
+	S.Enchanter = function() return true end
+	S.Known = function() return { { spell = 1 }, { spell = 2 } } end
+	local list = { { "Liraen", "Enchant Weapon - Crusader", "hai i materiali (24g)" }, { "Varek Stone", "Enchant Boots - Greater Agility", "mancano 2 Large Brilliant Shard (8g 40s)" },
+		{ "Mirella Thorn", "Enchant Bracer - Superior Stamina", "hai i materiali (3g 20s)" }, { "Odric", "Enchant Gloves - Healing Power", "mancano 4 materiali (12g)" } }
+	local rows = {}
+	for k, l in ipairs(list) do rows[k] = { who = l[1], name = l[1], spell = k, at = mock.now - 60 * k, l = l } end
+	local has = true
+	S.Active = function() return has and rows or {} end
+	S.CanInvite = function() return true end
+	S.Lines = function(row) return { head = row.l[1] .. " · " .. T.W.GREEN .. row.l[2] .. "|r · 2 min fa · Commercio", brief = row.l[3] .. " · Con i tuoi materiali: mancia libera", short = row.l[1] .. " · " .. T.W.GREEN .. row.l[2] .. "|r", info = row.l[3] .. " · Con i tuoi materiali: mancia libera · Con i miei: almeno 24g + mancia", tip = { "x" } } end
+	S.FooterText = function() return "Sessione: 6 richieste · 3 risposte preparate · 2 scambi · 1 servizio" end
+	S.Week = function() return { l = 7800, n = 34, k = 21, g = 8, x = 5, u = 3, top = { { label = "Crusader", n = 9, known = true }, { label = "Greater Agility", n = 6, known = true }, { label = "Mighty Spirit", n = 4 } } } end
+	S.Services = function() return { { at = mock.now - 1800, e = "Enchant Weapon - Crusader", m = 30000, t = 20000 }, { at = mock.now - 86400, e = "Enchant Boots - Greater Agility", m = 12000, t = 5000 } } end
+	T.ServicesIdle = function() return { example = "Weapon Crusader", title = "Le più chieste fra le tue", asked = { { "Weapon - Crusader", "×9 · 24g" }, { "Boots - Greater Agility", "×6 · 9g" } } } end
+	if wants("requests") then tab("requests", "services") end
+	has = false
+	if wants("idle") then tab("idle", "services") end
+	has = true
+	if wants("panel") or wants("requests") then
+		S.Show()
+		open("panel", S.frame)
+	end
+	S.Enchanter = function() return false end
+end
+
+-- ------------------------------------------- the crafters' book
+if wants("crafters") or wants("maker") or wants("question") then
+	local A, N = ns.Artisans, ns.Network
+	A.SetOn(true)
+	C_TradeSkillUI.GetTradeSkillTexture = function(id) return 130000 + id end
+	for k, who in ipairs({ "Varek Stone", "Mirella Thorn", "Odric Vane", "Sable Finch", "Ilvane Dusk", "Bram Hollow" }) do
+		A.Note(who, { profs = { [({ "alchemy", "tailoring", "blacksmithing", "alchemy", "enchanting", "alchemy" })[k]] = 300 - 5 * k }, spells = k % 2 == 1 and { 17580 } or {} })
+	end
+	if wants("crafters") then tab("crafters", "crafters") end
+	T.Show()
+	T.ShowTab("crafters")
+	N.Unasked = function() return false end
+	ns.ArtisansUI.Choose({ spell = 17580, name = "Major Mana Potion", slug = "alchemy", out = 13444, r = db.schematics[17580].r })
+	if wants("maker") then tab("maker", "crafters") end
+	ns.ArtisansUI.asked = true
+	if wants("question") then tab("question", "crafters") end
+	ns.ArtisansUI.asked = nil
+end
+
+-- ------------------------------------------- the network's window
+if wants("orders") then
+	local N, O, U, A = ns.Network, ns.Orders, ns.OrdersUI, ns.Artisans
+	db.settings.network = true
+	N.state = "channel"
+	N.ChannelNumber = function() return 5 end
+	N.To = function(_, _, done) if done then done(true) end return true end
+	N.Back = function() return true end
+	A.Price = function() return { m = { all = false, parts = {}, missing = { { i = 13463, name = "Dreamfoil" } } }, cost = 185000, out = 13444, units = 1, auction = 230000, room = 45000, way = "make" } end
+	A.Own = function() return { "Liraen" }, true end
+	A.RecipeOf = A.RecipeOf
+	U.Show(O.ALL)
+	mock.fire("CHAT_MSG_CHANNEL", "chi fa pozioni di mana stasera?", "Mirella Thorn", "", "5. AzCapNet", "", "", 0, 5, "AzCapNet", 0, 41, "Player-1403-0000AAAA")
+	O.Open("Varek Stone", { spell = 17580, name = "Major Mana Potion" })
+	U.Show("Varek Stone")
+	open("orders", U.frame)
+end
+
+-- ------------------------------------------- under the merchant's price
+if wants("vendor") then
+	local V = ns.Vendor
+	local groups = {}
+	for k, x in ipairs({ { 14047, 640, 780, 40 }, { 4338, 210, 300, 60 }, { 3860, 900, 1150, 12 }, { 7910, 7200, 9000, 2 }, { 8838, 380, 420, 30 }, { 13467, 1500, 1580, 8 } }) do
+		groups[k] = { i = x[1], k = "", n = x[4], c = x[2] * x[4], p = (x[3] - x[2]) * x[4], vs = x[3], r = x[3] * x[4], state = k < 3 and "live" or "cache", at = mock.now - 600, lots = { { n = x[4], u = x[2], p = (x[3] - x[2]) * x[4] } }, name = ITEMS[x[1]] }
+	end
+	for _, g in ipairs(groups) do g.roi = math.floor(g.p / g.c * 10000) end
+	V.state = { groups = groups, market = V.Here(), at = mock.now - 600, listings = {}, prices = {} }
+	V.selected = 14047
+	tab("vendor", "vendor")
+end
+
+-- ------------------------------------------- the small windows
+if wants("bar") then
+	ns.Hud.SetOn(true)
+	ns.Hud.Update()
+	open("bar", ns.Hud.frame, 30)
+	ns.Hud.SetOn(false)
+end
+if wants("barfarm") then
+	ns.Hud.SetOn(true)
+	ns.Hud.Update()
+	open("barfarm", ns.Hud.frame, 30)
+end
+if wants("recap") then
+	ns.Recap.Allowed = function() return true end
+	db.recapCount = 9
+	ns.Recap.Show({ when = "today", minutes = 95, gold = 281640, rate = 177800, best = "Crea 20× Major Mana Potion", bestGold = 148000 })
+	open("recap", ns.Recap.frame, 30)
+end
+if wants("never") then
+	ns.Never.Set(4338, true)
+	ns.Never.Set(7910, true)
+	ns.Never.ShowList()
+	open("never", ns.Never.frame, 30)
+	ns.Never.Set(4338, false)
+	ns.Never.Set(7910, false)
+end
+if wants("menu") then
+	T.Show()
+	ns.Never.Menu(13444, T.frame)
+	open("menu", _G.AzerothCapitalItemMenu, 30)
+	T.frame:Hide()
+end
+if wants("results") then
+	T.Show()
+	T.ShowTab("commands")
+	T.RunCommand("status")
+	T.Refresh()
+	shot("results", T.frame, 14)
+	T.frame:Hide()
+	-- (In a fight the terminal stays shut: the window of its own.)
+	local calm = InCombatLockdown
+	InCombatLockdown = function() return true end
+	ns.Results.Present()
+	open("resultwindow", ns.Results.Window(), 30)
+	InCombatLockdown = calm
+end
+if wants("copybox") then
+	ns.Items.Copy("https://azerothcapital.com/download/", "Scarica l'app", "Premi Ctrl+C, poi incolla nel browser.")
+	open("copybox", ns.Items.Box(), 30)
+end
+if wants("selftest") then
+	ns.SelftestWindow()
+	open("selftest", _G.AzerothCapitalSelftestWindow, 30)
+end
+if wants("options") or wants("advanced") then
+	ns.Options.Layout()
+	local f = ns.Options.frame
+	f:ClearAllPoints()
+	f:SetParent(UIParent)
+	f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -60)
+	f:SetWidth(620)
+	f.bg:Show() -- (the game's options canvas is as dark)
+	f:Show()
+	ns.Options.ShowPage("main")
+	if wants("options") then shot("options", f, 10) end
+	ns.Options.ShowPage("advanced")
+	if wants("advanced") then shot("advanced", f, 10) end
+	f:Hide()
+end
+if wants("welcome") then
+	local guide = db.guide
+	db.guide = nil
+	AzerothCapitalAppData = nil
+	ns.Touch()
+	tab("welcome", "today")
+	db.guide = guide
+end
+if wants("folded") then
+	T.Show()
+	T.SetMini(true)
+	shot("folded", T.frame, 30)
+	T.SetMini(false)
+	T.frame:Hide()
+end
+
+if #(db.errors or {}) > 0 then for _, e in ipairs(db.errors) do io.stderr:write("addon error: " .. tostring(e.m) .. "\n") end end

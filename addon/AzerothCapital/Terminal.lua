@@ -246,7 +246,8 @@ end
 -- What `crafts` crafts of a recipe still lack in the bags: for each reagent
 -- that is short, how many are needed and held, how many the bank has, and
 -- whether the plan buys it (with the most to pay) or a merchant sells it.
-function T.Missing(spell, crafts, names)
+-- (`all`: every reagent, those the bags hold in full too.)
+function T.Missing(spell, crafts, names, all)
 	local sch = ns.db and ns.db.schematics and ns.db.schematics[spell]
 	local out = {}
 	if not (sch and type(sch.r) == "table") then return out end
@@ -258,12 +259,12 @@ function T.Missing(spell, crafts, names)
 	for _, r in ipairs(sch.r) do
 		local id, need = r[1], (tonumber(r[2]) or 0) * (tonumber(crafts) or 1)
 		local bags = count and count(id, false) or 0
-		if id and need > bags then
-			local all = count and count(id, true) or bags
+		if id and need > 0 and (all or need > bags) then
+			local owned = count and count(id, true) or bags
 			local l = shop[id]
 			-- A reagent of a craft whose set cannot be completed: why.
 			local b = not l and sets and ns.Sets.BatchOf(sets, id)
-			out[#out + 1] = { i = id, name = T.Name(id, names), need = need, have = bags, bank = math.max(0, (tonumber(all) or bags) - bags),
+			out[#out + 1] = { i = id, name = T.Name(id, names), need = need, have = bags, bank = math.max(0, (tonumber(owned) or bags) - bags),
 				buy = l and not l.vendor and tonumber(l.max) or nil, vendor = l and l.vendor and true or false,
 				wait = b and b.fit == 0 and ns.Sets.WhyNot(b) or nil }
 		end
@@ -312,6 +313,34 @@ function T.RequestLine()
 	return { ns.T("Richieste di incantamento", "Enchanting requests"), TX.gain .. string.format(ns.T("%d adesso", "%d now"), #rows) .. "|r", nil, tip, toServices }
 end
 
+-- A material short, in a sentence: how many, and where the rest is.
+function T.LacksText(m)
+	local where
+	if m.bank >= m.need - m.have then where = string.format(ns.T("in banca (%d)", "in the bank (%d)"), m.bank)
+	elseif m.buy then where = string.format(ns.T("nella lista d'acquisto, max %s", "on the shopping list, max %s"), money(m.buy))
+	elseif m.vendor then where = ns.T("dal mercante", "from a merchant")
+	elseif m.wait then where = m.wait
+	else where = ns.T("non nella lista: sincronizza per un piano nuovo", "not on the list: sync for a new plan") end
+	return string.format(ns.T("%s: ne servono %d, nelle borse %d (%s)", "%s: %d needed, %d in your bags (%s)"), m.name, m.need, m.have, where)
+end
+
+-- The materials of a planned craft, one row each under it: «12/60», green
+-- when the bags hold them all, and that the bank has the rest. A click
+-- searches it at the auction house, as on the shopping list.
+function T.MaterialLines(k, names)
+	local lines = {}
+	for _, m in ipairs(T.Missing(k.spell, k.n, names, true)) do
+		local whole = m.have >= m.need
+		local right = (whole and TX.gain or TX.warn) .. string.format("%d/%d", math.min(m.have, m.need), m.need) .. "|r"
+		if not whole and m.bank >= m.need - m.have then right = TX.muted .. ns.T("in banca", "in the bank") .. "|r  " .. right end
+		local item, name = m.i, m.name
+		local tip = { name, whole and string.format(ns.T("Li hai tutti nelle borse: %d.", "Your bags hold them all: %d."), m.have) or T.LacksText(m) .. "." }
+		lines[#lines + 1] = { TX.muted .. name .. "|r", right, item, tip,
+			function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end, false, true }
+	end
+	return lines
+end
+
 -- A planned craft at a glance, and in sentences: how many the bags allow,
 -- or which materials are short and where the rest is. `names`: a table
 -- kept between calls, so the item names are read once.
@@ -327,17 +356,11 @@ function T.CraftState(k, names)
 		end
 		local missing = T.Missing(k.spell, k.n, names)
 		right = k.ready > 0 and string.format(ns.T("%d pronti", "%d ready"), k.ready)
-			or TX.muted .. (#missing > 0 and string.format(ns.T("mancano %d materiali", "%d materials short"), #missing) or ns.T("mancano materiali", "materials short")) .. "|r"
+			or TX.muted .. (#missing == 1 and ns.T("manca 1 materiale", "1 material short") or #missing > 0 and string.format(ns.T("mancano %d materiali", "%d materials short"), #missing) or ns.T("mancano materiali", "materials short")) .. "|r"
 		tip = { string.format("%d× %s", k.n, k.name) }
 		for _, m in ipairs(missing) do
 			if #tip < 8 then
-				local where
-				if m.bank >= m.need - m.have then where = string.format(ns.T("in banca (%d)", "in the bank (%d)"), m.bank)
-				elseif m.buy then where = string.format(ns.T("nella lista d'acquisto, max %s", "on the shopping list, max %s"), money(m.buy))
-				elseif m.vendor then where = ns.T("dal mercante", "from a merchant")
-				elseif m.wait then where = m.wait
-				else where = ns.T("non nella lista: sincronizza per un piano nuovo", "not on the list: sync for a new plan") end
-				tip[#tip + 1] = string.format(ns.T("%s: ne servono %d, nelle borse %d (%s)", "%s: %d needed, %d in your bags (%s)"), m.name, m.need, m.have, where)
+				tip[#tip + 1] = T.LacksText(m)
 			end
 		end
 		if #missing == 0 then tip[#tip + 1] = ns.T("Apri la professione una volta: da lì l'addon legge i materiali di questa ricetta.", "Open the profession once: the addon reads this recipe's materials from there.") end
@@ -845,6 +868,15 @@ function T.SellLines(limit, posts)
 	return lines
 end
 
+-- Sales a day, in the language's figures: «0,4», «12», «1.540».
+function T.PerDay(v)
+	local thousands, point = ns.NumberSeparators()
+	if v < 10 then return (string.format("%.1f", v):gsub("%.0$", ""):gsub("%.", point or ".")) end
+	local g = string.format("%.0f", v):reverse():gsub("(%d%d%d)", "%1" .. (thousands or "")):reverse()
+	if thousands and thousands ~= "" and g:sub(1, #thousands) == thousands then g = g:sub(#thousands + 1) end
+	return g
+end
+
 -- What the terminal knows of one item.
 function T.Item(id)
 	local d = data()
@@ -944,10 +976,10 @@ end
 
 -- ---------------------------------------------------------------- widgets
 
-local function text(parent, template, width, justify)
-	local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
-	if width then fs:SetWidth(width) end
-	fs:SetJustifyH(justify or "LEFT")
+-- A text of a part (Theme.lua Th.TYPE, or the game's font that stands for
+-- it), on one line.
+local function text(parent, part, width, justify)
+	local fs = Th.Text(parent, part or "body", width, justify or "LEFT")
 	if fs.SetWordWrap then fs:SetWordWrap(false) end
 	return fs
 end
@@ -967,12 +999,7 @@ local function hairline(parent, x, y, width)
 end
 
 -- A row's glow under the mouse, in the style's colour.
-local function glow(b)
-	local hl = b:CreateTexture(nil, "HIGHLIGHT")
-	hl:SetAllPoints(b)
-	Th.Tint(hl, "hover")
-	return hl
-end
+local glow = Th.Glow
 
 -- An item's icon, when the client knows it.
 local function iconOf(id)
@@ -991,30 +1018,38 @@ local function itemMenu(row, item, button, hero)
 	return true
 end
 
--- A section of clickable rows: a gold title over a hairline, then rows with
+-- A section's row: its height, and from one to the next. Its title takes
+-- `COL_HEAD` over the first.
+local ROW_H, ROW_STEP, COL_HEAD = 21, 22, 26
+-- From a card's edge to the section it holds; a row under another's inset.
+local COL_PAD, ROW_IN = 12, 18
+
+-- A section of clickable rows: its title over a hairline, then rows with
 -- the item's icon, a left and a right text; hovering shows the game's own
 -- tooltip (with this addon's prices), clicking opens the item in Market.
-local function column(parent, title, x, y, width, rows, rightWidth)
+-- (`tight`: rows 20 apart, for a page drawn at one size: the enchanting
+-- requests'.)
+local function column(parent, title, x, y, width, rows, rightWidth, tight)
 	rightWidth = rightWidth or 108
-	local col = { rows = {}, x = x, y = y, width = width, rightWidth = rightWidth }
-	col.title = text(parent, "GameFontNormalSmall", width)
+	local step, head = tight and 20 or ROW_STEP, tight and 20 or COL_HEAD
+	local col = { rows = {}, x = x, y = y, width = width, rightWidth = rightWidth, step = step, head = head }
+	col.title = text(parent, "label", width)
 	col.title:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-	col.title:SetText(ns.Upper(title))
-	Th.Ink(col.title, "accent")
-	col.hair = hairline(parent, x, y - 14, width)
+	col.title:SetText(title)
+	col.hair = hairline(parent, x, y - head + 5, width)
 	for r = 1, rows do
 		local b = CreateFrame("Button", nil, parent)
-		b:SetSize(width, 19)
-		b.alone = false
-		b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - 20 - (r - 1) * 20)
+		b:SetSize(width, tight and 19 or ROW_H)
+		b.alone, b.deep, b.bare, b.wide, b.takes = false, false, false, false, rightWidth
+		b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y - head - (r - 1) * step)
 		glow(b)
-		b.icon = b:CreateTexture(nil, "ARTWORK")
-		b.icon:SetSize(16, 16)
-		b.icon:SetPoint("LEFT", b, "LEFT", 2, 0)
-		b.left = text(b, "GameFontHighlightSmall", width - rightWidth - 24)
-		b.left:SetPoint("LEFT", b, "LEFT", 22, 0)
-		b.right = text(b, "GameFontHighlightSmall", rightWidth, "RIGHT")
-		b.right:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+		b.icon = Th.Icon(b:CreateTexture(nil, "ARTWORK"))
+		b.icon:SetSize(tight and 16 or 18, tight and 16 or 18)
+		b.icon:SetPoint("LEFT", b, "LEFT", 3, 0)
+		b.left = text(b, "body", width - rightWidth - 30)
+		b.left:SetPoint("LEFT", b, "LEFT", 27, 0)
+		b.right = text(b, "body", rightWidth, "RIGHT")
+		b.right:SetPoint("RIGHT", b, "RIGHT", -4, 0)
 		-- A row's own action, else its item in the Market tab. A row with a
 		-- menu of its own (a line's sixth field) opens it on a right click;
 		-- an item's row right-clicked opens the item's (Never.lua: its page
@@ -1051,17 +1086,25 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		col.rows[r] = b
 	end
-	function col:SetTitle(t) self.title:SetText(ns.Upper(t)) end
+	function col:SetTitle(t) self.title:SetText(t) end
+	-- A card under the whole section, `boxH` high (as its rows, else).
+	function col:Card()
+		self.panel = Th.Panel(parent)
+		return self
+	end
 	-- The section moved to `top`, showing at most `max` of its rows.
 	function col:Place(top, max)
 		self.y, self.max = top, max
 		self.title:ClearAllPoints()
 		self.title:SetPoint("TOPLEFT", parent, "TOPLEFT", self.x, top)
 		self.hair:ClearAllPoints()
-		self.hair:SetPoint("TOPLEFT", parent, "TOPLEFT", self.x, top - 14)
+		self.hair:SetPoint("TOPLEFT", parent, "TOPLEFT", self.x, top - head + 5)
 		for r, b in ipairs(self.rows) do
 			b:ClearAllPoints()
-			b:SetPoint("TOPLEFT", parent, "TOPLEFT", self.x, top - 20 - (r - 1) * 20)
+			b:SetPoint("TOPLEFT", parent, "TOPLEFT", self.x, top - head - (r - 1) * step)
+		end
+		if self.panel then
+			self.panel:Place(self.x - COL_PAD, top + 10, self.width + 2 * COL_PAD, self.boxH or (10 + head + self:Capacity() * step + 6))
 		end
 	end
 	-- The section moved to `x` and made `width` wide (the terminal resized):
@@ -1072,25 +1115,35 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 		self.hair:SetWidth(width)
 		for _, b in ipairs(self.rows) do
 			b:SetWidth(width)
-			b.left:SetWidth(self:Room(b.alone))
+			b.left:SetWidth(self:Room(b))
 		end
 		self:Place(self.y, self.max)
 	end
-	-- The left text's width: the row's when nothing is on its right.
-	function col:Room(alone)
-		return math.max(40, self.width - (alone and 0 or self.rightWidth) - 24)
+	-- The left text's width: the row's when nothing is on its right, else
+	-- what the words there leave (never less than their share).
+	function col:Room(b)
+		local from = b.alone and 8 or (b.bare and 8 or 28) + (b.deep and ROW_IN or 0)
+		return math.max(40, self.width - ((b.alone or b.wide) and 0 or b.takes) - from - 4)
 	end
-	-- A row's left text alone (the sentence of an empty section): the whole
-	-- row, on two lines over the empty row under it. Back to one line beside
-	-- its right text otherwise.
-	function col:Alone(b, alone)
-		if (b.alone or false) == alone then return end
-		b.alone = alone
-		b.left:SetWidth(self:Room(alone))
+	-- Where a row's parts sit. `alone`: the sentence of an empty section,
+	-- the whole row and the empty one under it, on two lines; `deep`: a row
+	-- under the one before it (a craft's material), further in and smaller;
+	-- `bare`: a list with no icon, its text at the row's edge; `wide`:
+	-- nothing on its right.
+	function col:Seat(b, alone, deep, bare, wide)
+		if b.alone == alone and b.deep == deep and b.bare == bare and b.wide == wide then return end
+		local lines = b.alone ~= alone
+		b.alone, b.deep, b.bare, b.wide = alone, deep, bare, wide
+		local size = (tight and 16 or 18) - (deep and 3 or 0)
+		b.icon:SetSize(size, size)
+		b.icon:ClearAllPoints()
+		b.icon:SetPoint("LEFT", b, "LEFT", deep and 3 + ROW_IN or 3, 0)
+		b.left:SetWidth(self:Room(b))
 		b.left:ClearAllPoints()
-		if alone then b.left:SetPoint("TOPLEFT", b, "TOPLEFT", 22, -4) else b.left:SetPoint("LEFT", b, "LEFT", 22, 0) end
-		if b.left.SetWordWrap then b.left:SetWordWrap(alone) end
-		if b.left.SetMaxLines then b.left:SetMaxLines(alone and 2 or 1) end
+		if alone then b.left:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -4)
+		else b.left:SetPoint("LEFT", b, "LEFT", bare and 6 or deep and 25 + ROW_IN or 27, 0) end
+		if lines and b.left.SetWordWrap then b.left:SetWordWrap(alone) end
+		if lines and b.left.SetMaxLines then b.left:SetMaxLines(alone and (self.emptyLines or 2) or 1) end
 	end
 	-- How many rows it shows at most (fewer than it has when the terminal
 	-- is short).
@@ -1100,6 +1153,7 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 	-- The whole section shown or hidden (its rows come back with Fill).
 	function col:SetShown(on)
 		self.hidden = not on
+		if self.panel then self.panel:SetShown(on) end
 		if on then self.title:Show() self.hair:Show() else
 			self.title:Hide() self.hair:Hide()
 			for _, b in ipairs(self.rows) do b:Hide() end
@@ -1107,23 +1161,32 @@ local function column(parent, title, x, y, width, rows, rightWidth)
 	end
 	-- (A list with no line says why over the whole row, and again on hover:
 	-- the left text alone cut the sentence short.)
+	-- A line: { left, right, item, tip, click, menu, deep, icon }.
 	function col:Fill(lines, empty)
+		local bare = true
+		for r = 1, math.min(#lines, #self.rows) do if lines[r][3] or lines[r][8] then bare = false break end end
 		for r, b in ipairs(self.rows) do
 			local l = lines[r]
 			if self.hidden or (self.max and r > self.max) then
 				b:Hide()
 			elseif l then
 				-- (One sentence and nothing else: the section is empty.)
-				self:Alone(b, #lines == 1 and not l[3] and (l[2] or "") == "")
+				local wide = (l[2] or "") == ""
+				self:Seat(b, #lines == 1 and not l[3] and wide, l[7] and true or false, bare, wide)
 				b.left:SetText(l[1] or "")
 				b.right:SetText(l[2] or "")
+				local takes = wide and rightWidth or math.min(rightWidth, T.TextWidth(b.right) + 10)
+				if takes ~= b.takes then
+					b.takes = takes
+					b.left:SetWidth(self:Room(b))
+				end
 				-- (false, not nil: a field left unset is never read as set)
 				b.item, b.tip, b.click, b.menu = l[3] or false, l[4] or false, l[5] or false, l[6] or false
-				local icon = iconOf(l[3])
+				local icon = l[8] or iconOf(l[3])
 				if icon then b.icon:SetTexture(icon) b.icon:Show() else b.icon:Hide() end
 				b:Show()
 			elseif r == 1 and empty then
-				self:Alone(b, true)
+				self:Seat(b, true, false, true, true)
 				b.left:SetText(TX.muted .. empty .. "|r")
 				b.right:SetText("")
 				b.item, b.tip, b.click, b.menu = false, { empty }, false, false
@@ -1177,8 +1240,12 @@ T.W = setmetatable({ text = text, surface = surface, hairline = hairline, iconOf
 -- rows' height, the gold an hour's and the button's width). T.LayoutToday
 -- widens them with the window and gives the list the rows the height
 -- allows, up to `rowsMax` (the news up to `newsMax`).
-local HOME = { left = 12, width = 736, header = -6, hero = -24, heroH = 84, heroButton = 220, chips = -116, chipH = 20, list = -142,
-	rowH = 34, rateW = 104, buttonW = 88, rows = 7, rowsMax = 16, newsMax = 30, figures = 4,
+local HOME = { left = 12, width = 736, header = -6, hero = -24, heroH = 84, heroButton = 220, chips = -116, chipH = 22, list = -145,
+	rowH = 36, rateW = 104, buttonW = 88, rows = 7, rowsMax = 16, newsMax = 30, figures = 4,
+	-- The figures at the top (T.StatCards): four cards in place of the
+	-- header line, where the list keeps `cardRows` rows under them (cardsH:
+	-- the room they take over the line's; 0 when the line shows).
+	cards = 4, cardTop = -4, cardH = 54, cardGap = 8, cardRows = 4, cardsH = 0,
 	-- The goal's card over the one action (its height with the gap under
 	-- it; 0 when hidden) and the goal's next steps under the one action
 	-- (T.FillGoal): the hero, the chips and the list move down by them.
@@ -1288,6 +1355,70 @@ function T.HeaderLine()
 	local today = type(ns.Lists().today) == "table" and ns.Lists().today or nil
 	if today then parts[#parts + 1] = TX.accent .. T.Headline(today) .. "|r" end
 	return table.concat(parts, "  ·  ")
+end
+
+-- The figures at the top of Today, each a card: { glyph, label, figure,
+-- sub, tint (the glyph's colour), tip (its lines on hover), click }. The
+-- gold and what this session made of it; the day's number (the app's plan),
+-- else the best pay of the list; what is on sale, and how many to check
+-- again; what waits at the mailbox. A figure nobody knows is a dash, with
+-- how to have it.
+function T.StatCards()
+	local out = {}
+	local S, A, c = ns.Session, ns.Auctions, ns.Char and ns.Char()
+	-- The gold.
+	local start = S and tonumber(S.startMoney)
+	local moved = start and GetMoney and (GetMoney() - start) or 0
+	out[1] = { glyph = "coin", label = ns.T("Il tuo oro", "Your gold"), figure = short((GetMoney and GetMoney()) or 0),
+		sub = moved ~= 0 and string.format(ns.T("%s in sessione", "%s this session"), (moved < 0 and TX.loss .. "-" or TX.gain .. "+") .. short(math.abs(moved)) .. "|r")
+			or ns.T("come a inizio sessione", "as the session began"), tint = "accent", tip = T.HeaderTip }
+	-- The day.
+	local today = type(ns.Lists().today) == "table" and ns.Lists().today or nil
+	if today and tonumber(today.lines) ~= 0 then
+		local lo, mid, hi = tonumber(today.p10), tonumber(today.p50), tonumber(today.p90)
+		out[2] = { glyph = "rise", label = ns.T("Il piano di oggi", "Today's plan"), figure = "~" .. T.Gold(mid or today.mean) .. "g",
+			sub = (lo and mid and hi) and string.format(ns.T("tra %d e %d g", "%d to %dg"), T.Gold(lo), T.Gold(hi)) or ns.T("senza fascia", "no range"), tint = "gain",
+			tip = function() return T.CycleLines()[1][4] end, click = toProduction }
+	else
+		local best = ns.Home and ns.Home.Ranking and ns.Home.Ranking("all", 1, true)[1]
+		local paid = best and tonumber(best.rate) and best.rate > 0
+		out[2] = { glyph = "rise", label = ns.T("Resa migliore adesso", "Best pay right now"), figure = paid and ns.Home.RateWords(best) or "—",
+			sub = paid and ns.T("la prima della lista", "the first of the list") or ns.T("servono i prezzi di oggi", "today's prices needed"), tint = "gain",
+			tip = paid and function() return T.OpportunityTip(best) end or function() return { ns.T("Resa migliore adesso", "Best pay right now"), T.PricesText() } end }
+	end
+	-- On sale: what would come after the cut, were all of it to sell.
+	local seen = type(c) == "table" and type(c.seen) == "table" and tonumber(c.seen.auctions)
+	local n, worth, now = 0, 0, ns.Now()
+	for _, a in ipairs(seen and type(c.auctions) == "table" and c.auctions or {}) do
+		if a.s ~= 1 and not (tonumber(a.t) and seen + a.t <= now) then
+			n = n + 1
+			worth = worth + (tonumber(a.p) or 0) * (tonumber(a.n) or 1) * (a.h == "neutral" and 0.85 or 0.95)
+		end
+	end
+	local under = S and S.UndercutSentence and select(2, S.UndercutSentence()) or 0
+	out[3] = { glyph = "tag", label = ns.T("In vendita", "On sale"), figure = seen and short(math.floor(worth + 0.5)) or "—",
+		sub = not seen and ns.T("apri la casa d'aste", "open the auction house") or n == 0 and ns.T("nessuna asta", "no auctions")
+			or (n == 1 and ns.T("1 asta", "1 auction") or string.format(ns.T("%d aste", "%d auctions"), n))
+				.. (under > 0 and (" · " .. TX.warn .. string.format(ns.T("%d da rivedere", "%d to check"), under) .. "|r") or ""),
+		tint = under > 0 and "warn" or "soft", click = function() T.Select("sell") end,
+		tip = function()
+			return { ns.T("In vendita", "On sale"), ns.T("Quanto incassi se si vende tutto quello che hai all'asta, dopo il taglio; com'era l'ultima volta che l'hai aperta.",
+				"What you take if everything you have at auction sells, after the cut; as it was when you last opened it."), (S.UndercutSentence()) }
+		end }
+	-- At the mailbox.
+	local w = A and A.Waiting and A.Waiting(c) or { n = 0, gold = 0 }
+	local e = S and not S.mailSeen and A and A.EndedAway and A.EndedAway(c) or { n = 0, upTo = 0 }
+	local sold, ended = tonumber(w.n) or 0, tonumber(e.n) or 0
+	local parts = {}
+	if sold > 0 then parts[1] = sold == 1 and ns.T("1 venduta", "1 sold") or string.format(ns.T("%d vendute", "%d sold"), sold) end
+	if ended > 0 then parts[#parts + 1] = ended == 1 and ns.T("1 finita", "1 ended") or string.format(ns.T("%d finite", "%d ended"), ended) end
+	out[4] = { glyph = "mail", label = ns.T("Alla cassetta", "At the mailbox"),
+		figure = sold > 0 and short(w.gold) or ended > 0 and string.format(ns.T("fino a %s", "up to %s"), short(e.upTo)) or short(0),
+		sub = parts[1] and table.concat(parts, " · ") or ns.T("niente da ritirare", "nothing to collect"), tint = parts[1] and "gain" or "soft",
+		tip = function()
+			return { ns.T("Alla cassetta", "At the mailbox"), (S and S.WaitingText and S.WaitingText()) or ns.T("Le aste vendute e quelle finite che non hai ancora ritirato.", "The auctions sold, and those over, that you have not collected yet.") }
+		end }
+	return out
 end
 
 -- The header line's hover: today's figures, one a line.
@@ -1421,6 +1552,9 @@ local function shortLabel(a)
 	return a.short or a.label or ""
 end
 
+-- Where a row's words begin, after its icon.
+local ROW_X = 44
+
 -- A row of the list: its icon, what, what it brings and how long, where
 -- and why, the gold an hour in big figures, its button (and a secure twin
 -- for a profession to open); the sum on hover; a click on the row leads
@@ -1429,18 +1563,18 @@ local function rankRow(parent)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetSize(HOME.width, HOME.rowH - 2)
 	glow(b)
-	b.icon = b:CreateTexture(nil, "ARTWORK")
-	b.icon:SetSize(26, 26)
-	b.icon:SetPoint("LEFT", b, "LEFT", 2, 0)
-	b.left = text(b, Th.Font("body"), 300)
-	b.left:SetPoint("TOPLEFT", b, "TOPLEFT", 34, -3)
-	b.right = text(b, Th.Font("body"), 124, "RIGHT")
-	b.sub = text(b, Th.Font("muted"), 400)
-	b.sub:SetPoint("TOPLEFT", b, "TOPLEFT", 34, -18)
-	b.rate = text(b, Th.Font("figure"), HOME.rateW, "RIGHT")
+	b.icon = Th.Icon(b:CreateTexture(nil, "ARTWORK"))
+	b.icon:SetSize(28, 28)
+	b.icon:SetPoint("LEFT", b, "LEFT", 6, 0)
+	b.left = text(b, "body", 300)
+	b.left:SetPoint("TOPLEFT", b, "TOPLEFT", ROW_X, -3)
+	b.right = text(b, "body", 124, "RIGHT")
+	b.sub = text(b, "small", 400)
+	b.sub:SetPoint("TOPLEFT", b, "TOPLEFT", ROW_X, -19)
+	b.rate = text(b, "figure", HOME.rateW, "RIGHT")
 	b.go = Th.Button(CreateFrame("Button", nil, b, "UIPanelButtonTemplate"))
-	b.go:SetSize(HOME.buttonW, 20)
-	b.go:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+	b.go:SetSize(HOME.buttonW, 22)
+	b.go:SetPoint("RIGHT", b, "RIGHT", -6, 0)
 	b.go:SetScript("OnClick", function(self)
 		local a = self.action
 		if a and type(a.run) == "function" then
@@ -1451,8 +1585,8 @@ local function rankRow(parent)
 		T.Refresh()
 	end)
 	b.go:Hide()
-	b.open = openButton(b, HOME.buttonW, 20)
-	b.open:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+	b.open = openButton(b, HOME.buttonW, 22)
+	b.open:SetPoint("RIGHT", b, "RIGHT", -6, 0)
 	if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 	b:SetScript("OnClick", function(self, button)
 		if itemMenu(self, self.o and self.o.item, button) or button == "RightButton" then return end
@@ -1470,15 +1604,8 @@ end
 
 -- A chip: a small switch over the list, gold when chosen.
 local function chipButton(parent, id)
-	local b = CreateFrame("Button", nil, parent, BACKDROP)
-	Th.Surface(b, "chip")
+	local b = Th.Chip(CreateFrame("Button", nil, parent, BACKDROP))
 	b:SetSize(80, HOME.chipH)
-	b.on = b:CreateTexture(nil, "BORDER")
-	b.on:SetAllPoints(b)
-	Th.Tint(b.on, "chosen")
-	glow(b)
-	b.label = text(b, Th.Font("body"), 80, "CENTER")
-	b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
 	b.id = id
 	b:SetScript("OnClick", function(self) ns.Safe(T.SetFilter, self.id) end)
 	return b
@@ -1568,15 +1695,8 @@ function T.ClearGoal()
 end
 
 local function goalChip(parent, group)
-	local b = CreateFrame("Button", nil, parent, BACKDROP)
-	Th.Surface(b, "chip")
+	local b = Th.Chip(CreateFrame("Button", nil, parent, BACKDROP))
 	b:SetSize(60, HOME.chipH)
-	b.on = b:CreateTexture(nil, "BORDER")
-	b.on:SetAllPoints(b)
-	Th.Tint(b.on, "chosen")
-	glow(b)
-	b.label = text(b, Th.Font("body"), 60, "CENTER")
-	b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
 	b.group = group
 	b:SetScript("OnClick", function(self) ns.Safe(T.PickGoal, self.group, self.value) end)
 	b:SetScript("OnEnter", function(self) if self.tip then showLines(self, self.tip) end end)
@@ -1599,11 +1719,11 @@ local function goalStepRow(parent)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetSize(HOME.width, HOME.stepH - 2)
 	glow(b)
-	b.text = text(b, Th.Font("body"), 400)
-	b.text:SetPoint("LEFT", b, "LEFT", 34, 0)
+	b.text = text(b, "body", 400)
+	b.text:SetPoint("LEFT", b, "LEFT", ROW_X, 0)
 	b.go = Th.Button(CreateFrame("Button", nil, b, "UIPanelButtonTemplate"))
 	b.go:SetSize(HOME.buttonW, 18)
-	b.go:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+	b.go:SetPoint("RIGHT", b, "RIGHT", -6, 0)
 	b.go:SetScript("OnClick", function(self)
 		local a = self.action
 		if a and type(a.run) == "function" then
@@ -1615,7 +1735,7 @@ local function goalStepRow(parent)
 	end)
 	b.go:Hide()
 	b.open = openButton(b, HOME.buttonW, 18)
-	b.open:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+	b.open:SetPoint("RIGHT", b, "RIGHT", -6, 0)
 	b:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	b:Hide()
@@ -1627,21 +1747,17 @@ function T.BuildGoal(p)
 	surface(g, SURFACE)
 	g:SetSize(HOME.width, 32)
 	g:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.hero)
-	g.title = text(g, Th.Font("normal"), 500)
+	g.title = text(g, "normal", 500)
 	g.title:SetPoint("TOPLEFT", g, "TOPLEFT", 12, -7)
-	g.back = g:CreateTexture(nil, "BORDER")
-	Th.Tint(g.back, "barBack")
-	g.bar = CreateFrame("StatusBar", nil, g)
-	g.bar:SetMinMaxValues(0, 1)
-	Th.Bar(g.bar, "bar")
-	g.have = text(g, Th.Font("muted"), 240, "RIGHT")
-	g.lever = text(g, Th.Font("body"), 500)
-	g.note = text(g, Th.Font("body"), 500)
+	g.bar = Th.Meter(g, "bar")
+	g.have = text(g, "muted", 240, "RIGHT")
+	g.lever = text(g, "body", 500)
+	g.note = text(g, "body", 500)
 	-- The goal that is likely when this one is not, and its chip.
-	g.longer = text(g, Th.Font("body"), 500)
+	g.longer = text(g, "body", 500)
 	g.switch = goalChip(g, "longer")
 	-- The sentence's words between the chips.
-	g.words = { goal = text(g, Th.Font("label")), by = text(g, Th.Font("body")), play = text(g, Th.Font("body")) }
+	g.words = { goal = text(g, "label"), by = text(g, "body"), play = text(g, "body") }
 	Th.Ink(g.words.goal, "accent")
 	g.amounts, g.spans, g.times = {}, {}, {}
 	for i = 1, 5 do g.amounts[i] = goalChip(g, "amount") end
@@ -1658,25 +1774,22 @@ function T.BuildGoal(p)
 		ns.Items.Copy(ns.Items.Name(goal and goal.item) or "", ns.T("Asta chiusa: copia il nome e incollalo nella sua ricerca", "Auction house closed: copy the name and paste it in its search"))
 	end)
 	g.share = smallButton(g, function() ns.Want.Share() end)
-	g.record = text(g, Th.Font("muted"), 500)
-	g.moved = text(g, Th.Font("body"), 500)
+	g.record = text(g, "muted", 500)
+	g.moved = text(g, "body", 500)
 	-- The invitation put away: the game's small close button.
-	g.hide = CreateFrame("Button", nil, g, "UIPanelCloseButton")
-	g.hide:SetSize(22, 22)
-	g.hide:SetScript("OnClick", function() ns.Safe(T.SetGoalHidden, true) end)
-	g.hide:Hide()
-	g.hide:SetScript("OnEnter", function(self)
-		showLines(self, { ns.T("Nascondi", "Hide"), ns.T("Toglie l'invito da Oggi. /ac goal lo riporta.", "Takes the invitation off Today. /ac goal brings it back.") })
+	g.hide = Th.IconButton(g, "close", "×", 22, function() T.SetGoalHidden(true) end, function()
+		return { ns.T("Nascondi", "Hide"), ns.T("Toglie l'invito da Oggi. /ac goal lo riporta.", "Takes the invitation off Today. /ac goal brings it back.") }
 	end)
-	g.hide:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	g.hide:Hide()
 	g:Hide()
 	p.goal = g
 	p.goalSteps = { goalStepRow(p), goalStepRow(p) }
 end
 
--- A chip as wide as its words (the small font: about 6 px a letter).
-local function chipWidth(label)
-	return math.max(36, math.min(150, (ns.Results and ns.Results.Chars and ns.Results.Chars(label) or 8) * 6 + 12))
+-- A chip as wide as its words.
+local function chipWidth(c)
+	c.label:SetWidth(0)
+	return math.max(36, math.min(160, T.TextWidth(c.label, 6) + (HOME.width < 700 and 10 or 16)))
 end
 
 -- The card's chips laid out as a sentence from `y` down, wrapping at the
@@ -1689,6 +1802,7 @@ local function flowGoal(g, y, times, right)
 	local current = G.Get()
 	local x, first = 12, true
 	local width = HOME.width - 12
+	local gap = HOME.width < 700 and 3 or 5
 	local function put(w, wide)
 		local limit = width - (first and right or 0)
 		if x + wide > limit and x > 12 then
@@ -1697,16 +1811,17 @@ local function flowGoal(g, y, times, right)
 		w:ClearAllPoints()
 		w:SetPoint("TOPLEFT", g, "TOPLEFT", x, y)
 		w:Show()
-		x = x + wide + 5
+		x = x + wide + gap
 	end
 	local function word(fs, label)
 		fs:SetText(label)
-		local wide = (ns.Results and ns.Results.Chars and ns.Results.Chars(label) or 8) * 7 + 4
+		fs:SetWidth(0)
+		local wide = T.TextWidth(fs, 7) + 4
 		fs:SetWidth(wide)
 		put(fs, wide)
 		-- (A word sits a little lower than a chip's top: its text's line.)
 		fs:ClearAllPoints()
-		fs:SetPoint("TOPLEFT", g, "TOPLEFT", x - wide - 5, y - 4)
+		fs:SetPoint("TOPLEFT", g, "TOPLEFT", x - wide - gap, y - 4)
 	end
 	local function chips(list, values, chosen)
 		for i, c in ipairs(list) do
@@ -1714,13 +1829,10 @@ local function flowGoal(g, y, times, right)
 			if v then
 				c.value, c.tip = v.value, v.tip and { v.label, v.tip } or nil
 				c.label:SetText(v.label)
-				local wide = chipWidth(v.label)
+				local wide = chipWidth(c)
 				c:SetSize(wide, HOME.chipH)
 				c.label:SetWidth(wide - 4)
-				local on = v.value == chosen
-				if on then c.on:Show() else c.on:Hide() end
-				local ink = on and GOLD or Th.C.idle
-				c.label:SetTextColor(ink[1], ink[2], ink[3])
+				Th.Choose(c, v.value == chosen)
 				put(c, wide)
 			else
 				c:Hide()
@@ -1782,15 +1894,16 @@ function T.FillGoal(p, top, hero)
 	local card = G and G.Card and G.Card()
 	T.goalCard = card
 	local wasGoal, wasSteps = HOME.goalH, HOME.stepsH
+	p.goalTop = top or false
 	local pick = T.goalPick
 	local picking = card and (card.state == "none" or card.state == "achieved" or card.state == "expired" or (pick and pick.changing))
-	for _, w in ipairs({ g.change, g.clear, g.cancel, g.hide, g.have, g.lever, g.note, g.bar, g.back, g.longer, g.switch, g.buy, g.share, g.record, g.moved }) do w:Hide() end
+	for _, w in ipairs({ g.change, g.clear, g.cancel, g.hide, g.have, g.lever, g.note, g.bar, g.longer, g.switch, g.buy, g.share, g.record, g.moved }) do w:Hide() end
 	if not card or (card.state == "none" and T.GoalHidden() and not pick) then
 		g:Hide()
 		HOME.goalH = 0
 	else
 		g:ClearAllPoints()
-		g:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, top or HOME.hero)
+		g:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, top or HOME.hero - HOME.cardsH)
 		g:SetWidth(HOME.width)
 		local y
 		if picking then
@@ -1865,12 +1978,10 @@ function T.FillGoal(p, top, hero)
 			g.clear:Show()
 			-- From nothing to the target, with the gold now.
 			local barW = math.max(60, HOME.width - 24 - 250 - 160)
-			for _, w in ipairs({ g.back, g.bar }) do
-				w:ClearAllPoints()
-				w:SetPoint("TOPLEFT", g, "TOPLEFT", 12, -29)
-				w:SetSize(barW, 6)
-				w:Show()
-			end
+			g.bar:ClearAllPoints()
+			g.bar:SetPoint("TOPLEFT", g, "TOPLEFT", 12, -31)
+			g.bar:SetSize(barW, 6)
+			g.bar:Show()
 			g.bar:SetValue(card.progress or 0)
 			g.have:ClearAllPoints()
 			g.have:SetPoint("TOPRIGHT", g, "TOPRIGHT", -166, -26)
@@ -1902,13 +2013,13 @@ function T.FillGoal(p, top, hero)
 				y = y - 16
 			end
 			if card.longer then
-				local wide = chipWidth(card.switch)
+				g.switch.label:SetText(card.switch)
+				local wide = chipWidth(g.switch)
 				g.switch:ClearAllPoints()
 				g.switch:SetPoint("TOPRIGHT", g, "TOPRIGHT", -8, y + 2)
 				g.switch:SetSize(wide, HOME.chipH)
 				g.switch.label:SetWidth(wide - 4)
-				g.switch.label:SetText(card.switch)
-				g.switch.on:Hide()
+				Th.Choose(g.switch, false)
 				g.switch.tip = { card.switch, card.longer }
 				g.switch:Show()
 				g.longer:ClearAllPoints()
@@ -1943,30 +2054,97 @@ function T.FillGoal(p, top, hero)
 	return wasGoal ~= HOME.goalH or wasSteps ~= HOME.stepsH
 end
 
+-- A card of the figures at the top: a line icon on a round block, the name,
+-- the figure (large), a line under it.
+local function statCard(parent)
+	local b = CreateFrame("Button", nil, parent, BACKDROP)
+	surface(b, SURFACE)
+	b:SetSize(170, HOME.cardH)
+	glow(b)
+	b.well = Th.Block(b, "BORDER", "hover", nil, 6)
+	b.well:ClearAllPoints()
+	b.well:SetSize(32, 32)
+	b.well:SetPoint("LEFT", b, "LEFT", 10, 0)
+	b.glyph = Th.Glyph(b, "coin", 18, "accent") or false
+	if b.glyph then b.glyph:SetPoint("CENTER", b.well, "CENTER", 0, 0) end
+	b.label = text(b, "small", 110)
+	b.figure = text(b, "number", 110)
+	b.sub = text(b, "small", 110)
+	b:SetScript("OnClick", function(self) if self.card and self.card.click then ns.Safe(self.card.click) end end)
+	b:SetScript("OnEnter", function(self) ns.Safe(function() if self.card and self.card.tip then showLines(self, self.card.tip()) end end) end)
+	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	b:Hide()
+	return b
+end
+
+-- The cards as wide as the pane gives; narrow, without their icon.
+local function layoutStats(p)
+	local w = math.floor((HOME.width - (HOME.cards - 1) * HOME.cardGap) / HOME.cards)
+	for i, b in ipairs(p.stats) do
+		local icon = b.glyph and w >= 168
+		local x = icon and 52 or 12
+		b:SetSize(w, HOME.cardH)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left + (i - 1) * (w + HOME.cardGap), HOME.cardTop)
+		for k, fs in ipairs({ b.label, b.figure, b.sub }) do
+			fs:SetWidth(w - x - 8)
+			fs:ClearAllPoints()
+			fs:SetPoint("TOPLEFT", b, "TOPLEFT", x, ({ -6, -18, -38 })[k])
+		end
+		if icon then b.well:Show() b.glyph:Show() else b.well:Hide() if b.glyph then b.glyph:Hide() end end
+	end
+end
+
+local function fillStats(p)
+	local on = HOME.cardsH > 0
+	local cards = on and T.StatCards() or {}
+	for i, b in ipairs(p.stats) do
+		local c = cards[i]
+		b.card = c or false
+		if c then
+			b.label:SetText(c.label)
+			b.figure:SetText(c.figure)
+			b.sub:SetText(c.sub or "")
+			if b.glyph then
+				Th.SetGlyph(b.glyph, c.glyph)
+				Th.Tint(b.glyph, c.tint or "soft")
+			end
+			b:Show()
+		else
+			b:Hide()
+		end
+	end
+	if on then p.header:Hide() else p.header:Show() end
+end
+
 local function buildToday(p)
 	-- The one line over everything.
 	p.header = CreateFrame("Button", nil, p)
 	p.header:SetSize(HOME.width, 16)
 	p.header:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.header)
-	p.header.text = text(p.header, Th.Font("body"), HOME.width)
+	p.header.text = text(p.header, "body", HOME.width)
 	p.header.text:SetPoint("LEFT", p.header, "LEFT", 2, 0)
 	p.header:SetScript("OnEnter", function(self) ns.Safe(function() showLines(self, T.HeaderTip()) end) end)
 	p.header:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-	-- The one action: a card, its icon, what (large), the figures, where
-	-- and why, the big button on the right.
+	-- The figures, in a window tall enough: in the line's place.
+	p.stats = {}
+	for i = 1, HOME.cards do p.stats[i] = statCard(p) end
+	-- The one action: a card with a gold edge, its icon, what (large), the
+	-- figures, where and why, the big button on the right.
 	p.hero = CreateFrame("Button", nil, p, BACKDROP)
 	surface(p.hero, SURFACE)
+	Th.Mark(p.hero, "barCap")
 	p.hero:SetSize(HOME.width, HOME.heroH)
 	p.hero:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.hero)
-	p.hero.icon = p.hero:CreateTexture(nil, "ARTWORK")
-	p.hero.icon:SetSize(40, 40)
-	p.hero.icon:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 12, -12)
-	p.guideTitle = text(p.hero, Th.Font("hero"), 400)
-	p.guideTitle:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -11)
-	p.heroFigures = text(p.hero, Th.Font("normal"), 400)
-	p.heroFigures:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -35)
-	p.guideLines = { text(p.hero, Th.Font("body"), 400) }
-	p.guideLines[1]:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, -57)
+	p.hero.icon = Th.Icon(p.hero:CreateTexture(nil, "ARTWORK"))
+	p.hero.icon:SetSize(48, 48)
+	p.hero.icon:SetPoint("LEFT", p.hero, "LEFT", 16, 0)
+	-- (What the card is, small over the title.)
+	p.hero.now = text(p.hero, "small", 400)
+	Th.Ink(p.hero.now, "accent")
+	p.guideTitle = text(p.hero, "hero", 400)
+	p.heroFigures = text(p.hero, "normal", 400)
+	p.guideLines = { text(p.hero, "body", 400) }
 	if p.hero.RegisterForClicks then p.hero:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 	p.hero:SetScript("OnClick", function(self, button)
 		local o = T.hero and T.hero.o
@@ -2016,9 +2194,9 @@ local function buildToday(p)
 	p.allRows:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	p.allRows:Hide()
 	p.opps = { rows = {} }
-	p.opps.title = text(p, Th.Font("muted"), 220, "RIGHT")
+	p.opps.title = text(p, "muted", 220, "RIGHT")
 	p.opps.title:SetText(ns.T("oro per ora del tuo tempo", "gold per hour of your time"))
-	p.opps.empty = text(p, Th.Font("muted"), HOME.width)
+	p.opps.empty = text(p, "muted", HOME.width)
 	if p.opps.empty.SetWordWrap then p.opps.empty:SetWordWrap(true) end
 	for r = 1, HOME.rowsMax do p.opps.rows[r] = rankRow(p) end
 	-- The news, where the list goes when its chip is chosen.
@@ -2035,47 +2213,55 @@ local function buildToday(p)
 	-- The first time: the welcome's steps, each ticked when done.
 	p.steps = {}
 	for i = 1, 5 do
-		local y = -40 - (i - 1) * 50
-		local st = {}
+		local st = { card = Th.Panel(p), sign = Th.Glyph(p, "tick", 20, "accent") or false }
+		-- (The game's own mark of a step done or not, without the addon's.)
 		st.tick = p:CreateTexture(nil, "ARTWORK")
-		st.tick:SetSize(24, 24)
-		st.tick:SetPoint("TOPLEFT", p, "TOPLEFT", 60, y)
-		st.text = text(p, "GameFontNormalLarge", 560)
-		st.text:SetPoint("TOPLEFT", p, "TOPLEFT", 100, y)
-		st.note = text(p, "GameFontHighlightSmall", 560)
-		if st.note.SetWordWrap then st.note:SetWordWrap(true) end
-		st.note:SetPoint("TOPLEFT", p, "TOPLEFT", 100, y - 24)
+		st.tick:SetSize(22, 22)
+		st.text = text(p, "label", 560)
+		st.note = text(p, "body", 560)
 		p.steps[i] = st
 	end
-	p.stepsTitle = text(p, "GameFontNormal", 600)
-	p.stepsTitle:SetPoint("TOPLEFT", p, "TOPLEFT", 60, -12)
+	p.stepsTitle = text(p, "title", 420)
+	p.stepsTitle:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, -12)
 end
 
 -- The welcome's steps on the tab, or hidden (`steps` nil).
+local STEP_GLYPHS = { open = "hammer", auction = "coin", goal = "goal" }
 local function fillSteps(p, steps)
 	p.stepsTitle:SetText(steps and (TX.accent .. string.format(ns.T("Per cominciare, %d passi:", "To start, %d steps:"), #steps) .. "|r") or "")
 	if steps then p.stepsTitle:Show() else p.stepsTitle:Hide() end
-	-- A step every 50 pixels, closer in a short window, so the goal's
+	-- A step every 54 pixels, closer in a short window, so the goal's
 	-- chips under them stay inside the pane.
-	local gap = math.max(40, math.min(50, math.floor(((p.paneH or 400) - 84) / #p.steps)))
+	local gap = math.max(42, math.min(54, math.floor(((p.paneH or 400) - 84) / #p.steps)))
 	p.stepsGap = gap
 	for i, st in ipairs(p.steps) do
 		local step = steps and steps[i]
+		st.card:SetShown(step ~= nil)
 		if step then
-			local y = -40 - (i - 1) * gap
-			st.tick:ClearAllPoints()
-			st.tick:SetPoint("TOPLEFT", p, "TOPLEFT", 60, y)
+			local y = -44 - (i - 1) * gap
+			st.card:Place(HOME.left, y, HOME.width, gap - 6)
+			local mark = st.sign or st.tick
+			mark:ClearAllPoints()
+			mark:SetPoint("LEFT", p, "TOPLEFT", HOME.left + 16, y - (gap - 6) / 2)
 			st.text:ClearAllPoints()
-			st.text:SetPoint("TOPLEFT", p, "TOPLEFT", 100, y)
+			st.text:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left + 52, y - (gap - 6) / 2 + 17)
 			st.note:ClearAllPoints()
-			st.note:SetPoint("TOPLEFT", p, "TOPLEFT", 100, y - 20)
-			st.tick:SetTexture(step.done and "Interface\\RaidFrame\\ReadyCheck-Ready" or "Interface\\RaidFrame\\ReadyCheck-Waiting")
-			st.tick:Show()
-			st.text:SetText((step.done and TX.muted or "|cffffffff") .. i .. ". " .. step.title .. "|r")
+			st.note:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left + 52, y - (gap - 6) / 2 - 1)
+			if st.sign then
+				Th.SetGlyph(st.sign, step.done and "tick" or STEP_GLYPHS[step.key] or "arrow")
+				Th.Tint(st.sign, step.done and "gain" or "accent")
+				st.sign:Show()
+			else
+				st.tick:SetTexture(step.done and "Interface\\RaidFrame\\ReadyCheck-Ready" or "Interface\\RaidFrame\\ReadyCheck-Waiting")
+				st.tick:Show()
+			end
+			local words = i .. ". " .. step.title
+			st.text:SetText(step.done and TX.muted .. words .. "|r" or words)
 			st.note:SetText(TX.muted .. (step.note or "") .. (step.more and (" · " .. step.more) or "") .. "|r")
 			st.text:Show() st.note:Show()
 		else
 			st.tick:Hide() st.text:Hide() st.note:Hide()
+			if st.sign then st.sign:Hide() end
 		end
 	end
 end
@@ -2126,6 +2312,7 @@ local function showHome(p, on)
 	for _, w in ipairs({ p.header, p.hero, p.guideTitle, p.heroFigures, p.guideLines[1], p.opps.title, p.opps.empty }) do
 		if on then w:Show() else w:Hide() end
 	end
+	if not on then for _, b in ipairs(p.stats) do b:Hide() end end
 	for _, c in ipairs(p.chips) do if on then c:Show() else c:Hide() end end
 	if not on then
 		p.allRows:Hide()
@@ -2142,6 +2329,7 @@ end
 -- how much, how long, how sure, the gold an hour), where and why or the
 -- guide's line, and its one button. Kept in T.hero for the button and the
 -- hover.
+local HERO_X = 78
 function T.FillHero(p, hero)
 	local H = ns.Home
 	hero = hero or (H and H.Hero and H.Hero())
@@ -2161,14 +2349,24 @@ function T.FillHero(p, hero)
 	-- to compare (the gold an hour) and the chip chosen, so the eye reads
 	-- what, then how much, the same way on every card.
 	p.guideTitle:SetText(TX.white .. title .. "|r")
+	p.hero.now:SetText(ns.T("Da fare adesso", "To do now"))
 	local figures = hero.figures and (hero.figures .. (tonumber(hero.rate) and ("  ·  " .. TX.accent .. H.RateWords(hero) .. "|r") or "")) or nil
 	p.heroFigures:SetText(figures or "")
 	local detail = hero.detail or ""
 	if tail then detail = tail .. (detail ~= "" and (" · " .. detail) or "") end
 	p.guideLines[1]:SetText(opp and (TX.muted .. detail .. "|r") or detail)
-	-- Without figures the line under the title moves up.
-	p.guideLines[1]:ClearAllPoints()
-	p.guideLines[1]:SetPoint("TOPLEFT", p.hero, "TOPLEFT", 64, figures and -57 or -37)
+	-- The lines it has, together in the middle of the card.
+	local lines = { { p.hero.now, 15 }, { p.guideTitle, 21 } }
+	if figures then lines[#lines + 1] = { p.heroFigures, 18 } end
+	if detail ~= "" then lines[#lines + 1] = { p.guideLines[1], 15 } end
+	local tall = 0
+	for _, l in ipairs(lines) do tall = tall + l[2] end
+	local y = -math.floor((HOME.heroH - tall) / 2 + 0.5)
+	for _, l in ipairs(lines) do
+		l[1]:ClearAllPoints()
+		l[1]:SetPoint("TOPLEFT", p.hero, "TOPLEFT", HERO_X, y)
+		y = y - l[2]
+	end
 	p.hero.icon:SetTexture(T.KindIcon(hero.o or { item = hero.item }))
 	p.hero.icon:Show()
 	local b = hero.button or { kind = "none" }
@@ -2200,10 +2398,7 @@ end
 local function fillChips(p)
 	for _, c in ipairs(p.chips) do
 		c.label:SetText(chipLabel(c.id))
-		local on = c.id == T.filter
-		if on then c.on:Show() else c.on:Hide() end
-		local col = on and GOLD or Th.C.idle
-		c.label:SetTextColor(col[1], col[2], col[3])
+		Th.Choose(c, c.id == T.filter)
 	end
 end
 
@@ -2234,8 +2429,7 @@ local function fillRow(b, o)
 	b.right:SetText(right or "")
 	b.sub:SetText(sub or "")
 	-- (A range is wider than one figure: in the small letters.)
-	local font = _G[Th.Font(o.low and "body" or "figure")]
-	if font and b.rate.SetFontObject then b.rate:SetFontObject(font) end
+	Th.Role(b.rate, o.low and "strong" or "figure")
 	b.rate:SetText(rate or "")
 	b.tip, b.click, b.o = T.OpportunityTip(o), o.click or false, o
 	b.icon:SetTexture(T.KindIcon(o))
@@ -2293,9 +2487,7 @@ function T.FillAllRows(p, small)
 		c.label:SetWidth(width - 4)
 		c:ClearAllPoints()
 		c:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.chipsEnd or HOME.left, p.chipsY or HOME.chips)
-		if all then c.on:Show() else c.on:Hide() end
-		local ink = all and GOLD or Th.C.idle
-		c.label:SetTextColor(ink[1], ink[2], ink[3])
+		Th.Choose(c, all)
 		c:Show()
 		T.FitNote(p, right - (HOME.chipsEnd or HOME.left) - width - 14)
 	else
@@ -2314,10 +2506,10 @@ local function fillToday(p)
 		fillSteps(p, steps)
 		fillStepButton(p, steps)
 		-- The goal's chips under the steps (the fourth is choosing one).
-		T.FillGoal(p, -40 - #steps * (p.stepsGap or 50) - 4)
+		T.FillGoal(p, -44 - #steps * (p.stepsGap or 54) - 4)
 		-- (It takes no room of the home's, which is not shown.)
 		HOME.goalH, HOME.stepsH = 0, 0
-		if p.placed ~= 0 then T.PlaceToday(p) end
+		if p.placed ~= HOME.cardsH then T.PlaceToday(p) end
 		return
 	end
 	local P = ns.Perf
@@ -2328,7 +2520,8 @@ local function fillToday(p)
 	local hero = ns.Home and ns.Home.Hero and ns.Home.Hero()
 	p.header.text:SetText(T.HeaderLine())
 	-- The goal's card first: what it takes moves the rest down.
-	if T.FillGoal(p, nil, hero) or p.placed ~= HOME.goalH + HOME.stepsH then T.PlaceToday(p) end
+	if T.FillGoal(p, nil, hero) or p.placed ~= HOME.goalH + HOME.stepsH + HOME.cardsH then T.PlaceToday(p) end
+	fillStats(p)
 	T.FillHero(p, hero)
 	fillChips(p)
 	-- The farm spots come with the world catalogue: loaded once, put off.
@@ -2395,7 +2588,8 @@ function T.LayoutToday(p, w, h)
 	p.header:SetWidth(HOME.width)
 	p.header.text:SetWidth(HOME.width - 4)
 	p.hero:SetWidth(HOME.width)
-	local inner = math.max(160, HOME.width - 64 - HOME.heroButton - 28)
+	local inner = math.max(160, HOME.width - HERO_X - HOME.heroButton - 28)
+	p.hero.now:SetWidth(inner)
 	p.guideTitle:SetWidth(inner)
 	p.heroFigures:SetWidth(inner)
 	p.guideLines[1]:SetWidth(inner)
@@ -2412,25 +2606,26 @@ function T.LayoutToday(p, w, h)
 	HOME.chipsEnd = x + 6
 	p.opps.title:SetWidth(math.max(60, HOME.left + HOME.width - x - 8))
 	p.opps.empty:SetWidth(HOME.width - 8)
-	local textW = HOME.width - 34 - HOME.rateW - HOME.buttonW - 14
+	local textW = HOME.width - ROW_X - HOME.rateW - HOME.buttonW - 24
 	for _, b in ipairs(p.goalSteps) do
 		b:SetWidth(HOME.width)
-		b.text:SetWidth(math.max(60, HOME.width - 34 - HOME.buttonW - 14))
+		b.text:SetWidth(math.max(60, HOME.width - ROW_X - HOME.buttonW - 18))
 	end
 	for _, b in ipairs(p.opps.rows) do
 		b:SetWidth(HOME.width)
 		b.left:SetWidth(math.max(60, textW - 128))
 		b.sub:SetWidth(math.max(60, textW))
 		b.right:ClearAllPoints()
-		b.right:SetPoint("TOPRIGHT", b, "TOPLEFT", 34 + textW, -3)
+		b.right:SetPoint("TOPRIGHT", b, "TOPLEFT", ROW_X + textW, -3)
 		b.rate:ClearAllPoints()
-		b.rate:SetPoint("RIGHT", b, "RIGHT", -(HOME.buttonW + 8), 0)
+		b.rate:SetPoint("RIGHT", b, "RIGHT", -(HOME.buttonW + 18), 0)
 	end
 	p.news:Resize(HOME.left, HOME.width)
 	for _, st in ipairs(p.steps) do
-		st.text:SetWidth(math.min(560, w - 120))
-		st.note:SetWidth(math.min(560, w - 120))
+		st.text:SetWidth(HOME.width - 64)
+		st.note:SetWidth(HOME.width - 64)
 	end
+	layoutStats(p)
 	T.PlaceToday(p)
 end
 
@@ -2442,11 +2637,20 @@ end
 function T.PlaceToday(p)
 	if InCombatLockdown and InCombatLockdown() then return end
 	local goal, steps = HOME.goalH, HOME.stepsH
+	local h = p.paneH or 0
+	-- The figures' cards, where the list keeps its rows all the same.
+	local cards = HOME.cardH + HOME.cardGap - HOME.cardTop + HOME.hero
+	HOME.cardsH = (h - 8 + HOME.list - goal - steps - cards) / HOME.rowH >= HOME.cardRows and cards or 0
+	goal = goal + HOME.cardsH
 	local down = goal + steps
 	p.placed = down
-	local h = p.paneH or 0
 	HOME.rows = math.max(1, math.min(HOME.rowsMax, math.floor((h - 8 + HOME.list - down) / HOME.rowH)))
-	HOME.newsRows = math.max(1, math.min(HOME.newsMax, math.floor((h - 8 + HOME.list - down - 20) / 20)))
+	HOME.newsRows = math.max(1, math.min(HOME.newsMax, math.floor((h - 8 + HOME.list - down - COL_HEAD) / ROW_STEP)))
+	-- (Under the figures at home; under the welcome's steps where it was put.)
+	if not p.goalTop then
+		p.goal:ClearAllPoints()
+		p.goal:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.hero - HOME.cardsH)
+	end
 	p.hero:ClearAllPoints()
 	p.hero:SetPoint("TOPLEFT", p, "TOPLEFT", HOME.left, HOME.hero - goal)
 	for i, b in ipairs(p.goalSteps) do
@@ -2473,11 +2677,14 @@ function T.PlaceToday(p)
 	p.news:Place(list, HOME.newsRows)
 end
 
+-- The page's two cards: the item's on the left (`w` wide, its content
+-- `pad` in), the market's lists on the right; both from `top` down.
 local BARS = 28
+local MARKET = { left = 12, w = 364, pad = 12, gap = 10, top = -36, notes = 5 }
 local function buildMarket(p)
 	p.search = CreateFrame("EditBox", "AzerothCapitalTerminalSearch", p, "InputBoxTemplate")
-	p.search:SetSize(240, 22)
-	p.search:SetPoint("TOPLEFT", p, "TOPLEFT", 22, -6)
+	p.search:SetSize(MARKET.w - 12, 24)
+	p.search:SetPoint("TOPLEFT", p, "TOPLEFT", 20, -4)
 	p.search:SetAutoFocus(false)
 	p.search:SetScript("OnEnterPressed", function(self)
 		local id = T.Find(self:GetText())
@@ -2485,27 +2692,32 @@ local function buildMarket(p)
 		if id then ns.Safe(T.ShowItem, id) else T.panes.market.name:SetText(TX.muted .. ns.T("Oggetto non trovato: scrivi il nome esatto o l'ID.", "Item not found: type its exact name or ID.") .. "|r") end
 	end)
 	p.search:SetScript("OnEscapePressed", function(self) if self.ClearFocus then self:ClearFocus() end end)
-	p.hint = text(p, "GameFontDisableSmall", 130)
-	p.hint:SetPoint("LEFT", p.search, "RIGHT", 10, 0)
-	p.hint:SetText(ns.T("nome o ID, poi Invio", "name or ID, then Enter"))
+	p.hint = Th.Search(p.search, ns.T("Cerca un oggetto: nome o ID, poi Invio", "Search an item: name or ID, then Enter"), MARKET.w - 48)
 	-- The full scan of the house, from here too.
 	p.scan = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
-	p.scan:SetSize(150, 22)
-	p.scan:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -6)
+	p.scan:SetSize(150, 24)
+	p.scan:SetPoint("TOPRIGHT", p, "TOPRIGHT", -12, -4)
 	p.scan:SetText(ns.T("Scansiona l'asta", "Scan the auction house"))
+	local words = p.scan.GetFontString and p.scan:GetFontString()
+	p.scanW = math.max(150, type(words) == "table" and T.TextWidth(words) + 24 or 0)
+	p.scan:SetWidth(p.scanW)
 	p.scan:SetScript("OnClick", function()
 		ns.Safe(ns.Scan.Start)
 		T.Refresh()
 	end)
-	p.scanStatus = text(p, "GameFontDisableSmall", 340, "RIGHT")
-	p.scanStatus:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -30)
+	p.scanStatus = text(p, "muted", 200, "RIGHT")
+	p.scanStatus:SetPoint("RIGHT", p.scan, "LEFT", -10, 0)
 
-	p.name = text(p, "GameFontNormalLarge", 236)
-	p.name:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -40)
+	p.itemCard, p.listCard = Th.Panel(p), Th.Panel(p)
+	p.icon = Th.Icon(p:CreateTexture(nil, "ARTWORK"))
+	p.icon:SetSize(38, 38)
+	p.icon:SetPoint("TOPLEFT", p, "TOPLEFT", MARKET.left + MARKET.pad, MARKET.top - 11)
+	p.icon:Hide()
+	p.blank = Th.Glyph(p, "search", 30, "barCap") or false
+	p.name = text(p, "title", 288)
 	-- The item at the auction house (its page), or its name to copy.
 	p.toAH = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
-	p.toAH:SetSize(64, 20)
-	p.toAH:SetPoint("TOPLEFT", p, "TOPLEFT", 256, -38)
+	p.toAH:SetSize(64, 22)
 	p.toAH:SetText(ns.T("All'asta", "At the AH"))
 	p.toAH:SetScript("OnClick", function()
 		if not T.item then return end
@@ -2521,15 +2733,14 @@ local function buildMarket(p)
 	end)
 	p.toAH:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	p.copy = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
-	p.copy:SetSize(46, 20)
-	p.copy:SetPoint("LEFT", p.toAH, "RIGHT", 4, 0)
+	p.copy:SetSize(46, 22)
 	p.copy:SetText(ns.T("Copia", "Copy"))
 	p.copy:SetScript("OnClick", function()
 		if T.item then ns.Items.Copy(ns.Items.Name(T.item) or "") end
 	end)
 	-- Too dear for the gold now: one click makes it the goal (Want.lua).
 	p.want = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
-	p.want:SetSize(100, 18)
+	p.want:SetSize(100, 22)
 	p.want:SetText(ns.T("Voglio questo", "I want this"))
 	p.want:SetScript("OnClick", function()
 		if not (T.item and ns.Want) then return end
@@ -2546,7 +2757,7 @@ local function buildMarket(p)
 	-- Something a profession makes: who can make it, what it costs that way
 	-- (ArtisansUI.lua).
 	p.makers = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
-	p.makers:SetSize(100, 18)
+	p.makers:SetSize(100, 22)
 	p.makers:SetScript("OnClick", function() if T.item and ns.ArtisansUI then ns.Safe(ns.ArtisansUI.Open, T.item) end end)
 	p.makers:SetScript("OnEnter", function(self)
 		local line = T.item and ns.Artisans and ns.Artisans.ItemLine(T.item)
@@ -2554,15 +2765,25 @@ local function buildMarket(p)
 	end)
 	p.makers:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	p.makers:Hide()
-	p.prices = text(p, "GameFontHighlightSmall", 360)
-	p.prices:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -64)
-	p.change = text(p, "GameFontHighlightSmall", 360)
-	p.change:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -82)
-	-- A week of prices: a gold line over faint columns, on a dark card.
+	p.prices = text(p, "muted", 300, "CENTER")
+	if p.prices.SetWordWrap then p.prices:SetWordWrap(true) end
+	p.change = text(p, "body", 288)
+	p.change:SetPoint("TOPLEFT", p.icon, "TOPRIGHT", 10, -22)
+	-- Its three figures: the lowest price, the market's, the sales a day.
+	p.figures = {}
+	for i = 1, 3 do
+		local x = MARKET.left + MARKET.pad + (i - 1) * 114
+		local fig = { label = text(p, "small", 110), value = text(p, "figure", 110) }
+		fig.label:SetPoint("TOPLEFT", p, "TOPLEFT", x, MARKET.top - 58)
+		fig.value:SetPoint("TOPLEFT", p, "TOPLEFT", x, MARKET.top - 72)
+		Th.Ink(fig.value, "ink")
+		p.figures[i] = fig
+	end
+	-- A week of prices: a gold line over faint columns.
 	p.chart = CreateFrame("Frame", nil, p, BACKDROP)
-	p.chart:SetSize(346, 116)
-	p.chart:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -102)
-	surface(p.chart, SURFACE)
+	p.chart:SetSize(340, 96)
+	p.chart:SetPoint("TOPLEFT", p, "TOPLEFT", MARKET.left + MARKET.pad, MARKET.top - 96)
+	Th.Surface(p.chart, "well")
 	p.bars, p.lines = {}, {}
 	for i = 1, BARS do
 		local bar = p.chart:CreateTexture(nil, "BORDER")
@@ -2581,53 +2802,127 @@ local function buildMarket(p)
 			p.lines[i] = line
 		end
 	end
-	p.range = text(p, "GameFontDisableSmall", 340)
+	p.range = text(p, "small", 340)
 	p.range:SetPoint("TOPLEFT", p.chart, "BOTTOMLEFT", 2, -4)
 	p.notes = {}
-	for r = 1, 5 do
-		local n = text(p, "GameFontHighlightSmall", 350)
-		n:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -238 - (r - 1) * 18)
+	for r = 1, MARKET.notes do
+		local n = text(p, "body", 340)
+		if r == 1 then n:SetPoint("TOPLEFT", p.range, "BOTTOMLEFT", -2, -8) else n:SetPoint("TOPLEFT", p.notes[r - 1], "BOTTOMLEFT", 0, -5) end
 		p.notes[r] = n
 	end
-	p.trend = text(p, "GameFontHighlightSmall", 340)
-	p.trend:SetPoint("TOPLEFT", p, "TOPLEFT", 384, -48)
-	p.movers = column(p, ns.T("Si muovono di più (24 h)", "Moving most (24 h)"), 384, -70, 340, 6)
-	p.best = column(p, ns.T("Più scambiati (oro al giorno)", "Most traded (gold a day)"), 384, -222, 340, 14)
+	p.trend = text(p, "body", 340)
+	p.trend:SetPoint("TOPLEFT", p, "TOPLEFT", 398, -48)
+	p.movers = column(p, ns.T("Si muovono di più (24 h)", "Moving most (24 h)"), 398, -70, 340, 6)
+	p.best = column(p, ns.T("Più scambiati (oro al giorno)", "Most traded (gold a day)"), 398, -222, 340, 14)
 	p.best:Place(-222, 7)
 end
 
--- The Market tab at the pane's size: the item's page keeps its width on
+-- The Market tab at the pane's size: the item's card keeps its width on
 -- the left; the market's lists on the right take the rest, and the rows
 -- the height gives (fewer movers in a short window). A list with nothing to
 -- show yet leaves its place to the next one.
 function T.LayoutMarket(p, w, h)
-	local rx, rw = 384, math.max(200, w - 384 - 16)
+	local rx = MARKET.left + MARKET.w + MARKET.gap
+	local boxH, rw = h + MARKET.top - 4, math.max(200, w - rx - 12 - 2 * MARKET.pad)
 	p.w, p.h = w, h
+	p.scanStatus:SetWidth(math.max(60, w - 12 - p.scanW - 10 - (MARKET.left + MARKET.w) - 12))
+	p.itemCard:Place(MARKET.left, MARKET.top, MARKET.w, boxH)
+	p.listCard:Place(rx, MARKET.top, rw + 2 * MARKET.pad, boxH)
+	p.listCard:SetShown(not (p.noTrend and p.movers.hidden and p.best.hidden))
+	rx = rx + MARKET.pad
 	p.trend:SetWidth(rw)
+	p.trend:ClearAllPoints()
+	p.trend:SetPoint("TOPLEFT", p, "TOPLEFT", rx, -48)
 	local movers = h >= 360 and 6 or 4
 	p.movers:Resize(rx, rw)
 	p.movers:Place(p.noTrend and -48 or -70, movers)
 	local top = p.noTrend and -48 or -70
-	if not p.movers.hidden then top = top - 20 - movers * 20 - 12 end
+	if not p.movers.hidden then top = top - COL_HEAD - movers * ROW_STEP - 12 end
 	p.best:Resize(rx, rw)
-	p.best:Place(top, math.max(2, math.min(#p.best.rows, math.floor((h - 4 + top - 20) / 20))))
+	p.best:Place(top, math.max(2, math.min(#p.best.rows, math.floor((h - 12 + top - COL_HEAD) / ROW_STEP))))
+	-- The chart takes what the notes and the buttons under it leave.
+	local chartH = math.max(48, math.min(150, h - 292))
+	p.chart:SetHeight(chartH)
+	p.chartH = chartH
+	local under = -MARKET.top + 96 + chartH + 4 + 14 + 8
 	for r, n in ipairs(p.notes) do
-		if -238 - (r - 1) * 18 - 14 >= -(h - 4) then n:Show() else n:Hide() end
+		if under + (r - 1) * 19 + 14 <= h - 40 then n:Show() else n:Hide() end
+	end
+	-- Nothing searched yet: what to do, in the middle of the card.
+	local cx, cy = MARKET.left + MARKET.w / 2, MARKET.top - math.floor(boxH * 0.36)
+	p.middle = { cx, cy }
+	if p.blank then
+		p.blank:ClearAllPoints()
+		p.blank:SetPoint("CENTER", p, "TOPLEFT", cx, cy)
+	end
+	p.prices:ClearAllPoints()
+	p.prices:SetPoint("TOP", p, "TOPLEFT", cx, cy - 46)
+	T.PlaceItemButtons(p)
+end
+
+-- The buttons of the item's card along its bottom, each as wide as its
+-- words (all of them a little less where they would not fit).
+function T.PlaceItemButtons(p)
+	local shown, words = {}, 0
+	for _, b in ipairs({ p.toAH, p.copy, p.want, p.makers }) do
+		if b:IsShown() then
+			local fs = b.GetFontString and b:GetFontString()
+			b.need = (fs and T.TextWidth(fs, 7) or 60) + 20
+			words = words + b.need
+			shown[#shown + 1] = b
+		end
+	end
+	local room = MARKET.w - 2 * MARKET.pad - math.max(0, #shown - 1) * 4
+	local x = MARKET.left + MARKET.pad
+	for _, b in ipairs(shown) do
+		local bw = math.floor(b.need * math.min(1, room / math.max(1, words)))
+		b:SetWidth(bw)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", x, -((p.h or PANE_H) - 34))
+		x = x + bw + 4
+	end
+end
+
+-- The card's title: beside the icon with an item, else in its middle.
+local function placeItemName(p, item)
+	p.name:ClearAllPoints()
+	p.name:SetJustifyH(item and "LEFT" or "CENTER")
+	if item then
+		p.name:SetPoint("TOPLEFT", p.icon, "TOPRIGHT", 10, -2)
+	else
+		p.name:SetPoint("TOP", p, "TOPLEFT", p.middle and p.middle[1] or 0, (p.middle and p.middle[2] or 0) - 22)
+	end
+	if p.blank then if item then p.blank:Hide() else p.blank:Show() end end
+	for _, fig in ipairs(p.figures) do
+		if item then fig.label:Show() fig.value:Show() else fig.label:Hide() fig.value:Hide() end
 	end
 end
 
 function T.FillItem(p, id)
 	local item = T.Item(id)
+	placeItemName(p, true)
 	p.name:SetText(ns.Plain(tostring(item.name or "")))
-	if p.toAH then p.toAH:Show() p.copy:Show() end
-	p.prices:SetText(string.format(ns.T("Minimo %s · Mercato %s · Venduti al giorno %s", "Lowest %s · Market %s · Sold a day %s"),
-		money(item.min), money(item.market), item.sold and (string.format("%.1f", item.sold) .. (item.soldOwn and (" " .. TX.muted .. ns.T("(stima)", "(estimate)") .. "|r") or "")) or "—"))
+	local art = iconOf(id)
+	if art then p.icon:SetTexture(art) end
+	p.icon:Show()
+	p.toAH:Show()
+	p.copy:Show()
+	p.prices:SetText("")
+	local figures = {
+		{ ns.T("Il più basso", "Lowest"), money(item.min) },
+		{ ns.T("Mercato", "Market"), money(item.market) },
+		{ item.soldOwn and ns.T("Venduti al giorno (stima)", "Sold a day (estimate)") or ns.T("Venduti al giorno", "Sold a day"), item.sold and T.PerDay(item.sold) or "—" },
+	}
+	for i, fig in ipairs(p.figures) do
+		fig.label:SetText(figures[i][1])
+		fig.value:SetText(figures[i][2])
+	end
 	local parts = {}
 	if item.change24 then parts[#parts + 1] = "24 h " .. pct(item.change24) end
 	if item.change7 then parts[#parts + 1] = ns.T("7 giorni ", "7 days ") .. pct(item.change7) end
 	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or TX.muted .. ns.T("Nessuno storico: serve qualche giorno di tue scansioni.", "No history yet: a few days of your scans are needed.") .. "|r")
 	local heights, lo, hi = T.Bars(item.week)
-	local top = 104
+	local top = (p.chartH or 96) - 12
 	for i, bar in ipairs(p.bars) do
 		local h = heights[i]
 		if h then bar:SetHeight(math.max(2, top * h)) bar:Show() else bar:Hide() end
@@ -2649,27 +2944,17 @@ function T.FillItem(p, id)
 	local offer = ns.Want and ns.Want.Offer(id) or false
 	if offer and not when then when = string.format(ns.T("Costa più del tuo oro: hai %s.", "It costs more than your gold: you have %s."), ns.Coins((GetMoney and GetMoney()) or 0)) end
 	if when then table.insert(item.notes, 1, when) end
-	if p.want then
-		p.want:ClearAllPoints()
-		p.want:SetPoint("TOPLEFT", p, "TOPLEFT", 266, -235)
-		if offer then p.want:Show() else p.want:Hide() end
-	end
-	-- (Its button beside the first note, or the second under the other's.)
+	if offer then p.want:Show() else p.want:Hide() end
 	local A = ns.Artisans
 	local makers = p.makers and A and A.On() and #A.MakersOf(id) > 0
 	if p.makers then
 		local _, n = nil, nil
 		if makers then _, n = A.ItemLine(id) end
 		p.makers:SetText(n and string.format(ns.T("Chi lo crea · %d", "Who makes it · %d"), n) or ns.T("Chi lo crea", "Who makes it"))
-		p.makers:ClearAllPoints()
-		p.makers:SetPoint("TOPLEFT", p, "TOPLEFT", 266, offer and -254 or -235)
 		if makers then p.makers:Show() else p.makers:Hide() end
 	end
-	local beside = (offer and 1 or 0) + (makers and 1 or 0)
-	for r, n in ipairs(p.notes) do
-		if r <= 2 then n:SetWidth(r <= beside and 246 or 350) end
-		n:SetText(item.notes[r] or "")
-	end
+	for r, n in ipairs(p.notes) do n:SetText(item.notes[r] or "") end
+	T.PlaceItemButtons(p)
 end
 
 local function fillMarket(p)
@@ -2712,9 +2997,10 @@ local function fillMarket(p)
 	-- The chart's box only with an item in it.
 	p.chart:SetShown(T.item ~= nil)
 	if T.item then T.FillItem(p, T.item) else
+		placeItemName(p, false)
+		p.icon:Hide()
 		p.name:SetText(ns.T("Cerca un oggetto", "Search an item"))
-		if p.toAH then p.toAH:Hide() p.copy:Hide() end
-		if p.makers then p.makers:Hide() end
+		for _, b in ipairs({ p.toAH, p.copy, p.want, p.makers }) do b:Hide() end
 		p.prices:SetText(TX.muted .. (#movers + #best > 0 and ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.")
 			or ns.T("Oppure clicca un oggetto in un'altra scheda.", "Or click an item in another tab.")) .. "|r")
 		p.change:SetText("")
@@ -2743,10 +3029,31 @@ end
 -- words on hover.
 
 -- A card's height and the gap between two; the button's width.
-local PROF = { cardH = 62, gap = 4, buttonW = 170, cards = 6 }
+local PROF = { cardH = 64, gap = 6, buttonW = 170, cards = 6, x = 62 }
 T.PROF = PROF
 -- The professions that rise by gathering, not by a path of recipes.
 local GATHERING = { herbalism = true, mining = true, skinning = true, fishing = true }
+
+-- The game's icon of a profession of the character, nil when it gives none.
+function T.ProfessionIcon(name)
+	if not (GetProfessions and GetProfessionInfo) then return nil end
+	for _, index in pairs({ GetProfessions() }) do
+		if index then
+			local own, icon = GetProfessionInfo(index)
+			if own == name and icon then return icon end
+		end
+	end
+	return nil
+end
+
+-- The game's icon of a profession by its key («alchemy»), had or not.
+function T.SkillIcon(slug)
+	local C = C_TradeSkillUI
+	local line = ns.Leveling and ns.Leveling.SKILL_LINE[slug]
+	if not (line and C and C.GetTradeSkillTexture) then return nil end
+	local ok, icon = pcall(C.GetTradeSkillTexture, line)
+	return ok and icon or nil
+end
 
 -- What a skill point of a stretch costs: «circa 4s a punto», or that it
 -- pays for itself.
@@ -2926,7 +3233,10 @@ function T.ProfessionLines(card)
 		one = ns.T("Nessun percorso ancora: apri la professione una volta, l'addon lo calcola dalle sue ricette.",
 			"No path yet: open the profession once, the addon works it out from its recipes.")
 	else
+		-- (The skill is at the end of its bar already.)
 		one = card.status or ""
+		local head = string.format(ns.T("Abilità %d di %d. ", "Skill %d of %d. "), tonumber(card.skill) or 0, tonumber(card.max) or 0)
+		if one:sub(1, #head) == head then one = one:sub(#head + 1) end
 	end
 	if card.rank then
 		local place = card.rank.place
@@ -2955,33 +3265,38 @@ local function professionCard(parent)
 	local b = CreateFrame("Button", nil, parent, BACKDROP)
 	surface(b, SURFACE)
 	b:SetSize(700, PROF.cardH)
-	b.name = text(b, Th.Font("label"), 260)
-	b.name:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -7)
-	Th.Ink(b.name, "accent")
-	b.skill = text(b, Th.Font("body"), 200, "RIGHT")
+	b.name = text(b, "label", 260)
+	b.name:SetPoint("TOPLEFT", b, "TOPLEFT", PROF.x, -7)
+	-- The game's icon of it, on a well where it has none.
+	b.well = Th.Block(b, "BORDER", "hover", nil, 6)
+	b.well:ClearAllPoints()
+	b.well:SetSize(38, 38)
+	b.well:SetPoint("LEFT", b, "LEFT", 12, 0)
+	b.icon = Th.Icon(b:CreateTexture(nil, "ARTWORK"))
+	b.icon:SetSize(38, 38)
+	b.icon:SetPoint("LEFT", b, "LEFT", 12, 0)
+	b.icon:Hide()
+	b.skill = text(b, "body", 200, "RIGHT")
 	-- The bar: its ground, the rank's cap, the skill, a mark at each cap.
-	b.back = b:CreateTexture(nil, "BORDER")
-	Th.Tint(b.back, "barBack")
-	b.cap = CreateFrame("StatusBar", nil, b)
+	b.cap = Th.Meter(b, "barCap")
 	b.cap:SetMinMaxValues(0, 300)
-	Th.Bar(b.cap, "barCap")
-	b.bar = CreateFrame("StatusBar", nil, b)
+	b.bar = Th.Meter(b, "bar")
 	b.bar:SetMinMaxValues(0, 300)
-	Th.Bar(b.bar, "bar")
+	b.bar.back:Hide()
 	local level = b.cap.GetFrameLevel and tonumber((b.cap:GetFrameLevel()))
 	if level and b.bar.SetFrameLevel then b.bar:SetFrameLevel(level + 1) end
 	b.marks = {}
 	for i, at in ipairs({ 75, 150, 225 }) do
 		local m = b.bar:CreateTexture(nil, "OVERLAY")
 		Th.Tint(m, "hairline", 0.9)
-		m:SetSize(1, 10)
+		m:SetSize(1, 6)
 		m.at = at
 		b.marks[i] = m
 	end
-	b.one = text(b, Th.Font("body"), 400)
-	b.one:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -36)
-	b.two = text(b, Th.Font("body"), 400)
-	b.two:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -48)
+	b.one = text(b, "body", 400)
+	b.one:SetPoint("TOPLEFT", b, "TOPLEFT", PROF.x, -33)
+	b.two = text(b, "body", 400)
+	b.two:SetPoint("TOPLEFT", b, "TOPLEFT", PROF.x, -47)
 	b.go = Th.Button(CreateFrame("Button", nil, b, "UIPanelButtonTemplate"))
 	b.go:SetSize(PROF.buttonW, 22)
 	b.go:SetPoint("RIGHT", b, "RIGHT", -10, 0)
@@ -3000,7 +3315,7 @@ local function professionCard(parent)
 	b.off = CreateFrame("Button", nil, b)
 	b.off:SetSize(PROF.buttonW, 14)
 	b.off:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -10, 4)
-	b.off.text = text(b.off, Th.Font("muted"), PROF.buttonW, "CENTER")
+	b.off.text = text(b.off, "muted", PROF.buttonW, "CENTER")
 	b.off.text:SetPoint("CENTER", b.off, "CENTER", 0, 0)
 	b.off:SetScript("OnClick", function(self)
 		local L = ns.Leveling
@@ -3017,7 +3332,7 @@ end
 local function buildProfessions(p)
 	p.cards = {}
 	for i = 1, PROF.cards do p.cards[i] = professionCard(p) end
-	p.empty = text(p, Th.Font("muted"), 600)
+	p.empty = text(p, "muted", 600)
 	if p.empty.SetWordWrap then p.empty:SetWordWrap(true) end
 	p.empty:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -12)
 	-- The character's sheet to copy (Export.lua), under the cards.
@@ -3035,22 +3350,25 @@ end
 -- The cards one under the other, as wide as the pane; as many as fit.
 function T.LayoutProfessions(p, w, h)
 	local cardW = math.max(300, w - 24)
-	local barW = math.max(100, cardW - 24 - PROF.buttonW - 20)
-	p.fits = math.max(1, math.min(PROF.cards, math.floor((h - 4) / (PROF.cardH + PROF.gap))))
+	local barW = math.max(100, cardW - PROF.x - PROF.buttonW - 26)
+	-- (Closer to each other in a low window: four still fit.)
+	local gap = h < 4 * (PROF.cardH + PROF.gap) + 4 and PROF.gap - 2 or PROF.gap
+	p.step = PROF.cardH + gap
+	p.fits = math.max(1, math.min(PROF.cards, math.floor((h - 4) / p.step)))
 	for i, b in ipairs(p.cards) do
 		b:SetWidth(cardW)
 		b:ClearAllPoints()
-		b:SetPoint("TOPLEFT", p, "TOPLEFT", 12, -4 - (i - 1) * (PROF.cardH + PROF.gap))
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", 12, -4 - (i - 1) * p.step)
 		b.skill:ClearAllPoints()
-		b.skill:SetPoint("TOPRIGHT", b, "TOPLEFT", 12 + barW, -7)
-		for _, part in ipairs({ b.back, b.cap, b.bar }) do
+		b.skill:SetPoint("TOPRIGHT", b, "TOPLEFT", PROF.x + barW, -8)
+		for _, part in ipairs({ b.cap, b.bar }) do
 			part:ClearAllPoints()
-			part:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -23)
-			part:SetSize(barW, 10)
+			part:SetPoint("TOPLEFT", b, "TOPLEFT", PROF.x, -25)
+			part:SetSize(barW, 6)
 		end
 		for _, m in ipairs(b.marks) do
 			m:ClearAllPoints()
-			m:SetPoint("TOPLEFT", b, "TOPLEFT", 12 + math.floor(barW * m.at / 300), -23)
+			m:SetPoint("TOPLEFT", b, "TOPLEFT", PROF.x + math.floor(barW * m.at / 300), -25)
 		end
 		b.one:SetWidth(barW)
 		b.two:SetWidth(barW)
@@ -3062,7 +3380,7 @@ end
 local function fillProfessions(p)
 	local cards = T.ProfessionCards()
 	-- Under the last card, where the pane has the room (/ac export always).
-	local under = 4 + math.min(#cards, p.fits or PROF.cards) * (PROF.cardH + PROF.gap)
+	local under = 4 + math.min(#cards, p.fits or PROF.cards) * (p.step or PROF.cardH + PROF.gap)
 	if #cards > 0 and under + 26 <= (p.tall or 388) then
 		p.sheet:SetText(ns.T("Scheda da copiare", "Sheet to copy"))
 		p.sheet:ClearAllPoints()
@@ -3076,6 +3394,8 @@ local function fillProfessions(p)
 		local card = cards[i]
 		if card and i <= (p.fits or PROF.cards) then
 			b.name:SetText(card.label)
+			local art = T.ProfessionIcon(card.name)
+			if art then b.icon:SetTexture(art) b.icon:Show() else b.icon:Hide() end
 			-- The skill and the rank's cap; the bar runs to 300, the path's end
 			-- is said only when it stops before.
 			local target = (tonumber(card.target) or 300) < 300 and (TX.muted .. "  ·  " .. string.format(ns.T("fino a %d", "to %d"), card.target) .. "|r") or ""
@@ -3135,11 +3455,11 @@ local PROFESSION_BUTTONS = 4
 -- The rows a list of Production and Sell has at most (a tall terminal
 -- shows more of them).
 local LIST_ROWS = 34
+-- Where the titles of two lists side by side stand.
+local PAIR_TOP = -14
 local function buildProduction(p)
-	p.crafts = column(p, ns.T("Da creare", "To craft"), 16, -8, 340, LIST_ROWS, 170)
-	p.shop = column(p, ns.T("Da comprare", "To buy"), 384, -8, 340, LIST_ROWS)
-	p.crafts:Place(-8, 15)
-	p.shop:Place(-8, 15)
+	p.crafts = column(p, ns.T("Da creare", "To craft"), 24, PAIR_TOP, 340, LIST_ROWS, 170):Card()
+	p.shop = column(p, ns.T("Da comprare", "To buy"), 384, PAIR_TOP, 340, LIST_ROWS):Card()
 	-- One button per profession of the plan: it opens its window (a secure
 	-- button that casts the profession, as clicking it in the spellbook).
 	p.open = {}
@@ -3157,12 +3477,14 @@ end
 -- Two lists side by side at the pane's width, as many rows as fit above
 -- `bottom` (Production, Sell).
 local function layoutPair(left, right, w, h, bottom)
-	local colW = math.floor((w - 60) / 2)
-	local rows = math.max(3, math.min(#left.rows, math.floor((h - bottom - 28) / 20)))
-	left:Resize(16, colW)
-	right:Resize(16 + colW + 28, colW)
-	left:Place(-8, rows)
-	right:Place(-8, rows)
+	local box = math.floor((w - 24 - 10) / 2)
+	local colW, boxH = box - 2 * COL_PAD, h - bottom + PAIR_TOP + 6
+	local rows = math.max(3, math.min(#left.rows, math.floor((boxH - 16 - COL_HEAD) / ROW_STEP)))
+	left.boxH, right.boxH = boxH, boxH
+	left:Resize(12 + COL_PAD, colW)
+	right:Resize(12 + box + 10 + COL_PAD, colW)
+	left:Place(PAIR_TOP, rows)
+	right:Place(PAIR_TOP, rows)
 end
 
 -- Production at the pane's size: the two lists, the buttons that open
@@ -3170,11 +3492,11 @@ end
 function T.LayoutProduction(p, w, h)
 	layoutPair(p.crafts, p.shop, w, h, 46)
 	if InCombatLockdown and InCombatLockdown() then return end
-	local bw = math.min(176, math.floor((w - 32 - (PROFESSION_BUTTONS - 1) * 6) / PROFESSION_BUTTONS))
+	local bw = math.min(176, math.floor((w - 24 - (PROFESSION_BUTTONS - 1) * 6) / PROFESSION_BUTTONS))
 	for i, b in ipairs(p.open) do
 		b:ClearAllPoints()
 		b:SetSize(bw, 24)
-		b:SetPoint("TOPLEFT", p, "TOPLEFT", 16 + (i - 1) * (bw + 6), -(h - 40))
+		b:SetPoint("TOPLEFT", p, "TOPLEFT", 12 + (i - 1) * (bw + 6), -(h - 38))
 	end
 end
 
@@ -3289,6 +3611,8 @@ local function fillProduction(p)
 		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), TX.gain .. "+" .. short(k.profit) .. "|r  " .. state, type(sch) == "table" and tonumber(sch.out) or nil, tip }
 	end
 	if data() then
+		-- (Cut, the last row says how many more there are: no materials then.)
+		local shown = #crafts <= p.crafts:Capacity() and c.crafts or {}
 		crafts = T.CutList(crafts, p.crafts:Capacity())
 		-- The stock for the next weekly reset after the plan's crafts, under
 		-- a row of its own with what it should bring (it left Today, which
@@ -3301,7 +3625,20 @@ local function fillProduction(p)
 		end
 		p.crafts:SetTitle(ns.T("Da creare", "To craft"))
 		local empty = ns.T("Niente da creare: il piano è fatto.", "Nothing to craft: the plan is done.")
-		p.crafts:Fill(T.WithRaid(crafts, p.crafts:Capacity(), empty), empty)
+		local lines = T.WithRaid(crafts, p.crafts:Capacity(), empty)
+		-- Under each craft its materials, while there is room for all of a
+		-- craft's: what is there and what is not, without asking.
+		local free, at = p.crafts:Capacity() - #lines, 0
+		for _, k in ipairs(shown) do
+			at = at + 1
+			local mats = T.MaterialLines(k, names)
+			if #mats > free then break end
+			-- (The rows under it say what is short.)
+			if #mats > 0 and k.ready <= 0 then lines[at][2] = TX.gain .. "+" .. short(k.profit) .. "|r" end
+			for m, l in ipairs(mats) do table.insert(lines, at + m, l) end
+			at, free = at + #mats, free - #mats
+		end
+		p.crafts:Fill(lines, empty)
 	else
 		-- No plan without the app: the recipes that pay, per craft.
 		p.crafts:SetTitle(ns.T("Ricette che rendono (a creazione · pronte)", "Recipes that pay (per craft · ready)"))
@@ -3317,7 +3654,8 @@ local function fillProduction(p)
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		local left = string.format("%d× %s", l.need, l.name or "")
 		local right = l.vendor and ns.T("mercante", "merchant") or ("max " .. money(l.max))
-		if l.set then right = TX.muted .. ns.Sets.For(l) .. "|r  " .. right end
+		-- (What it is for after its name: the price stays whole.)
+		if l.set then left = left .. "  " .. TX.muted .. ns.Sets.For(l) .. "|r" end
 		-- A click with the auction house open searches the material there,
 		-- as a shopping list should; else its page in the Market tab.
 		local item, name = l.i, l.name or ""
@@ -3417,10 +3755,8 @@ end
 
 local function buildSell(p)
 	-- (The right text's room: «im Auktionshaus · 38s 14c», the amount whole.)
-	p.posts = column(p, ns.T("Da mettere all'asta", "To post"), 16, -8, 340, LIST_ROWS, 136)
-	p.notices = column(p, ns.T("Le tue aste", "Your auctions"), 384, -8, 340, LIST_ROWS)
-	p.posts:Place(-8, 18)
-	p.notices:Place(-8, 18)
+	p.posts = column(p, ns.T("Da mettere all'asta", "To post"), 24, PAIR_TOP, 340, LIST_ROWS, 136):Card()
+	p.notices = column(p, ns.T("Le tue aste", "Your auctions"), 384, PAIR_TOP, 340, LIST_ROWS):Card()
 end
 
 function T.LayoutSell(p, w, h)
@@ -3480,20 +3816,20 @@ end
 
 
 -- Where it sits in the pane (T.SERVICES: the tests check it fits the pane
--- at the terminal's size): the requests' column at x, w; the right one at
--- rx, rw; eight rows of two lines; the week's seven rows, the services'
--- five, the summary (two lines at most) and the buyer's button.
-local SV = { x = 16, w = 392, rx = 424, rw = 320, rowTop = -44, rowH = 36, rows = 8, weekTop = -8, weekRows = 7, logTop = -176, logRows = 5 }
-SV.funnelTop = SV.rowTop - SV.rows * SV.rowH - 2
+-- at the terminal's size, under the views' small buttons): the requests'
+-- card, its content at x, w, with the buyer's button beside its title; the
+-- right column's two at rx, rw; eight rows of two lines; the week's seven
+-- rows, the services' five and the summary (two lines at most).
+local SV = { x = 16, w = 376, rx = 424, rw = 320, rowTop = -46, rowH = 36, rows = 8, weekTop = -10, weekRows = 7, logTop = -194, logRows = 5, buyerW = 170 }
+SV.funnelTop = SV.rowTop - SV.rows * SV.rowH - 3
 -- With no request now, where the rows go: what will show there (from
 -- idleTop: a heading, how, an example in grey), the enchants asked most
 -- that the character makes (askedRows), the ad for Trade.
 SV.idleTop, SV.askedTop, SV.askedRows = -64, -152, 4
 SV.adTop = SV.askedTop - 20 - SV.askedRows * 20 - 10
-SV.summaryTop = SV.logTop - 20 - SV.logRows * 20 - 4
-SV.buyerTop = SV.summaryTop - 30
-SV.bottom = math.min(SV.funnelTop - 14, SV.buyerTop - 22)
-SV.paneW, SV.paneH = W - 20, PANE_H
+SV.summaryTop = SV.logTop - 20 - SV.logRows * 20 - 5
+SV.bottom = math.min(SV.funnelTop - 14, SV.summaryTop - 28) - 6
+SV.paneW, SV.paneH = W - 20, PANE_H - 28
 T.SERVICES = SV
 
 -- Sentences on hover, the first as the title.
@@ -3655,16 +3991,17 @@ local function buildServices(p)
 	local S = ns.Services
 	if not S then return end
 	-- Left: the requests now.
-	p.title = text(p, "GameFontNormalSmall", SV.w - 110)
+	p.asks = Th.Panel(p)
+	p.asks:Place(SV.x - 12, 0, SV.w + 24, -SV.bottom)
+	p.title = text(p, "label", SV.w - SV.buyerW - 70)
 	p.title:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, -8)
-	p.title:SetText(ns.Upper(ns.T("Richieste adesso", "Requests now")))
-	Th.Ink(p.title, "accent")
-	p.more = text(p, "GameFontDisableSmall", 100, "RIGHT")
-	p.more:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + SV.w - 100, -8)
-	hairline(p, SV.x, -22, SV.w)
+	p.title:SetText(ns.T("Richieste adesso", "Requests now"))
+	p.more = text(p, "muted", 60, "RIGHT")
+	p.more:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + SV.w - SV.buyerW - 68, -9)
+	hairline(p, SV.x, -26, SV.w)
 	-- What the addon is doing while there is no request: up to three lines.
-	p.status = text(p, "GameFontDisableSmall", SV.w)
-	p.status:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, -28)
+	p.status = text(p, "muted", SV.w)
+	p.status:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, -30)
 	if p.status.SetWordWrap then p.status:SetWordWrap(true) end
 	if p.status.SetMaxLines then p.status:SetMaxLines(3) end
 	p.rows = {}
@@ -3681,22 +4018,21 @@ local function buildServices(p)
 	-- for Trade (written in the chat box: you send it). «Cerco un
 	-- incantamento» stays on the right.
 	p.idle = {}
-	p.idle.head = text(p, "GameFontNormalSmall", SV.w)
+	p.idle.head = text(p, "heading", SV.w)
 	p.idle.head:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, SV.idleTop)
-	Th.Ink(p.idle.head, "accent")
-	p.idle.how = text(p, "GameFontHighlightSmall", SV.w)
+	p.idle.how = text(p, "body", SV.w)
 	p.idle.how:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, SV.idleTop - 16)
 	if p.idle.how.SetWordWrap then p.idle.how:SetWordWrap(true) end
 	if p.idle.how.SetMaxLines then p.idle.how:SetMaxLines(2) end
-	p.idle.example = text(p, "GameFontDisableSmall", SV.w - 12)
+	p.idle.example = text(p, "muted", SV.w - 12)
 	p.idle.example:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + 12, SV.idleTop - 48)
-	p.idle.example2 = text(p, "GameFontDisableSmall", SV.w - 12)
+	p.idle.example2 = text(p, "muted", SV.w - 12)
 	p.idle.example2:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + 12, SV.idleTop - 62)
 	-- (Two lines where a language's words are longer, German and French:
 	-- the room down to the enchants asked most holds them.)
 	if p.idle.example2.SetWordWrap then p.idle.example2:SetWordWrap(true) end
 	if p.idle.example2.SetMaxLines then p.idle.example2:SetMaxLines(2) end
-	p.idle.asked = column(p, "", SV.x, SV.askedTop, SV.w, SV.askedRows, 150)
+	p.idle.asked = column(p, "", SV.x, SV.askedTop, SV.w, SV.askedRows, 150, true)
 	p.idle.ad = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
 	p.idle.ad:SetSize(200, 22)
 	p.idle.ad:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, SV.adTop)
@@ -3714,7 +4050,7 @@ local function buildServices(p)
 	p.funnel = CreateFrame("Button", nil, p)
 	p.funnel:SetSize(SV.w, 14)
 	p.funnel:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x, SV.funnelTop)
-	p.funnel.text = text(p.funnel, "GameFontDisableSmall", SV.w - 4)
+	p.funnel.text = text(p.funnel, "muted", SV.w - 4)
 	p.funnel.text:SetPoint("LEFT", p.funnel, "LEFT", 2, 0)
 	p.funnel:SetScript("OnEnter", function(self) ns.Safe(function() showTip(self, S.FunnelTip()) end) end)
 	p.funnel:SetScript("OnLeave", hideTip)
@@ -3722,14 +4058,18 @@ local function buildServices(p)
 	if p.EnableMouseWheel then p:EnableMouseWheel(true) end
 	p:SetScript("OnMouseWheel", function(_, delta) ns.Safe(T.ScrollServices, delta) end)
 	-- Right: this week, your services.
-	p.week = column(p, ns.T("Questa settimana", "This week"), SV.rx, SV.weekTop, SV.rw, SV.weekRows, 150)
-	p.log = column(p, ns.T("I tuoi servizi", "Your services"), SV.rx, SV.logTop, SV.rw, SV.logRows, 110)
+	p.week = column(p, ns.T("Questa settimana", "This week"), SV.rx, SV.weekTop, SV.rw, SV.weekRows, 150, true):Card()
+	p.week.boxH = 10 + 20 + SV.weekRows * 20 + 6
+	p.week:Place(SV.weekTop)
+	p.log = column(p, ns.T("I tuoi servizi", "Your services"), SV.rx, SV.logTop, SV.rw, SV.logRows, 124, true):Card()
+	-- (Its card holds the summary under the rows too.)
+	p.log.boxH = 10 + SV.logTop - SV.bottom
 	-- (the terminal closes a service's menu when it hides)
 	for _, b in ipairs(p.log.rows) do b.terminal = true end
 	p.summary = CreateFrame("Button", nil, p)
 	p.summary:SetSize(SV.rw, 28)
 	p.summary:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, SV.summaryTop)
-	p.summary.text = text(p.summary, "GameFontHighlightSmall", SV.rw - 4)
+	p.summary.text = text(p.summary, "body", SV.rw - 4)
 	p.summary.text:SetPoint("TOPLEFT", p.summary, "TOPLEFT", 2, 0)
 	if p.summary.text.SetWordWrap then p.summary.text:SetWordWrap(true) end
 	if p.summary.text.SetMaxLines then p.summary.text:SetMaxLines(2) end
@@ -3738,8 +4078,8 @@ local function buildServices(p)
 	p.summary:SetScript("OnLeave", hideTip)
 	-- The panel's buyer's tab: an enchant to ask for, for any character.
 	p.buyer = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
-	p.buyer:SetSize(200, 22)
-	p.buyer:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, SV.buyerTop)
+	p.buyer:SetSize(SV.buyerW, 20)
+	p.buyer:SetPoint("TOPLEFT", p, "TOPLEFT", SV.x + SV.w - SV.buyerW, -4)
 	p.buyer:SetText(ns.T("Cerco un incantamento", "Looking for an enchant"))
 	p.buyer:SetScript("OnClick", function() ns.Safe(S.Show, "buyer") end)
 	p.buyer:SetScript("OnEnter", function(self)
@@ -3763,7 +4103,7 @@ function T.FillServicesIdle(p, on)
 	end
 	local S = ns.Services
 	local idle = T.ServicesIdle()
-	I.head:SetText(ns.Upper(ns.T("Cosa comparirà qui", "What will show up here")))
+	I.head:SetText(ns.T("Cosa comparirà qui", "What will show up here"))
 	I.how:SetText(ns.T("Ogni richiesta, con chi chiede, i materiali e il prezzo, Invita e Rispondi (la risposta la mandi tu). Per esempio:",
 		"Each request, with who asks, the materials and the price, Invite and Reply (you send the reply). For example:"))
 	I.example:SetText(TX.muted .. string.format(ns.T("Un giocatore · %s", "A player · %s"), idle.example or ns.T("un incantamento", "an enchant")) .. "|r")
@@ -3790,7 +4130,7 @@ local function fillServices(p)
 	local foot = S.FooterText()
 	p.funnel.text:SetText(foot or "")
 	if foot then p.funnel:Show() else p.funnel:Hide() end
-	p.title:SetText(ns.Upper(ns.T("Richieste adesso", "Requests now")))
+	p.title:SetText(ns.T("Richieste adesso", "Requests now"))
 	T.FillServicesIdle(p, #rows == 0 and S.Enchanter())
 	-- The week and the services: each drawn once it has something, the next
 	-- one taking its place until then.
@@ -3807,15 +4147,12 @@ local function fillServices(p)
 	p.log:SetShown(any)
 	p.log:Place(top)
 	p.log:Fill(lines)
-	if any then top = top - (SV.logTop - SV.summaryTop) end
+	top = top - (SV.logTop - SV.summaryTop)
 	p.summary:ClearAllPoints()
 	p.summary:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, top)
 	if any then p.summary:Show() else p.summary:Hide() end
 	p.summary.text:SetText(T.ServiceSummaryText(s))
 	p.summary.tip = T.ServiceSummaryTip(s)
-	if any then top = top - (SV.summaryTop - SV.buyerTop) end
-	p.buyer:ClearAllPoints()
-	p.buyer:SetPoint("TOPLEFT", p, "TOPLEFT", SV.rx, top)
 end
 
 -- The wheel over the Services tab.
@@ -3910,23 +4247,24 @@ local function commandCell(parent, e, n)
 	-- (false, not nil: a part a button lacks is never read as there)
 	b.input, b.go, b.hint, b.chips = false, false, false, false
 	glow(b)
-	b.label = text(b, "GameFontHighlightSmall", 120)
+	b.label = text(b, "body", 120)
 	b.label:SetPoint("TOPLEFT", b, "TOPLEFT", 8, -5)
 	b.label:SetText(ns.T(e.label[1], e.label[2]))
-	b.cmd = text(b, "GameFontDisableSmall", 120)
+	b.cmd = text(b, "muted", 120)
 	b.cmd:SetPoint("TOPLEFT", b, "TOPLEFT", 8, -19)
 	b.cmd:SetText("/ac " .. (e.usage and ns.T(e.usage[1], e.usage[2]) or e.cmd))
 	-- A switch's state, a setting's value, the choice of a short list:
 	-- beside the command, so the name keeps the whole width.
-	b.state = text(b, "GameFontDisableSmall", 60, "RIGHT")
+	b.state = text(b, "muted", 60, "RIGHT")
 	b.state:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -19)
 	if e.arg then
 		b.input = CreateFrame("EditBox", "AzerothCapitalCommandInput" .. n, b, "InputBoxTemplate")
 		b.input:SetSize(120, 20)
 		b.input:SetAutoFocus(false)
+		Th.Input(b.input)
 		b.input:SetScript("OnEnterPressed", function() ns.Safe(T.RunArg, b) end)
 		b.input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-		b.hint = text(b, "GameFontDisableSmall", 120)
+		b.hint = text(b.input, "muted", 120)
 		b.hint:SetPoint("LEFT", b.input, "LEFT", 2, 0)
 		b.hint:SetText(ns.T(e.arg.hint[1], e.arg.hint[2]))
 		-- The hint stays in the empty box only.
@@ -4024,15 +4362,8 @@ local function buildCommands(p)
 	p.content:SetSize(300, 200)
 	p.list:SetScrollChild(p.content)
 	-- The switch: a chip, gold while every command shows.
-	p.all = CreateFrame("Button", nil, p.content, BACKDROP)
-	Th.Surface(p.all, "chip")
-	p.all:SetSize(160, 20)
-	p.all.on = p.all:CreateTexture(nil, "BORDER")
-	p.all.on:SetAllPoints(p.all)
-	Th.Tint(p.all.on, "chosen")
-	glow(p.all)
-	p.all.label = text(p.all, Th.Font("body"), 156, "CENTER")
-	p.all.label:SetPoint("CENTER", p.all, "CENTER", 0, 0)
+	p.all = Th.Chip(CreateFrame("Button", nil, p.content, BACKDROP))
+	p.all:SetSize(160, CMD.chip)
 	p.all:SetScript("OnClick", function() ns.Safe(T.SetAllCommands, not T.AllCommands()) end)
 	p.all:SetScript("OnEnter", function(self)
 		showTip(self, { ns.T("Tutti i comandi", "All commands"),
@@ -4043,9 +4374,8 @@ local function buildCommands(p)
 	p.heads, p.cells = {}, {}
 	local n = 0
 	for gi, g in ipairs(groups) do
-		local head = text(p.content, "GameFontNormalSmall", 200)
-		head:SetText(ns.Upper(ns.T(g.label[1], g.label[2])))
-		Th.Ink(head, "accent")
+		local head = text(p.content, "heading", 200)
+		head:SetText(ns.T(g.label[1], g.label[2]))
 		local hair = p.content:CreateTexture(nil, "ARTWORK")
 		Th.Tint(hair, "hairline")
 		hair:SetHeight(1)
@@ -4110,9 +4440,7 @@ function T.LayoutCommands(p, w, h)
 	p.all.label:SetWidth(chipW - 4)
 	p.all:ClearAllPoints()
 	p.all:SetPoint("TOPLEFT", p.content, "TOPLEFT", 0, -2)
-	if all then p.all.on:Show() else p.all.on:Hide() end
-	local ink = all and GOLD or Th.C.idle
-	p.all.label:SetTextColor(ink[1], ink[2], ink[3])
+	Th.Choose(p.all, all)
 	local y = -(CMD.chip + 8)
 	for gi, head in ipairs(p.heads) do
 		local shown = listed[gi] == true
@@ -4228,7 +4556,7 @@ local GROUPS = {
 }
 T.GROUPS = GROUPS
 -- The height the views' small buttons take, under the tabs.
-local VIEWS_H = 24
+local VIEWS_H = 28
 T.VIEWS_H = VIEWS_H
 
 -- The tab a view is in (a group's id: "crafting" for "production"), and
@@ -4256,10 +4584,13 @@ local function only(g)
 end
 
 -- The room over a view's pane for its tab's small buttons: none for a
--- view that has the tab for itself.
+-- view that has the tab for itself now (one button alone chooses nothing).
 function T.ViewsTop(id)
 	local g, shared = T.GroupOf(id)
-	return shared and not only(g) and VIEWS_H or 0
+	if not shared then return 0 end
+	local n = 0
+	for _, v in ipairs(g.views) do if T.TabShown(v) then n = n + 1 end end
+	return n > 1 and VIEWS_H or 0
 end
 
 -- A tab's name.
@@ -4291,50 +4622,65 @@ end
 
 -- ------------------------------------------------------------------ window
 
--- A tab: its label, gold and underlined when chosen. The tabs shown share
--- the room left of the Options button: 104 wide while that fits, narrower
--- (in a smaller font under 84) as more show or the terminal narrows, so
--- all seven fit even at its smallest (T.TabMetrics).
-local TAB_W, TAB_STEP = 104, 108
-T.TAB_W, T.TAB_STEP = TAB_W, TAB_STEP
+-- A tab: its small icon and its word, light with a gold line under it when
+-- chosen, grey else. Each as wide as its word while they all fit; tighter
+-- (without the icons, then sharing the room in a smaller letter) as more
+-- show or the terminal narrows, so all fit even at its smallest.
+local TAB_GAP, TAB_SHARE = 4, 108
+local TAB_GLYPHS = { today = "coin", market = "chart", crafting = "hammer", trade = "tag", hire = "people", commands = "more" }
 
--- The width of each of `n` tab buttons, and the step from one to the next,
--- in a terminal `width` wide.
+-- The width of each of `n` tabs sharing the room of a terminal `width`
+-- wide, and the step from one to the next.
 function T.TabMetrics(width, n)
-	local room = (tonumber(width) or W) - 14 - 96 - 14 - 8
-	local step = math.max(40, math.min(TAB_STEP, math.floor(room / math.max(1, n or 1))))
-	return step - 4, step
+	local room = (tonumber(width) or W) - 28
+	local step = math.max(40, math.min(TAB_SHARE, math.floor(room / math.max(1, n or 1))))
+	return step - TAB_GAP, step
 end
 
-local function tabButton(f, label, x)
+-- How wide a text is written, on one line (about, where the client does not
+-- say).
+function T.TextWidth(fs, letter)
+	local got
+	for _, m in ipairs({ "GetUnboundedStringWidth", "GetStringWidth" }) do
+		if not (got and got > 0) and type(fs[m]) == "function" then got = tonumber((fs[m](fs))) end
+	end
+	if got and got > 0 then return math.ceil(got) end
+	return (ns.Results and ns.Results.Chars and ns.Results.Chars(fs:GetText() or "") or 0) * (letter or 7)
+end
+
+local function tabButton(f, g)
 	local b = CreateFrame("Button", nil, f)
-	b:SetSize(TAB_W, 26)
-	b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -34)
-	b.label = text(b, "GameFontNormal", TAB_W, "CENTER")
-	b.label:SetPoint("CENTER", b, "CENTER", 0, 1)
-	b.label:SetText(label)
-	b.underline = b:CreateTexture(nil, "ARTWORK")
-	Th.Tint(b.underline, "accent", 1)
-	b.underline:SetSize(TAB_W, 2)
-	b.underline:SetPoint("BOTTOM", b, "BOTTOM", 0, 0)
+	b:SetSize(100, 28)
+	b.glyph = Th.Glyph(b, TAB_GLYPHS[g.id] or "list", 16, "soft") or false
+	b.label = text(b, "label", nil, "CENTER")
+	b.label:SetText(ns.T(g.label[1], g.label[2]))
+	b.underline = Th.Block(b, "ARTWORK", "accent", 1, 3)
+	b.underline:ClearAllPoints()
+	b.underline:SetHeight(2)
+	b.underline:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 6, 0)
+	b.underline:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -6, 0)
 	glow(b)
 	function b:SetChosen(on)
-		if on then
-			self.label:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-			self.underline:Show()
-		else
-			local idle = Th.C.idle
-			self.label:SetTextColor(idle[1], idle[2], idle[3])
-			self.underline:Hide()
-		end
+		self.chosen = on and true or false
+		Th.Ink(self.label, on and "ink" or "idle")
+		if self.glyph then Th.Tint(self.glyph, on and "accent" or "soft") end
+		if on then self.underline:Show() else self.underline:Hide() end
 	end
-	function b:SetTabWidth(width)
-		self.width = width
-		self:SetSize(width, 26)
-		self.label:SetWidth(width)
-		self.underline:SetSize(width, 2)
-		self.small = width < 84 or nil
-		self.label:SetFontObject(self.small and GameFontNormalSmall or GameFontNormal)
+	-- `icon`: with it; `small`: its word in the smaller letter.
+	function b:SetTabWidth(width, icon, small)
+		icon = icon and self.glyph and true or false
+		self.width, self.small = width, small or nil
+		self:SetSize(width, 28)
+		Th.Role(self.label, small and "small" or "label")
+		self.label:SetWidth(width - (icon and 30 or 4))
+		self.label:ClearAllPoints()
+		self.label:SetPoint("CENTER", self, "CENTER", icon and 11 or 0, 1)
+		if self.glyph then
+			self.glyph:ClearAllPoints()
+			self.glyph:SetPoint("LEFT", self, "LEFT", 9, 1)
+			if icon then self.glyph:Show() else self.glyph:Hide() end
+		end
+		self:SetChosen(self.chosen)
 	end
 	return b
 end
@@ -4565,42 +4911,35 @@ local function build()
 	f:SetScript("OnHide", function() ns.Safe(T.CloseMenu) end)
 	-- Escape closes it, as the game's own windows.
 	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "AzerothCapitalTerminal") end
-	-- Header: the name in gold, the market and the close button.
-	local title = text(f, "GameFontNormalLarge", 260)
-	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -10)
+	-- Header: the mark and the name, the market, and three small buttons:
+	-- the options, the fold to a bar, the close.
+	f.logo = f:CreateTexture(nil, "ARTWORK")
+	f.logo:SetSize(20, 20)
+	f.logo:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -9)
+	f.logo:SetTexture(Th.Media("LogoRound"))
+	local title = text(f, "name", 260)
+	title:SetPoint("LEFT", f.logo, "RIGHT", 8, 0)
 	title:SetText("AZEROTH CAPITAL")
-	Th.Ink(title, "accent")
-	f.market = text(f, "GameFontDisableSmall", 300, "RIGHT")
-	f.market:SetPoint("TOPRIGHT", f, "TOPRIGHT", -62, -14)
-	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
+	f.close = Th.IconButton(f, "close", "×", 24, function() f:Hide() end, function() return { ns.T("Chiudi", "Close") } end)
+	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -7)
 	-- Fold the terminal to its title bar, today's number beside the name;
 	-- the same button opens it again.
-	f.mini = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
-	f.mini:SetSize(22, 20)
-	f.mini:SetPoint("TOPRIGHT", f, "TOPRIGHT", -32, -6)
-	f.mini:SetText("–")
-	f.mini:SetScript("OnClick", function() ns.Safe(T.SetMini, not T.IsMini()) end)
-	f.mini:SetScript("OnEnter", function(self)
-		if not GameTooltip then return end
-		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine(T.IsMini() and ns.T("Apri la finestra intera", "Open the whole window") or ns.T("Riduci a una barra", "Fold to a bar"), GOLD[1], GOLD[2], GOLD[3])
-		GameTooltip:Show()
-	end)
-	f.mini:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-	f.miniText = text(f, "GameFontHighlight", MINI_W - 250)
-	f.miniText:SetPoint("TOPLEFT", f, "TOPLEFT", 186, -12)
+	f.mini = Th.IconButton(f, "minus", "–", 24, function() T.SetMini(not T.IsMini()) end,
+		function() return { T.IsMini() and ns.T("Apri la finestra intera", "Open the whole window") or ns.T("Riduci a una barra", "Fold to a bar") } end)
+	f.mini:SetPoint("RIGHT", f.close, "LEFT", -2, 0)
+	f.miniText = text(f, "normal", MINI_W - 264)
+	f.miniText:SetPoint("LEFT", f.logo, "RIGHT", 172, 0)
 	f.miniText:Hide()
 	-- The options page, one click away.
-	f.options = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"))
-	f.options:SetSize(96, 20)
-	f.options:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -38)
-	f.options:SetText(ns.T("Opzioni", "Options"))
-	f.options:SetScript("OnClick", function() if ns.Options then ns.Safe(ns.Options.Open) end end)
+	f.options = Th.IconButton(f, "options", "?", 24, function() if ns.Options then ns.Options.Open() end end,
+		function() return { ns.T("Opzioni", "Options") } end)
+	f.options:SetPoint("RIGHT", f.mini, "LEFT", -2, 0)
+	f.market = text(f, "small", 300, "RIGHT")
+	f.market:SetPoint("RIGHT", f.options, "LEFT", -10, 0)
 	-- One button a tab; one small button a view, for a tab with several.
 	f.tabs, f.views, T.panes = {}, {}, {}
-	for i, g in ipairs(GROUPS) do
-		local b = tabButton(f, ns.T(g.label[1], g.label[2]), 14 + (i - 1) * TAB_STEP)
+	for _, g in ipairs(GROUPS) do
+		local b = tabButton(f, g)
 		b:SetScript("OnClick", function() ns.Safe(T.Select, g.id) end)
 		f.tabs[g.id] = b
 	end
@@ -4615,10 +4954,10 @@ local function build()
 		if shared then f.views[tab.id] = T.ViewButton(f, tab) end
 	end
 	-- What the folded bar leaves out.
-	f.topRule, f.bottomRule = hairline(f, 12, -61, w - 24), hairline(f, 12, -(h - 32), w - 24)
+	f.topRule, f.bottomRule = hairline(f, 12, -64, w - 24), hairline(f, 12, -(h - 32), w - 24)
 	f.full = { f.market, f.options, f.topRule, f.bottomRule }
 	for _, b in pairs(f.tabs) do f.full[#f.full + 1] = b end
-	f.footer = text(f, "GameFontDisableSmall", w - 240)
+	f.footer = text(f, "muted", w - 240)
 	f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 12)
 	-- Sync with the app: save and reload, then load what it prepared.
 	local function syncTip(self)
@@ -4651,7 +4990,7 @@ local function build()
 	f.app:SetSize(180, 18)
 	f.app:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -22, 8)
 	glow(f.app)
-	f.app.label = text(f.app, Th.Font("muted"), 172, "CENTER")
+	f.app.label = text(f.app, "muted", 172, "CENTER")
 	f.app.label:SetPoint("CENTER", f.app, "CENTER", 0, 0)
 	f.app.label:SetText(ns.T("Piano del giorno: app gratuita", "Daily plan: free app"))
 	f.app:SetScript("OnClick", function() ns.Safe(ns.Sync) end)
@@ -4707,15 +5046,8 @@ end
 -- A view's small button, under the tabs: its name, gold and underlined
 -- when it is the one open.
 function T.ViewButton(f, tab)
-	local b = CreateFrame("Button", nil, f, BACKDROP)
-	Th.Surface(b, "chip")
-	b:SetSize(140, 18)
-	b.on = b:CreateTexture(nil, "BORDER")
-	b.on:SetAllPoints(b)
-	Th.Tint(b.on, "chosen")
-	glow(b)
-	b.label = text(b, "GameFontHighlightSmall", 140, "CENTER")
-	b.label:SetPoint("CENTER", b, "CENTER", 0, 0)
+	local b = Th.Chip(CreateFrame("Button", nil, f, BACKDROP))
+	b:SetSize(140, HOME.chipH)
 	b.label:SetText(ns.T(tab.label[1], tab.label[2]))
 	b.id = tab.id
 	b:SetScript("OnClick", function(self) ns.Safe(T.Select, self.id) end)
@@ -4745,31 +5077,44 @@ function T.LayoutTabs(whole)
 			if T.TabShown(g.id) then shown[#shown + 1] = b else b:Hide() end
 		end
 	end
-	local tabW, step = T.TabMetrics(T.size and T.size.w or W, #shown)
-	T.tabW, T.tabStep = tabW, step
-	for i, b in ipairs(shown) do
-		b:SetTabWidth(tabW)
+	-- As wide as the words, with the icons and then without; else the room
+	-- shared.
+	local width = T.size and T.size.w or W
+	local words = 0
+	for _, b in ipairs(shown) do
+		Th.Role(b.label, "label")
+		b.label:SetWidth(0)
+		b.need = T.TextWidth(b.label) + 24
+		words = words + b.need + TAB_GAP
+	end
+	local room = width - 28
+	local icons = words + #shown * 22 <= room
+	local own = icons or words <= room
+	local shared = T.TabMetrics(width, #shown)
+	T.tabs = own and (icons and "icons" or "words") or "shared"
+	local at = 14
+	for _, b in ipairs(shown) do
+		local tabW = own and b.need + (icons and 22 or 0) or shared
+		b:SetTabWidth(tabW, icons, not own)
 		b:ClearAllPoints()
-		b:SetPoint("TOPLEFT", f, "TOPLEFT", 14 + (i - 1) * step, -34)
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", at, -36)
 		b:Show()
+		at = at + tabW + TAB_GAP
 	end
 	local open = T.GroupOf(T.tab)
-	local x = 14
+	local x = 22
 	for _, g in ipairs(GROUPS) do
 		for _, v in ipairs(g.views) do
 			local b = f.views and f.views[v]
 			if b then
 				if g == open and T.TabShown(v) and T.ViewsTop(v) > 0 then
-					local width = math.max(90, math.min(200, (ns.Results and ns.Results.Chars and ns.Results.Chars(b.label:GetText() or "") or 12) * 6 + 24))
-					b:SetSize(width, 18)
-					b.label:SetWidth(width - 4)
+					local chip = math.max(90, math.min(220, T.TextWidth(b.label, 6) + 24))
+					b:SetSize(chip, HOME.chipH)
+					b.label:SetWidth(chip - 4)
 					b:ClearAllPoints()
-					b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -68)
-					x = x + width + 6
-					local on = v == T.tab
-					if on then b.on:Show() else b.on:Hide() end
-					local col = on and GOLD or Th.C.idle
-					b.label:SetTextColor(col[1], col[2], col[3])
+					b:SetPoint("TOPLEFT", f, "TOPLEFT", x, -72)
+					x = x + chip + 6
+					Th.Choose(b, v == T.tab)
 					b:Show()
 				else
 					b:Hide()
@@ -4810,7 +5155,7 @@ function T.SetMini(on)
 		f.miniText:Hide()
 		T.Layout()
 	end
-	f.mini:SetText(on and "+" or "–")
+	Th.SetIcon(f.mini, on and "down" or "minus", on and "+" or "–")
 	T.Refresh()
 end
 

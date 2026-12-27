@@ -79,6 +79,8 @@ python3 -I scripts/gen-illustrations.py --check
 
 echo "==> Contract: the translation keys = the code's, the catalogues' placeholders = the keys'"
 python3 -I scripts/i18n.py --check
+echo "==> The addon's drawing material (corners, icons, letters)"
+python3 -I scripts/gen-addon-media.py --check
 
 echo "==> Accessibility: the apps' text colours meet WCAG AA (4.5:1) on both themes"
 python3 -I scripts/check-contrast.py >/dev/null

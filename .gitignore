@@ -38,3 +38,6 @@ __pycache__/
 
 # Lua bytecode from a stray luac run
 luac.out
+
+# Pictures of the addon's windows drawn by scripts/addon-preview
+/scripts/addon-preview/out/

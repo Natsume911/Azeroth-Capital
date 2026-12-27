@@ -260,11 +260,8 @@ local function buildMenu()
 	if f.SetClampedToScreen then f:SetClampedToScreen(true) end
 	f:EnableMouse(true)
 	if ns.Windows and ns.Windows.Escape then ns.Windows.Escape("AzerothCapitalItemMenu") end
-	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	f.title = ns.Theme.Text(f, "heading", 216, "LEFT")
 	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -9)
-	f.title:SetWidth(216)
-	f.title:SetJustifyH("LEFT")
-	if f.title.SetWordWrap then f.title:SetWordWrap(false) end
 	f.later, f.back, f.page, f.never, f.close = button(f, 216), button(f, 216), button(f, 216), button(f, 216), button(f, 216)
 	f.later:SetScript("OnClick", function()
 		local hero = f.hero
@@ -338,18 +335,11 @@ function N.CloseMenu() if menu then menu:Hide() end end
 local ROWS = 10
 
 local function buildList()
-	local f = CreateFrame("Frame", "AzerothCapitalNever", UIParent, BACKDROP)
-	surface(f)
-	f:SetSize(380, 92 + ROWS * 24)
-	f:SetFrameStrata("DIALOG")
+	local Th = ns.Theme
+	local f = Th.Window("AzerothCapitalNever", 380, 92 + ROWS * 24, "DIALOG")
 	if ns.Windows and ns.Windows.Attach then ns.Windows.Attach(f, "never") end
 	if ns.Windows and ns.Windows.Escape then ns.Windows.Escape("AzerothCapitalNever") end
-	f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -12)
-	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
-	f.close:SetScript("OnClick", function() f:Hide() end)
-	f.note = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.note = Th.Text(f, "muted")
 	f.note:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -32)
 	f.note:SetWidth(350)
 	f.note:SetJustifyH("LEFT")
@@ -358,7 +348,7 @@ local function buildList()
 		local r = CreateFrame("Frame", nil, f)
 		r:SetSize(352, 22)
 		r:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -62 - (i - 1) * 24)
-		r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		r.name = Th.Text(r, "body")
 		r.name:SetPoint("LEFT", r, "LEFT", 0, 0)
 		r.name:SetWidth(200)
 		r.name:SetJustifyH("LEFT")
@@ -367,7 +357,7 @@ local function buildList()
 		r.back:SetScript("OnClick", function() if r.item then ns.Safe(N.Choose, r.item, false) end end)
 		f.rows[i] = r
 	end
-	f.more = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	f.more = Th.Text(f, "muted")
 	f.more:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 10)
 	f.offset = 0
 	if f.EnableMouseWheel then

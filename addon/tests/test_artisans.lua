@@ -606,10 +606,7 @@ do
 		settle()
 		local at = size[1] .. "x" .. size[2] .. ": "
 		local w, h = p.w, p.h
-		p.netRule.SetPoint = function(self, _, _, _, _, y) self.y = y end
-		T.Resize(size[1] + 1, size[2] + 1)
-		T.Resize(size[1], size[2])
-		local net = -p.netRule.y
+		local net = p.netTop
 		check(-p.list.y + 20 + p.list:Capacity() * 20 <= net + 1 and net + U.P.netH <= h + 1, at .. "the list above the network's card, the card inside: " .. table.concat({ p.list.y, p.list:Capacity(), net, h }, " "))
 		check(-p.crafters.y + 20 + p.crafters:Capacity() * 20 <= -p.asks.y and -p.asks.y + 20 + p.asks:Capacity() * 20 <= h + 1, at .. "the crafters above the requests, both inside")
 		check(p.crafters:Capacity() >= 3 and p.asks:Capacity() >= 2 and p.list:Capacity() >= 7, at .. "room for some of each")

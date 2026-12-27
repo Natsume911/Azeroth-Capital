@@ -1130,13 +1130,13 @@ do
 		local k = T.Cycle().crafts[1]
 		local right, craftTip = T.CraftState(k, {})
 		local craft = { "5× Minor Healing Potion", right, nil, craftTip }
-		check(right:find("mancano 1 materiali", 1, true) ~= nil, "a craft the bags cannot make says how many materials are short: " .. tostring(right))
+		check(right:find("manca 1 materiale", 1, true) ~= nil, "a craft the bags cannot make says how many materials are short: " .. tostring(right))
 		check(tip(craft):find("Peacebloom: ne servono 5, nelle borse 0 (nella lista d'acquisto, max " .. ns.Money(110) .. ")", 1, true) ~= nil, "and which, and where it comes from: " .. tip(craft))
 		check(tip(craft):find("Silverleaf", 1, true) == nil, "what the bags hold is not listed as missing")
 		T.Select("production")
 		local row = T.panes.production.crafts.rows[1]
-		check(row.left:GetText() == "5× Minor Healing Potion" and row.right:GetText():find("mancano 1 materiali", 1, true) ~= nil and row.right:GetText():find("+" .. ns.Money(300), 1, true) ~= nil,
-			"Production says it beside its profit: " .. tostring(row.right:GetText()))
+		check(row.left:GetText() == "5× Minor Healing Potion" and row.right:GetText():find("+" .. ns.Money(300), 1, true) ~= nil and T.panes.production.crafts.rows[2].left:GetText():find("Peacebloom", 1, true) ~= nil,
+			"Production: its profit, and under it what is short: " .. tostring(row.right:GetText()))
 		check(type(row.tip) == "table" and table.concat(row.tip, "\n"):find("Peacebloom: ne servono 5", 1, true) ~= nil and table.concat(row.tip, "\n"):find("Profitto atteso del piano: +" .. ns.Money(300), 1, true) ~= nil, "with the same sentences on hover")
 		-- A material on the shopping list: a click searches it at the open
 		-- auction house, else opens its page in the Market tab.

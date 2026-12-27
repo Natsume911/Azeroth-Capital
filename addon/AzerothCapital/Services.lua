@@ -136,7 +136,7 @@ local function OUT(lang)
 end
 local floor = math.floor
 -- The colours the panel and the trade line write with.
-local GREEN, ORANGE, GREY = "|cff3fbf7f", "|cffff9933", "|cff9d9d9d"
+local GREEN, ORANGE, GREY = "|cff3cc48f", "|cfff0a04b", "|cffb3a998"
 -- The app's gold (the panel's titles, the alert).
 local GOLD = { 0.85, 0.72, 0.4 }
 
@@ -3253,36 +3253,20 @@ end
 
 -- ------------------------------------------------------------- the panel
 
--- The app's look, as the terminal's (Terminal.lua).
-local CANVAS = { 0.055, 0.047, 0.039, 0.96 }
-local EDGE = { 0.85, 0.72, 0.4, 0.45 }
-local HAIRLINE = { 0.85, 0.72, 0.4, 0.18 }
-local WHITE8 = "Interface\\Buttons\\WHITE8X8"
 local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
 -- A request is a row of two lines.
 local PW, ROW_H = 560, 36
 
-local function label(parent, template, width, justify, lines)
-	local fs = parent:CreateFontString(nil, "OVERLAY", template or "GameFontHighlightSmall")
-	if width then fs:SetWidth(width) end
-	fs:SetJustifyH(justify or "LEFT")
+-- (The addon's letters and grounds: Theme.lua.)
+local function label(parent, role, width, justify, lines)
+	local fs = ns.Theme.Text(parent, role, width, justify or "LEFT")
 	-- One line, or up to `lines` wrapped.
 	if fs.SetWordWrap then fs:SetWordWrap((lines or 1) > 1) end
 	if lines and lines > 1 and fs.SetMaxLines then fs:SetMaxLines(lines) end
 	return fs
 end
 
-local function surface(f)
-	if f.SetBackdrop then
-		f:SetBackdrop({ bgFile = WHITE8, edgeFile = WHITE8, edgeSize = 1 })
-		f:SetBackdropColor(CANVAS[1], CANVAS[2], CANVAS[3], CANVAS[4])
-		f:SetBackdropBorderColor(EDGE[1], EDGE[2], EDGE[3], EDGE[4])
-	else
-		local t = f:CreateTexture(nil, "BACKGROUND")
-		t:SetAllPoints(f)
-		t:SetColorTexture(CANVAS[1], CANVAS[2], CANVAS[3], CANVAS[4])
-	end
-end
+local function surface(f, role) return ns.Theme.Surface(f, role or "window") end
 
 local function tooltip(owner, lines)
 	if not (GameTooltip and lines and lines[1]) then return end
@@ -3351,7 +3335,11 @@ function S.Lines(row, memo)
 	-- With a fee, the row's own figure is the materials' value said before.
 	out.price = fee and prices[1] or table.concat(prices, " · ")
 	local warn = S.FeeWarning(fee, m)
-	out.info = have .. (row.unknownAsk and "" or (" · " .. out.price)) .. (warn and (" · " .. ORANGE .. warn .. "|r") or "")
+	-- (`brief`: in the terminal's narrower rows, what the player's own
+	-- materials cost is said by `have` already.)
+	local late = warn and (" · " .. ORANGE .. warn .. "|r") or ""
+	out.info = have .. (row.unknownAsk and "" or (" · " .. out.price)) .. late
+	out.brief = have .. (row.unknownAsk and "" or (" · " .. prices[1])) .. late
 	local text = clean(row.text)
 	local tip = { clean(row.name) .. " · " .. S.Age(row.last) .. " · " .. clean(row.where), "«" .. text .. "»" }
 	if r then
@@ -3571,10 +3559,7 @@ local function buildPick()
 	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "AzerothCapitalEnchantingMenu") end
 	f.title = label(f, "GameFontNormalSmall", PICK_W - 40)
 	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -8)
-	f.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
-	f.close:SetScript("OnClick", function() ns.Safe(S.ClosePick) end)
+	ns.Theme.Close(f, function() ns.Safe(S.ClosePick) end)
 	f.items = {}
 	for i = 1, PICK_ROWS do
 		local b = CreateFrame("Button", nil, f)
@@ -3582,7 +3567,7 @@ local function buildPick()
 		b:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -26 - (i - 1) * LIST_H)
 		local hl = b:CreateTexture(nil, "HIGHLIGHT")
 		hl:SetAllPoints(b)
-		hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.10)
+		ns.Theme.Tint(hl, "hover")
 		b.text = label(b, "GameFontHighlightSmall", PICK_W - 24)
 		b.text:SetPoint("LEFT", b, "LEFT", 4, 0)
 		b:SetScript("OnClick", function(self) if self.entry then ns.Safe(self.entry.run) end end)
@@ -3663,11 +3648,11 @@ local function buildFee()
 	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "AzerothCapitalEnchantingFee") end
 	f.title = label(f, "GameFontNormalSmall", 270)
 	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -10)
-	f.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
 	f.edit = CreateFrame("EditBox", "AzerothCapitalEnchantingFeeEdit", f, "InputBoxTemplate")
 	f.edit:SetSize(120, 20)
 	f.edit:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -30)
 	if f.edit.SetAutoFocus then f.edit:SetAutoFocus(false) end
+	ns.Theme.Input(f.edit)
 	f.edit:SetScript("OnEnterPressed", function() ns.Safe(S.SaveFee) end)
 	f.edit:SetScript("OnEscapePressed", function() f:Hide() end)
 	f.save = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -3796,9 +3781,7 @@ function S.NewRow(parent, width, o)
 	-- (false, not nil: a field left unset is never read as set)
 	b.compact, b.dismiss, b.row, b.tip = o.compact == true, false, false, false
 	if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
-	local hl = b:CreateTexture(nil, "HIGHLIGHT")
-	hl:SetAllPoints(b)
-	hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.06)
+	ns.Theme.Glow(b)
 	b.head = label(b, "GameFontNormalSmall", width - (o.dismiss and 116 or 92) - 66)
 	b.head:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -2)
 	b.info = label(b, "GameFontHighlightSmall", width - 8)
@@ -3857,7 +3840,7 @@ function S.FillRow(b, row, memo)
 	b.row, b.tip = row, l.tip
 	if b.compact then
 		b.head:SetText(l.short)
-		b.info:SetText((l.step and (GREEN .. l.step .. "|r · ") or "") .. l.info)
+		b.info:SetText((l.step and (GREEN .. l.step .. "|r · ") or "") .. (l.brief or l.info))
 	else
 		b.head:SetText(l.head)
 		b.info:SetText(l.info)
@@ -3907,12 +3890,8 @@ local function buildBuyer(f)
 		local b = CreateFrame("Button", nil, f)
 		b:SetSize(PW - 24, LIST_H)
 		b:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -TOP - 26 - (i - 1) * LIST_H)
-		local hl = b:CreateTexture(nil, "HIGHLIGHT")
-		hl:SetAllPoints(b)
-		hl:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.06)
-		b.sel = b:CreateTexture(nil, "BACKGROUND")
-		b.sel:SetAllPoints(b)
-		b.sel:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.14)
+		ns.Theme.Glow(b)
+		b.sel = ns.Theme.Block(b, "BACKGROUND", "chosen")
 		b.text = label(b, "GameFontHighlightSmall", PW - 150)
 		b.text:SetPoint("LEFT", b, "LEFT", 4, 0)
 		b.cost = label(b, "GameFontDisableSmall", 110, "RIGHT")
@@ -3924,7 +3903,7 @@ local function buildBuyer(f)
 	end
 	local y = -TOP - 26 - LIST_ROWS * LIST_H - 6
 	w.hair = f:CreateTexture(nil, "ARTWORK")
-	w.hair:SetColorTexture(HAIRLINE[1], HAIRLINE[2], HAIRLINE[3], HAIRLINE[4])
+	ns.Theme.Tint(w.hair, "hairline")
 	w.hair:SetSize(PW - 24, 1)
 	w.hair:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
 	-- Name, materials (two lines), what is held, the two prices, the
@@ -3991,10 +3970,8 @@ function S.Build()
 	if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "AzerothCapitalEnchanting") end
 	f.title = label(f, "GameFontNormal", PW - 60)
 	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -10)
-	f.title:SetText(ns.Upper(T("Richieste di incantamento", "Enchanting requests")))
-	f.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
+	f.title:SetText(T("Richieste di incantamento", "Enchanting requests"))
+	ns.Theme.Close(f)
 	-- The two tabs: the requests in chat, an enchant to ask for.
 	f.tabs = {}
 	local x = 12
@@ -4009,7 +3986,7 @@ function S.Build()
 	f.sub = label(f, "GameFontDisableSmall", PW - 28)
 	f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -56)
 	local hair = f:CreateTexture(nil, "ARTWORK")
-	hair:SetColorTexture(HAIRLINE[1], HAIRLINE[2], HAIRLINE[3], HAIRLINE[4])
+	ns.Theme.Tint(hair, "hairline")
 	hair:SetSize(PW - 24, 1)
 	hair:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -70)
 	f.rows = {}
@@ -4432,7 +4409,7 @@ function S.TradeRefresh()
 		f:SetSize(340, 52)
 		f:SetFrameStrata("HIGH")
 		surface(f)
-		f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		f.text = ns.Theme.Text(f, "body")
 		f.text:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -6)
 		f.text:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 6)
 		f.text:SetJustifyH("LEFT")

@@ -340,7 +340,7 @@ do
 	local p = T.panes.today
 	check(p.steps[1].text:IsShown() and has(p.steps[1].text:GetText(), "1. Apri Alchimia una volta") and has(p.steps[3].text:GetText(), "3. Scegli un obiettivo") and not p.steps[4].text:IsShown()
 		and has(p.stepsTitle:GetText(), "Per cominciare, 3 passi:"), "Today shows them, counted: " .. tostring(p.steps[1].text:GetText()))
-	check(has(p.steps[1].text:GetText(), "|cffffffff"), "a step to do in white")
+	check(not has(p.steps[1].text:GetText(), "|c") , "a step to do in the window's own ink")
 	check(not p.guideTitle:IsShown() and not p.opps.title:IsShown() and not p.news.title:IsShown() and not p.header:IsShown() and not p.hero:IsShown()
 		and not p.chips[1]:IsShown(), "and only them")
 	check(p.guideOpen:IsShown() and p.guideOpen:GetText() == "Apri Alchimia" and not p.guideButton:IsShown(),
@@ -376,13 +376,13 @@ do
 	check(Wc.Active() and not Wc.TodayFirst(), "begun: still under way, Today the home")
 	T.Refresh()
 	check(not p.steps[1].text:IsShown() and p.guideTitle:IsShown() and db.guide.done, "Today is the home now, and the welcome over")
-	-- The header line, the one action, the chips; the news is a chip of
-	-- its own, secondary.
+	-- The cards over everything, the one action, the chips; the news is a
+	-- chip of its own, secondary.
 	-- (Where the prices come from, and how old: the footer's, once for
 	-- every tab; the line's hover says it too.)
-	check(p.header:IsShown() and has(p.header.text:GetText(), "Oro: ") and not has(p.header.text:GetText(), "prezzi dalla tua scansione")
+	check(not p.header:IsShown() and p.stats[1]:IsShown() and p.stats[1].label:GetText() == "Il tuo oro" and has(p.header.text:GetText(), "Oro: ") and not has(p.header.text:GetText(), "prezzi")
 		and has(ns.Terminal.Footer(), "Prezzi dalla tua scansione") and has(joined(ns.Terminal.HeaderTip()), "prezzi dalla tua scansione"),
-		"one line: the gold; the prices' source and age in the footer and on hover: " .. tostring(p.header.text:GetText()))
+		"the cards, the gold first (its one line in a low window); the prices' source and age in the footer and on hover: " .. tostring(p.stats[1].label:GetText()))
 	check(p.hero:IsShown() and p.chips[1]:IsShown() and p.chips[1].label:GetText() == "Tutto" and has(p.chips[5].label:GetText(), "Novità"), "the one action, then the chips: " .. tostring(p.chips[5].label:GetText()))
 	db.news = {}
 	T.Refresh()
@@ -400,7 +400,7 @@ do
 	check(T.filter == "news" and p.news.title:IsShown() and p.news.rows[1]:IsShown() and has(p.news.rows[1].left:GetText(), "una novità") and p.markRead:IsShown() and not p.opps.rows[1]:IsShown(),
 		"its chip: the news, with Mark all read")
 	p.markRead:Click()
-	check(N.Unseen() == 0 and has(p.news.rows[1].left:GetText(), "|cff9d9d9d"), "marked read: greyed")
+	check(N.Unseen() == 0 and has(p.news.rows[1].left:GetText(), ns.Theme.X.muted), "marked read: greyed")
 	p.chips[1]:Click()
 	check(T.filter == "all" and not p.news.title:IsShown(), "back to All")
 	-- No profession: the market works all the same.
@@ -444,7 +444,7 @@ do
 	check(tabs.sell == nil and tabs.vendor == nil and tabs.production == nil, "Sell and Vendor flip are views of Trade, Production one of Professions")
 	check(tabs.hire:IsShown() and not T.TabShown("services") and T.TabShown("crafters"), "no Enchanting: the Services tab has the crafters only")
 	T.Select("trade")
-	check(T.tab == "sell" and views.sell:IsShown() and not views.vendor:IsShown() and not views.professions:IsShown(), "Trade: Sell, no vendor flip found yet: no Vendor flip view")
+	check(T.tab == "sell" and not views.sell:IsShown() and not views.vendor:IsShown() and not views.professions:IsShown(), "Trade: Sell, no vendor flip found yet: its one view, no small button")
 	T.Select("crafting")
 	check(T.tab == "professions" and views.professions:IsShown() and views.production:IsShown(), "Professions: the cards first, then what to craft and buy")
 	views.production:Click()

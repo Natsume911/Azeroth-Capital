@@ -209,8 +209,10 @@ do
 		end
 		check(#T.GROUPS == 6 and T.GROUPS[6].id == "commands" and last == f.tabs.commands, "six tabs, Commands the last")
 		check(#T.TABS == 9, "nine views: " .. #T.TABS)
-		check(14 + 5 * T.tabStep + T.tabW <= width - 14 - 96, width .. " wide: the six before the Options button (" .. T.tabW .. " each)")
-		check((T.tabW < 84) == (f.tabs.commands.small == true), "under 84 wide, the small font")
+		-- As wide as their words, with the icons where there is room;
+		-- the room shared where the words are longer.
+		local tabW, step = T.TabMetrics(width, 6)
+		check(14 + 5 * step + tabW <= width - 14 and (T.tabs == "icons" or T.tabs == "words" or T.tabs == "shared"), width .. " wide: the six in their row (" .. tostring(T.tabs) .. ")")
 	end
 	T.SHOWN = shown
 	T.LayoutTabs()
@@ -284,7 +286,7 @@ do
 	check(H.width == 1180 - 24 and H.rows > 7, "Today: the one action and the list as wide as the pane, more rows: " .. H.rows)
 	check(T.panes.production.crafts:Capacity() > 15 and T.panes.sell.posts:Capacity() > 17, "Production and Sell: more rows in a taller window")
 	check(T.panes.professions.fits == 6, "Professions: every card in a tall window")
-	check(T.panes.production.shop.x == 16 + T.panes.production.crafts.width + 28, "the second list after the first")
+	check(T.panes.production.shop.x >= T.panes.production.crafts.x + T.panes.production.crafts.width + 24, "the second list after the first, a card each")
 	check(T.panes.services.fit == 1 and T.panes.vendor.fit == 1, "Services and Vendor flip at their size")
 	T.Resize(T.MIN_W, T.MIN_H)
 	check(T.panes.production.crafts:Capacity() < 15 and T.panes.market.best:Capacity() >= 2, "a short window: fewer rows")
@@ -330,7 +332,7 @@ do
 	check(strip(p.all.label:GetText()) == "Tutti i comandi (+45)" and not p.all.on:IsShown(), "the switch says how many more: " .. tostring(p.all.label:GetText()))
 	local heads = {}
 	for _, h in ipairs(p.heads) do if h.shown then heads[#heads + 1] = h.text:GetText() end end
-	check(table.concat(heads, " / ") == "ASTA / PROFESSIONI / MONDO / ADDON", "a heading with none of its own shown is hidden: " .. table.concat(heads, " / "))
+	check(table.concat(heads, " / ") == "Asta / Professioni / Mondo / Addon", "a heading with none of its own shown is hidden: " .. table.concat(heads, " / "))
 	-- A command behind the switch still works when typed.
 	chat()
 	ns.Typed("status")
@@ -362,7 +364,7 @@ do
 	-- The headings of /ac help all, in its order.
 	local heads = {}
 	for _, h in ipairs(p.heads) do heads[#heads + 1] = h.text:GetText() end
-	check(table.concat(heads, " / ") == "ASTA / PROFESSIONI / MONDO / SERVIZI / ADDON", "the headings of /ac help all: " .. table.concat(heads, " / "))
+	check(table.concat(heads, " / ") == "Asta / Professioni / Mondo / Servizi / Addon", "the headings of /ac help all: " .. table.concat(heads, " / "))
 	-- Every command /ac help all lists has a button.
 	chat()
 	ns.Command("help all")
@@ -546,14 +548,14 @@ do
 
 	-- Colours: gains in gold, problems in red.
 	check(R.Gains("+1g 20s a creazione") == "|cffd9b866+1g 20s|r a creazione" and R.Gains("+54c") == "|cffd9b866+54c|r", "gains in gold: " .. R.Gains("+1g 20s a creazione"))
-	check(R.Gains("+5cm") == "+5cm" and R.Gains("|cff3fbf7f+1g|r") == "|cff3fbf7f+1g|r", "not in a word, not over a colour of its own")
+	check(R.Gains("+5cm") == "+5cm" and R.Gains("|cff3cc48f+1g|r") == "|cff3cc48f+1g|r", "not in a word, not over a colour of its own")
 	r = R.Run("price")
-	check(r and has(R.Display(r, v), "|cffe0604aUso: /ac price") and r.error == nil, "how to use a command, in red")
+	check(r and has(R.Display(r, v), "|cfff2685fUso: /ac price") and r.error == nil, "how to use a command, in red")
 	local real = ns.Command
 	ns.Command = function() print("una riga") error("rotto") end
 	r = R.Run("x")
 	ns.Command = real
-	check(r and r.error and has(r.lines[#r.lines].text, "rotto") and has(R.Display(r, v), "|cffe0604a") and has(v.title:GetText(), "|cffe0604a"), "an error caught: its line and title in red")
+	check(r and r.error and has(r.lines[#r.lines].text, "rotto") and has(R.Display(r, v), "|cfff2685f") and has(v.title:GetText(), "|cfff2685f"), "an error caught: its line and title in red")
 	check(has(ns.lastError, "rotto"), "and kept for the self-test")
 
 	-- The history: the last ten, back and forward.
@@ -640,7 +642,7 @@ do
 	SlashCmdList.AZEROTHCAPITAL("x")
 	ns.Command = real
 	l = chat()
-	check(#l == 1 and has(l[1], "rotto") and has(l[1], "|cffe0604a"), "an error typed: its line in the chat, in red: " .. tostring(l[1]))
+	check(#l == 1 and has(l[1], "rotto") and has(l[1], "|cfff2685f"), "an error typed: its line in the chat, in red: " .. tostring(l[1]))
 	-- In combat the terminal stays closed: a window of its own.
 	term:Hide()
 	local fight = InCombatLockdown

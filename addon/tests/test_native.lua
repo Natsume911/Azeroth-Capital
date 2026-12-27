@@ -343,7 +343,7 @@ do
 	check(has(line, "2 tue aste hanno qualcuno sotto, ma non conviene inseguirlo, secondo l'app (/ac notices)."), "alone, said with its source: " .. tostring(line))
 	mock.printed = {}
 	ns.ShowNotices()
-	check(has(joined(mock.printed), "|cff9d9d9d•|r Sotto di te, ma lasciala: Silverleaf"), "in /ac notices, in grey with the reason: " .. joined(mock.printed))
+	check(has(joined(mock.printed), "|cffb3a998•|r Sotto di te, ma lasciala: Silverleaf"), "in /ac notices, in grey with the reason: " .. joined(mock.printed))
 	AzerothCapitalAppData.notices = {}
 	local saved = { AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan }
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan = {}, {}, {}, nil

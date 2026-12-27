@@ -32,8 +32,8 @@ local _, ns = ...
 local S = {}
 ns.Session = S
 
-local GREY = "|cff9d9d9d"
-local GREEN = "|cff3fbf7f"
+local GREY = "|cffb3a998"
+local GREEN = "|cff3cc48f"
 local ORANGE = "|cffff9030"
 -- Beyond this many hours the app's prices are called old.
 local STALE_HOURS = 12

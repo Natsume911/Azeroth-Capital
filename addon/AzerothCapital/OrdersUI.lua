@@ -252,9 +252,7 @@ function U.Build()
 	f.title = w.text(f, "GameFontNormal", WIDTH - 60)
 	f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -9)
 	f.title:SetText(T("Rete degli artigiani: chat e ordini", "Crafters' network: chat and orders"))
-	f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-	f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
-	f.close:SetScript("OnClick", function() f:Hide() end)
+	ns.Theme.Close(f)
 	w.hairline(f, 12, -28, WIDTH - 24)
 
 	f.rows = {}

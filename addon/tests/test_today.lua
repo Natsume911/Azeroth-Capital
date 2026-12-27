@@ -179,7 +179,7 @@ do
 	-- for the same work and the gold an hour, as an opportunity's (no word
 	-- on how sure: the app's figure is its expectation already); the line
 	-- under it says where it comes from, the figure once.
-	guide({ title = "Crea 5× Minor Healing Potion", detail = "|cff9d9d9dDal piano dell'app · guadagno previsto circa 60s|r", brief = "|cff9d9d9dDal piano dell'app|r",
+	guide({ title = "Crea 5× Minor Healing Potion", detail = "|cffb3a998Dal piano dell'app · guadagno previsto circa 60s|r", brief = "|cffb3a998Dal piano dell'app|r",
 		button = { kind = "open", label = "Apri Alchimia", prof = "Alchimia" },
 		task = { key = "plan", kind = "craft", place = "craft", spell = 2330, n = 5, gain = 6000, brief = "Dal piano dell'app", title = "Crea 5× Minor Healing Potion" } })
 	local plan = H.Hero()
@@ -192,8 +192,8 @@ do
 	-- The same on the card and on the bar; one colour for the title.
 	T.ShowTab("today")
 	local card = T.panes.today
-	check(has(card.heroFigures:GetText(), ns.Signed(6000)) and has(card.heroFigures:GetText(), "/ora") and card.guideTitle:GetText():sub(1, 10) == "|cffffffff",
-		"Today's card: the figures, the title in white: " .. tostring(card.heroFigures:GetText()) .. " | " .. tostring(card.guideTitle:GetText()))
+	check(has(card.heroFigures:GetText(), ns.Signed(6000)) and has(card.heroFigures:GetText(), "/ora") and card.guideTitle:GetText():sub(1, 10) == Th.X.white,
+		"Today's card: the figures, the title in the window's ink: " .. tostring(card.heroFigures:GetText()) .. " | " .. tostring(card.guideTitle:GetText()))
 	local _, barLine = U.Lines(plan)
 	check(has(barLine, ns.Signed(6000)) and has(barLine, H.MinutesText(minutes)) and has(barLine, "/ora"), "the bar: the same figures: " .. tostring(barLine))
 	T.frame:Hide()
@@ -221,7 +221,7 @@ do
 	-- On Today: the card, its figures, its button; a press runs it.
 	T.ShowTab("today")
 	local p = T.panes.today
-	check(p.hero:IsShown() and has(p.guideTitle:GetText(), good.what) and p.guideTitle:GetText():sub(1, 10) == "|cffffffff" and has(p.heroFigures:GetText(), "/ora") and p.guideButton:IsShown() and p.guideButton:GetText() == "Portami lì",
+	check(p.hero:IsShown() and has(p.guideTitle:GetText(), good.what) and p.guideTitle:GetText():sub(1, 10) == Th.X.white and has(p.heroFigures:GetText(), "/ora") and p.guideButton:IsShown() and p.guideButton:GetText() == "Portami lì",
 		"Today's card: " .. tostring(p.guideTitle:GetText()) .. " | " .. tostring(p.heroFigures:GetText()))
 	local went
 	local go = ns.Places.Go
@@ -443,7 +443,7 @@ end
 
 -- ------------------------------------------------------------- the styles
 do
-	check(Th.Name() == "obsidian" and Th.C.accent[1] == 0.85 and Th.X.accent == "|cffd9b866" and T.W.GREEN == "|cff3fbf7f", "Obsidian by default, the app's gold")
+	check(Th.Name() == "obsidian" and Th.C.accent[1] == 0.85 and Th.X.accent == "|cffd9b866" and T.W.GREEN == "|cff3cc48f", "Obsidian by default, the app's gold")
 	local accent, gold = Th.C.accent, T.W.GOLD
 	T.ShowTab("today")
 	local f = T.frame
@@ -708,7 +708,8 @@ do
 	local bar = U.frame
 	check(p.guideButton.themeKind == "primary" and p.guideOpen.themeKind == "primary" and bar.button.themeKind == "primary" and bar.open.themeKind == "primary",
 		"the one action's button, on Today and on the bar: the primary one")
-	check(f.options.themeKind == "ghost" and f.sync.themeKind == "ghost" and f.mini.themeKind == "ghost" and p.opps.rows[1].go.themeKind == "ghost" and p.markRead.themeKind == "ghost",
+	check(f.options.themeKind == "quiet" and f.mini.themeKind == "quiet" and f.close.themeKind == "quiet", "the title bar's small buttons: a sign, no box")
+	check(f.sync.themeKind == "ghost" and p.opps.rows[1].go.themeKind == "ghost" and p.markRead.themeKind == "ghost",
 		"every other button of the window: the quiet one")
 	local all = { p.guideButton, p.guideOpen, bar.button, bar.open, f.options, f.sync, f.mini, p.opps.rows[1].go, p.opps.rows[1].open, p.markRead,
 		T.panes.services.buyer, T.panes.market.scan, T.panes.commands.viewer.copy }
@@ -921,7 +922,7 @@ do
 	-- The logout's countdown: the card, once.
 	mock.fire("PLAYER_CAMPING")
 	local f = R.frame
-	check(f and f:IsShown() and f.line:GetText() == "Il tuo oro oggi: |cff3fbf7f+12g 50s|r  ·  12g 50s all'ora  ·  consiglio seguito: Vendi 6× Vision Dust",
+	check(f and f:IsShown() and f.line:GetText() == "Il tuo oro oggi: |cff3cc48f+12g 50s|r  ·  12g 50s all'ora  ·  consiglio seguito: Vendi 6× Vision Dust",
 		"the card: today's gold, an hour, the best move: " .. tostring(f and f.line:GetText()))
 	check(f.title:GetText() == "AZEROTH CAPITAL" and not f.ask:IsShown() and not f.link:IsShown() and db.recapCount == 1, "no review's line on the first")
 	f:Hide()
@@ -938,7 +939,7 @@ do
 	mock.fire("PLAYER_LOGOUT")
 	check(c.recap.g == 155000 and c.recap.best == "Crea 3 Minor Healing Potion" and c.recap.pending, "an instant logout: the card waits: " .. tostring(c.recap.g))
 	newSession(0)
-	check(R.Pending() and f:IsShown() and has(f.line:GetText(), "Il tuo oro oggi: |cff3fbf7f+15g 50s|r") and has(f.line:GetText(), "Crea 3 Minor Healing Potion") and not c.recap.pending and db.recapCount == 2,
+	check(R.Pending() and f:IsShown() and has(f.line:GetText(), "Il tuo oro oggi: |cff3cc48f+15g 50s|r") and has(f.line:GetText(), "Crea 3 Minor Healing Potion") and not c.recap.pending and db.recapCount == 2,
 		"at the next login: shown, once: " .. tostring(f.line:GetText()))
 	check(not R.Pending(), "and not again")
 	-- The third: the review's line, with the link to copy; once per account.
@@ -997,7 +998,7 @@ do
 	mock.fire("PLAYER_REGEN_DISABLED")
 	check(not f:IsShown(), "a fight starts: hidden")
 	ns.SetLanguage("en")
-	check(R.Text({ when = "today", gold = 125000, hour = 125000, best = "Sell 6× Vision Dust" }) == "Your gold today: |cff3fbf7f+12g 50s|r  ·  12g 50s an hour  ·  advice you followed: Sell 6× Vision Dust", "in English")
+	check(R.Text({ when = "today", gold = 125000, hour = 125000, best = "Sell 6× Vision Dust" }) == "Your gold today: |cff3cc48f+12g 50s|r  ·  12g 50s an hour  ·  advice you followed: Sell 6× Vision Dust", "in English")
 	ns.SetLanguage("it")
 	-- A logout cancelled (the countdown's Cancel, a move, Escape: the game
 	-- says LOGOUT_CANCEL): the card goes, the session goes on, and its end
@@ -1013,7 +1014,7 @@ do
 	check(not f:IsShown() and not R.shown and db.recapCount == 6, "cancelled after a look: the card goes, its count stays")
 	mock.player.money = mock.player.money + 500000
 	mock.fire("PLAYER_CAMPING")
-	check(f:IsShown() and has(f.line:GetText(), "Il tuo oro oggi: |cff3fbf7f+62g 50s|r") and db.recapCount == 6, "the real logout: the day summed again with what came after, not counted twice: " .. tostring(f.line:GetText()))
+	check(f:IsShown() and has(f.line:GetText(), "Il tuo oro oggi: |cff3cc48f+62g 50s|r") and db.recapCount == 6, "the real logout: the day summed again with what came after, not counted twice: " .. tostring(f.line:GetText()))
 	mock.now = mock.now + 20
 	mock.fire("PLAYER_LOGOUT")
 	check(c.recap.g == 625000 and not c.recap.pending, "and saved, nothing left waiting")

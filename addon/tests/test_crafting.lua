@@ -243,7 +243,7 @@ do
 
 	T.Select("production")
 	local prod = T.panes.production
-	check(has(prod.crafts.title:GetText(), "RICETTE CHE RENDONO") and prod.crafts.rows[1].left:GetText() == "Minor Healing Potion", "Production lists the recipes that pay")
+	check(has(prod.crafts.title:GetText(), "Ricette che rendono") and prod.crafts.rows[1].left:GetText() == "Minor Healing Potion", "Production lists the recipes that pay")
 	-- Without the app the shopping column falls back to the auction
 	-- house's own list (the path, the bargains), silently.
 	check(has(prod.shop.rows[1].left:GetText(), "Niente da comprare adesso") and not has(prod.shop.rows[1].left:GetText(), "app"), "and says, without naming the app, that there is nothing to buy: " .. tostring(prod.shop.rows[1].left:GetText()))
@@ -256,7 +256,7 @@ do
 	check(#profs == 1 and profs[1].name == "Alchemy" and profs[1].crafts == 2, "the professions of the recipes known, to open from the terminal")
 	GetProfessionInfo = professionInfo
 	T.Select("sell")
-	check(has(T.panes.sell.posts.title:GetText(), "DALLE BORSE") and T.panes.sell.posts.rows[1].left:GetText() == "40× Peacebloom" and has(T.panes.sell.posts.rows[1].right:GetText(), "all'asta · 95c"),
+	check(has(T.panes.sell.posts.title:GetText(), "Dalle borse") and T.panes.sell.posts.rows[1].left:GetText() == "40× Peacebloom" and has(T.panes.sell.posts.rows[1].right:GetText(), "all'asta · 95c"),
 		"Sell lists the bags at today's prices")
 	check(has(T.panes.sell.posts.rows[3].right:GetText(), "al mercante · 1c"), "and where")
 	-- Nothing to sell after a scan: said so, not that a scan is needed.
