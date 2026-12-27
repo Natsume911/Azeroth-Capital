@@ -50,6 +50,7 @@ from content_pages import CATEGORIES, CATEGORY_MIN, CATEGORY_TEXT, FARMING_BLOCK
 import freshness  # noqa: E402
 import learned  # noqa: E402
 import market  # noqa: E402
+import methods  # noqa: E402
 import moves  # noqa: E402
 import economy  # noqa: E402
 import reliability  # noqa: E402
@@ -167,6 +168,7 @@ def version():
 
 
 PROOF_FROM = (0, 25, 0)  # the first version that says a bargain's results beside it
+METHODS_FROM = (0, 26, 0)  # the first version with the rule the comparison of methods is about
 SHARE_FROM = (0, 20, 0)  # the first version with /ac share and the app's question
 # Whether the project's owner has set the collection up (site.yml: the read
 # key exists; docs/SHARED-RESULTS.md).
@@ -553,6 +555,7 @@ SCORE_DOC = None  # and its record (scorecard.json.gz), brought up to date
 ECONOMY = None  # the market index and the weekly reports (economy.json.gz), with MARKET
 ECONOMY_NOW = {}  # and the index of the day not over yet, by house
 RELIABILITY = None  # the reliability tables (reliability.json.gz), with MARKET
+METHODS = None  # method against method (rivals.json.gz), with MARKET
 
 
 
@@ -1784,7 +1787,7 @@ def market_page_built(key):
     if head == "items":
         return len(rest) == 1 and rest[0] in SLUG_SET
     if head == "markets":
-        return len(rest) == 1 and (rest[0] in m.house or key in (ARB_KEY, INDEX_KEY) or (key == SCORE_KEY and bool(SCORE)))
+        return len(rest) == 1 and (rest[0] in m.house or key in (ARB_KEY, INDEX_KEY) or (key == SCORE_KEY and bool(SCORE)) or (key == METHODS_KEY and bool(METHODS)))
     if head == "professions":
         return key in PROFESSION_KEYS or key in set(LEVELING_PAGES.values()) or (key == LEVELING_HUB and bool(LEVELING_PAGES))
     if head == "reports":
@@ -2981,6 +2984,8 @@ def opportunities_band(p):
              f'<a class="opp" href="{p.href("en", ARB_KEY)}"><h3>{esc(MT["arb_link"])}</h3><p>{esc(MT["arb_link_text"])}</p></a>']
     if SCORE:
         cards.append(f'<a class="opp" href="{p.href("en", SCORE_KEY)}"><h3>{esc(MT["sc_h1"])}</h3><p>{esc(MT["sc_link_text"])}</p></a>')
+    if METHODS:
+        cards.append(f'<a class="opp" href="{p.href("en", METHODS_KEY)}"><h3>{esc(MT["me_link"])}</h3><p>{esc(MT["me_link_text"])}</p></a>')
     if PROFESSION_PAGES:
         links = "".join(f'<li><a href="{p.href("en", k)}">{esc(name)}</a></li>' for name, k in sorted(PROFESSION_PAGES.items()))
         cards.append(f'<div class="opp"><h3>{esc(MT["professions_title"])}</h3><p>{esc(MT["professions_sub"])}</p><ul class="prof-links">{links}</ul></div>')
@@ -3222,7 +3227,7 @@ def plain_table(cols, rows):
     """A small table: a heading a column, the first cell of a row its name."""
     head = "".join(f'<th scope="col">{esc(c)}</th>' for c in cols)
     body = "".join(f'<tr><th scope="row">{esc(r[0])}</th>' + "".join(f"<td>{esc(v)}</td>" for v in r[1:]) + "</tr>" for r in rows)
-    return f'<div class="table-wrap"><table class="houses scorecard"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+    return f'<div class="table-wrap"><table class="houses plain"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
 def chance_section():
@@ -3331,6 +3336,73 @@ def reliability_section():
     section = (f'<section class="section tight" id="reliability"><div class="wrap">{section_head(MT["rel_title"])}'
                f'<p class="lead">{esc(MT["rel_lead"].format(min=rel["min_cases"]))}</p>{updated}{"".join(html_parts)}</div></section>')
     return section, md
+
+
+METHODS_KEY = "markets/bargain-methods/"
+METHODS_DOC = "https://github.com/Natsume911/Azeroth-Capital/blob/main/docs/MARKET-DATA.md#method-against-method"
+TSM_METHOD = "https://support.tradeskillmaster.com/en_US/tsm-addon-documentation/auctiondb-market-value"
+
+
+def read_methods(folder):
+    """The comparison of methods, once the version players can download has
+    the rule it is about (SITE_PREVIEW=1 shows it before: the checks)."""
+    out = tuple(int(x) for x in version().split(".")[:3]) >= METHODS_FROM or os.environ.get("SITE_PREVIEW") == "1"
+    return methods.read(os.path.join(folder or "", "rivals.json.gz")) if out else None
+
+
+def methods_words(part):
+    """What came of it, a sentence a purse: who earned more, whoever it is
+    (a draw within 3 in 100)."""
+    out = []
+    for purse in part["purses"]:
+        ours, best = methods.duel(part, purse)
+        gap = ours["earned"] - best["earned"]
+        kind = "me_even" if abs(gap) <= 0.03 * max(abs(best["earned"]), 0.01) else "me_win" if gap > 0 else "me_loss"
+        out.append(MT[kind].format(purse=f"{purse // 10_000:,}g", ours=f'{ours["earned"]:.1f}g', theirs=f'{best["earned"]:.1f}g',
+                                   ours_spent=f'{ours["spent"]:.0f}g', theirs_spent=f'{best["spent"]:.0f}g'))
+    return out
+
+
+def methods_page():
+    """/markets/bargain-methods/: the app's rule for bargains against the
+    classical ones on the same evenings (methods.py), whoever wins."""
+    c, part = METHODS, METHODS["part"]
+    p = Page("en", METHODS_KEY, MT["me_title"], MT["me_description"], crumbs=[(T["en"]["nav_prices"], "prices/"), (MT["me_link"], METHODS_KEY)],
+             nav="prices/", og_name="en-prices.png", lastmod=c["updated"][:10])
+    lead = MT["me_lead"].format(houses=part["houses"])
+    when = MT["me_when" if part["evenings"] > 1 else "me_when_one"].format(evenings=part["evenings"], first=day(part["first"], "en"), last=day(part["last"], "en"), updated=day(c["updated"][:10], "en"))
+    words = methods_words(part)
+    favour = MT["me_tested"] if c["tested"] else MT["me_favour"].format(set=day(c["set"], "en"), date=day(c["from"], "en"))
+    md = [f"# {MT['me_h1']}", lead, "\n".join(f"- {w}" for w in words), when, favour if c["tested"] else f"{MT['me_favour_title']}: {favour}"]
+    parts = []
+    for purse in part["purses"]:
+        lines = methods.at_best(part, purse)
+        rows = [((MT["me_under"].format(name=MT["me_names"][x["method"]], share=round(x["under"] * 100)) if x["under"] else MT["me_names"][x["method"]]),
+                 f'{x["earned"]:.1f}g', f'{x["paid"] * 100:.0f}%', f'{x["lost"]:.1f}g', f'{x["spent"]:.1f}g', f'{x["bought"]:.1f}') for x in lines]
+        parts.append((MT["me_purse_title"].format(purse=f"{purse // 10_000:,}g"), [], (MT["me_cols"], rows), MT["me_purse_note"] if purse == part["purses"][-1] else ""))
+    if methods.OURS in part["misses"]:
+        rows = [(MT["me_names"][k], *(f"{part['misses'][k][d] * 100:.0f}%" for d in (1, 2, 3))) for k in (methods.OURS,) + methods.CLASSICAL if k in part["misses"]]
+        parts.append((MT["me_miss_title"], [MT["me_miss_lead"]], (MT["me_miss_cols"], rows), ""))
+    if part["kinds"]:
+        rows = [(MT["me_kinds"][k], f"{n:,}", f"{paid / n * 100:.0f}%") for k, (n, paid) in part["kinds"].items()]
+        parts.append((MT["me_kinds_title"], [MT["me_kinds_lead"]], (MT["me_kinds_cols"], rows), ""))
+    sections, tables_md = score_parts(parts)
+    how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["me_how"])
+    links = (f'<p class="method-links"><a href="{TSM_METHOD}" rel="noopener">{esc(MT["me_source"])}</a> · <a href="{METHODS_DOC}" rel="noopener">{esc(MT["me_repeat"])}</a>'
+             + (f' · <a href="{p.href("en", SCORE_KEY)}">{esc(MT["sc_h1"])}</a>' if SCORE else "") + "</p>")
+    note = f'<p class="hint">{esc(favour)}</p>' if c["tested"] else f'<p class="hint"><strong>{esc(MT["me_favour_title"])}.</strong> {esc(favour)}</p>'
+    p.body = f"""<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['me_kicker'])}</p>
+  <h1>{esc(MT['me_h1'])}</h1><p class="lead">{esc(lead)}</p><p class="updated">{esc(when)}</p>
+  <p class="score-big">{"<br>".join(map(esc, words))}</p>{note}
+</div></section>
+{sections}
+<section class="section alt"><div class="wrap">{section_head(MT['me_how_title'])}<div class="trust-grid two">{how}</div>{links}</div></section>
+<section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
+{market_cfg(p, "methods")}"""
+    md += tables_md + [f"## {MT['me_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["me_how"]),
+                       f"- {MT['me_source']}: {TSM_METHOD}\n- {MT['me_repeat']}: {METHODS_DOC}"]
+    p.md = "\n\n".join(md)
+    return p
 
 
 def scorecard_page():
@@ -5566,6 +5638,8 @@ def llms(pages, guides, full):
                 f"- [{MT['idx_h1']}]({twin('en', INDEX_KEY)}): {MT['idx_description']} The data: {url('en', INDEX_FILE)}."]
         if SCORE:
             out.append(f"- [{MT['sc_h1']}]({twin('en', SCORE_KEY)}): {MT['sc_description']}")
+        if METHODS:
+            out.append(f"- [{MT['me_h1']}]({twin('en', METHODS_KEY)}): {MT['me_description']}")
         if PROFESSIONS_HUB in by_key:
             out.append(f"- [{PROF_HUB['en']['h1']}]({twin('en', PROFESSIONS_HUB)}): {PROF_HUB['en']['description']}")
         out += [f"- [{MT['prof_h1'].format(profession=name)}]({twin('en', k)})" for name, k in sorted(PROFESSION_PAGES.items())]
@@ -5874,7 +5948,7 @@ def main():
     if REDIRECT_TO:
         build_redirects(REDIRECT_TO, guides)
         return
-    global MARKET, SCORE, SCORE_DOC, RELIABILITY, LEARNED, ECONOMY, ECONOMY_NOW
+    global MARKET, SCORE, SCORE_DOC, RELIABILITY, METHODS, LEARNED, ECONOMY, ECONOMY_NOW
     # What the shared results teach, worked out once a day (learned.yml;
     # optional: without the file the results page says how many are missing).
     LEARNED = learned.read(os.environ.get("LEARNED") or os.path.join(os.environ.get("MARKET_DATA") or HERE, "learned.json"))
@@ -5883,6 +5957,7 @@ def main():
         # The reliability tables, worked out by the engine once a day
         # (optional: without the file the scorecard page has no section).
         RELIABILITY = reliability.read(os.path.join(os.environ.get("MARKET_DATA") or "", "reliability.json.gz"))
+        METHODS = read_methods(os.environ.get("MARKET_DATA"))
         # When each flip was first seen standing still (FLIP_MEMORY, kept on
         # the market-data release between builds).
         MARKET.use_flip_memory(market.read_flip_memory(os.environ.get("FLIP_MEMORY")))
@@ -5941,7 +6016,7 @@ def main():
         pages.append(reports_index)
         weekly = week_pages()
         market_pages = (letter_pages() + weekly + reports + [house_page(h["key"]) for h in MARKET.houses] + [arbitrage_page(), index_page()]
-                        + ([scorecard_page()] if SCORE else []) + professions
+                        + ([scorecard_page()] if SCORE else []) + ([methods_page()] if METHODS else []) + professions
                         + [x for x in live if x.key not in live_main] + [item_page(i) for i in MARKET.published])
     published = release().get("published", "")
     for p in pages + market_pages:

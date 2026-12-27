@@ -128,11 +128,12 @@ python3 site/tests/test_spots.py >/dev/null
 python3 site/tests/test_moves.py >/dev/null
 python3 site/tests/test_economy.py >/dev/null 2>&1
 python3 site/tests/test_reliability.py >/dev/null 2>&1
+python3 site/tests/test_methods.py >/dev/null 2>&1
 python3 site/tests/test_hotfixes.py >/dev/null
 python3 site/tests/test_sales.py >/dev/null 2>&1
 python3 site/tests/test_security.py >/dev/null 2>&1
 python3 site/tests/test_learned.py >/dev/null 2>&1
-MARKET_DATA=site/tests/fixtures/market SITE_DIST="$TMP/site" python3 site/build.py >/dev/null
+SITE_PREVIEW=1 MARKET_DATA=site/tests/fixtures/market SITE_DIST="$TMP/site" python3 site/build.py >/dev/null
 SITE_DIST="$TMP/site" python3 site/check.py
 if command -v node >/dev/null; then node site/test_item.mjs "$TMP/site" && node site/test_prices.mjs "$TMP/site" && node site/test_share_page.mjs "$TMP/site"; fi
 

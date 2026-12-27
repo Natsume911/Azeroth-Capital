@@ -502,6 +502,11 @@ table.houses th[scope="row"] a:not([class]):hover { color: var(--gold-hi); }
 .score-big { margin-top: 22px; max-width: 860px; font-size: clamp(18px, 2vw, 22px); font-weight: 600; color: var(--text); }
 table.houses.scorecard th[scope="colgroup"] { width: auto; text-align: center; white-space: nowrap; border-left: 1px solid var(--line); }
 table.houses.scorecard td:nth-of-type(4n + 1) { border-left: 1px solid var(--line); }
+.method-links { margin: 26px 0 0; font-size: 15px; }
+.score-big + .hint { margin-top: 14px; max-width: 860px; }
+@media (max-width: 640px) {
+  table.houses.plain th[scope="row"] { white-space: normal; min-width: 150px; }
+}
 .report-house .table-wrap { margin-top: 16px; }
 .best-line { margin-top: 6px; font-size: 17px; font-variant-numeric: tabular-nums; }
 .best-card .hint { margin-top: 6px; color: var(--dim); font-size: 14.5px; }
