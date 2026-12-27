@@ -37,7 +37,7 @@ use serde::Serialize;
 
 use capital_core::fees::FeeSchedule;
 use capital_core::hotfix::day_start;
-use capital_core::trading::{find_flips, purse_worth, FlipParams, Reference, ReferenceKind};
+use capital_core::trading::{ahead_more, find_flips, purse_worth, FlipParams, Reference, ReferenceKind, AHEAD_MORE};
 use capital_core::{ItemId, DAY};
 use capital_engine::Settings;
 use capital_sources::marketdata::{Current, History, Row};
@@ -55,6 +55,12 @@ pub const PURSES: [i64; 3] = [100_000, 1_000_000, 10_000_000];
 /// Half the weight every this many days, over this many days and today.
 const HALF_LIFE: f64 = 2.2;
 const AVERAGE_DAYS: usize = 14;
+/// The change on trial: with gold to spare every bargain asked to earn this
+/// much less (15 % instead of 20 % from 1,000g, as [`ahead_more`] goes). On
+/// the whole books of 23 December 2026 it earned 96g an evening against 82g
+/// at 1,000g, losing 12g against 8g on the bad ones; with 100g, 20 % did
+/// best.
+const LESS_ASKED: f64 = 0.05;
 /// The least a purchase must be expected to earn, as the app's own.
 const LEAST_GAIN: i64 = 100;
 
@@ -64,6 +70,9 @@ const LEAST_GAIN: i64 = 100;
 pub enum Method {
     App,
     AppAlone,
+    /// The app's with a change on trial ([`LESS_ASKED`]), to be judged on
+    /// the evenings since [`SET`]: in the file, not on the website.
+    AppTrial,
     WeightedAverage,
     PlainAverage,
     WeekMedian,
@@ -266,9 +275,9 @@ fn house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f6
         let Some(alone) = price_book(settings, &Market { index: m.index, current: &current, history: Some(&before) }, key, &HashMap::new(), day + DAY - 1) else { continue };
         let book = alone.clone().with_world_moves(world.get(t).cloned().unwrap_or_default());
         for purse in PURSES {
-            for (method, book) in [(Method::App, &book), (Method::AppAlone, &alone)] {
+            for (method, book, less) in [(Method::App, &book, 0.0), (Method::AppAlone, &alone, 0.0), (Method::AppTrial, &book, LESS_ASKED)] {
                 let refs: HashMap<ItemId, Reference> = book.quotes().filter_map(|q| Some((q.item_id, Reference { price: book.usual(q.item_id)?, kind: ReferenceKind::HistoryMedian }))).collect();
-                let params = FlipParams { budget: purse, min_discount: settings.flip_min_discount, min_sold_per_day: settings.flip_min_sold_per_day, ..Default::default() };
+                let params = FlipParams { budget: purse, min_discount: settings.flip_min_discount - less * (1.0 - ahead_more(purse) / AHEAD_MORE), min_sold_per_day: settings.flip_min_sold_per_day, ..Default::default() };
                 let found = find_flips(book, &refs, &params);
                 let places = found.len();
                 if method == Method::App && purse == PURSES[1] {

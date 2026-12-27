@@ -333,7 +333,9 @@ method](#method-against-method). `before` has the evenings the app's rule
 was measured on, `since` those from `set` on (`null` while there are none);
 each has `first`, `last`, `houses`, `evenings`, and
 
-- `lines`: a `method` with a `purse` (copper) and, for the classical ones,
+- `lines`: a `method` (`app`; `app_alone`, looking at one house only;
+  `app_trial`, a change to the rule waiting for the later evenings, not
+  shown on the site; the classical ones) with a `purse` (copper) and, for the classical ones,
   the share of its price it buys `under`; over all houses and evenings
   (`evenings`, one a house a day) the purchases `bought` and `paid` (they
   earned), the copper `spent`, `said` (expected to be earned), `earned` and
