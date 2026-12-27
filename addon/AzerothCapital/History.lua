@@ -1202,6 +1202,17 @@ function H.WaitingUnits()
 	end
 end
 
+-- What a line that costs `cost` and earns `gain` is worth to a purse: the
+-- gold it earns for each coin it takes, itself and a purchase's share of the
+-- purse (an evening has room for thirty or so). With gold to spare the lines
+-- that earn the most come first; with little, those that earn the most on
+-- it. The app's order (trading.rs `purse_worth`, which says what it was
+-- measured to bring; shared cases: fixtures/parity.lua `purse_worth`).
+H.PURCHASES = 30
+function H.PurseWorth(gain, cost, gold)
+	return gain / math.max(1, math.max(0, cost) + math.max(0, gold) / H.PURCHASES)
+end
+
 local function applyDeals(market, candidates, scan)
 	local cut, budget, out = cutAt(market), purse(), {}
 	local mine, waiting = boughtSince(scan), H.WaitingUnits()
@@ -1234,7 +1245,12 @@ local function applyDeals(market, candidates, scan)
 			end
 		end
 	end
-	table.sort(out, function(a, b) if a.p ~= b.p then return a.p > b.p end return a.i < b.i end)
+	for _, l in ipairs(out) do l.w = H.PurseWorth(l.p, l.cost, budget) end
+	table.sort(out, function(a, b)
+		if a.w ~= b.w then return a.w > b.w end
+		if a.p ~= b.p then return a.p > b.p end
+		return a.i < b.i
+	end)
 	return out
 end
 

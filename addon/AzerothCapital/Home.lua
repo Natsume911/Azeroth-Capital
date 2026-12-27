@@ -656,8 +656,9 @@ local function bargains(out)
 			local there, seen
 			if ns.Spots then there, seen = ns.Spots.Chance(l), ns.Spots.ChanceText(l) end
 			if seen then why = why .. " · " .. seen:gsub("%.$", "") end
-			local crowd = ns.Why and ns.Why.CrowdText(l)
-			if crowd then why = why .. " · " .. ns.T("in vendita ce n'è molto più del solito", "much more on sale than usual") end
+			local crowd, few
+			if ns.Why then crowd, few = ns.Why.Risk(l) end
+			if few then why = why .. " · " .. few end
 			out[#out + 1] = {
 				kind = "deal", key = "deal:" .. tostring(l.i),
 				what = string.format(ns.T("%d× %s: occasione", "%d× %s: bargain"), n, ns.Plain(l.name or name(l.i))),

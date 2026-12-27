@@ -100,6 +100,47 @@ pub fn bargain_worth(profit: Copper, cost: Copper, min_return: f64) -> bool {
     profit > 0 && profit >= least && (profit as f64) >= r * cost.max(0) as f64 - 1e-9
 }
 
+/// What a line that counts on the days ahead ([`FlipOpportunity::ahead`])
+/// must earn over the bargains' `min_discount`: more is lost on them, so
+/// more is asked of them.
+pub const AHEAD_MORE: f64 = 0.15;
+/// The purses that ask all of it, and none (copper).
+const AHEAD_PURSES: (f64, f64) = (1_000_000.0, 10_000_000.0);
+
+/// That share for a purse of `budget`: all of it up to 100g, none from
+/// 1,000g, where an evening's purchases leave most of the gold unused and a
+/// smaller return on it beats none. On 36 houses in December 2026 asking
+/// 35 % of these lines in place of 20 % cost 4 % of the gold earned with
+/// 100g to spend, and 17 % with 1,000g.
+pub fn ahead_more(budget: Copper) -> f64 {
+    let (low, high) = AHEAD_PURSES;
+    let spare = ((budget.max(1) as f64 / low).ln() / (high / low).ln()).clamp(0.0, 1.0);
+    AHEAD_MORE * (1.0 - spare)
+}
+
+/// The purchases a purse is spread over: a bargain takes its cost and one
+/// share of the purse, a purchase's place among those an evening has room
+/// for ([`find_flips`]'s order).
+pub const PURCHASES: f64 = 30.0;
+
+/// What a line that costs `cost` and is expected to earn `gain` is worth to
+/// a purse of `budget`: the gold it earns for each coin it takes, itself and
+/// a purchase's share of the purse. With gold to spare the lines that earn
+/// the most come first; with little, those that earn the most on it. On
+/// four evenings of 36 houses the same rule's bargains earned 38 % more so
+/// than the dearest first with 10g to spend, and 16 % more with 100g. The
+/// addon puts its own in the same order (History.lua `H.PurseWorth`; the
+/// shared cases are `fixtures/parity.lua`'s `purse_worth`).
+pub fn purse_worth(gain: Copper, cost: Copper, budget: Copper) -> f64 {
+    gain as f64 / (cost.max(0) as f64 + budget.max(0) as f64 / PURCHASES).max(1.0)
+}
+
+/// Of ten bargains that count on the days ahead, those that paid within
+/// three days: on a price coming back ([`FlipOpportunity::comeback`]), and
+/// on a rise staying up. (Of the others, more than nine:
+/// [`crate::moves::CROWDED_FAIL`].)
+pub const AHEAD_PAID: [u8; 2] = [8, 9];
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FlipOpportunity {
     pub item_id: ItemId,
@@ -126,6 +167,16 @@ pub struct FlipOpportunity {
     pub roi: f64,
     pub discount: f64,
     pub sold_per_day: f64,
+    /// Its resale price is the one expected in three days, the world's price
+    /// known ([`crate::pricing::toward_world`]), not the cautious one of
+    /// today.
+    #[serde(default)]
+    pub ahead: bool,
+    /// It earns only if the price comes back: at today's it is no bargain,
+    /// but it fell at this house alone, and such a fall mostly goes in three
+    /// days ([`PriceBook::comeback_price`]).
+    #[serde(default)]
+    pub comeback: bool,
     /// The bargain's range, from the house's price bands (set by the
     /// engine; `None` until then).
     #[serde(default)]
@@ -154,6 +205,21 @@ struct Terms {
     threshold: Copper,
     /// The most units worth buying ([`share_left`]).
     units: u64,
+    /// The same counting on the price of the days ahead, when the world's is
+    /// known.
+    ahead: Option<Ahead>,
+}
+
+/// What an item is worth buying at for the price it is expected to have in
+/// three days.
+#[derive(Clone, Copy)]
+struct Ahead {
+    base: Copper,
+    sell_unit: Copper,
+    net_unit: Copper,
+    threshold: Copper,
+    /// That price is over today's: it has to come back.
+    comeback: bool,
 }
 
 /// The terms of `q` (as a buyer sees it: [`PriceBook::to_buy`]). `None`:
@@ -177,18 +243,33 @@ fn terms(book: &PriceBook, q: &crate::auctions::PriceQuote, references: &HashMap
     // the time the units sell (drawn toward the week's usual price).
     let base = if q.market_value > 0 { reference.price.min(q.market_value) } else { reference.price };
     let base = book.expected_price(q.item_id, 1.0).filter(|p| *p > 0).map_or(base, |p| base.min(p));
-    // Resell slightly under it.
-    let sell_unit = ((base as f64) * 0.98).floor() as Copper;
+    // What it is expected to be worth in three days, when the world's price
+    // tells: less than today's bounds the bargains too; more is a bargain of
+    // its own kind.
+    let ahead = book.world_move(q.item_id).filter(|_| q.market_value > 0 && book.usual(q.item_id).is_some()).and_then(|_| book.expected_price(q.item_id, crate::pricing::COMEBACK_DAYS));
+    let base = ahead.map_or(base, |p| base.min(p));
     let vendor_sell = book.item(q.item_id).and_then(|i| i.vendor_sell);
     let deposit_loss_unit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(q.item_id));
-    let net_unit = book.fees.net_of_cut(sell_unit) - deposit_loss_unit;
-    // The highest price worth paying: under the discount, and still
-    // netting the same share of what a unit cost (at a 15 % cut, 20 %
-    // under the price nets only 4 %).
-    let discounted = ((base as f64) * (1.0 - params.min_discount)).floor() as Copper;
-    let threshold = bargain_ceiling(net_unit, discounted, params.min_discount)?;
+    // Of a unit counted at `base`: the price to resell it at, slightly under
+    // it, what is left of it then, and the highest price worth paying for
+    // it: under the discount, and still netting `share` of what it cost (at
+    // a 15 % cut, 20 % under the price nets only 4 %).
+    let at = |base: Copper, share: f64| {
+        let sell_unit = ((base as f64) * 0.98).floor() as Copper;
+        let net_unit = book.fees.net_of_cut(sell_unit) - deposit_loss_unit;
+        let discounted = ((base as f64) * (1.0 - params.min_discount)).floor() as Copper;
+        (sell_unit, net_unit, bargain_ceiling(net_unit, discounted, share))
+    };
+    let (sell_unit, net_unit, threshold) = at(base, params.min_discount);
+    let ahead = ahead
+        .and_then(|p| if p > q.market_value { book.comeback_price(q.item_id) } else { Some(p) })
+        .filter(|p| *p > base)
+        .and_then(|p| {
+            let (sell_unit, net_unit, threshold) = at(p, params.min_discount + ahead_more(params.budget));
+            Some(Ahead { base: p, sell_unit, net_unit, threshold: threshold?, comeback: p > q.market_value })
+        });
     let units = share_left((sold * params.max_share.clamp(0.0, 1.0)).floor() as u64, params.waiting.get(&q.item_id).copied().unwrap_or(0));
-    Some(Terms { sold, reference, base, sell_unit, net_unit, threshold, units })
+    Some(Terms { sold, reference, base, sell_unit, net_unit, threshold: threshold?, units, ahead })
 }
 
 /// How fast bargains go ([`still_there`]): an item that has one almost
@@ -275,9 +356,20 @@ pub fn bargain_spots(book: &PriceBook, references: &HashMap<ItemId, Reference>, 
 }
 
 /// Items whose current minimum (of others: the player's own listings are
-/// not on sale to it) is well below their reference price, the
-/// most expected profit first. Never gear whose price counts several
-/// versions together ([`PriceBook::versioned`]).
+/// not on sale to it) is well below their reference price, the ones that
+/// make the most of the budget first ([`purse_worth`]). Never gear whose
+/// price counts several versions together ([`PriceBook::versioned`]).
+///
+/// Where the world's price of an item is known
+/// ([`PriceBook::with_world_moves`]) there is a second kind: goods not cheap
+/// enough for today's price of this house, but cheap for the price they are
+/// expected to have in three days ([`crate::pricing::toward_world`]), since
+/// the fall is this house's alone ([`FlipOpportunity::comeback`]) or the
+/// price rose everywhere and stays up. [`ahead_more`] is asked of them.
+/// Measured on four evenings of 36 houses in December 2026 (`capital
+/// market-data rivals`, docs/MARKET-DATA.md): with 100g to spend 43g earned
+/// an evening where the first kind alone earned 36g, 92 purchases in 100
+/// paying either way.
 pub fn find_flips(
     book: &PriceBook,
     references: &HashMap<ItemId, Reference>,
@@ -288,11 +380,19 @@ pub fn find_flips(
         if q.min_buyout <= 0 {
             continue;
         }
-        let Some(Terms { sold, reference, base, sell_unit, net_unit, threshold, units: demand_cap }) = terms(book, &q, references, params) else { continue };
-        let discount = 1.0 - q.min_buyout as f64 / base as f64;
-        if discount < params.min_discount || q.min_buyout > threshold {
+        let Some(Terms { sold, reference, base, sell_unit, net_unit, threshold, units: demand_cap, ahead }) = terms(book, &q, references, params) else { continue };
+        // What a unit is worth in three days, for the order; and the line:
+        // sure at today's price, or counting on those days.
+        let worth = ahead.map_or(net_unit, |a| a.net_unit);
+        let days_ahead = ahead.filter(|_| q.min_buyout > threshold);
+        let (base, sell_unit, net_unit, threshold, share, comeback) = match days_ahead {
+            Some(a) => (a.base, a.sell_unit, a.net_unit, a.threshold, params.min_discount + ahead_more(params.budget), a.comeback),
+            None => (base, sell_unit, net_unit, threshold, params.min_discount, false),
+        };
+        if q.min_buyout > threshold {
             continue;
         }
+        let discount = 1.0 - q.min_buyout as f64 / base as f64;
         let net_per_unit = net_unit - q.min_buyout;
         if net_per_unit < params.min_profit_per_unit {
             continue;
@@ -326,10 +426,11 @@ pub fn find_flips(
             - (total_cost - q.min_buyout.saturating_mul(quantity as Copper));
         // The line as a whole: its share of the capital, and a least
         // amount (75 units for 1g 55s earning 75c are no bargain).
-        if !bargain_worth(total_profit, total_cost, params.min_discount) {
+        if !bargain_worth(total_profit, total_cost, share) {
             continue;
         }
-        out.push(FlipOpportunity {
+        let gain = worth.saturating_mul(quantity as Copper) - total_cost;
+        out.push((purse_worth(gain, total_cost, params.budget), FlipOpportunity {
             item_id: q.item_id,
             name: book.name(q.item_id),
             buy_unit: q.min_buyout,
@@ -345,13 +446,15 @@ pub fn find_flips(
             roi: if total_cost > 0 { total_profit as f64 / total_cost as f64 } else { 0.0 },
             discount,
             sold_per_day: sold,
+            ahead: days_ahead.is_some(),
+            comeback,
             outcome: None,
             crowded: book.usual_units(q.item_id).and_then(|u| crate::moves::crowded(q.quantity, u)),
             warning: None,
-        });
+        }));
     }
-    out.sort_by(|a, b| b.total_profit.cmp(&a.total_profit).then(a.item_id.cmp(&b.item_id)));
-    out
+    out.sort_by(|(a, x), (b, y)| b.total_cmp(a).then(y.total_profit.cmp(&x.total_profit)).then(x.item_id.cmp(&y.item_id)));
+    out.into_iter().map(|(_, f)| f).collect()
 }
 
 fn cost_of(book: &PriceBook, item: ItemId, quantity: u64, fallback_unit: Copper) -> Copper {
@@ -482,6 +585,79 @@ mod tests {
         // What waits to be sold already fills the share: nothing to look for.
         let full = FlipParams { waiting: [(1, 10)].into_iter().collect(), ..params };
         assert!(bargain_spots(&dear, &refs, &full, &[(1, 5)]).is_empty());
+    }
+
+    /// An item that usually sells for 10s, `today` at this house, its lowest
+    /// listing at `low`, 100 units on sale as usual.
+    fn known(today: i64, low: i64, world: Option<f64>) -> PriceBook {
+        let mut q = quote(1, low, today, 100, Some(40.0));
+        q.depth = vec![PriceLevel { price: low, quantity: 6 }, PriceLevel { price: today.max(low), quantity: 94 }];
+        let b = book(House::Alliance, vec![q]).with_usual(HashMap::from([(1, 1_000)])).with_usual_units(HashMap::from([(1, 100.0)]));
+        match world {
+            Some(w) => b.with_world_moves(HashMap::from([(1, w)])),
+            None => b,
+        }
+    }
+
+    #[test]
+    fn a_price_down_at_this_house_alone_is_a_bargain_of_its_own_kind() {
+        let refs: HashMap<ItemId, Reference> = [(1, Reference { price: 1_000, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
+        let params = FlipParams { budget: 100_000, ..Default::default() };
+        let of = |b: &PriceBook| find_flips(b, &refs, &params);
+        // The whole price is down to 6s: nothing under today's price, but
+        // 8s 28c is expected in three days (what a unit nets then is 770).
+        let f = &of(&known(600, 560, Some(0.0)))[0];
+        assert!(f.ahead && f.comeback, "{f:?}");
+        assert_eq!((f.sell_unit, f.quantity, f.max_buy), (811, 6, 571), "35 % asked, not 20");
+        assert!(f.total_profit as f64 >= 0.35 * f.total_cost as f64);
+        // Without the world's prices, or when the world fell as much: none.
+        assert!(of(&known(600, 560, None)).is_empty());
+        assert!(of(&known(600, 560, Some((0.6f64).ln()))).is_empty());
+        // Too dear for what is asked of it: none.
+        assert!(of(&known(600, 580, Some(0.0))).is_empty());
+        // A listing cheap at today's price is a bargain as ever, resold at
+        // today's price.
+        let f = &of(&known(600, 400, Some(0.0)))[0];
+        assert!(!f.ahead && !f.comeback && f.sell_unit == 588, "{f:?}");
+        // A purse with gold to spare takes a smaller return.
+        let rich = FlipParams { budget: 100_000_000, ..Default::default() };
+        let f = &find_flips(&known(600, 580, Some(0.0)), &refs, &rich)[0];
+        assert!(f.comeback && f.max_buy > 600, "{f:?}");
+        assert_eq!((ahead_more(1_000_000), ahead_more(10_000_000), ahead_more(0)), (AHEAD_MORE, 0.0, AHEAD_MORE));
+        assert!((ahead_more(3_162_278) - AHEAD_MORE / 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_price_up_everywhere_is_bought_for_what_stays_of_it() {
+        // 20s here as everywhere, against 10s a week ago: at 11s nothing is
+        // cheap for the week, but the world's price stays.
+        let refs: HashMap<ItemId, Reference> = [(1, Reference { price: 1_000, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
+        let params = FlipParams { budget: 100_000, ..Default::default() };
+        let f = &find_flips(&known(2_000, 1_100, Some((2.0f64).ln())), &refs, &params)[0];
+        assert!(f.ahead && !f.comeback && f.sell_unit == 1_960, "{f:?}");
+        assert!(find_flips(&known(2_000, 1_100, None), &refs, &params).is_empty());
+        // Up at this house alone, most of it goes.
+        let alone = find_flips(&known(2_000, 1_100, Some(0.0)), &refs, &params);
+        assert!(alone.is_empty(), "{alone:?}");
+    }
+
+    #[test]
+    fn the_bargains_that_make_the_most_of_the_purse_come_first() {
+        // Six units of 1g earning 2g 60s in all; six of 5s earning 2s 60c:
+        // the return is the same, the purse decides.
+        let dear = |id, k: i64| {
+            let mut q = quote(id, 500 * k, 1_000 * k, 100, Some(40.0));
+            q.depth = vec![PriceLevel { price: 500 * k, quantity: 6 }, PriceLevel { price: 1_000 * k, quantity: 94 }];
+            q
+        };
+        let mut cheap = dear(2, 1);
+        cheap.min_buyout = 200;
+        cheap.depth[0].price = 200;
+        let b = book(House::Alliance, vec![dear(1, 20), cheap]);
+        let refs: HashMap<ItemId, Reference> = [(1, 20_000), (2, 1_000)].map(|(i, price)| (i, Reference { price, kind: ReferenceKind::HistoryMedian })).into_iter().collect();
+        let order = |budget| find_flips(&b, &refs, &FlipParams { budget, ..Default::default() }).iter().map(|f| f.item_id).collect::<Vec<_>>();
+        assert_eq!(order(10_000_000), vec![1, 2], "with gold to spare, the most gold");
+        assert_eq!(order(20_000), vec![2, 1], "with little, the most on what it costs");
     }
 
     #[test]

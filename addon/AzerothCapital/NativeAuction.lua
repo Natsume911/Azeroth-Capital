@@ -322,7 +322,7 @@ local function chipTooltip(self)
 		GameTooltip:AddLine(why, 0.75, 0.75, 0.75, true)
 		-- Where its market price stands, and whether it lasts (Why.lua).
 		for _, l in ipairs((e.kind == "deal" or e.kind == "carry") and ns.Why and ns.Why.Lines(e.i) or {}) do GameTooltip:AddLine(l, 0.75, 0.75, 0.75, true) end
-		local crowd = e.kind == "deal" and ns.Why and ns.Why.CrowdText(e)
+		local crowd = e.kind == "deal" and ns.Why and ns.Why.Risk(e)
 		if crowd then GameTooltip:AddLine(crowd, 0.85, 0.72, 0.4, true) end
 		local proof = e.kind == "deal" and ns.Proof and ns.Proof.Text(e)
 		if proof then GameTooltip:AddLine(proof, 0.75, 0.75, 0.75, true) end

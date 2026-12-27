@@ -76,11 +76,17 @@ fn refusing_proxy() -> Arc<Gate> {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let asked = lines.next().and_then(|l| l.ok()).unwrap_or_default();
             while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
-            let mut seen = g.seen.lock().unwrap();
-            seen.0 += 1;
-            g.changed.notify_all();
-            drop(g.changed.wait_while(seen, |s| !s.1).unwrap());
+            // (What the prices did in the whole world comes from the
+            // website, once an hour, before the prices: refused at once and
+            // not counted.)
+            if !asked.contains("azerothcapital.com") {
+                let mut seen = g.seen.lock().unwrap();
+                seen.0 += 1;
+                g.changed.notify_all();
+                drop(g.changed.wait_while(seen, |s| !s.1).unwrap());
+            }
             let _ = stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         }
     });

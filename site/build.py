@@ -50,6 +50,7 @@ from content_pages import CATEGORIES, CATEGORY_MIN, CATEGORY_TEXT, FARMING_BLOCK
 import freshness  # noqa: E402
 import learned  # noqa: E402
 import market  # noqa: E402
+import moves  # noqa: E402
 import economy  # noqa: E402
 import reliability  # noqa: E402
 import scorecard  # noqa: E402
@@ -5365,6 +5366,7 @@ def market_files():
     hub's lists for every house), /prices/slugs.json (the slug registry)
     and /prices/scorecard.json (the bargain scorecard's numbers),
     /prices/spots.json (the items bargains come back on, by house),
+    /prices/moves.json (what each item did in the whole world),
     /prices/reliability.json (the reliability tables as read) and
     /prices/market-index.json (the market index's record)."""
     m = MARKET
@@ -5398,6 +5400,9 @@ def market_files():
         write("prices/scorecard.json", json.dumps(scorecard.summary_json(SCORE), separators=(",", ":")))
     # Where bargains come back (spots.py): the desktop app reads it once a day.
     write("prices/spots.json", json.dumps(spots.to_json(m), separators=(",", ":")))
+    # What each item did in the whole world (moves.py): with every reading of
+    # the prices, at most once an hour.
+    write("prices/moves.json", json.dumps(moves.to_json(m), separators=(",", ":")))
     # The market index with its baskets and weeks: to quote, and what the
     # next build goes on from if the release loses its copy (site.yml).
     write(INDEX_FILE, json.dumps(economy.to_json(ECONOMY, {h["key"]: m.label(h["key"]) for h in m.houses}), ensure_ascii=False, separators=(",", ":")))

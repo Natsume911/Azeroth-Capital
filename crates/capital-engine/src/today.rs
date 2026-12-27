@@ -155,6 +155,11 @@ pub struct TodayLine {
     /// sentence.
     #[serde(default)]
     pub own_text: Option<String>,
+    /// What a bargain counts on beyond today's prices, when it does
+    /// ([`crate::why::ahead_words`]): said in place of how the others
+    /// turned out.
+    #[serde(default)]
+    pub ahead_text: Option<String>,
     /// Signs that the line may be wrong in the game
     /// ([`capital_core::doubt`]: `bag`, `fell`, `spike`, `holiday`, `churn`,
     /// `return`, `crumbs`, `never`): it stays in the plan, with them in
@@ -778,7 +783,9 @@ impl Engine {
                 why: ready_in(&settings, at - now),
             });
         }
-        // 2. The bargains of the house, unit by unit.
+        // 2. The bargains of the house, unit by unit. (Those that count on
+        // the days ahead: whether on a price coming back.)
+        let mut ahead_of: HashMap<String, bool> = HashMap::new();
         if let Ok(tv) = self.trading_for(market, Some(wealth.max(1)), character.as_ref(), now) {
             // Bargains go: one found at prices of some hours ago counts for
             // the chance it is still there.
@@ -787,6 +794,9 @@ impl Engine {
             let still = |id: ItemId| capital_core::trading::still_there(hours, often.get(&id).copied().unwrap_or(0));
             if let Some(book) = &book {
                 for f in tv.flips.iter().filter(|f| f.quantity > 0).take(MAX_FLIPS) {
+                    if f.ahead {
+                        ahead_of.insert(format!("flip:{}", f.item_id), f.comeback);
+                    }
                     let (o, s) = capital_core::outcome::flip_outcome(book, &price, f, &draws);
                     let q = f.quantity as usize;
                     let sample = s.unwrap_or_else(|| point(f.total_profit as f64));
@@ -1004,7 +1014,13 @@ impl Engine {
                 Some(m) => timed_minutes += m,
                 None => all_timed = false,
             }
-            let (sell_days, sell_text) = cash_of(&settings, book.as_deref(), &own, &source, &x.cash, quantity);
+            let (sell_days, sell_text) = match cash_of(&settings, book.as_deref(), &own, &source, &x.cash, quantity) {
+                // (Sold once the price is back, however fast the item sells.)
+                (Some(d), _) if ahead_of.get(&act.key) == Some(&true) && d < capital_core::pricing::COMEBACK_DAYS => {
+                    (Some(capital_core::pricing::COMEBACK_DAYS), t("Incasso in ~3 giorni: il tempo che il prezzo risalga.", "Cash back in ~3 days: the time the price takes to come back."))
+                }
+                cash => cash,
+            };
             let kind_label: &str = x.label.unwrap_or(act.kind.as_str());
             // (Goods to sell are posted at the price held, while it is.)
             let expired = character.as_ref().and_then(|c| tries.get(&(c.id.clone(), market.id(), act.item_id))).copied().unwrap_or(0);
@@ -1119,6 +1135,7 @@ impl Engine {
                 held_by: held_else.get(&act.item_id).filter(|h| act.kind == ActionKind::Sell && h.all).map(|h| h.who.clone()),
                 held_text,
                 own_text,
+                ahead_text: ahead_of.get(&act.key).map(|back| crate::why::ahead_words(&settings, *back)),
                 doubt,
                 doubt_text,
                 last_time: last_times.get(&(advice_kind(kind_label).to_string(), act.item_id)).cloned(),
@@ -1221,7 +1238,7 @@ impl Engine {
             }
         }
         for (i, l) in lines.iter_mut().enumerate() {
-            let proof = scorecard.as_ref().filter(|_| l.kind == "flip").and_then(|c| c.like(market, l.sold_per_day, now)).map(|s| crate::proof::words(&settings, &s, true));
+            let proof = scorecard.as_ref().filter(|_| l.kind == "flip" && l.ahead_text.is_none()).and_then(|c| c.like(market, l.sold_per_day, now)).map(|s| crate::proof::words(&settings, &s, true));
             let moved = moves.get(&l.item_id).filter(|_| l.sell_at.is_some());
             l.explain = explain_line(&settings, l, next == Some(i), trusts[i], &data, proof.as_deref(), moved);
         }
@@ -1813,6 +1830,8 @@ fn resale_as_flip(r: &capital_core::merchant::MerchantResale) -> capital_core::t
         discount: 0.0,
         sold_per_day: r.sold_per_day,
         outcome: None,
+        ahead: false,
+        comeback: false,
         crowded: None,
         warning: None,
     }
@@ -1955,6 +1974,7 @@ mod tests {
             held_by: None,
             held_text: None,
             own_text: None,
+            ahead_text: None,
             doubt: Vec::new(),
             doubt_text: None,
             last_time: None,

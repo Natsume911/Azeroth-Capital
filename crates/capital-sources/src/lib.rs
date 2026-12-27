@@ -33,6 +33,7 @@ pub mod http;
 pub mod houses;
 pub mod journal;
 pub mod marketdata;
+pub mod moves;
 pub mod notify;
 pub mod profile;
 pub mod recipes;

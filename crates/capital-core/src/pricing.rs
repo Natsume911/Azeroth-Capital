@@ -82,6 +82,53 @@ pub fn toward_usual(today: Copper, usual: Copper, days: f64, sold: Option<f64>) 
     ((today as f64).ln() * w + (usual as f64).ln() * (1.0 - w)).exp().round().max(1.0) as Copper
 }
 
+/// The days a price that fell at one house alone is given to come back, and
+/// the most it is counted on for, against today's ([`PriceBook::comeback_price`]).
+pub const COMEBACK_DAYS: f64 = 3.0;
+pub const COMEBACK_MOST: f64 = 2.0;
+/// From here down (in logarithms: a fifth less) the whole world's price
+/// fell: what stands under the usual one is no dump to wait out.
+pub const WORLD_FELL: f64 = -0.223;
+
+/// How far under the world's a house's price must be for its fall to be its
+/// own.
+pub const OWN_FELL: f64 = 0.05;
+
+/// The share of a move only this house made that is still there a day on,
+/// and from three days on ([`toward_world`]).
+pub const OWN_LEFT: (f64, f64) = (0.59, 0.37);
+/// How much of the units on sale against the usual ones (in logarithms, up
+/// to [`OFFER_MOST`] either way) comes off the price days ahead.
+pub const OFFER_PULL: f64 = 0.09;
+const OFFER_MOST: f64 = 1.5;
+
+/// The price expected `days` ahead when what the item did in the whole
+/// world is known: `world`, the median over every house of `ln(today's
+/// price / its usual one)`; `offer`, the units on sale here over the usual
+/// ones.
+///
+/// A price away from its week comes back, but not whichever way it moved.
+/// On 187,000 prices of 36 houses (December 2026, items that sell five a
+/// day or more) what the whole world did stayed (it came back by −0.10 in a
+/// day and −0.04 in three: not at all), while of the part only the house
+/// made 41 % was gone in a day and 63 % in three, on the houses the figures
+/// were fitted on as on the others, and for goods that sell five a day as
+/// for those that sell thousands. The error of the price a day and three
+/// days ahead is 4 % lower than [`toward_usual`]'s. Under [`THIN_SALES`] a
+/// day nothing comes back in one day; in three it does as for the others.
+pub fn toward_world(today: Copper, usual: Copper, world: f64, offer: Option<f64>, days: f64, sold: Option<f64>) -> Copper {
+    if today <= 0 || usual <= 0 {
+        return today.max(1);
+    }
+    let far = ((if days.is_finite() { days } else { 1.0 } - 1.0) / 2.0).clamp(0.0, 1.0);
+    let thin = sold.is_some_and(|s| s.is_finite() && s < THIN_SALES);
+    let (near, pull) = if thin { (1.0, OFFER_PULL * far) } else { (OWN_LEFT.0, OFFER_PULL) };
+    let left = near + (OWN_LEFT.1 - near) * far;
+    let own = (today as f64 / usual as f64).ln() - world;
+    let more = offer.filter(|o| o.is_finite() && *o > 0.0).map_or(0.0, |o| o.ln().clamp(-OFFER_MOST, OFFER_MOST));
+    (today as f64 * (-(1.0 - left) * own - pull * more).exp()).round().max(1.0) as Copper
+}
+
 /// The price a unit put on sale today is expected to fetch within `days`,
 /// for an item with `sold` sales a day (`None`: not known):
 /// today's price, or less when it stands above the usual one, since the
@@ -243,6 +290,9 @@ pub struct PriceBook {
     /// The items whose usual price is no level a fall can be told from: a
     /// market reset moved their week ([`crate::dip::settled`]).
     unsettled: HashSet<ItemId>,
+    /// What each item's price did in every house of the world together, as
+    /// `ln(today / usual)` ([`toward_world`]), for the items it is known of.
+    world: HashMap<ItemId, f64>,
     /// The gear whose price counts several versions together
     /// ([`PriceBook::versioned`]).
     versioned: HashSet<ItemId>,
@@ -270,6 +320,7 @@ impl PriceBook {
             usual_units: HashMap::new(),
             fresh: HashMap::new(),
             unsettled: HashSet::new(),
+            world: HashMap::new(),
             versioned: if snapshot.source == crate::auctions::SourceKind::AddonScan {
                 snapshot.quotes.iter().filter(|q| !q.is_base()).map(|q| q.item_id).collect()
             } else {
@@ -326,6 +377,20 @@ impl PriceBook {
         self
     }
 
+    /// What the items' prices did in the whole world, read about when this
+    /// house's prices were ([`toward_world`]).
+    pub fn with_world_moves(mut self, world: HashMap<ItemId, f64>) -> PriceBook {
+        self.world = world;
+        self.world.retain(|_, w| w.is_finite());
+        self
+    }
+
+    /// `ln(today / usual)` of the item in the world's median house, when
+    /// known.
+    pub fn world_move(&self, item: ItemId) -> Option<f64> {
+        self.world.get(&item).copied()
+    }
+
     /// Whether the item is gear on sale in several versions ("of the
     /// Bear"…) whose price here counts them all together: a scan made in
     /// game, which sums an item's listings. The cheapest is then another
@@ -336,11 +401,38 @@ impl PriceBook {
     }
 
     /// The item's usual price when it is a level a dump can be told from:
-    /// this house's own recent history's, with no market reset in it.
-    /// Never the region's nor the feed's day-old price
+    /// this house's own recent history's, with no market reset in it, for
+    /// an item that did not fall everywhere ([`WORLD_FELL`]: that does not
+    /// come back). Never the region's nor the feed's day-old price
     /// ([`PriceBook::usual`]): a house cheaper than its region is no dump.
     pub fn level_price(&self, item: ItemId) -> Option<Copper> {
+        self.settled_usual(item).filter(|_| self.world_move(item).map_or(true, |w| w > WORLD_FELL))
+    }
+
+    /// The usual price of this house's own history, with no market reset in
+    /// it ([`crate::dip::settled`]).
+    fn settled_usual(&self, item: ItemId) -> Option<Copper> {
         self.usual.get(&item).copied().filter(|_| !self.unsettled.contains(&item))
+    }
+
+    /// The price an item is expected to be back at within
+    /// [`COMEBACK_DAYS`] days when it is cheap at this house alone: more
+    /// than today's, never more than [`COMEBACK_MOST`] times it. `None`
+    /// where that cannot be told: the world's price not known, no usual
+    /// price of the house's own, a reset in its week, few sales, many more
+    /// units on sale than usual (four in ten of those did not come back);
+    /// and where the fall is not this house's own ([`OWN_FELL`] at least
+    /// under where the world's price stands).
+    pub fn comeback_price(&self, item: ItemId) -> Option<Copper> {
+        let q = self.quotes.get(&item).filter(|q| q.market_value > 0)?;
+        let there = self.settled_usual(item)? as f64 * self.world_move(item)?.exp();
+        if q.market_value as f64 > there * (1.0 - OWN_FELL) {
+            return None;
+        }
+        self.sold_per_day(item).filter(|s| *s >= THIN_SALES)?;
+        self.offer(item).filter(|o| *o != crate::moves::Offer::More)?;
+        let back = self.expected_price(item, COMEBACK_DAYS)?;
+        (back > q.market_value).then(|| back.min(((q.market_value as f64) * COMEBACK_MOST).floor() as Copper))
     }
 
     /// The first real price a new listing of the item stands beside: the
@@ -637,7 +729,14 @@ impl PriceBook {
     /// count [`PriceBook::craft_sale_price`] instead.
     pub fn sell_price_within(&self, item: ItemId, days: f64) -> Option<Copper> {
         let q = self.quotes.get(&item)?;
-        Some(self.trade_rule.price(self.todays_price(q), self.usual(item), days, self.sold_per_day(item)))
+        let (today, usual) = (self.todays_price(q), self.usual(item));
+        // Once the world moved it, the usual price is no longer the week's:
+        // neither drawn back to it nor held under it.
+        if let (SaleRule::ExpectedSale, Some(w), Some(u)) = (self.trade_rule, self.world_move(item), usual.filter(|u| *u > 0)) {
+            let now = ((u as f64) * w.exp()).round().max(1.0) as Copper;
+            return Some(held_to_usual(today.min(self.drawn(q, today, u, days)).max(1), now));
+        }
+        Some(self.trade_rule.price(today, usual, days, self.sold_per_day(item)))
     }
 
     /// The price a unit is listed at today: today's price (by the
@@ -649,16 +748,27 @@ impl PriceBook {
     }
 
     /// What the item's market value is expected to be `days` from now,
-    /// drawn toward the usual price both ways ([`toward_usual`]): the answer
-    /// to "is it worth waiting?", shown as it is. `None` without a quote;
-    /// today's value without a usual price.
+    /// drawn both ways toward the usual price ([`toward_usual`]), or, when
+    /// the world's move is known, toward where the usual price is once the
+    /// world moved it ([`toward_world`]): the answer to "is it worth
+    /// waiting?", shown as it is. `None` without a quote; today's value
+    /// without a usual price.
     pub fn expected_price(&self, item: ItemId, days: f64) -> Option<Copper> {
         let q = self.quotes.get(&item)?;
         let today = q.market_value.max(1);
         Some(match self.usual(item) {
-            Some(u) => toward_usual(today, u, days, self.sold_per_day(item)),
+            Some(u) => self.drawn(q, today, u, days),
             None => today,
         })
+    }
+
+    /// `today`, a price of the item of `q`, drawn toward its usual one `u`.
+    fn drawn(&self, q: &PriceQuote, today: Copper, u: Copper, days: f64) -> Copper {
+        let sold = self.sold_per_day(q.item_id);
+        match self.world_move(q.item_id) {
+            Some(w) => toward_world(today, u, w, self.usual_units(q.item_id).filter(|n| *n > 0.0).map(|n| q.quantity as f64 / n), days, sold),
+            None => toward_usual(today, u, days, sold),
+        }
     }
 
     /// Whether today's sale price of an item stands above what it usually
@@ -881,6 +991,56 @@ mod tests {
         assert_eq!(b.expected_price(1, 1.0), Some(100));
         assert_eq!(b.expected_price(1, 3.0), Some(86));
         assert_eq!(b.sell_price(1), Some(99));
+    }
+
+    #[test]
+    fn what_one_house_did_alone_goes_and_what_the_world_did_stays() {
+        // Down to 60 from 100 here alone: 41 % of the fall gone in a day,
+        // 63 % in three.
+        assert_eq!(toward_world(60, 100, 0.0, None, 1.0, Some(50.0)), 74);
+        assert_eq!(toward_world(60, 100, 0.0, None, 3.0, Some(50.0)), 83);
+        assert_eq!(toward_world(60, 100, 0.0, None, 9.0, Some(50.0)), 83, "from three days on");
+        // Down everywhere: it stays there.
+        let fell = (0.6f64).ln();
+        assert_eq!(toward_world(60, 100, fell, None, 3.0, Some(50.0)), 60);
+        // Up everywhere and no more here: up it stays.
+        assert_eq!(toward_world(200, 100, (2.0f64).ln(), None, 3.0, Some(50.0)), 200);
+        // Still here while the world went up: it follows.
+        assert_eq!(toward_world(100, 100, (1.5f64).ln(), None, 3.0, Some(50.0)), 129);
+        // Twice the usual units on sale weigh on it, half of them lift it.
+        assert_eq!(toward_world(1_000, 1_000, 0.0, Some(2.0), 1.0, Some(50.0)), 940);
+        assert_eq!(toward_world(1_000, 1_000, 0.0, Some(0.5), 1.0, Some(50.0)), 1_064);
+        // Of thin goods nothing comes back in one day; in three, as others.
+        assert_eq!(toward_world(60, 100, 0.0, Some(0.5), 1.0, Some(2.0)), 60);
+        assert_eq!(toward_world(60, 100, 0.0, None, 3.0, Some(2.0)), 83);
+        assert_eq!(toward_world(0, 100, 0.0, None, 3.0, None), 1);
+    }
+
+    #[test]
+    fn a_book_that_knows_the_worlds_prices() {
+        let moves = |w: f64| HashMap::from([(1, w)]);
+        let at = |today: i64, units: u64| book(vec![PriceQuote { sold_per_day: Some(50.0), ..quote(1, today, today, units) }], vec![]).with_usual(HashMap::from([(1, 1_000)])).with_usual_units(HashMap::from([(1, 100.0)]));
+        // A fall here alone comes back; to twice today's price at most.
+        let b = at(600, 100).with_world_moves(moves(0.0));
+        assert_eq!((b.comeback_price(1), b.expected_price(1, 3.0), b.level_price(1)), (Some(828), Some(828), Some(1_000)));
+        assert_eq!(b.sell_price(1), Some(599), "selling now is selling at today's price");
+        assert_eq!(at(200, 100).with_world_moves(moves(0.0)).comeback_price(1), Some(400));
+        // Not without the world's prices, nor when the world fell too: that
+        // is no dump to wait out either.
+        assert_eq!((at(600, 100).comeback_price(1), at(600, 100).level_price(1)), (None, Some(1_000)));
+        let fell = at(600, 100).with_world_moves(moves(-0.5));
+        assert_eq!((fell.comeback_price(1), fell.level_price(1)), (None, None));
+        assert_eq!(at(590, 100).with_world_moves(moves(-0.5)).comeback_price(1), None, "two in a hundred under the world's: no fall of its own");
+        // Nor after a reset, with many more on sale than usual, or unknown.
+        assert_eq!(b.clone().with_unsettled(HashSet::from([1])).comeback_price(1), None);
+        assert_eq!(at(600, 200).with_world_moves(moves(0.0)).comeback_price(1), None);
+        assert_eq!(b.clone().with_usual_units(HashMap::new()).comeback_price(1), None);
+        // Up everywhere: the sale price stands with the world's, no longer
+        // drawn back to the week's nor held under half again it.
+        let up = at(2_000, 100).with_world_moves(moves((2.0f64).ln()));
+        assert_eq!(up.sell_price(1), Some(1_999));
+        assert_eq!(at(2_000, 100).sell_price(1), Some(1_414));
+        assert!(b.with_world_moves(HashMap::from([(1, f64::NAN)])).world_move(1).is_none());
     }
 
     #[test]

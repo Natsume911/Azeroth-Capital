@@ -112,6 +112,10 @@ pub struct DealLine {
     /// Much more of it is on sale than usual (`crowd = true`): the addon
     /// says so ([`capital_core::moves::crowded`]).
     pub crowded: bool,
+    /// It counts on the days ahead ([`capital_core::trading::FlipOpportunity::ahead`]):
+    /// on a price that fell here alone coming back (`back = true`), or on a
+    /// rise staying up (`up = true`); the addon says so.
+    pub ahead: Option<bool>,
     /// The number of the advice this line is (`k`): the addon writes it
     /// beside what it does from the line.
     pub advice: Option<i64>,
@@ -872,7 +876,7 @@ pub fn render(p: &AddonPayload) -> String {
     for d in &p.deals {
         let _ = writeln!(
             s,
-            "\t\t{{ i = {}, n = {}, max = {}, sell = {},{}{}{}{}{} name = {} }},",
+            "\t\t{{ i = {}, n = {}, max = {}, sell = {},{}{}{}{}{}{} name = {} }},",
             d.item_id,
             d.quantity,
             d.max_unit,
@@ -881,6 +885,11 @@ pub fn render(p: &AddonPayload) -> String {
             if d.vendor { " vendor = true," } else { "" },
             if d.de { " de = true," } else { "" },
             if d.crowded { " crowd = true," } else { "" },
+            match d.ahead {
+                Some(true) => " back = true,",
+                Some(false) => " up = true,",
+                None => "",
+            },
             advice_field(d.advice),
             lua_string(&d.name)
         );
@@ -1546,6 +1555,7 @@ impl Engine {
                     profit: f.profit,
                     units: f.quantity,
                     crowded: false,
+                    ahead: None,
                 });
                 // In game the ceiling decides on the live listings: up to
                 // what the player's share of the sales can resell.
@@ -1561,6 +1571,7 @@ impl Engine {
                     profit: f.total_profit,
                     units: f.quantity,
                     crowded: f.crowded.is_some(),
+                    ahead: f.ahead.then_some(f.comeback),
                 });
                 let mut seen = std::collections::HashSet::new();
                 vendor.chain(flips).filter(|d| d.max_unit > 0 && seen.insert(d.item_id)).collect()
@@ -1590,6 +1601,7 @@ impl Engine {
                 profit: d.profit,
                 units: d.quantity,
                 crowded: false,
+                ahead: None,
             }));
         }
         let resales = match character.and_then(|c| own_resales.get(&c.id).map(|r| resale_lines(r, &c.faction))) {
@@ -2123,9 +2135,9 @@ mod tests {
             paid: vec![(2447, 1_400, 60), (765, 0, 3)],
             shopping: vec![ShopLine { item_id: 3371, name: "Vial\"x".into(), quantity: 5, cost: 100, max_unit: 23, from_vendor: false, advice: Some(3), used_for: vec![] }],
             deals: vec![
-                DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true, de: false, profit: 80, units: 2, crowded: false, advice: None },
-                DealLine { item_id: 4, name: "Helm \"x\"".into(), quantity: 3, max_unit: 3_040, sell_unit: 3_800, vendor: false, de: true, profit: 900, units: 1, crowded: false, advice: Some(8) },
-                DealLine { item_id: 5, name: "Kelp".into(), quantity: 4, max_unit: 70, sell_unit: 110, vendor: false, de: false, profit: 120, units: 4, crowded: true, advice: None },
+                DealLine { item_id: 1, name: "D".into(), quantity: 2, max_unit: 50, sell_unit: 90, vendor: true, de: false, profit: 80, units: 2, crowded: false, ahead: None, advice: None },
+                DealLine { item_id: 4, name: "Helm \"x\"".into(), quantity: 3, max_unit: 3_040, sell_unit: 3_800, vendor: false, de: true, profit: 900, units: 1, crowded: false, ahead: None, advice: Some(8) },
+                DealLine { item_id: 5, name: "Kelp".into(), quantity: 4, max_unit: 70, sell_unit: 110, vendor: false, de: false, profit: 120, units: 4, crowded: true, ahead: Some(true), advice: None },
             ],
             resales: vec![ResaleLine { item_id: 10, name: "Formula: \"x\"".into(), quantity: 2, buy_unit: 4_000, sell_unit: 9_800, net_unit: 9_160, npc_id: 7, merchant: "Merchant \"demo\"".into(), available: Some(1), lot: 4_000, stack: 1, spot: Some((1429, 43.5, 65.9)), unmet: true }],
             posts: vec![PostLine { item_id: 2, name: "P".into(), quantity: 3, min_unit: 10, normal_unit: 20, max_unit: 30, market_unit: Some(15), advice: Some(4) }],

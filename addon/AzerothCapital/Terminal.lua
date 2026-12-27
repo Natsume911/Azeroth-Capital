@@ -524,7 +524,7 @@ function T.DealLines(limit)
 				tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: circa %.0f venduti al giorno (stima), una settimana di prezzi.", "From your scans: about %.0f sold a day (estimate), a week of prices."), tonumber(l.sold) or 0)
 			end
 			tip[#tip + 1] = seen
-			tip[#tip + 1] = ns.Why and ns.Why.CrowdText(l) or nil
+			tip[#tip + 1] = ns.Why and ns.Why.Risk(l) or nil
 			tip[#tip + 1] = ns.Proof and ns.Proof.Text(l) or nil
 			tip[#tip + 1] = ns.T("Clic: prezzi e storico.", "Click: prices and history.")
 			rows[#rows + 1] = { gain * there, k, { string.format("%d× %s", n, name), right, l.i, tip } }

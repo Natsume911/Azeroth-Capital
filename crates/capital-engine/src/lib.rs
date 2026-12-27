@@ -48,6 +48,7 @@ pub mod lives;
 pub mod lives_sim;
 pub mod maps;
 pub mod market_reset;
+pub mod moves;
 pub mod notify;
 mod own_auctions;
 #[cfg(test)]

@@ -146,6 +146,26 @@ do
 	check(tip[#tip - 1] == "tanti" and tip[#tip] == "prova", "in Today's row, before the proof: " .. joined(tip))
 end
 
+-- ------------------------------------ a bargain that counts on the days ahead
+do
+	AzerothCapitalDB.history, AzerothCapitalDB.scan = nil, nil
+	ns.Stamp()
+	local deal = { i = HERB, n = 3, need = 3, max = 7000, sell = 10000, sold = 12, back = true, name = "Prova di Bosco" }
+	local whole, few = W.Risk(deal)
+	check(whole == "Il prezzo è sceso soprattutto qui, non nelle altre case d'aste. Cali così di solito si recuperano in tre giorni, e l'affare conta su questo: di 10 così, 8 hanno reso.", tostring(whole))
+	check(few == "sceso solo qui: conta che risalga entro tre giorni", tostring(few))
+	local v = ns.Native.DealVerdict(deal)
+	check(has(v.context, few) and v.crowd == whole and v.proof == nil, "in the tooltip's head, without the others' results: " .. tostring(v.context))
+	check(ns.Proof.Text(deal) == nil and ns.Proof.Short(deal) == nil, "the proof is of the other kind")
+	deal.crowd = true
+	whole, few = W.Risk(deal)
+	check(has(whole, "di 10 così, 8 hanno reso. In vendita ce n'è molto più del solito") and has(few, " · in vendita ce n'è"), "both, when both are so: " .. tostring(whole))
+	deal.back, deal.crowd, deal.up = nil, nil, true
+	check(has(W.Risk(deal), "Di 10 affari così, 9 hanno reso."), "on a rise staying up: " .. tostring(W.Risk(deal)))
+	for _, k in ipairs({ "de", "vendor" }) do check(W.Risk({ i = HERB, [k] = true, back = true }) == nil, k) end
+	check(W.Risk({ i = HERB, n = 1 }) == nil and W.Risk(nil) == nil, "any other: nothing")
+end
+
 -- ------------------------------------------- what would change an advice
 do
 	check(W.Change(120, 150) == "Cosa lo cambierebbe: pagarlo più di " .. ns.Coins(120) .. " l'uno, o rivenderlo sotto " .. ns.Coins(150) .. ".", "a purchase")

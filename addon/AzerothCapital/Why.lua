@@ -162,6 +162,36 @@ function W.Crowded(l)
 	return l.crowd == true
 end
 
+-- What a bargain counts on beyond today's prices, when the app's line says
+-- it does: on a price that fell at this house alone coming back (`back`), or
+-- on part of a rise staying (`up`). In a sentence, and in a few words. The
+-- app alone can tell (it knows the prices of every house); of ten like it,
+-- how many paid: trading.rs AHEAD_PAID (fixtures/parity.lua `ahead_paid`).
+W.AHEAD = { 8, 9 }
+function W.AheadText(l)
+	if type(l) ~= "table" or l.de or l.vendor or l.kind == "carry" then return nil end
+	if l.back == true then
+		return string.format(ns.T("Il prezzo è sceso soprattutto qui, non nelle altre case d'aste. Cali così di solito si recuperano in tre giorni, e l'affare conta su questo: di 10 così, %d hanno reso.", "The price fell mostly here, not at the other auction houses. Falls like this usually recover within three days, and the bargain counts on it: of 10 like this, %d paid."), W.AHEAD[1]),
+			ns.T("sceso solo qui: conta che risalga entro tre giorni", "fell only here: counts on it recovering within three days")
+	elseif l.up == true then
+		return string.format(ns.T("Il prezzo è salito in questi giorni, e una parte di un aumento di solito resta: il prezzo di rivendita ci conta. Di 10 affari così, %d hanno reso.", "The price rose these days, and part of a rise usually stays: the resale price counts on it. Of 10 bargains like this, %d paid."), W.AHEAD[2]),
+			ns.T("salito da poco: conta che in parte resti", "rose lately: counts on part of it staying")
+	end
+	return nil
+end
+
+-- What a buyer of a bargain should know, if anything: AheadText's and
+-- CrowdText's, whole and in a few words.
+function W.Risk(l)
+	local whole, short = W.AheadText(l)
+	local crowd = W.CrowdText(l)
+	if crowd then
+		local few = ns.T("in vendita ce n'è molto più del solito", "much more on sale than usual")
+		whole, short = whole and (whole .. " " .. crowd) or crowd, short and (short .. " · " .. few) or few
+	end
+	return whole, short
+end
+
 -- What became of the bargains like that, in one sentence; nil for another.
 function W.CrowdText(l)
 	if not W.Crowded(l) then return nil end

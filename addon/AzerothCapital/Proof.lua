@@ -50,9 +50,10 @@ function P.Of(sold)
 end
 
 -- The numbers for a bargain's line ({ i, sold }): not for what a merchant
--- pays more, nor for what is bought to disenchant.
+-- pays more, nor for what is bought to disenchant, nor for one that counts
+-- on the days ahead (Why.lua W.AheadText says how those turned out).
 local function ofDeal(l)
-	if type(l) ~= "table" or l.vendor or l.de then return nil end
+	if type(l) ~= "table" or l.vendor or l.de or l.back or l.up then return nil end
 	local sold = tonumber(l.sold)
 	if not sold and ns.GetPrice and l.i then
 		local _, _, s = ns.GetPrice(l.i)

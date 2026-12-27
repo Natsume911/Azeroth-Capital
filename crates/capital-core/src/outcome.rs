@@ -478,12 +478,27 @@ pub fn lot_sample_through(q: &Quantiles3, center: f64, units: f64, fixed: f64, c
 /// A bargain bought to resell within a day ([`crate::trading::FlipOpportunity`]):
 /// its cost is known; the resale price is drawn from the item's class (a
 /// price under the usual one has a long upper tail), the deposits it
-/// expects to lose come off.
+/// expects to lose come off. One that counts on the price
+/// of the days ahead ([`crate::trading::FlipOpportunity::ahead`]) has what
+/// is to come in its price already: it is drawn around that price, from the
+/// class's spread three days ahead.
 pub fn flip_outcome(book: &crate::pricing::PriceBook, bands: &crate::calibration::PriceBands, f: &crate::trading::FlipOpportunity, draws: &Draws) -> (Outcome, Option<Sample>) {
     let point = Outcome::point(f.total_profit, Evidence::FirstEstimate);
     let deposit = (book.fees.net_of_cut(f.sell_unit) - f.buy_unit - f.net_per_unit).max(0) as f64;
     let fixed = f.total_cost as f64 + deposit * f.quantity as f64;
-    match lot_sample(bands, item_class(book, f.item_id), f.sell_unit as f64, 1.0, f.quantity as f64, fixed, book.fees.cut_bps, draws, key(f.item_id, 2)) {
+    let class = item_class(book, f.item_id);
+    let drawn = if f.ahead {
+        bands.band(crate::pricing::COMEBACK_DAYS, class).map(|(q, cases)| {
+            // (The class's upper side holds the coming back itself: here as
+            // far up as down.)
+            let down = q.p50 - q.p10;
+            let around = Quantiles3::new(-down, 0.0, down.min(q.p90 - q.p50));
+            (lot_sample_through(&around, f.sell_unit as f64, f.quantity as f64, fixed, book.fees.cut_bps, draws, key(f.item_id, 2)), cases)
+        })
+    } else {
+        lot_sample(bands, class, f.sell_unit as f64, 1.0, f.quantity as f64, fixed, book.fees.cut_bps, draws, key(f.item_id, 2))
+    };
+    match drawn {
         Ok((s, cases)) => (s.outcome(Evidence::Market, cases), Some(s)),
         Err(e) => (Outcome { evidence: e, ..point }, None),
     }

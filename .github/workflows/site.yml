@@ -103,6 +103,10 @@ jobs:
             # the page has no such section without them.
             gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
               --pattern reliability.json.gz 2>/dev/null || echo "::notice::No reliability tables yet: the scorecard page without them."
+            # Method against method (made daily): the page that compares them
+            # is not there without it.
+            gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+              --pattern rivals.json.gz 2>/dev/null || echo "::notice::No comparison of methods yet: no page about it."
             # What the shared results teach (learned.yml, made daily): the
             # results page says how many players are missing without it.
             gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
@@ -235,6 +239,7 @@ jobs:
           python3 site/tests/test_freshness.py
           python3 site/tests/test_scorecard.py
           python3 site/tests/test_spots.py
+          python3 site/tests/test_moves.py
           python3 site/tests/test_economy.py
           python3 site/tests/test_reliability.py
           python3 site/tests/test_sales.py

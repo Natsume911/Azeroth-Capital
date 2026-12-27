@@ -178,6 +178,26 @@ pub(crate) fn crowd_words(settings: &Settings) -> String {
     trf(settings, "In vendita ce n'è molto più del solito: di 100 affari così {a} non hanno reso, contro {b} degli altri.", "Much more on sale than usual: of 100 bargains like this {a} did not pay, against {b} of the others.", &[("a", &with), ("b", &others)])
 }
 
+/// What is said of a bargain that counts on the days ahead
+/// ([`capital_core::trading::FlipOpportunity::ahead`]): on a price that fell
+/// here alone coming back (`comeback`), or on a rise staying up; the addon's
+/// `W.AheadText`.
+pub(crate) fn ahead_words(settings: &Settings, comeback: bool) -> String {
+    let [back, up] = capital_core::trading::AHEAD_PAID;
+    if comeback {
+        trf(settings, "Il prezzo è sceso soprattutto qui, non nelle altre case d'aste. Cali così di solito si recuperano in tre giorni, e l'affare conta su questo: di 10 così, {n} hanno reso.", "The price fell mostly here, not at the other auction houses. Falls like this usually recover within three days, and the bargain counts on it: of 10 like this, {n} paid.", &[("n", &back)])
+    } else {
+        trf(settings, "Il prezzo è salito in questi giorni, e una parte di un aumento di solito resta: il prezzo di rivendita ci conta. Di 10 affari così, {n} hanno reso.", "The price rose these days, and part of a rise usually stays: the resale price counts on it. Of 10 bargains like this, {n} paid.", &[("n", &up)])
+    }
+}
+
+/// What a buyer of a bargain should know, if anything ([`ahead_words`],
+/// [`crowd_words`]).
+pub(crate) fn risk_words(settings: &Settings, f: &capital_core::trading::FlipOpportunity) -> Option<String> {
+    let said: Vec<String> = f.ahead.then(|| ahead_words(settings, f.comeback)).into_iter().chain(f.crowded.map(|_| crowd_words(settings))).collect();
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
 /// The move with its kind's, in words ([`words`]).
 pub(crate) fn view(settings: &Settings, book: &PriceBook, m: &Moved, item: ItemId, kinds: &HashMap<usize, f64>) -> MoveView {
     let kind = book.item(item).and_then(kind_of).and_then(|k| Some((k, *kinds.get(&k)?)));

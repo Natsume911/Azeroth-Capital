@@ -43,6 +43,11 @@ for i, c in ipairs(Parity.still_there) do
 	check(there == c.there, string.format("still_there %d: %s, not %s", i, tostring(there), tostring(c.there)))
 end
 check(#Parity.still_there >= 8, "still there cases")
+for i, c in ipairs(Parity.purse_worth) do
+	local w = math.floor(ns.History.PurseWorth(c.gain, c.cost, c.purse) * 10000 + 0.5)
+	check(w == c.worth, string.format("purse_worth %d: %s, not %d", i, tostring(w), c.worth))
+end
+check(#Parity.purse_worth >= 7, "purse worth cases")
 for i, c in ipairs(Parity.break_even) do
 	local even = ns.EvenPrice(c.cost, c.cut)
 	check(even == c.even, string.format("break_even %d: %s, not %d", i, tostring(even), c.even))
@@ -524,6 +529,7 @@ do
 	end
 	check(#Parity.moved >= 20, "moved cases")
 	check(W.CROWDED[1] == Parity.crowded_fail[1] and W.CROWDED[2] == Parity.crowded_fail[2], "crowded_fail")
+	check(W.AHEAD[1] == Parity.ahead_paid[1] and W.AHEAD[2] == Parity.ahead_paid[2], "ahead_paid")
 	for i, c in ipairs(Parity.line_even) do
 		local even = W.Even(c.price, c.gain, c.units, c.cut / 100)
 		check(even == c.even, string.format("line_even %d: %s, not %s", i, tostring(even), tostring(c.even)))

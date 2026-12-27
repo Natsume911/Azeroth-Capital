@@ -630,11 +630,12 @@ function N.DealVerdict(l)
 		end
 		-- How the ones like it turned out (Proof.lua); in full with Shift.
 		local proof = ns.Proof and ns.Proof.Short(l)
-		-- Much more on sale than usual: they fail more often (Why.lua), and
-		-- that is said first.
-		out.crowd = ns.Why and ns.Why.CrowdText(l) or nil
-		if out.crowd then
-			out.context = out.context .. " · " .. T("in vendita ce n'è molto più del solito", "much more on sale than usual")
+		-- Much more on sale than usual, or a price counted to come back:
+		-- they fail more often (Why.lua), and that is said first.
+		local few
+		if ns.Why then out.crowd, few = ns.Why.Risk(l) end
+		if few then
+			out.context = out.context .. " · " .. few
 		elseif proof then
 			out.context = out.context .. " · " .. proof
 		end
@@ -708,7 +709,7 @@ function N.Verdict(itemID, link, o)
 		if l.i == itemID and positive(l.n) and positive(l.max) and (l.de or l.vendor or not versioned) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
-				return N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID, n = l.n, p = l.p, u = l.u, sold = l.sold, crowd = l.crowd })
+				return N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID, n = l.n, p = l.p, u = l.u, sold = l.sold, crowd = l.crowd, back = l.back, up = l.up })
 			end
 		end
 	end

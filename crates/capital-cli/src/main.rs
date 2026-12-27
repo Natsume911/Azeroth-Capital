@@ -13,6 +13,7 @@ mod market_data;
 mod reliability;
 mod relations;
 mod replay;
+mod rivals;
 
 use capital_core::market::MarketKey;
 use capital_core::money::{format_money, parse_money};

@@ -302,6 +302,9 @@ impl Engine {
         // auctionhouse.tk.gg, before the prices, so the sales a day they
         // carry are the measured ones (best effort, at most hourly).
         let _ = self.refresh_tk(market, now);
+        // What the prices did in the whole world, to set beside them (best
+        // effort, at most hourly).
+        let _ = self.refresh_moves(now);
         let report = self.refresh_market_inner(market, credentials, now, force)?;
         // Once a day, the chances from the lives of the house's auctions
         // tested again on the days held out (best effort).

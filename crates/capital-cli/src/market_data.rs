@@ -26,6 +26,7 @@ const USER_AGENT: &str = concat!("AzerothCapital/", env!("CARGO_PKG_VERSION"), "
 pub const FILES: [&str; 4] = ["index.json.gz", "current.json.gz", "history.json.gz", "state.json.gz"];
 /// What links the items (`market-data relations`).
 pub const RELATIONS: &str = "relations.json.gz";
+const RIVALS: &str = "rivals.json.gz";
 
 #[derive(Subcommand)]
 pub enum MarketData {
@@ -142,6 +143,19 @@ pub enum MarketData {
         /// The market data folder (index, current and history .json.gz).
         #[arg(long = "items-from")]
         items_from: PathBuf,
+    },
+    /// The app's bargains against the classical ways of finding them (the
+    /// weighted two-week average TradeSkillMaster describes, a plain one,
+    /// the week's median, today's price): the same evenings of every house,
+    /// the same purses, what each would have bought and what it fetched.
+    /// Prints its tables; with --out, writes rivals.json.gz there.
+    Rivals {
+        /// The market data folder (index, current and history .json.gz).
+        #[arg(long = "items-from")]
+        items_from: PathBuf,
+        /// Where to write rivals.json.gz (the website's comparison page).
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Check the sales a day against an outside count: the hours of sales
     /// kept in the collection's state (state.json.gz in --from) against
@@ -386,6 +400,18 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
             let history: capital_sources::marketdata::History = read_gz(&items_from.join(FILES[2])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[2]))?;
             let m = crate::guides::Market { index: &index, current: &current, history: Some(&history) };
             print!("{}", crate::replay::report(&crate::replay::replay(&capital_engine::Settings::default(), &m)));
+        }
+        MarketData::Rivals { items_from, out } => {
+            let index: capital_sources::marketdata::Index = read_gz(&items_from.join(FILES[0])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[0]))?;
+            let current: capital_sources::marketdata::Current = read_gz(&items_from.join(FILES[1])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[1]))?;
+            let history: capital_sources::marketdata::History = read_gz(&items_from.join(FILES[2])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[2]))?;
+            let m = crate::guides::Market { index: &index, current: &current, history: Some(&history) };
+            let r = crate::rivals::compare(&capital_engine::Settings::default(), &m, capital_sources::marketdata::rfc3339(super::now())).ok_or("too few days of prices")?;
+            print!("{}", crate::rivals::report(&r));
+            if let Some(out) = out {
+                let size = write_gz(&out.join(RIVALS), &r)?;
+                println!("{RIVALS}: {size} bytes");
+            }
         }
         MarketData::SalesCheck { from, houses, low, high, min_units, alert, overviews } => {
             use capital_sources::sales_check::{compare, report, Thresholds};

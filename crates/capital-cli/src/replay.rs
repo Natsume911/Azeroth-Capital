@@ -9,6 +9,10 @@
 //!   without them;
 //! * `bargain`: "loses N times in 10" ([`capital_core::outcome::flip_outcome`])
 //!   of every bargain found, resold at the next day's market value;
+//! * `comeback`: the same of the bargains that count on the price coming
+//!   back ([`capital_core::trading::FlipOpportunity::comeback`]), resold at
+//!   the average market value of the three days after; `risen`: of those
+//!   that count on a rise staying up;
 //! * `range`: the prices one and three days later that fell inside the
 //!   range said for eight in ten, and the same with ranges that do not look
 //!   at the units on sale (`range, plain`).
@@ -38,7 +42,7 @@ const RANGE: f64 = 0.8;
 /// Falls the ranges say come five and one time in a hundred.
 const FALLS: [(&str, f64, f64); 2] = [("fall of 5 in 100", 0.05, -1.644_854), ("fall of 1 in 100", 0.01, -2.326_348)];
 /// Days of prices before the first evening replayed.
-const WARMUP: usize = 6;
+pub const WARMUP: usize = 6;
 /// Sales a day an item needs: what sells less has no price to come.
 const MIN_SOLD: f64 = 1.0;
 
@@ -61,8 +65,29 @@ pub struct Said {
     pub gold: [f64; 2],
 }
 
-/// Every evening of a house, said again and checked.
-pub fn replay_house(settings: &Settings, m: &Market, key: &str) -> Vec<Said> {
+/// What each item did in the whole world on each day of the history
+/// ([`capital_core::moves::world_move`]), as it was known that evening.
+pub fn world_moves(m: &Market) -> Vec<HashMap<ItemId, f64>> {
+    let Some(history) = m.history else { return Vec::new() };
+    let mut logs: Vec<HashMap<ItemId, Vec<f64>>> = vec![HashMap::new(); history.days.len()];
+    let known = crate::guides::items_of(m.index);
+    for (key, items) in &history.houses {
+        let Some(market) = market_key(key) else { continue };
+        let regimes = capital_core::hotfix::Regimes::resolve(capital_engine::hotfix::calendar(), Some(market.region.as_str()), &known);
+        for (id, pts) in items {
+            for (i, p) in pts.iter().enumerate().filter(|(_, p)| p.1 > 0) {
+                let Some(day) = history.days.get(p.0 as usize).and_then(|d| day_start(d)) else { continue };
+                let Some(usual) = crate::guides::usual_of(&history.days, &pts[..=i], regimes.start(*id, day + DAY - 1)) else { continue };
+                logs[p.0 as usize].entry(*id).or_default().push((p.1 as f64 / usual as f64).ln());
+            }
+        }
+    }
+    logs.into_iter().map(|day| day.into_iter().filter_map(|(id, v)| Some((id, capital_core::moves::world_move(v)?))).collect()).collect()
+}
+
+/// Every evening of a house, said again and checked; `world`: what every
+/// item did in the whole world each day (none known: an empty slice).
+pub fn replay_house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f64>]) -> Vec<Said> {
     let mut out = Vec::new();
     let (Some(history), Some(now), Some(market)) = (m.history, m.current.houses.get(key), market_key(key)) else { return out };
     let Some(points) = history.houses.get(key) else { return out };
@@ -121,6 +146,7 @@ pub fn replay_house(settings: &Settings, m: &Market, key: &str) -> Vec<Said> {
         let before = History { days: history.days.clone(), houses: BTreeMap::from([(key.to_string(), past)]) };
         let that_day = Market { index: m.index, current: &current, history: Some(&before) };
         let Some(book) = price_book(settings, &that_day, key, &HashMap::new(), day * DAY + DAY - 1) else { continue };
+        let book = book.with_world_moves(world.get(t).cloned().unwrap_or_default());
         // What a unit put on sale on a later day is priced at.
         let worth = |id: ItemId, d: usize| -> Option<i64> {
             let (value, _) = house.price(id, d).filter(|_| d < n)?;
@@ -136,12 +162,14 @@ pub fn replay_house(settings: &Settings, m: &Market, key: &str) -> Vec<Said> {
         for f in find_flips(&book, &refs, &params) {
             // (At the market value: the day's lowest is the next bargain, not
             // what a listing beside it fetches.)
-            let (Some((later, _)), Some(q)) = (house.price(f.item_id, t + 1), book.quote(f.item_id)) else { continue };
+            let after: Vec<i64> = (t + 1..=t + if f.ahead { 3 } else { 1 }).filter(|d| *d < n).filter_map(|d| house.price(f.item_id, d)).map(|p| p.0).collect();
+            let Some(q) = book.quote(f.item_id).filter(|_| !after.is_empty()) else { continue };
+            let later = after.iter().sum::<i64>() / after.len() as i64;
             let outcome = flip_outcome(&book, &bands, &f, &draws).0;
             let Some(p) = outcome.p_loss else { continue };
             let Some(plain) = flip_outcome(&book, &plain_bands, &f, &draws).0.p_loss else { continue };
             let gold = (book.fees.net_of_cut(later).saturating_mul(f.quantity as i64) - f.total_cost) as f64;
-            out.push(Said { kind: "bargain", item: f.item_id, t, rel: rel_class(q.market_value, book.usual(f.item_id)), offer: book.offer(f.item_id), p, plain, came: gold < 0.0, gold: [outcome.mean as f64, gold] });
+            out.push(Said { kind: if f.comeback { "comeback" } else if f.ahead { "risen" } else { "bargain" }, item: f.item_id, t, rel: rel_class(q.market_value, book.usual(f.item_id)), offer: book.offer(f.item_id), p, plain, came: gold < 0.0, gold: [outcome.mean as f64, gold] });
         }
     }
     out
@@ -150,10 +178,12 @@ pub fn replay_house(settings: &Settings, m: &Market, key: &str) -> Vec<Said> {
 /// Every house of the market data, four at a time.
 pub fn replay(settings: &Settings, m: &Market) -> Vec<Said> {
     let keys: Vec<&String> = m.current.houses.keys().collect();
+    let world = world_moves(m);
+    let world = &world;
     let mut out = Vec::new();
     for some in keys.chunks(4) {
         std::thread::scope(|s| {
-            let running: Vec<_> = some.iter().map(|k| s.spawn(|| replay_house(settings, m, k))).collect();
+            let running: Vec<_> = some.iter().map(|k| s.spawn(|| replay_house(settings, m, k, world))).collect();
             for r in running {
                 out.extend(r.join().unwrap_or_default());
             }
@@ -174,6 +204,8 @@ pub fn report(said: &[Said]) -> String {
     for (kind, what) in [
         ("waiting", "worth more three days later"),
         ("bargain", "resold at a loss the day after"),
+        ("risen", "resold at a loss in the three days after"),
+        ("comeback", "resold at a loss in the three days after"),
         ("range", "inside the range"),
         ("range, plain", "inside the range that does not look at the units on sale"),
         (FALLS[0].0, "lower than the range says 5 prices in 100 end"),
@@ -184,11 +216,11 @@ pub fn report(said: &[Said]) -> String {
             continue;
         }
         out.push_str(&format!("{kind}: {} cases, {what}: said {:.2} of 10, came {:.2}\n", of.len(), mean(of.iter().map(|s| s.p)) * 10.0, mean(of.iter().map(|s| f64::from(u8::from(s.came)))) * 10.0));
-        if matches!(kind, "waiting" | "bargain") {
+        if matches!(kind, "waiting" | "bargain" | "risen" | "comeback") {
             let brier = |f: fn(&Said) -> f64| mean(of.iter().map(|s| (f(s) - f64::from(u8::from(s.came))).powi(2)));
             out.push_str(&format!("  mean squared error {:.4}; without the units on sale {:.4}\n", brier(|s| s.p), brier(|s| s.plain)));
         }
-        if kind == "bargain" {
+        if matches!(kind, "bargain" | "risen" | "comeback") {
             for o in [Some(Offer::Fewer), Some(Offer::Same), Some(Offer::More)] {
                 let c: Vec<&&Said> = of.iter().filter(|s| s.offer == o).collect();
                 let sum = |k: usize| c.iter().map(|s| s.gold[k]).sum::<f64>() / 10_000.0;
@@ -300,7 +332,7 @@ mod tests {
         let (current, history) = world();
         let index = Index::default();
         let m = Market { index: &index, current: &current, history: Some(&history) };
-        let said = replay_house(&Settings::default(), &m, "eu-normal-alliance");
+        let said = replay_house(&Settings::default(), &m, "eu-normal-alliance", &[]);
         // From the evening it breaks on. (The evening before, nobody knows:
         // what is bought then is lost in the crash, and only then.)
         for (c, case) in CASES.iter().enumerate() {

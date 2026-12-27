@@ -1681,6 +1681,9 @@ Parity = {
 	-- Of a hundred bargains, those that did not pay: with much more on sale
 	-- than usual, and the others (moves.rs `CROWDED_FAIL`, `W.CROWDED`).
 	crowded_fail = { 12, 4 },
+	-- Of ten bargains that count on a price coming back, or on a rise staying
+	-- up, those that paid (trading.rs `AHEAD_PAID`, `W.AHEAD`).
+	ahead_paid = { 8, 9 },
 	-- The price of a unit under which a line brings nothing (`break_even`
 	-- in today.rs, `W.Even`): `cut` in per cent.
 	line_even = {
@@ -1691,6 +1694,18 @@ Parity = {
 		{ price = 10000, gain = 100, units = 0, cut = 5 },
 		{ price = 3, gain = 1, units = 100, cut = 5 },
 		{ price = 7190, gain = 33000, units = 15, cut = 5, even = 4875 },
+	},
+	-- What a line is worth to a purse (all in copper), in ten-thousandths,
+	-- for the bargains' order: trading.rs `purse_worth`, History.lua
+	-- `H.PurseWorth`.
+	purse_worth = {
+		{ gain = 5000, cost = 10000, purse = 100000, worth = 3750 }, -- 10g: 5s on 1g and a thirtieth of the purse
+		{ gain = 500, cost = 100, purse = 100000, worth = 1456 },
+		{ gain = 5000, cost = 10000, purse = 10000000, worth = 146 }, -- 1,000g: the gold earned counts
+		{ gain = 500, cost = 100, purse = 10000000, worth = 15 },
+		{ gain = 500, cost = 1000, purse = 0, worth = 5000 }, -- no gold: the return alone
+		{ gain = 100, cost = 0, purse = 0, worth = 1000000 },
+		{ gain = -50, cost = 100, purse = 0, worth = -5000 },
 	},
 	-- The chance a bargain seen `hours` ago is still there, for an item with
 	-- one on `days` of the last seven, in thousandths: trading.rs

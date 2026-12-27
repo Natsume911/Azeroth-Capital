@@ -259,7 +259,7 @@ if heavy:
 files = sum(len(names) for _d, _s, names in os.walk(DIST))
 if files >= FILE_BUDGET:
     errors.append(f"{files} files: over the budget of {FILE_BUDGET}")
-for name in ("prices/search.json", "prices/data.json", "prices/slugs.json", "prices/scorecard.json", "prices/market-index.json", "prices/spots.json"):
+for name in ("prices/search.json", "prices/data.json", "prices/slugs.json", "prices/scorecard.json", "prices/market-index.json", "prices/spots.json", "prices/moves.json"):
     path = os.path.join(DIST, name)
     if os.path.isfile(path):
         try:

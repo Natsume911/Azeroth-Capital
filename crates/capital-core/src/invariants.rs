@@ -513,8 +513,9 @@ proptest! {
         min_sold in 0.0f64..20.0,
         min_profit in 1i64..500,
         share in 0.0f64..1.0,
+        world in vec(option::of(-1.5f64..1.5), GOODS.len()),
     ) {
-        let book = m.book();
+        let book = m.book().with_world_moves(GOODS.iter().zip(world).filter_map(|(id, w)| Some((*id, w?))).collect());
         let references: HashMap<ItemId, Reference> = GOODS
             .iter()
             .zip(refs)
@@ -528,6 +529,10 @@ proptest! {
             prop_assert!(f.total_cost <= times(f.max_buy, f.quantity), "{}: {} for {} units at most {} each", f.name, f.total_cost, f.quantity, f.max_buy);
             prop_assert!(f.quantity <= f.max_quantity, "{}: {} units, the share of the sales {}", f.name, f.quantity, f.max_quantity);
             prop_assert!(f.net_per_unit >= min_profit && f.total_profit > 0, "{f:?}");
+            // One that counts on the days ahead: twice today's price at most.
+            prop_assert!(f.ahead || !f.comeback);
+            let today = book.quote(f.item_id).map_or(0, |q| q.market_value);
+            prop_assert!(f.sell_unit <= today.max(1) * if f.comeback { 2 } else { 1 }, "{f:?} at {today}");
         }
     }
 

@@ -385,6 +385,33 @@ pub fn merchant_prices(world: &WorldCatalogue, zones: &HashMap<u32, String>, sid
     out
 }
 
+/// The items of the index as the engine knows them.
+pub fn items_of(index: &Index) -> Vec<ItemInfo> {
+    index
+        .items
+        .iter()
+        .map(|(id, meta)| {
+            let mut i = ItemInfo::named(*id, meta.name.clone().unwrap_or_default());
+            i.quality = meta.quality.and_then(Quality::from_index);
+            i.vendor_sell = meta.vendor.filter(|v| *v > 0);
+            i.class_name = meta.class.clone();
+            i.subclass_name = meta.subclass.clone();
+            i.max_stack = meta.stack;
+            i
+        })
+        .collect()
+}
+
+/// The usual price of an item from its days (`pts`: the day's number, its
+/// market value, …), today's the last: the median of the last seven, with
+/// three of them or more, those before its price level (`first`) left out.
+pub fn usual_of(days: &[String], pts: &[(u32, i64, i64, u64)], first: Option<i64>) -> Option<i64> {
+    let since = |p: &(u32, i64, i64, u64)| first.map_or(true, |f| days.get(p.0 as usize).and_then(|d| capital_core::hotfix::day_start(d)).is_some_and(|t| t >= f));
+    let mut last: Vec<i64> = pts.iter().rev().take(7).filter(|p| since(p)).map(|p| p.1).filter(|v| *v > 0).collect();
+    last.sort_unstable();
+    (last.len() >= 3).then(|| last[last.len() / 2])
+}
+
 /// The house's prices as the engine reads them: each item's market value,
 /// lowest price, units and sales a day (the median of the last seven days
 /// when measured, else the last 24 hours': [`Row::sold_per_day`]); what
@@ -413,16 +440,7 @@ pub fn price_book(settings: &Settings, m: &Market, key: &str, vendors: &HashMap<
         })
         .collect();
     let snapshot = MarketSnapshot { market: market.clone(), source: SourceKind::Blizzard, taken_at, quotes };
-    let mut items: HashMap<ItemId, ItemInfo> = HashMap::new();
-    for (id, meta) in &m.index.items {
-        let mut i = ItemInfo::named(*id, meta.name.clone().unwrap_or_default());
-        i.quality = meta.quality.and_then(Quality::from_index);
-        i.vendor_sell = meta.vendor.filter(|v| *v > 0);
-        i.class_name = meta.class.clone();
-        i.subclass_name = meta.subclass.clone();
-        i.max_stack = meta.stack;
-        items.insert(*id, i);
-    }
+    let mut items: HashMap<ItemId, ItemInfo> = items_of(m.index).into_iter().map(|i| (i.id, i)).collect();
     for (id, v) in vendors {
         let i = items.entry(*id).or_insert_with(|| ItemInfo::named(*id, ""));
         i.sold_by_vendor = true;
@@ -437,10 +455,8 @@ pub fn price_book(settings: &Settings, m: &Market, key: &str, vendors: &HashMap<
         let day = |p: &(u32, i64, i64, u64)| h.days.get(p.0 as usize).and_then(|d| capital_core::hotfix::day_start(d));
         for (id, pts) in points {
             let first = regimes.start(*id, taken_at);
-            let mut last: Vec<i64> = pts.iter().rev().take(7).filter(|p| first.map_or(true, |f| day(p).is_some_and(|t| t >= f))).map(|p| p.1).filter(|v| *v > 0).collect();
-            if last.len() >= 3 {
-                last.sort_unstable();
-                usual.insert(*id, last[last.len() / 2]);
+            if let Some(u) = usual_of(&h.days, pts, first) {
+                usual.insert(*id, u);
             }
             // The units on sale of the days before today's.
             let today = taken_at.div_euclid(capital_core::DAY);

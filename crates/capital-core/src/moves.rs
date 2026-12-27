@@ -175,6 +175,24 @@ pub fn moved(now: Copper, usual: Option<Copper>, on_sale: u64, before: &[u64], s
     Some(out)
 }
 
+/// Houses whose price against the usual one must be known for the world's.
+pub const WORLD_HOUSES: usize = 4;
+
+/// What an item did in the whole world: the median, over the houses with a
+/// price today and a usual one, of `ln(today / usual)`; `None` with fewer
+/// than [`WORLD_HOUSES`] of them. A house that moved alone does not move it.
+/// The website works it out from every house each hour (`site/moves.py`,
+/// the same sum); [`crate::pricing::toward_world`] says what it is for.
+pub fn world_move(mut logs: Vec<f64>) -> Option<f64> {
+    logs.retain(|x| x.is_finite());
+    if logs.len() < WORLD_HOUSES {
+        return None;
+    }
+    logs.sort_by(f64::total_cmp);
+    let n = logs.len();
+    Some(if n % 2 == 1 { logs[n / 2] } else { (logs[n / 2 - 1] + logs[n / 2]) / 2.0 })
+}
+
 /// How far a kind of goods is from its usual prices: the median of its
 /// items' `price / usual`, less one; `None` with fewer than [`KIND_ITEMS`].
 pub fn kind_change(mut ratios: Vec<f64>) -> Option<f64> {
@@ -261,5 +279,13 @@ mod tests {
         assert_eq!(offer_against(400, 0.0), None);
         // (The classes of the price ranges are kept by these numbers.)
         assert_eq!([Offer::Fewer as u8, Offer::Same as u8, Offer::More as u8], [0, 1, 2]);
+    }
+
+    #[test]
+    fn the_worlds_move_is_the_median_houses() {
+        assert_eq!(world_move(vec![0.1, 0.2, -3.0, 0.3, 0.25]), Some(0.2), "a house that moved alone does not move it");
+        assert_eq!(world_move(vec![0.4, 0.1, 0.2, 0.3]), Some(0.25));
+        assert_eq!(world_move(vec![0.1, 0.2, 0.3]), None, "three houses are no world");
+        assert_eq!(world_move(vec![0.1, 0.2, 0.3, f64::NAN]), None);
     }
 }

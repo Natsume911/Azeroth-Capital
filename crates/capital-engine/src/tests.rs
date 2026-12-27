@@ -1859,6 +1859,13 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let there = capital_core::trading::still_there(num(c, "hours").unwrap(), int(c, "days").unwrap() as u8);
         assert_eq!((there * 1000.0).round() as i64, int(c, "there").unwrap(), "{c:?}");
     }
+    // What a bargain is worth to a purse.
+    let worths = cases("purse_worth");
+    assert!(worths.len() >= 7);
+    for c in &worths {
+        let w = capital_core::trading::purse_worth(int(c, "gain").unwrap(), int(c, "cost").unwrap(), int(c, "purse").unwrap());
+        assert_eq!((w * 10_000.0).round() as i64, int(c, "worth").unwrap(), "{c:?}");
+    }
     let holds = cases("hold");
     assert!(holds.len() >= 12);
     for c in &holds {
@@ -2453,6 +2460,8 @@ fn a_price_that_moved_reads_as_in_the_addon() {
     }
     let fail = parity.get("crowded_fail").and_then(|v| v.as_table()).unwrap();
     assert_eq!([1, 2].map(|i| fail.get_index(i).and_then(|v| v.as_i64()).unwrap()), capital_core::moves::CROWDED_FAIL.map(i64::from));
+    let paid = parity.get("ahead_paid").and_then(|v| v.as_table()).unwrap();
+    assert_eq!([1, 2].map(|i| paid.get_index(i).and_then(|v| v.as_i64()).unwrap()), capital_core::trading::AHEAD_PAID.map(i64::from));
     let evens = list("line_even");
     assert!(evens.len() >= 7);
     for c in &evens {

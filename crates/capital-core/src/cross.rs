@@ -738,7 +738,7 @@ impl<'a> Markets<'a> {
         let days_to_sell = crate::liquidity::days_to_sell(f.quantity, Some(sold), it.quantity, self.params.share)?;
         let (reasons, raw) = self.score(f.total_profit as f64 / f.total_cost as f64, roi, days_to_sell, &it, it.confidence);
         let stale = it.age_secs > EXECUTABLE_AGE_SECS;
-        let class = if stale || it.confidence < 50 || it.outlier || it.sales == SalesSource::Scaled {
+        let class = if stale || f.comeback || it.confidence < 50 || it.outlier || it.sales == SalesSource::Scaled {
             Class::Speculative
         } else if days_to_sell > 14.0 {
             Class::CapitalTrap

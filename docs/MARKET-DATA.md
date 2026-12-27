@@ -324,6 +324,25 @@ with fewer than `min_cases` (200) cases is shown as too few.
   whose outcome is known (`goal_players`): no record of real players'
   goals is public.
 
+### `rivals.json.gz` (daily; optional)
+
+The app's bargains against the classical ways of finding them, worked out
+once a day (with the relations) by `capital market-data rivals --items-from
+out --out out` on the files above: see [method against
+method](#method-against-method). `before` has the evenings the app's rule
+was measured on, `since` those from `set` on (`null` while there are none);
+each has `first`, `last`, `houses`, `evenings`, and
+
+- `lines`: a `method` with a `purse` (copper) and, for the classical ones,
+  the share of its price it buys `under`; over all houses and evenings
+  (`evenings`, one a house a day) the purchases `bought` and `paid` (they
+  earned), the copper `spent`, `said` (expected to be earned), `earned` and
+  `lost` (by the bad ones);
+- `misses`: the average `|ln(price / market value)|` of what each method
+  said an item is worth, 1 to 3 `days` later, each held to 2;
+- `kinds`: the app's bargains found with the middle purse, by what they
+  count on (`sure`, `comeback`, `risen`), and how many paid.
+
 ### `state.json.gz` (not published on the site)
 
 What the next run continues from: each house's last scan (auction ids,
@@ -544,6 +563,49 @@ So a rise beside a full auction house is the one that goes, and a fall beside a 
 **A bargain among many more units than usual** pays less often. Of the 3,678 bargains the [scorecard](#bargain-scorecard-scorecardjsongz) had judged by 27 December 2026, 96 in 100 got back to their resale price where the units on sale were the usual ones, 88 in 100 where they were 1.6 times as many or more. They still earn on average, so they stay in the lists, with the figure beside them (`capital_core::moves::crowded`, `CROWDED_FAIL`; `Why.lua`'s `W.CROWDED`, one parity case).
 
 **The price ranges know it too.** The app's ranges of a price some days ahead (the chance of a loss on a bargain, and what a day of waiting may bring) are measured on the player's own house by class of item: how much gold it moves, where its price stands against the usual one and, since 0.25, how many are on sale against the usual (`capital_core::calibration::Class`). A class with too few cases falls back to the one that does not look at the units.
+
+## One house's price, and the whole world's
+
+An item away from its usual price at one house may be so everywhere, or only there. The world's move of an item is the median, over the houses that know it (four at least), of ln(today's market value / the usual one): each site build publishes them (`/prices/moves.json`, `{"version": 1, "updated": <unix>, "items": [[item, thousandths], …]}`, `site/moves.py`), and the app reads the file with its prices, once an hour at most (`capital-sources::moves`).
+
+Measured on 36 houses in December 2026: what every house did together **stays**; of the part one house alone made, 41 % is gone the day after and 63 % after three days; and each doubling of the units on sale against the usual takes 6 % off the price that comes. A price said so (`capital_core::pricing::toward_world`) is nearer to the one that comes than any other tried here (the last table [below](#method-against-method)).
+
+So the app has two kinds of bargains:
+
+- **sure**: on sale far enough under *today's* price, as before (and as in the addon alone, which knows its own house only);
+- **counting on the days ahead**, where the world's move is known: a price that fell at this house alone (5 % at least under where the world's stands, no reset in its week, no more units on sale than usual), bought for what it is expected to be in three days, to twice today's at most; and a price that rose everywhere, bought for the part that stays. More is asked of them: 35 % earned instead of 20 % with a purse of up to 100g, down to 20 % at 1,000g. They say what they count on and how such bargains went: played again on 13 days of the 36 houses, 17 in 100 of the first and 8 in 100 of the second were resold at a loss.
+
+In what order: with gold to spare the bargains that earn the most come first, with little those that earn the most on what they cost (`gain / (cost + purse / 30)`, an evening having room for thirty purchases or so; `purse_worth`, `History.lua`'s `H.PurseWorth`).
+
+## Method against method
+
+`capital market-data rivals --items-from <dir>` plays the same evenings at the same houses with the same gold for the app's rule and for the classical ones. A buyer reads the lowest price of each item, buys one unit of what the method finds cheap until the purse or thirty purchases run out, and resells everything at the average market value of the three days after, the house's cut taken. A few seconds; the website shows the file made once a day.
+
+The classical methods say what an item is worth from its own history and buy under a share of it, 60, 70 and 80 % each: the **weighted average of two weeks**, the way [TradeSkillMaster describes its market value](https://support.tradeskillmaster.com/en_US/tsm-addon-documentation/auctiondb-market-value) (the cheapest auctions, outliers out, averaged over 14 days with a half-life of a little over two); the plain average of two weeks; the week's median; today's price. They are written here, on this collection's prices: none of them is that product's own numbers. All go through the same list in the same order and need the same five sales a day, so only the price they believe in differs.
+
+Four evenings, 20 to 23 December 2026, 36 houses, gold an evening:
+
+| Purse | | bought | paid | earned | lost on the bad ones | spent |
+|---|---|---|---|---|---|---|
+| 10g | the app | 20.5 | 95.6 % | **17.5g** | 0.1g | 8.3g |
+| | weighted average, best share (70 %) | 23.4 | 86.8 % | 16.1g | 0.3g | 8.8g |
+| 100g | the app | 24.8 | 92.4 % | **43.3g** | 0.9g | 56.6g |
+| | weighted average, best share (70 %) | 27.6 | 82.9 % | 41.9g | 2.1g | 70.3g |
+| 1,000g | the app | 26.9 | 90.6 % | 80.1g | 1.9g | 155.3g |
+| | weighted average, 70 % | 29.6 | 80.6 % | 73.8g | 5.0g | 188.7g |
+| | weighted average, 80 % | 29.6 | 77.1 % | **86.9g** | 9.2g | 334.4g |
+
+With little gold the app's rule earns a little more and fails half as often; with 1,000g the average that buys under 80 % earns more, spending twice as much and losing five times as much on the bad ones. How far each price was from the market value that came (average of |ln|, 187,600 prices each):
+
+| | 1 day | 2 days | 3 days |
+|---|---|---|---|
+| the app | 0.254 | 0.313 | 0.324 |
+| today's price | 0.276 | 0.359 | 0.377 |
+| the week's median | 0.307 | 0.332 | 0.341 |
+| weighted average | 0.312 | 0.347 | 0.357 |
+| plain average | 0.344 | 0.365 | 0.374 |
+
+What this does not prove. **These are the evenings the app's rule was measured on**, so they favour it: the file counts those from 27 December 2026 on apart, and only they are a test. The collection began on 14 December, so the averages had seven to ten days of prices, not fourteen. How many of an item sell a day is what is known now, for all the methods. One unit of each item at the day's lowest price: no whole order books, no deposits lost, nobody else buying the same things.
 
 ## At the same price, the last one listed sells first
 

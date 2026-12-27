@@ -3,6 +3,15 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **App: is it cheap here, or everywhere?** The app now knows what each item's price did at all the auction houses together. A price that moved everywhere stays where it went; one that moved only at yours comes back, four tenths of the way in a day and six in three. Every price it expects takes that into account, and it comes nearer to the price that follows than before: one more reason to sell now or to wait, to buy or to leave it.
+- **App: bargains that count on the days ahead.** Beside the goods on sale under today's price, *Today* and *Trade* now find those cheap for the price they are going back to: down at your auction house alone, or up everywhere and staying there. More is asked of them, and each says what it counts on and how many of ten like it paid (8 and 9). The addon shows them with the same words. With 100g to spend, on four evenings of 36 auction houses, 43g earned an evening instead of 36.
+
+### Changed
+- **The bargains are in the order that suits your gold.** With little gold, first those that earn the most on what they cost; with gold to spare, those that earn the most. In the app and in game, with or without the app.
+
 ## 0.25.0
 
 ### Added

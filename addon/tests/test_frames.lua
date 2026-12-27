@@ -516,7 +516,10 @@ do
 				end
 			end
 		end
-		table.sort(out, function(a, b) if a.p ~= b.p then return a.p > b.p end return a.i < b.i end)
+		-- (What makes the most of the purse first: a line's cost and a
+		-- thirtieth of the gold.)
+		for _, l in ipairs(out) do l.w = l.p / math.max(1, l.cost + budget / 30) end
+		table.sort(out, function(a, b) if a.w ~= b.w then return a.w > b.w end if a.p ~= b.p then return a.p > b.p end return a.i < b.i end)
 		return out
 	end
 	function REFDEALS.WorkCarry(here, there, scan, dest)

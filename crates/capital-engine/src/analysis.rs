@@ -137,6 +137,7 @@ fn new_book(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Optio
         .with_usual_units(usual.units)
         .with_fresh(usual.fresh)
         .with_unsettled(usual.unsettled)
+        .with_world_moves(crate::moves::world_moves(db, snapshot.taken_at)?)
         .with_near_ask(near)
         .with_own(own);
     Ok(Some((Arc::new(snapshot), Arc::new(book))))
@@ -1155,7 +1156,7 @@ impl Engine {
         let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, price.rho);
         for f in flips.iter_mut() {
             f.outcome = Some(capital_core::outcome::flip_outcome(&book, price, f, &draws).0);
-            f.warning = f.crowded.map(|_| crate::why::crowd_words(&settings));
+            f.warning = crate::why::risk_words(&settings, f);
         }
 
         // Vendor resale: instant profit, no auction cut, no risk.
