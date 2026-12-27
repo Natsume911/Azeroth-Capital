@@ -714,6 +714,10 @@ do
 	end
 	local rows, best, goal = look({ 5000000, 1, 1, 5000000, { 5000000, 1 } })
 	check(#rows == 2 and rows[1].item == POTION and not rows[1].doubt and rows[2].item == LONE and rows[2].doubt, "after the craft whose product sells, however much it says: " .. tostring(rows[1] and rows[1].what))
+	-- (The price under which it brings nothing: what it brings, over the
+	-- units it sells, off the price it counts on.)
+	local even = ns.Why.Even(1000, rows[1].gold, rows[1].n, ns.Guard.Cut())
+	check(even and even > 0 and even < 1000 and rows[1].change == ns.Why.Change(nil, even), "what would change it: " .. tostring(rows[1].change) .. " / " .. tostring(even))
 	check(has(rows[2] and rows[2].why, "prezzo da controllare: non risulta che qualcuno lo compri") and not has(rows[2].why, "al giorno"), "and says why: " .. tostring(rows[2] and rows[2].why))
 	check(best and not (best.kind == "craft" and best.item == LONE), "never the one action: " .. tostring(best and best.what))
 	check(goal["recipe:1"] and not goal["recipe:2"], "nor what the goal counts on")

@@ -10,7 +10,7 @@ import { Badge, BadgeCheck, History, ShoppingCart, Sparkles, Store as StoreIcon,
 import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { market, store, useLoad } from "../store";
+import { act, market, store, useLoad } from "../store";
 import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
 import { BudgetField, byNum, byText, Coins, EmptyState, Money, OutcomeFigure, Spinner, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
 import { NoRows } from "../components/NoRows";
@@ -502,7 +502,7 @@ export function TradingPage() {
         <div class="row small tr-warning tr-proof">
           <BadgeCheck size={14} class="profit" style={{ flex: "none" }} />
           <span>
-            {data.proof} <a {...link(() => void call("app.open_url", { url: SCORECARD }))}>{L("Come li contiamo", "How we count them")}</a>
+            {data.proof} <a {...link(() => void act(() => call("app.open_url", { url: SCORECARD })))}>{L("Come li contiamo", "How we count them")}</a>
           </span>
         </div>
       )}
