@@ -234,6 +234,7 @@ jobs:
           python3 site/tests/test_flips.py
           python3 site/tests/test_freshness.py
           python3 site/tests/test_scorecard.py
+          python3 site/tests/test_spots.py
           python3 site/tests/test_economy.py
           python3 site/tests/test_reliability.py
           python3 site/tests/test_sales.py

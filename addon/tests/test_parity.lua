@@ -37,6 +37,12 @@ for i, c in ipairs(Parity.dip) do
 	check(hold == c.hold, string.format("dip %d: %s, not %s", i, tostring(hold), tostring(c.hold)))
 end
 check(#Parity.dip >= 10, "dip cases")
+-- How long a bargain stays (Spots.lua P.StillThere).
+for i, c in ipairs(Parity.still_there) do
+	local there = math.floor(ns.Spots.StillThere(c.hours, c.days) * 1000 + 0.5)
+	check(there == c.there, string.format("still_there %d: %s, not %s", i, tostring(there), tostring(c.there)))
+end
+check(#Parity.still_there >= 8, "still there cases")
 for i, c in ipairs(Parity.break_even) do
 	local even = ns.EvenPrice(c.cost, c.cut)
 	check(even == c.even, string.format("break_even %d: %s, not %d", i, tostring(even), c.even))

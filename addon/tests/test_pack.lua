@@ -31,6 +31,7 @@ local mock = dofile("wow_mock.lua")
 local given = ...
 
 if given then
+	local ns_spots = 270
 	assert(loadfile(given))()
 	local d = AzerothCapitalWorldPrices
 	check(type(d) == "table" and d.format == 1 and type(d.day) == "number" and type(d.date) == "string" and type(d.houses) == "table", "the file defines the pack")
@@ -49,6 +50,12 @@ if given then
 		for group, l in pairs(p) do
 			check((group == "steady" or group == "fast") and l[1] >= 0 and l[1] <= 100 and l[2] >= 20 and type(l[3]) == "boolean", market .. ": a share of a hundred, of twenty at least")
 		end
+	end
+	-- Where the bargains come back (Spots.lua), when it says it.
+	for market, text in pairs(d.spots or {}) do
+		check(d.houses[market] ~= nil, "a list for a house with prices: " .. market)
+		local rest, n = text:gsub("[A-G][%l%d]+", "")
+		check(rest == "" and n > 0 and n <= ns_spots, market .. ": its list reads to its end: " .. rest:sub(1, 20))
 	end
 	-- Read by the addon, on the pack's own day.
 	mock.now = d.day * DAY + 12 * HOUR

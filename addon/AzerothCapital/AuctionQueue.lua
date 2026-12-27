@@ -162,14 +162,18 @@ function Q.AppDeals()
 	for _, l in ipairs(ns.Never and ns.Never.Without(list) or list) do
 		if not l.de or (D and not D.Never(l.i) and D.Can(l.i) ~= false) then out[#out + 1] = l end
 	end
-	return out
+	-- (As they stand at the last scan or search of this house: Spots.lua.)
+	return ns.Spots and Q.HouseMatches() and ns.Spots.Merge(out, ns.AppPriced(d)) or out
 end
 
 function Q.OwnDeals()
 	local out = {}
 	for _, l in ipairs(ns.History and ns.History.Deals() or {}) do out[#out + 1] = l end
 	for _, l in ipairs(ns.Disenchant and ns.Disenchant.Deals and ns.Disenchant.Deals(20) or {}) do out[#out + 1] = l end
-	return ns.Never and ns.Never.Without(out) or out
+	out = ns.Never and ns.Never.Without(out) or out
+	-- (Found at the last scan's prices: a search since says more.)
+	local scan = ns.Spots and ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
+	return scan and ns.Spots.Merge(out, scan.at) or out
 end
 
 -- What a bargain is expected to earn, `n` of its units (all by default):

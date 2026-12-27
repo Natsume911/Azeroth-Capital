@@ -64,6 +64,7 @@ pub mod services;
 mod settings;
 pub mod share;
 pub mod sheet;
+pub mod spots;
 pub mod stock;
 pub mod terminal;
 pub mod tk;

@@ -1260,6 +1260,33 @@ function H.Deals(market, limit)
 	return trim(cached(table.concat({ "deals", tostring(market), tostring(scan.at), tostring(purse()), tostring(H.Hours(market)), tostring(packStamp()), purchaseKey() }, "|"), function() return applyDeals(market, dealsOf(market, scan), scan) end), limit)
 end
 
+-- The items of `list` ({ { id, days }, … }: Pack.lua P.Spots) with the price
+-- to buy each under, by the bargains' rule at the house's last scan (a day
+-- old at most: its market value, never its lowest price), in the same
+-- order: the lines the app sends for the same (Spots.lua P.List).
+function H.Spots(market, list)
+	market = marketOf(market)
+	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(market)
+	if not (scan and list) or now() - (tonumber(scan.at) or 0) > DAY then return {} end
+	local out, cut, deal = {}, cutAt(market), H.DEAL
+	local figuresOf, mine, waiting = passOf(market, scan.items), boughtSince(scan), H.WaitingUnits()
+	for _, l in ipairs(list) do
+		local id = l[1]
+		local p = scan.items[id]
+		local usual, sold
+		if p then usual, sold = figuresOf(id) end
+		if sold and sold >= deal.sold and not H.Versions(id, market, scan) then
+			local base = math.min(usual, tonumber(p[4]) or usual)
+			local sell = math.floor(base * deal.keep)
+			local net = math.floor(sell * (1 - cut)) - deposit(id, 1, G().SellThrough(sold, p[2]), market)
+			local max = H.Ceiling(net, math.floor(base * (1 - deal.discount)), deal.discount)
+			local n = H.ShareLeft(math.floor(sold * deal.share), math.max(mine[id] or 0, waiting(id)))
+			if max and n > 0 then out[#out + 1] = { i = id, k = l[2], n = n, max = max, sell = sell, net = math.floor(net), sold = sold, name = name(id) } end
+		end
+	end
+	return out
+end
+
 function H.WorkDeals(market, scan)
 	return applyDeals(market, dealCandidates(market, scan), scan)
 end

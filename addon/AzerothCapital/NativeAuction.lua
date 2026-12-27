@@ -583,9 +583,11 @@ A.RefreshChips = ns.Steadily(function()
 		-- (The whole list bought, with Auctionator too: done.)
 		if mem and mem.recipes and memSet and #memSet.lines == 0 and memSet.batch.fit >= memSet.batch.left then K.ForgetRemembered() end
 	end
-	-- The way back to the whole list, at the strip's end: its room kept.
+	-- The way back to the whole list, at the strip's end, or the search of
+	-- the bargains there are now (Spots.lua): their room kept.
 	local backText = T("Tutta la lista", "Whole list")
-	local reserve = rec and (width(nil, backText) + 18) or 0
+	local findText = not rec and ns.Spots and ns.Spots.Can() and ns.Spots.ButtonText() or nil
+	local reserve = rec and (width(nil, backText) + 18) or findText and (width(nil, findText) + 18) or 0
 	-- With Auctionator: one button for the whole list.
 	if auctionator and #lines > 0 then
 		local b = special(bar, "auctionator")
@@ -654,6 +656,19 @@ A.RefreshChips = ns.Steadily(function()
 		shownChips = shownChips + 1
 	else
 		hideSpecial("back")
+	end
+	if findText then
+		local b = special(bar, "find")
+		actions[b] = function() ns.Spots.Check() end
+		tips[b] = ns.Spots.Tooltip
+		if shownChips == 0 then
+			bar.label:SetText("")
+			x = 0
+		end
+		x = place(bar, b, GOLD .. findText .. "|r", x)
+		shownChips = shownChips + 1
+	else
+		hideSpecial("find")
 	end
 	-- The item whose page is open, too dear for the gold now: one click
 	-- makes it the goal (Want.lua).
@@ -2012,6 +2027,8 @@ function A.Next(want)
 		pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Auctions)
 		return "auctions"
 	end
+	-- Nothing left to do: the bargains there are now (Spots.lua).
+	if not A.recipe and #lines == 0 and ns.Spots and ns.Spots.Due() and ns.Spots.Check() then return "bargains" end
 	-- Today's list already in Auctionator's Shopping tab: bought there. A
 	-- planned craft held back (no complete set) says why; the path, its
 	-- next step or what the gold lacks.
@@ -2289,6 +2306,11 @@ ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
 		paintAuctionsSoon()
 	end, 0.05)
 end)
+-- A search of the game's own may show a bargain, or that one is gone
+-- (Spots.lua).
+for _, event in ipairs({ "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" }) do
+	ns.On(event, function() if A.bar and ns.Items and ns.Items.AuctionOpen() then soon("chips", A.RefreshChips, 0.2) end end)
+end
 -- The gold of the moment pays the sets: the chips follow it.
 ns.On("PLAYER_MONEY", function()
 	if ns.Items and ns.Items.AuctionOpen() then soon("chips", A.RefreshChips, 0.2) end

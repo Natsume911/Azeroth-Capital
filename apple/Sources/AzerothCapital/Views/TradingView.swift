@@ -12,6 +12,7 @@ struct TradingView: View {
     @State private var chosen: String?
     /// Column-header sorting of each tab's table; empty keeps the engine's order.
     @State private var flipOrder: [KeyPathComparator<Flip>] = []
+    @State private var spotOrder: [KeyPathComparator<SpotInfo>] = []
     @State private var resaleOrder: [KeyPathComparator<MerchantResaleInfo>] = []
     @State private var disenchantOrder: [KeyPathComparator<DisenchantDealInfo>] = []
     @State private var vendorOrder: [KeyPathComparator<VendorFlipInfo>] = []
@@ -25,6 +26,7 @@ struct TradingView: View {
         guard let d = data else { return "vendor" }
         if !d.vendorFlips.isEmpty { return "vendor" }
         if !d.flips.isEmpty { return "flips" }
+        if !d.spots.isEmpty { return "spots" }
         if !d.merchantResales.isEmpty { return "resale" }
         if !d.disenchantDeals.isEmpty { return "disenchant" }
         if !d.favorValues.isEmpty { return "favor" }
@@ -74,6 +76,12 @@ struct TradingView: View {
                 .font(.acCaption)
                 .padding(.horizontal, 12).padding(.vertical, 6)
             }
+            // Bargains go: how many are still there at the age of these prices.
+            if let still = data?.still, Self.fades(tab, data) {
+                Label(still + " " + L("In gioco «Cerca gli affari», alla casa d'aste, li controlla in un clic.", "In game «Find bargains», at the auction house, checks them in one click."), systemImage: "clock")
+                    .font(.acCaption).foregroundStyle(Color.muted).lineLimit(2)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+            }
             // Where the usual prices come from, as the pages show their
             // evidence: one small line (not at the simple level of detail).
             if let origin = data?.historyOrigin, !model.simpleMode {
@@ -91,6 +99,7 @@ struct TradingView: View {
             }
             switch tab {
             case "flips": flips
+            case "spots": spots
             case "resale": resale
             case "disenchant": disenchant
             case "favor": favor
@@ -100,10 +109,22 @@ struct TradingView: View {
         .task(id: "\(model.revision)|\(model.market.house)|\(budget.map { "\($0)" } ?? "")") { await load() }
     }
 
+    /// Whether the tab lists auctions somebody else may have bought by now.
+    private static func fades(_ tab: String, _ data: CapitalCore.TradingView?) -> Bool {
+        guard let d = data else { return false }
+        switch tab {
+        case "flips": return !d.flips.isEmpty
+        case "vendor": return !d.vendorFlips.isEmpty
+        case "disenchant": return !d.disenchantDeals.isEmpty
+        default: return false
+        }
+    }
+
     private static var tabs: [PageTab] {
         [
             PageTab(id: "vendor", title: L("Al mercante", "To a vendor"), help: explain("vendor")),
             PageTab(id: "flips", title: L("All'asta", "At auction"), help: explain("flips")),
+            PageTab(id: "spots", title: L("Affari ricorrenti", "Recurring bargains"), help: explain("spots")),
             PageTab(id: "resale", title: L("Dal mercante all'asta", "Merchant to auction"), help: explain("resale")),
             PageTab(id: "disenchant", title: L("Da disincantare", "To disenchant"), help: explain("disenchant")),
             PageTab(id: "favor", title: L("Favore", "Favor"), help: explain("favor")),
@@ -116,6 +137,9 @@ struct TradingView: View {
         case "flips":
             return L("In gioco ogni acquisto è un tuo clic, entro il prezzo massimo: alla casa d'aste le occasioni sono nella riga «Da comprare» sopra la ricerca del gioco; un clic le cerca e la quantità è già scritta. Con Auctionator sono anche nella lista Azeroth Capital · Occasioni.",
                      "In game every purchase is your click, within the price ceiling: at the auction house bargains are in the «To buy» row over the game's search; a click searches one and the quantity is already written. With Auctionator they are also in the Azeroth Capital · Bargains list.")
+        case "spots":
+            return L("Un affare dura poco: spesso dopo un'ora l'ha già comprato qualcuno. In gioco, alla casa d'aste, il pulsante «Cerca gli affari» sopra la ricerca chiede con un clic il prezzo di tutti questi oggetti e ti lascia davanti solo quelli convenienti in quel momento.",
+                     "A bargain does not last: after an hour somebody has often bought it. In game, at the auction house, the «Find bargains» button over the search asks the price of all these items with one click and leaves you only the ones that are bargains at that moment.")
         case "resale":
             return L("Non sono nella riga «Da comprare» della casa d'aste: si comprano dal mercante, poi le metti all'asta come il resto. La quantità è la tua quota delle vendite di un giorno, mai più di quante ne aveva il mercante quando l'hai visto. I mercanti e i loro prezzi arrivano dall'addon: ogni mercante che apri in gioco viene letto, e si vede solo quello della tua fazione.",
                      "They are not in the auction house's «To buy» row: you buy them from the merchant, then post them like the rest. The quantity is your share of a day's sales, never more than the merchant had when you saw it. Merchants and their prices come from the addon: every merchant you open in game is read, and only your faction's is shown.")
@@ -140,6 +164,9 @@ struct TradingView: View {
         case "flips":
             return L("Oggetti che si vendono spesso, oggi molto sotto il loro prezzo normale: comprali e rimettili all'asta al prezzo indicato (taglio della casa d'aste e deposito già contati).",
                      "Items that sell often, today well below their usual price: buy them and post them again at the price shown (cut and deposit already counted).")
+        case "spots":
+            return L("Oggetti su cui in questa casa d'aste gli affari tornano più spesso: in quanti degli ultimi sette giorni sono scesi sotto il prezzo massimo, e quel prezzo ai valori di adesso.",
+                     "Items bargains come back on most at this auction house: on how many of the last seven days they fell under the price ceiling, and that ceiling at today's values.")
         case "resale":
             return L("Merci che un mercante vende a meno di quanto rendono all'asta: comprale dal mercante e mettile all'asta al prezzo indicato (taglio della casa d'aste e depositi già contati).",
                      "Goods a merchant sells for less than they net at auction: buy them from the merchant and post them at the price shown (cut and deposits already counted).")
@@ -200,6 +227,39 @@ struct TradingView: View {
         }
         .buttonStyle(.plain)
         .help(name + " — " + L("clic per il dettaglio di mercato", "click for the market detail"))
+    }
+
+    /// The items bargains come back on.
+    private var spots: some View {
+        Group {
+            if let rows = data?.spots, !rows.isEmpty {
+                let shown = spotOrder.isEmpty ? rows : rows.sorted(using: spotOrder)
+                Table(shown, sortOrder: $spotOrder) {
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { s in itemLink(s.itemId, s.name) }.width(min: 160, ideal: 220)
+                    TableColumn(L("Giorni con un affare", "Days with a bargain"), value: \.days) { s in
+                        Text(Lf("{days} di 7", "{days} of 7", ["days": "\(s.days)"])).numeric()
+                            .help(L("In quanti degli ultimi sette giorni il suo prezzo più basso è sceso abbastanza da essere un affare.", "On how many of the last seven days its lowest price fell far enough to be a bargain."))
+                    }
+                    TableColumn(L("Prezzo massimo", "Price ceiling"), value: \.maxBuy) { s in
+                        Text(coins: s.maxBuy).numeric()
+                            .help(L("Entro questo prezzo rivenderlo rende almeno un quinto in più di quanto spendi, tolti taglio e depositi.", "Up to this price reselling it earns at least a fifth more than you spend, after the cut and deposits."))
+                    }
+                    TableColumn(L("Adesso da", "Now from"), value: \.lowest) { s in
+                        Text(coins: s.lowest).monospacedDigit().foregroundStyle(s.standing ? Color.profit : Color.primary)
+                            .help(L("Il prezzo più basso all'ultimo aggiornamento: in verde quando era già un affare.", "The lowest price at the last update: in green when it already was a bargain."))
+                    }
+                    TableColumn(L("Rivendi a (l'uno)", "Resell at (each)"), value: \.sellUnit) { s in Text(coins: s.sellUnit).numeric() }
+                    TableColumn(L("Quantità", "Qty"), value: \.quantity) { s in Text(Fmt.int(s.quantity)).numeric() }.width(60)
+                    TableColumn(L("Venduti/gg", "Sold/day"), value: \.soldPerDay) { s in Text(Fmt.sales(s.soldPerDay)).numeric() }.width(70)
+                }
+            } else {
+                ListGap(answered: data != nil, failed: failed, retry: { await load() }) {
+                    EmptyState(icon: "clock.arrow.circlepath", art: .moon, title: L("Nessuna lista per questa casa d'aste ancora", "No list for this auction house yet"),
+                               message: L("La lista arriva una volta al giorno con l'aggiornamento dei prezzi, e serve sapere le vendite al giorno: riguarda dopo il prossimo.",
+                                          "The list comes once a day with the price update, and it takes the daily sales: look again after the next one."))
+                }
+            }
+        }
     }
 
     private var resale: some View {
@@ -354,4 +414,5 @@ struct TradingView: View {
 }
 
 extension MerchantResaleInfo: Identifiable { public var id: String { "\(itemId):\(npcId)" } }
+extension SpotInfo: Identifiable { public var id: UInt32 { itemId } }
 extension DisenchantDealInfo: Identifiable { public var id: UInt32 { itemId } }

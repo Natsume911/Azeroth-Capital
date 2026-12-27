@@ -438,10 +438,15 @@ do
 	-- pays more for says so on the same line.
 	AzerothCapitalAppData.deals = { { i = 2589, n = 5, max = 90, sell = 100, name = "Linen Cloth" } }
 	ns.Touch()
+	check(#ns.Queue.AppDeals() == 0, "a newer scan saw it over the most to pay: no bargain")
+	local linen = ns.db.scan.items[2589]
+	ns.db.scan.items[2589] = { 80, 5, 1, linen[4], { 80, 5 } }
+	ns.Touch()
 	t = tooltip(2589)
 	check(t.lines[1] == "Buy up to 5, max 90c | +25c" and t.lines[2] == "A bargain: sell it again at 1s", "a bargain to sell to a merchant: " .. joined(t.lines))
 	s = tooltip(2589, true)
 	check(lineWith(s, "A merchant pays more | 100c"), "the merchant against the auction house under Shift: " .. joined(s.lines))
+	ns.db.scan.items[2589] = linen
 	AzerothCapitalAppData = nil
 	ns.Touch()
 end

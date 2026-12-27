@@ -46,6 +46,7 @@ HotfixData.lua
 Pack.lua
 History.lua
 Proof.lua
+Spots.lua
 Guard.lua
 Anomaly.lua
 Why.lua

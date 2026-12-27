@@ -529,6 +529,8 @@ do
 		{ i = THREAD, n = 5, max = 60, sell = 100, name = "Demo Thread" },
 	} })
 	AzerothCapitalAppData.chars = nil
+	-- (Newer than the scan, which has the thread at 1s: Spots.lua.)
+	AzerothCapitalAppData.generated, AzerothCapitalAppData.priced = mock.now, mock.now
 	local l = deLines()[1]
 	check(l and l.i == HELM and #Q.Deals() == 2, "the app's deal to disenchant, for an enchanter")
 	enchanting = 60

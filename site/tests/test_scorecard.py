@@ -172,7 +172,7 @@ class Summary(unittest.TestCase):
     NOW = T0 + 40 * sc.DAY
 
     def doc(self, houses, since=None):
-        return {"version": 1, "since": since or T0, "updated": self.NOW, "houses": houses, "app": {"since": None, "houses": {}}}
+        return {**sc.empty(), "since": since or T0, "updated": self.NOW, "houses": houses}
 
     def test_periods_houses_and_buckets(self):
         now = self.NOW
@@ -281,8 +281,10 @@ class File(unittest.TestCase):
 class Published(unittest.TestCase):
     def test_the_summary_read_back_and_checked(self):
         now = T0 + 40 * sc.DAY
-        doc = {"version": 1, "since": T0, "updated": now, "houses": {HOUSE: [closed(1, now - 4 * sc.DAY, 1), closed(2, now - 9 * sc.DAY, 0, sales=None)]},
-               "app": {"since": T0 + sc.DAY, "houses": {HOUSE: [closed(3, now - 4 * sc.DAY, 1)]}}}
+        doc = {**sc.empty(), "since": T0, "updated": now, "houses": {HOUSE: [closed(1, now - 4 * sc.DAY, 1), closed(2, now - 9 * sc.DAY, 0, sales=None)]},
+               "app": {"since": T0 + sc.DAY, "houses": {HOUSE: [closed(3, now - 4 * sc.DAY, 1)]}},
+               "chance": {"since": T0 + sc.DAY, "houses": {HOUSE: [closed(8, now - 4 * sc.DAY, 0)]}},
+               "stay": {"sets": {}, "days": {"2026-12-14": {1: [10, 7], 24: [9, 3]}}}}
         s = sc.summary(doc, now)
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "scorecard.json")
@@ -293,12 +295,71 @@ class Published(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as f:
                 json.dump({k: v for k, v in sc.summary_json(s).items() if k != "app"}, f)
             self.assertEqual(sc.read_summary(path), {**s, "app": None})
+            # Published before chance was: without it.
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({k: v for k, v in sc.summary_json(s).items() if k not in ("chance", "stay")}, f)
+            self.assertEqual(sc.read_summary(path), {**s, "chance": None, "stay": {}})
             for broken in ({"version": 1}, {**sc.summary_json(s), "open": -1}, {**sc.summary_json(s), "periods": {"7": {"all": {"all": [1, 2]}}, "30": {}}},
                            {**sc.summary_json(s), "periods": {"7": {"all": {"sometimes": [1, 1, 1]}}, "30": {}}}, ["not", "a", "summary"]):
                 with open(path, "w", encoding="utf-8") as f:
                     json.dump(broken, f)
                 self.assertIsNone(sc.read_summary(path), broken)
             self.assertIsNone(sc.read_summary(os.path.join(tmp, "missing.json")))
+
+
+class Chance(unittest.TestCase):
+    """The items taken by chance beside the app's bargains."""
+
+    ROWS = {1: row(80), **{i: row(50 + i) for i in range(10, 30)}, 40: row(70, sales=60.0), 41: row(70, sales=2.0), 42: row(70, sales=None)}
+
+    def doc(self, rows=None):
+        return sc.update(sc.empty(), seen(T0, rows or self.ROWS, app=[(1, 80, 100, 100, 40.0)]), T0)
+
+    def test_one_for_each_bargain_that_sells_as_much_asked_for_the_same_rise(self):
+        doc = self.doc()
+        (r,) = doc["chance"]["houses"][HOUSE]
+        self.assertIn(r[sc.ITEM], range(10, 30), "never the bargain, nor one that sells more, less or an unknown number")
+        self.assertEqual(r[sc.RESALE], -(-r[sc.PRICE] * 100 // 80))
+        self.assertEqual(self.doc()["chance"], doc["chance"], "a build made twice takes the same")
+        # The bargain still on the list the hour after: nothing is taken again.
+        sc.update(doc, seen(T0 + H, self.ROWS, app=[(1, 80, 100, 100, 40.0)]), T0 + H)
+        self.assertEqual(len(doc["chance"]["houses"][HOUSE]), 1)
+        self.assertEqual(self.doc({1: row(80)})["chance"]["houses"], {}, "nothing to take")
+
+    def test_scored_beside_the_bargains_since_it_is_followed(self):
+        doc = self.doc()
+        doc["app"]["houses"][HOUSE].insert(0, closed(9, T0 - sc.DAY, 1))
+        item = doc["chance"]["houses"][HOUSE][0][sc.ITEM]
+        for k in range(1, 73):
+            sc.update(doc, seen(T0 + k * H, {1: row(100), item: row(50 + item)}), T0 + k * H)
+        now = T0 + (sc.WINDOW + 1) * H
+        sc.update(doc, {}, now)
+        c = sc.summary(doc, now)["chance"]
+        self.assertEqual(c, {"since": T0, "first": now, "app": [1, 1, 1], "chance": [1, 1, 0]}, "the bargain before it does not count")
+
+    def test_how_many_are_still_there(self):
+        def at(k, rows, most):
+            return {HOUSE: (int(T0 + k * H), rows, [], [], most)}
+
+        doc = sc.update(sc.empty(), at(0, self.ROWS, {1: 85, 10: 61, 11: 70, 12: 70}), T0)
+        # An hour later: one dearer than the rule paid, one no longer on sale.
+        rows = {1: row(85), 10: row(62), 11: row(50)}
+        sc.update(doc, at(1, rows, {}), T0 + H)
+        self.assertEqual(sc.stays(doc), {1: [4, 2]})
+        sc.update(doc, at(1, rows, {}), T0 + H)
+        self.assertEqual(sc.stays(doc), {1: [4, 2]}, "a collection counts once")
+        # Two hours later, half an hour late: too far from the hour.
+        sc.update(doc, at(2.5, rows, {}), T0 + 5 * H // 2)
+        self.assertEqual(sc.stays(doc), {1: [4, 2]})
+        sc.update(doc, at(24, {1: row(80)}, {1: 85}), T0 + 24 * H)
+        self.assertEqual(sc.stays(doc), {1: [4, 2], 24: [4, 1]})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "s.json.gz")
+            sc.write(path, doc)
+            self.assertEqual(sc.read(path), doc)
+        # A house that stops is forgotten, a day after thirty too.
+        sc.update(doc, {}, T0 + 40 * sc.DAY)
+        self.assertEqual(doc["stay"], {"sets": {}, "days": {}})
 
 
 class FromMarket(unittest.TestCase):
@@ -313,7 +374,9 @@ class FromMarket(unittest.TestCase):
         hist = {"days": days, "houses": {HOUSE: {"1": [[d, 1000, 950, 40] for d in range(14)], "2": [[d, 1000, 950, 40] for d in range(14)]}}}
         m = market.Market(index, current, hist)
         out = sc.from_market(m)
-        t, rows, bargains, app = out[HOUSE]
+        t, rows, bargains, app, most = out[HOUSE]
+        self.assertLessEqual({b[0] for b in app}, set(most))
+        self.assertTrue(all(b[1] <= most[b[0]] for b in app))
         self.assertEqual(t, T0)
         self.assertEqual(app, [(1, 400, 980, 40, 20.0)])
         self.assertEqual(m.lists(HOUSE)["cheap"], [(1, 400, 980)], "what is shown is what is followed")
@@ -428,8 +491,10 @@ class Pages(unittest.TestCase):
         recs += [closed(100 + i, now - 20 * sc.DAY, 0) for i in range(10)]
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "scorecard.json.gz")
-            sc.write(path, {"version": 1, "since": now - 25 * sc.DAY, "updated": now - H, "houses": {SHOWN: recs},
-                            "app": {"since": now - 25 * sc.DAY, "houses": {SHOWN: recs[:18] + recs[18:25]}}})
+            sc.write(path, {**sc.empty(), "since": now - 25 * sc.DAY, "updated": now - H, "houses": {SHOWN: recs},
+                            "app": {"since": now - 25 * sc.DAY, "houses": {SHOWN: recs[:18] + recs[18:25]}},
+                            "chance": {"since": now - 5 * sc.DAY, "houses": {SHOWN: [closed(200 + i, now - 4 * sc.DAY, 1 if i < 2 else 0) for i in range(25)]}},
+                            "stay": {"sets": {}, "days": {"2026-12-13": {1: [200, 150], 24: [40, 10]}}}})
             dist = os.path.join(tmp, "dist")
             build(dist, path)
             text = page(dist, "markets/bargain-scorecard")
@@ -438,6 +503,13 @@ class Pages(unittest.TestCase):
             self.assertIn("Since 22 Nov 2026", text, "the 30 days not all scored yet")
             self.assertIn("All bargains25251872%25251872%", text)
             self.assertIn("5 to 50 sold a day25251872%25251872%", text)
+            # Against chance, over the month played, and an hour later.
+            self.assertIn("Since 9 December 2026, 72% of the bargains reached their price and 8% of the items taken by chance did.", text)
+            self.assertIn("The bargains shown251872%", text)
+            self.assertIn("Items taken by chance2528%", text)
+            self.assertIn("This page's rule42496%+36%+35%", html.unescape(text))
+            self.assertIn("1 hour20075%", text)
+            self.assertNotIn("24 hours", text.split("How long a bargain stays")[1].split("Free")[0], "too few looked for a day later")
             # The list before it, with its own numbers while they last.
             old = html.unescape(text).split("The list these pages showed until 26 December 2026")[1]
             self.assertIn("Of the 40 scored, 18 reached their resale price within 3 days (45%).", old)

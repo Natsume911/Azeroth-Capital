@@ -407,6 +407,7 @@ Each release of the addon carries what every item usually sold for in the last w
 
 - **Price**: the median of the daily market values of the last seven days and today, of three days at least; an item a hotfix moved counts only the days of its new level. **Sales a day**: the week's median, else (bought on fewer than half the days) the purchases seen over the days counted. An item nobody bought in the week is left out.
 - **Form**: one string a house, by growing item ID, three digits of the price and two of the sales; under 590,000 bytes: over it the lines that move the least gold a day go first. The format is written at the top of the file and in the addon's `Pack.lua`, which reads the player's own region and house.
+- **Where bargains come back**: the first of each house's list ([below](#where-bargains-come-back-and-how-long-they-stay)), one string a house in `spots`: a letter for the days of the last seven (*A* one … *G* seven) and the item ID in base 36.
 - **Date**: the day of the data is in the file. The addon shows it beside every such price and stops using them from the 31st day after it.
 - **It stops the release** rather than ship prices that say little: files that cannot be read, older than three days, fewer than 12 houses or fewer than 300 items a house.
 - Never kept in the repository (`.gitignore`). `scripts/test_build_price_pack.py` checks the script on invented data, `addon/tests/test_pack.lua` the reading; with a file named, the shape of the real one.
@@ -527,6 +528,28 @@ Measured on this project's hourly collection, 36 houses, 14 to 26 December 2026,
 
 So a rise beside a full auction house is the one that goes, and a fall beside a full auction house the one that stays. No single day is more than eleven points from its cell. It is said in tenths, and only of items like those measured; nothing is said of who moved a price or why, except where the game's own notes ([hotfixes](#hotfixes-that-move-prices)) say it.
 
+## Where bargains come back, and how long they stay
+
+A bargain is an item under the most the app's rule pays for it ([the rule](#bargain-scorecard-scorecardjsongz)). Two things were measured on this project's hourly collection in December 2026.
+
+**They come back on the same items.** Of 93,554 items at 36 houses, by how many of the last seven days each had been a bargain, the share that was one at a given moment:
+
+| Days of the last 7 | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| A bargain now | 0.1 % | 0.4 % | 0.5 % | 0.9 % | 1.7 % | 2.5 % | 4.2 % | 19.5 % |
+
+So each website build lists, for every house, the 270 items most likely to have one (`site/spots.py`), and publishes them: `/prices/spots.json`, `{"version": 1, "updated": <unix>, "days": 7, "houses": {"eu-normal-alliance": [[item, days], …]}}`, the likeliest first. The app reads it once a day (`capital-sources::spots`), works out each one's ceiling at the prices of the moment (`capital_core::trading::bargain_spots`), shows them in *Trade* › *Recurring bargains* and passes the first ones to the game (`AppData.lua`, `spots`); without the app the addon has the list of the day its [starting prices](#starting-prices-for-the-addon-priceslua) were made. In game one click asks for 90 items at a time, three times at most: at the 36 houses the first 90 find six of the eleven bargains on sale on average, all 270 about eight.
+
+**They do not last.** Of the bargains on sale at one collection, how many could still be bought under the same ceiling at a later one:
+
+| Later | bargains | all | items with one on 6 or 7 days of 7 | the others |
+|---|---|---|---|---|
+| 5 hours | 421 | 49 % | 61 % | 33 % |
+| 13 hours | 382 | 35 % | 44 % | 26 % |
+| 80 hours | 360 | 40 % | 56 % | 23 % |
+
+(Days later part of them are new ones on the same items.) The dearest go first. The app and the addon count a bargain's gold times the chance that it is still there: `(1 + hours)^-b`, with *b* 0.3 for an item with one on six or seven of the last seven days, 0.6 for the others, 0.4 when that is not known (`capital_core::trading::still_there`, `Spots.lua`'s `P.StillThere`, on `fixtures/parity.lua`'s `still_there`). The same for what a merchant pays more for and what is bought to disenchant, always with 0.4 (merchant flips measured at 5 and 13 hours: 46 % and 37 %, the 0.4 says 49 % and 35 %). The scorecard page [counts it again](#bargain-scorecard-scorecardjsongz) at every collection.
+
 ## For development
 
 `capital market-data synthetic --out <dir> [--items 300] [--days 30]` writes
@@ -582,7 +605,21 @@ The website's page `/markets/bargain-scorecard/` says how many of the bargains i
 
 Why missed hours are allowed: Blizzard refreshes a house about once an hour, not exactly, and a website build is sometimes cancelled by the next, so 72 hours out of 72 would leave most bargains unscored; and one long gap in the collection would void every bargain open that day. A missed hour can hide a price reached, never make one up, and a bargain that did not reach its price in the hours seen did not work, whatever the gap hides: gaps can only lower the share. Every bargain in the record is judged by the same rule: one left unscored is looked at again at each build. Scoring early on success alone would raise it (a success needs fewer hours seen than a failure), so every bargain waits its 72 hours.
 
-**Published.** Over the last 7 and 30 days (the bargains whose 72 hours ended in them), overall and per house: bargains shown, scored, worked and the share that worked, split by the sales a day when shown: 5 (the least the rule needs, `FlipParams::min_sold_per_day`) to 50, 50 or more; for the list before it also under 5 and not measured. A share needs 20 scored bargains. The line under each "Bargains to resell" list says the 7-day share in tens ("6 in 10"); before any bargain is scored the page and the line say only the rule and *first results after* the date the first one can be, and before 7 days of results, the day the first 7-day figure appears. A house page gives its own share when it has one, every house's otherwise. The numbers are also published as `/prices/scorecard.json` (the same counts: `{"version", "since", "first", "now", "open", "scored", "periods": {"7": {house or "all": {bucket or "all": [shown, scored, worked]}}, "30": …}, "app": {the same numbers of the bargains the pages show}}`, times in unix seconds). The numbers outside `app` are those of the list before it.
+**Published.** Over the last 7 and 30 days (the bargains whose 72 hours ended in them), overall and per house: bargains shown, scored, worked and the share that worked, split by the sales a day when shown: 5 (the least the rule needs, `FlipParams::min_sold_per_day`) to 50, 50 or more; for the list before it also under 5 and not measured. A share needs 20 scored bargains. The line under each "Bargains to resell" list says the 7-day share in tens ("6 in 10"); before any bargain is scored the page and the line say only the rule and *first results after* the date the first one can be, and before 7 days of results, the day the first 7-day figure appears. A house page gives its own share when it has one, every house's otherwise. The numbers are also published as `/prices/scorecard.json` (the same counts: `{"version", "since", "first", "now", "open", "scored", "periods": {"7": {house or "all": {bucket or "all": [shown, scored, worked]}}, "30": …}, "app": {the same numbers of the bargains the pages show}, "chance": {"since", "first", "app": [shown, scored, worked], "chance": […]}, "stay": {hours: [looked for, still there]}}`, times in unix seconds). The numbers outside `app` are those of the list before it.
+
+**Against chance.** A price that fell often comes back by itself, so a share says little alone. Three controls:
+
+- *Live.* With each bargain recorded, an item taken by chance (`scorecard.by_chance`): among those of the same house that sell as much a day (5 to 50, 50 or more) and are no bargain, asked for the same rise from its own lowest price, with the same units, hours and score. The draw follows from the bargain and its collection, so a build made twice takes the same. The page shows the two shares side by side once both have 20 scored.
+- *Played over a month.* The hourly prices of 300 items at two European Alliance houses, 21 November to 21 December 2026: buy at the most the rule pays, offer from two hours later at the price counted on, sell half of an hour's sales at most and only while the cheapest, sell what is left at the price there is after 72 hours, pay the 5 % cut and the deposits.
+
+  | | purchases | earned | median result | gold back on gold spent |
+  |---|---|---|---|---|
+  | the app's rule | 424 | 96 % | +36 % | +35 % |
+  | anything 15 % under its usual price | 2,359 | 72 % | +11 % | −11 % |
+  | bought at random | 1,996 | 4 % | −12 % | −20 % |
+
+  It says that the rule finds what comes back, not what a player earns: two houses, one month, and the purchase was always in time.
+- *How many are still there.* At each collection the bargains of the ones 1, 2, 3, 6, 12 and 24 hours before (twenty minutes more or less) are looked for again under the ceiling of then (`scorecard.stays`); the page gives a share from 100 looked for, over the last 30 days.
 
 **Read by the app and the addon.** The desktop app reads the file once a day (`capital-sources::scorecard`) and says the share beside its bargains (*Trade*, *Today*'s detail) and in the game's (`AppData.lua`, `proof`; `Proof.lua` in the addon); without the app the addon has the shares of the day its [starting prices](#starting-prices-for-the-addon-priceslua) were made (`scripts/build-price-pack.py`). One rule for all: of the last seven days, this house's share among the items that sell as much a day (steady, fast) when it has 20 scored, else every house's of the same, else every house's of all; nothing before three days of results, and *since* the first day until there are seven.
 
@@ -591,12 +628,15 @@ Why missed hours are allowed: Blizzard refreshes a house about once an hour, not
 ```json
 {"version":1,"since":1797235200,"updated":1797249600,
  "houses":{"eu-normal-alliance":[[2447,1797235200,63,17,76,69.6,null,"f",1797249600,11.6,3]]},
- "app":{"since":1797235200,"houses":{}}}
+ "app":{"since":1797235200,"houses":{}},
+ "chance":{"since":1798345616,"houses":{}},
+ "stay":{"sets":{"eu-normal-alliance":[[1798345616,[[2447,70]]]]},"days":{"2026-12-27":{"1":[402,301]}}}}
 ```
 
 - `since`: when the record started (unix seconds); `updated`: the data's time at the last build.
 - Per house, one row a bargain: `[item, shown, price, units, resale, sales_per_day, outcome, seen, last, sold, reached]`: `shown` the collection it first appeared in; `price` its lowest price then and `resale` the price counted on to resell it, in copper; `units` (`null` while sales a day were not measured) and `sales_per_day` then (`null` likewise); `outcome` `null` while followed, then `1` worked, `0` did not, `-1` not scored; `seen` the hours seen as a hexadecimal bit mask (bit *k*−1 for hour *k*, 72 bits); `last` the collection its sales were last counted at; `sold` the units sold since it was shown (two decimals); `reached` the first hour its lowest price stood at or above the resale price, `0` if none.
-- `houses`: the list before 27 December 2026, which only empties; `app`: the same of the bargains the pages show, `since` its own start; a file without it starts it.
+- `houses`: the list before 27 December 2026, which only empties; `app`: the same of the bargains the pages show, `since` its own start; `chance`: the same of the items taken by chance. A file without one starts it.
+- `stay`: `sets`, per house the bargains of its collections of the last 24 hours, `[collection, [[item, the most to pay], …]]`; `days`, per day and hours later, `[looked for, still there]`, 30 days of them.
 - Kept: the bargains shown in the last 30 days plus their 73 hours, at most 3,000 a house (the newest). A file that does not read, or of another version, starts the record again.
 
 ## Market index and weekly report (economy.json.gz)

@@ -471,7 +471,8 @@ end
 -- buy and disenchant («Da disincantare», what it gives on average); what a
 -- merchant sells for less than the auction house nets («Dal mercante
 -- all'asta», where, the profit of a unit: Resale.lua). The highest expected
--- profit first (AuctionQueue.lua Q.DealProfit), as in the app.
+-- profit first (AuctionQueue.lua Q.DealProfit), times the chance that a
+-- bargain seen so long ago is still there (Spots.lua P.Chance).
 function T.DealLines(limit)
 	local rows = {}
 	local deals, cut, own = T.Deals()
@@ -485,6 +486,8 @@ function T.DealLines(limit)
 		local upTo = n
 		if ask and ask.short then n = ask.ask end
 		local name = ns.Plain(l.name or "")
+		local there, seen = 1, nil
+		if ns.Spots then there, seen = (ns.Spots.Chance(l)), ns.Spots.ChanceText(l) end
 		if l.de then
 			-- What one gives disenchanted is already net, and an average.
 			local gain = ns.Queue.DealProfit(l, n, cut)
@@ -498,8 +501,9 @@ function T.DealLines(limit)
 					or ns.T("Stima dalle regole del gioco, ai prezzi di oggi dopo il taglio.", "An estimate from the game's rules, at today's prices after the cut."),
 				ns.T("Il Disincanto lo lanci tu, dalle borse.", "You cast Disenchant yourself, from your bags.") }
 			if own then tip[#tip + 1] = ns.T("Dalla tua scansione di questa casa d'aste.", "From your scan of this auction house.") end
+			tip[#tip + 1] = seen
 			tip[#tip + 1] = ns.T("Clic: prezzi e storico.", "Click: prices and history.")
-			rows[#rows + 1] = { gain, k, { TX.teal .. ns.T("Da disincantare", "To disenchant") .. "|r " .. string.format("%d× %s", n, name), right, l.i, tip } }
+			rows[#rows + 1] = { gain * there, k, { TX.teal .. ns.T("Da disincantare", "To disenchant") .. "|r " .. string.format("%d× %s", n, name), right, l.i, tip } }
 		else
 			local net = l.vendor and sell or math.floor(sell * (1 - cut))
 			local gain, expected = ns.Queue.DealProfit(l, n, cut)
@@ -519,9 +523,10 @@ function T.DealLines(limit)
 			if own then
 				tip[#tip + 1] = string.format(ns.T("Dalle tue scansioni: circa %.0f venduti al giorno (stima), una settimana di prezzi.", "From your scans: about %.0f sold a day (estimate), a week of prices."), tonumber(l.sold) or 0)
 			end
+			tip[#tip + 1] = seen
 			tip[#tip + 1] = ns.Proof and ns.Proof.Text(l) or nil
 			tip[#tip + 1] = ns.T("Clic: prezzi e storico.", "Click: prices and history.")
-			rows[#rows + 1] = { gain, k, { string.format("%d× %s", n, name), right, l.i, tip } }
+			rows[#rows + 1] = { gain * there, k, { string.format("%d× %s", n, name), right, l.i, tip } }
 		end
 	end
 	-- From a merchant to the auction house: what, where, the profit of a unit.

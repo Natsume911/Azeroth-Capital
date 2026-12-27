@@ -332,6 +332,7 @@ end
 -- up who sells each item, and a name every listing shared would be one
 -- seller of everything.
 M.replicate, M.replicateRequests = {}, 0
+M.keySearches, M.browse = {}, {}
 C_AuctionHouse = {
 	ReplicateItems = function() M.replicateRequests = M.replicateRequests + 1 end,
 	GetNumReplicateItems = function() return #M.replicate end,
@@ -350,6 +351,13 @@ C_AuctionHouse = {
 	MakeItemKey = function(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end,
 	IsThrottledMessageSystemReady = function() return not M.throttled end,
 	SendSearchQuery = function(key) M.searches[#M.searches + 1] = key.itemID end,
+	-- (One search for many items: what is on sale of them, M.browse.)
+	SearchForItemKeys = function(keys)
+		assert(#keys > 0 and #keys <= 100, "too many keys: the server closes the connection")
+		M.keySearches[#M.keySearches + 1] = keys
+	end,
+	GetBrowseResults = function() return M.browse end,
+	HasFullBrowseResults = function() return true end,
 	GetNumCommoditySearchResults = function(id) return #(M.commodityResults[id] or {}) end,
 	GetCommoditySearchResultInfo = function(id, i) return M.commodityResults[id][i] end,
 	GetNumItemSearchResults = function(key) return #(M.itemResults[key.itemID] or {}) end,

@@ -1852,6 +1852,13 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &evens {
         assert_eq!(Some(capital_core::dip::break_even(int(c, "cost").unwrap(), c.get("cut").and_then(|v| v.as_f64()).unwrap())), int(c, "even"), "{c:?}");
     }
+    // How long a bargain stays.
+    let stays = cases("still_there");
+    assert!(stays.len() >= 8);
+    for c in &stays {
+        let there = capital_core::trading::still_there(num(c, "hours").unwrap(), int(c, "days").unwrap() as u8);
+        assert_eq!((there * 1000.0).round() as i64, int(c, "there").unwrap(), "{c:?}");
+    }
     let holds = cases("hold");
     assert!(holds.len() >= 12);
     for c in &holds {

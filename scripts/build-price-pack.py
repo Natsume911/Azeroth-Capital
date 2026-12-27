@@ -33,6 +33,10 @@ app reads them with (capital-sources scorecard.rs): of the last seven days,
 this house's that sell as much a day, else every house's; nothing before
 three days of results or with fewer than 20.
 
+And the items bargains came back on most at each house in the last seven days
+(`spots`; site/spots.py, docs/MARKET-DATA.md), for the addon's own search of
+the bargains there are now (Spots.lua).
+
 The file stays under --budget bytes (590,000 by default): over it, the lines
 that move the least gold a day go first, and the script says how many.
 
@@ -70,6 +74,7 @@ sys.path.insert(0, os.path.join(ROOT, "site"))
 sys.dont_write_bytecode = True
 import market  # noqa: E402  (the website's reader of the same files)
 import scorecard  # noqa: E402  (and of the bargains it follows)
+import spots  # noqa: E402  (and of where they come back)
 
 WORLD_DATA = os.path.join(ROOT, "addon", "AzerothCapital_World", "WorldData.lua")
 FORMAT = 1
@@ -100,6 +105,9 @@ HEADER = MARK + """--
 -- fast: 50 or more): {{ back at their resale price of a hundred, followed,
 -- at that house alone }}; since, the first day (Unix time) of a record
 -- under a week old.
+-- spots: the items bargains came back on in that week at each house, the ones
+-- to ask for first, first; each a capital letter (on how many of the seven
+-- days: A 1, B 2, ...) and its item ID in base 36.
 """
 
 PACE_HEADER = """-- Kills an hour by band of five levels (c), openings of herbs, veins and
@@ -266,27 +274,43 @@ def proof_lines(proof):
     return ["proof={" + since + "houses={" + ",".join(f'["{key}"]={{{line(proof["houses"][key])}}}' for key in sorted(proof["houses"])) + "}},"]
 
 
-def render(date, houses, pace=None, proof=None):
+def spots_table(m, keys):
+    """{house of the addon: [(item, days of seven with a bargain)]}, for
+    `keys` ({house of the collector: of the addon})."""
+    out = {name: spots.of_house(m, key) for key, name in keys.items()}
+    return {name: items for name, items in out.items() if items}
+
+
+def spots_lines(table):
+    """The `spots` of the prices' table, on a line; none without any."""
+    if not table:
+        return []
+    def text(items):
+        return "".join(chr(ord("A") + k - 1) + base36(item) for item, k in items)
+    return ["spots={" + ",".join(f'["{key}"]="{text(table[key])}"' for key in sorted(table)) + "},"]
+
+
+def render(date, houses, pace=None, proof=None, back=None):
     day = (datetime.date.fromisoformat(date) - datetime.date(1970, 1, 1)).days
     lines = [HEADER.format(date=date).rstrip("\n"), "AzerothCapitalWorldPrices = {",
              f'format={FORMAT},day={day},date="{date}",', "houses={"]
     lines += [f'["{key}"]="{text_of(houses[key])}",' for key in sorted(houses) if houses[key]]
-    lines += ["},"] + proof_lines(proof) + ["}"] + pace_lines(pace)
+    lines += ["},"] + proof_lines(proof) + spots_lines(back) + ["}"] + pace_lines(pace)
     return "\n".join(lines) + "\n"
 
 
-def fit(date, houses, budget, pace=None, proof=None):
+def fit(date, houses, budget, pace=None, proof=None, back=None):
     """The file's text under `budget` bytes and how many lines went: those
     that move the least gold a day, whichever house they are of."""
     order = sorted((price * sold, key, item) for key, items in houses.items() for item, price, sold in items)
-    lo, text = 0, render(date, houses, pace, proof)
+    lo, text = 0, render(date, houses, pace, proof, back)
     while len(text.encode("utf-8")) > budget and lo < len(order):
         over = len(text.encode("utf-8")) - budget
         # A line is seven bytes or so: a few passes, never far under.
         lo = min(len(order), lo + max(1, over // 7))
         gone = {(key, item) for _gold, key, item in order[:lo]}
         kept = {key: [r for r in items if (key, r[0]) not in gone] for key, items in houses.items()}
-        text = render(date, kept, pace, proof)
+        text = render(date, kept, pace, proof, back)
     return text, lo
 
 
@@ -356,8 +380,10 @@ def main(argv=None):
     if lines < args.min_items * len(houses):
         sys.exit(f"Error: {lines} lines for {len(houses)} houses (at least {args.min_items} a house)")
     pace = pace_table(read_learned(args.learned)) if args.learned else None
-    proof = proof_table(os.path.join(args.market, "scorecard.json.gz"), {h["key"]: house_key(h) for h in m.houses if house_key(h) in houses})
-    text, dropped = fit(m.updated[:10], houses, args.budget, pace, proof)
+    keys = {h["key"]: house_key(h) for h in m.houses if house_key(h) in houses}
+    proof = proof_table(os.path.join(args.market, "scorecard.json.gz"), keys)
+    back = spots_table(m, keys)
+    text, dropped = fit(m.updated[:10], houses, args.budget, pace, proof, back)
     size = len(text.encode("utf-8"))
     if size > args.budget:
         sys.exit(f"Error: {size} bytes, over the budget of {args.budget}")
@@ -365,6 +391,7 @@ def main(argv=None):
     print(f"{args.out}: {size} bytes; {len(houses)} houses, {lines - dropped} prices, data of {m.updated}"
           + (f"; {dropped} lines that move the least gold a day left out" if dropped else "")
           + (f"; how the bargains turned out at {len(proof['houses'])} houses" if proof else "; no bargains' results yet")
+          + (f"; where bargains come back at {len(back)} houses" if back else "; no list of where bargains come back")
           + ("" if not args.learned else "; players' paces: " + ", ".join(sorted(pace)) if pace else "; no pace learned from players yet"))
     return 0
 

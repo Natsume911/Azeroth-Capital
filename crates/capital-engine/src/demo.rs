@@ -669,6 +669,8 @@ impl Engine {
         // and the short record before it (the Vendor flipping page): on
         // the Alliance house, the one the demo shows (its settings below).
         self.seed_demo_flips(&alliance, &character.id, now)?;
+        // Where bargains come back: some of the demo's goods.
+        self.keep_spots(&[&alliance, &horde], &[(900_001, 7), (900_004, 6), (900_002, 5), (900_006, 4), (900_003, 3), (900_005, 2), (900_010, 1)], now)?;
         // Five raid nights of the demo character, the consumables its bags
         // used up in two invented raids.
         let nights: Vec<capital_savedvars::export::RaidNight> = [(18, 3, 1), (15, 2, 1), (11, 3, 0), (8, 4, 2), (4, 3, 1)]

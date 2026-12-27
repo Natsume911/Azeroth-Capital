@@ -724,11 +724,13 @@ impl Engine {
     /// Downloads the community recipe catalogue (at most once a day), and on
     /// the same round the items' names in the other languages
     /// ([`Engine::refresh_item_names`]), how the bargains turned out
-    /// ([`Engine::refresh_scorecard`]) and the shared results
+    /// ([`Engine::refresh_scorecard`]), where they come back
+    /// ([`Engine::refresh_spots`]) and the shared results
     /// ([`Engine::share_daily`]), their own failures left aside.
     pub fn refresh_recipes(&self, now: Timestamp, force: bool) -> Result<u32> {
         let _ = self.refresh_item_names(now, force);
         let _ = self.refresh_scorecard(now, force);
+        let _ = self.refresh_spots(now, force);
         let _ = self.share_daily(now);
         let log = self.db().fetch_log("umbral", "recipes")?;
         // A catalogue stored by a version that read less of it (the items

@@ -1068,11 +1068,28 @@ impl AzerothEngine {
                     observed: d.observed,
                 })
                 .collect(),
+            spots: t
+                .spots
+                .into_iter()
+                .map(|s| SpotInfo {
+                    standing: s.standing(),
+                    item_id: s.item_id,
+                    name: s.name,
+                    days: s.days.into(),
+                    max_buy: s.max_buy,
+                    sell_unit: s.sell_unit,
+                    net_unit: s.net_unit,
+                    quantity: s.quantity,
+                    sold_per_day: s.sold_per_day,
+                    lowest: s.lowest,
+                })
+                .collect(),
             merchants_seen: t.merchants_seen,
             enchanting: t.enchanting,
             history_backed: t.history_backed,
             history_origin: t.history_origin,
             proof: t.proof,
+            still: t.still,
         })
     }
 

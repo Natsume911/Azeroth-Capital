@@ -28,7 +28,7 @@ P.WAIT = 5   -- seconds after the login before the folder is loaded
 -- What the file said: its day (days since 1970-01-01, UTC), the houses'
 -- strings, and each house read ({ price = {}, sold = {} }, false: none);
 -- how the bargains followed up to that day turned out (Proof.lua).
-local day, texts, houses, proofs = nil, nil, {}, nil
+local day, texts, houses, proofs, spots = nil, nil, {}, nil, nil
 P.state = nil -- nil (not asked yet), "loaded", or why it is not
 
 local function region()
@@ -77,6 +77,10 @@ local function take()
 			proofs[market] = { since = tonumber(d.proof.since), steady = p.steady, fast = p.fast }
 		end
 	end
+	spots = {}
+	for market, text in pairs(type(d.spots) == "table" and d.spots or {}) do
+		if type(market) == "string" and type(text) == "string" and market:match("^(%a+)/") == mine then spots[market] = text end
+	end
 	P.state = "loaded"
 	if ns.Touch then ns.Touch() end
 	return true
@@ -120,6 +124,21 @@ function P.Proof(market)
 	local p = d and proofs and proofs[market]
 	if not p then return nil end
 	return p, d * DAY
+end
+
+-- The items bargains came back on at a house in the week to that day, the
+-- ones to ask for first, first: { { itemID, days of seven with one }, … }
+-- (Spots.lua); nil without them. The string: a capital letter an item (A: 1
+-- day, B: 2, …), then its ID in base 36.
+function P.Spots(market)
+	local list = market and dayNow() and spots and spots[market]
+	if type(list) == "string" then
+		local text = list
+		list = {}
+		for days, id in text:gmatch("(%u)([%l%d]+)") do list[#list + 1] = { tonumber(id, 36), days:byte() - 64 } end
+		spots[market] = list
+	end
+	return list or nil
 end
 
 -- How old the prices are, in seconds from the end of their day (nil
@@ -203,7 +222,7 @@ end
 
 -- For the tests: as after a /reload.
 function P.Reset()
-	day, texts, houses, proofs, P.state, tried, waiting = nil, nil, {}, nil, nil, false, {}
+	day, texts, houses, proofs, spots, P.state, tried, waiting = nil, nil, {}, nil, nil, nil, false, {}
 end
 
 ns.On("PLAYER_LOGIN", function()

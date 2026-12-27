@@ -153,6 +153,18 @@ class Pack(unittest.TestCase):
         self.scorecard(8)
         self.assertIn("proof={houses=", self.run_script(docs), "a week of results: no first day to say")
 
+    def test_where_the_bargains_come_back(self):
+        docs = files(self.now)
+        self.assertNotIn("spots=", self.run_script(docs), "nothing dipped in the week: no list")
+        # The herb, sold 44 a day at 2s, on sale at half on three of the last
+        # seven days; the sword too dear to have sold enough.
+        docs["history"]["houses"]["eu-normal-horde"] = {**docs["history"]["houses"]["eu-normal-horde"],
+                                                        "100": [[d, 20000 + d, 9000 if d in (5, 7, 9) else 19000, 50] for d in range(12)]}
+        docs["current"]["houses"]["eu-normal-horde"] = {**docs["current"]["houses"]["eu-normal-horde"], "100": [20011, 19000, 50, 9, 44.0, [41.6, 25.4, 60.2, 210, 7]]}
+        text = self.run_script(docs)
+        self.assertIn('spots={["eu/normal/horde"]="C2s"},', text, "three days: C, then the item in base 36")
+        self.assertEqual(set(read(text)), {"eu/normal/alliance", "eu/normal/horde", "eu/normal/neutral"}, "the prices as before")
+
     def test_a_hotfix_starts_the_price_again(self):
         """An item a hotfix moved four days ago counts the three days since."""
         hot = [{"id": "x", "date": (self.now.date() - DAY * 4).isoformat(), "from": (self.now.date() - DAY * 3).isoformat(), "regions": ["eu"],

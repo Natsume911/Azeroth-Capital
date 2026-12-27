@@ -6,12 +6,12 @@
 
 import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Badge, BadgeCheck, History, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
+import { Badge, BadgeCheck, Clock, History, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { act, market, store, useLoad } from "../store";
-import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
+import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type SpotInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
 import { BudgetField, byNum, byText, Coins, EmptyState, Money, OutcomeFigure, Spinner, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
 import { NoRows } from "../components/NoRows";
 import "./Trading.css";
@@ -19,7 +19,7 @@ import "./Trading.css";
 /** The page that says how each bargain is followed and scored. */
 const SCORECARD = "https://azerothcapital.com/markets/bargain-scorecard/";
 
-type Tab = "vendor" | "flips" | "resale" | "disenchant" | "favor";
+type Tab = "vendor" | "flips" | "spots" | "resale" | "disenchant" | "favor";
 
 /** What each tab is for, in one sentence. */
 function explain(tab: Tab): string {
@@ -33,6 +33,11 @@ function explain(tab: Tab): string {
       return L(
         "Oggetti che si vendono spesso, oggi molto sotto il loro prezzo normale: comprali e rimettili all'asta al prezzo indicato (taglio della casa d'aste e deposito già contati).",
         "Items that sell often, today well below their usual price: buy them and post them again at the price shown (cut and deposit already counted).",
+      );
+    case "spots":
+      return L(
+        "Oggetti su cui in questa casa d'aste gli affari tornano più spesso: in quanti degli ultimi sette giorni sono scesi sotto il prezzo massimo, e quel prezzo ai valori di adesso.",
+        "Items bargains come back on most at this auction house: on how many of the last seven days they fell under the price ceiling, and that ceiling at today's values.",
       );
     case "resale":
       return L(
@@ -68,6 +73,13 @@ function note(tab: Tab): string[] {
         L(
           "Qui compaiono gli oggetti all'asta a meno di quanto li paga un mercante: comprali e vendili subito, senza il taglio della casa d'aste. I prezzi del mercante arrivano dall'addon (oggetti visti nelle borse) e dall'API Blizzard.",
           "Items listed for less than a vendor pays appear here: buy them and sell them straight away, with no auction cut. Vendor prices come from the addon (items seen in your bags) and the Blizzard API.",
+        ),
+      ];
+    case "spots":
+      return [
+        L(
+          "Un affare dura poco: spesso dopo un'ora l'ha già comprato qualcuno. In gioco, alla casa d'aste, il pulsante «Cerca gli affari» sopra la ricerca chiede con un clic il prezzo di tutti questi oggetti e ti lascia davanti solo quelli convenienti in quel momento.",
+          "A bargain does not last: after an hour somebody has often bought it. In game, at the auction house, the «Find bargains» button over the search asks the price of all these items with one click and leaves you only the ones that are bargains at that moment.",
         ),
       ];
     case "resale":
@@ -282,6 +294,44 @@ function flipColumns(scale: RangeScale | null, simple: boolean): Column<Flip>[] 
   ];
 }
 
+/** The items bargains come back on. */
+function spotColumns(): Column<SpotInfo>[] {
+  return [
+    { key: "name", title: L("Oggetto", "Item"), sort: byText((s) => s.name), render: (s) => itemLink(s.item_id, s.name) },
+    {
+      key: "days",
+      title: L("Giorni con un affare", "Days with a bargain"),
+      num: true,
+      sort: byNum((s) => s.days),
+      render: (s) => Lf("{days} di 7", "{days} of 7", { days: s.days }),
+      help: L("In quanti degli ultimi sette giorni il suo prezzo più basso è sceso abbastanza da essere un affare.", "On how many of the last seven days its lowest price fell far enough to be a bargain."),
+    },
+    {
+      key: "max",
+      title: L("Prezzo massimo", "Price ceiling"),
+      num: true,
+      sort: byNum((s) => s.max_buy),
+      render: (s) => <Coins copper={s.max_buy} />,
+      help: L("Entro questo prezzo rivenderlo rende almeno un quinto in più di quanto spendi, tolti taglio e depositi.", "Up to this price reselling it earns at least a fifth more than you spend, after the cut and deposits."),
+    },
+    {
+      key: "lowest",
+      title: L("Adesso da", "Now from"),
+      num: true,
+      sort: byNum((s) => s.lowest),
+      render: (s) => (
+        <span class={s.standing ? "profit" : undefined}>
+          <Coins copper={s.lowest} />
+        </span>
+      ),
+      help: L("Il prezzo più basso all'ultimo aggiornamento: in verde quando era già un affare.", "The lowest price at the last update: in green when it already was a bargain."),
+    },
+    { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, sort: byNum((s) => s.sell_unit), render: (s) => <Coins copper={s.sell_unit} /> },
+    { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, sort: byNum((s) => s.quantity), render: (s) => Fmt.int(s.quantity) },
+    { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 84, sort: byNum((s) => s.sold_per_day), render: (s) => Fmt.sales(s.sold_per_day) },
+  ];
+}
+
 function vendorColumns(): Column<VendorFlipInfo>[] {
   return [
     { key: "name", title: L("Oggetto", "Item"), sort: byText((f) => f.name), render: (f) => name(f.name) },
@@ -328,6 +378,7 @@ function firstWithRows(d: TradingView | undefined): Tab {
   if (!d) return "vendor";
   if (d.vendor_flips.length > 0) return "vendor";
   if (d.flips.length > 0) return "flips";
+  if (d.spots.length > 0) return "spots";
   if (d.merchant_resales.length > 0) return "resale";
   if (d.disenchant_deals.length > 0) return "disenchant";
   if (d.favor_values.length > 0) return "favor";
@@ -359,6 +410,26 @@ export function TradingPage() {
                 message={L(
                   "Oggi nulla che si vende spesso è abbastanza sotto il suo prezzo normale. Le occasioni cambiano a ogni aggiornamento dei prezzi: riguarda più tardi.",
                   "Nothing that sells often is far enough below its usual price today. Bargains change with every price update: look again later.",
+                )}
+              />
+            </NoRows>
+          )}
+        </Sheet>
+      );
+      break;
+    case "spots":
+      content = (
+        <Sheet>
+          {data && data.spots.length > 0 ? (
+            <Table rows={data.spots} columns={spotColumns()} rowKey={(r) => r.item_id} />
+          ) : (
+            <NoRows of={loaded} prices sheet>
+              <EmptyState art="moon"
+                icon={History}
+                title={L("Nessuna lista per questa casa d'aste ancora", "No list for this auction house yet")}
+                message={L(
+                  "La lista arriva una volta al giorno con l'aggiornamento dei prezzi, e serve sapere le vendite al giorno: riguarda dopo il prossimo.",
+                  "The list comes once a day with the price update, and it takes the daily sales: look again after the next one.",
                 )}
               />
             </NoRows>
@@ -460,6 +531,7 @@ export function TradingPage() {
         tabs={[
           { value: "vendor", label: L("Al mercante", "To a vendor"), title: explain("vendor") },
           { value: "flips", label: L("All'asta", "At auction"), title: explain("flips") },
+          { value: "spots", label: L("Affari ricorrenti", "Recurring bargains"), title: explain("spots") },
           { value: "resale", label: L("Dal mercante all'asta", "Merchant to auction"), title: explain("resale") },
           { value: "disenchant", label: L("Da disincantare", "To disenchant"), title: explain("disenchant") },
           { value: "favor", label: L("Favore", "Favor"), title: explain("favor") },
@@ -503,6 +575,15 @@ export function TradingPage() {
           <BadgeCheck size={14} class="profit" style={{ flex: "none" }} />
           <span>
             {data.proof} <a {...link(() => void act(() => call("app.open_url", { url: SCORECARD })))}>{L("Come li contiamo", "How we count them")}</a>
+          </span>
+        </div>
+      )}
+      {data?.still && ((tab === "flips" && data.flips.length > 0) || (tab === "vendor" && data.vendor_flips.length > 0) || (tab === "disenchant" && data.disenchant_deals.length > 0)) && (
+        // Bargains go: how many are still there at the age of these prices.
+        <div class="row muted small tr-warning">
+          <Clock size={14} style={{ flex: "none" }} />
+          <span>
+            {data.still} {L("In gioco «Cerca gli affari», alla casa d'aste, li controlla in un clic.", "In game «Find bargains», at the auction house, checks them in one click.")}
           </span>
         </div>
       )}

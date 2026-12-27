@@ -1689,4 +1689,17 @@ Parity = {
 		{ price = 3, gain = 1, units = 100, cut = 5 },
 		{ price = 7190, gain = 33000, units = 15, cut = 5, even = 4875 },
 	},
+	-- The chance a bargain seen `hours` ago is still there, for an item with
+	-- one on `days` of the last seven, in thousandths: trading.rs
+	-- `still_there`, Spots.lua `P.StillThere`.
+	still_there = {
+		{ hours = 0, days = 0, there = 1000 },
+		{ hours = 1, days = 7, there = 812 },
+		{ hours = 1, days = 5, there = 660 },
+		{ hours = 5, days = 6, there = 584 },
+		{ hours = 5, days = 0, there = 341 },
+		{ hours = 13, days = 7, there = 453 },
+		{ hours = 13, days = 2, there = 205 },
+		{ hours = -2, days = 7, there = 1000 },
+	},
 }

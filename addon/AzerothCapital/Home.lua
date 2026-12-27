@@ -651,12 +651,17 @@ local function bargains(out)
 				why = s and string.format(ns.T("sotto il solito · se ne vendono circa %d al giorno", "under the usual · about %d sell a day"), math.floor(s + 0.5))
 					or ns.T("sotto il prezzo solito", "under the usual price")
 			end
+			-- (Bargains go: one seen hours ago counts for the chance it is
+			-- still there. Spots.lua.)
+			local there, seen
+			if ns.Spots then there, seen = ns.Spots.Chance(l), ns.Spots.ChanceText(l) end
+			if seen then why = why .. " · " .. seen:gsub("%.$", "") end
 			out[#out + 1] = {
 				kind = "deal", key = "deal:" .. tostring(l.i),
 				what = string.format(ns.T("%d× %s: occasione", "%d× %s: bargain"), n, ns.Plain(l.name or name(l.i))),
 				where = string.format(ns.T("casa d'aste · fino a %s l'uno", "auction house · up to %s each"), ns.Coins(max)),
 				why = own and (why .. ns.T(" · dalle tue scansioni", " · from your scans")) or why,
-				gold = ns.Queue.DealProfit(l, n, cut), sale = sale, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n, de = l.de or nil,
+				gold = ns.Queue.DealProfit(l, n, cut), sale = sale, conf = there, legs = legs, item = l.i, click = showItem(l.i, l.name), cost = max * n, de = l.de or nil,
 				n = n, max = max, proof = ns.Proof and ns.Proof.Text(l) or nil,
 				-- (Bought at the most it is worth, resold where it breaks even.)
 				change = ns.Why and not l.de and not l.vendor and max > 0 and ns.Why.Change(max, ns.EvenPrice(max, ns.Guard.Cut())) or nil,

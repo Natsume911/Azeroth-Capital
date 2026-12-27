@@ -124,6 +124,7 @@ python3 site/tests/test_slugs.py >/dev/null
 python3 site/tests/test_flips.py >/dev/null
 python3 site/tests/test_freshness.py >/dev/null
 python3 site/tests/test_scorecard.py >/dev/null
+python3 site/tests/test_spots.py >/dev/null
 python3 site/tests/test_economy.py >/dev/null 2>&1
 python3 site/tests/test_reliability.py >/dev/null 2>&1
 python3 site/tests/test_hotfixes.py >/dev/null

@@ -1205,6 +1205,8 @@ pub struct TradingView {
     pub merchant_resales: Vec<MerchantResaleInfo>,
     /// Gear on sale below what disenchanting it gives, on average.
     pub disenchant_deals: Vec<DisenchantDealInfo>,
+    /// The items bargains come back on here, those to look at first, first.
+    pub spots: Vec<SpotInfo>,
     /// Merchants the addon has seen selling for gold.
     pub merchants_seen: u32,
     /// The highest Enchanting skill of the characters trading here.
@@ -1219,6 +1221,27 @@ pub struct TradingView {
     /// at their resale price within 3 days (142 followed)."); none without
     /// enough results.
     pub proof: Option<String>,
+    /// How many of the bargains are still there at the age of the prices,
+    /// in words ("Prices read 2 hours ago: …").
+    pub still: Option<String>,
+}
+
+/// An item bargains come back on: the days of the last seven it had one,
+/// the price to buy it under, the one to resell it at and what is left of a
+/// unit then, the most units worth buying, and the lowest price now
+/// (`standing`: under the one to buy at).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct SpotInfo {
+    pub item_id: u32,
+    pub name: String,
+    pub days: u32,
+    pub max_buy: i64,
+    pub sell_unit: i64,
+    pub net_unit: i64,
+    pub quantity: u64,
+    pub sold_per_day: f64,
+    pub lowest: i64,
+    pub standing: bool,
 }
 
 /// Goods to buy from a merchant and sell at auction: a unit's price at

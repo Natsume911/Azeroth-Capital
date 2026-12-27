@@ -132,6 +132,139 @@ pub struct FlipOpportunity {
     pub outcome: Option<crate::outcome::Outcome>,
 }
 
+/// What an item is worth buying at under the bargains' rule, whatever it
+/// costs now.
+struct Terms {
+    sold: f64,
+    reference: Reference,
+    /// The price it is expected to be worth when resold.
+    base: Copper,
+    sell_unit: Copper,
+    /// What a unit brings once sold, after the cut and the lost deposits.
+    net_unit: Copper,
+    /// The highest price worth paying.
+    threshold: Copper,
+    /// The most units worth buying ([`share_left`]).
+    units: u64,
+}
+
+/// The terms of `q` (as a buyer sees it: [`PriceBook::to_buy`]). `None`:
+/// it sells too little, its price counts several versions together
+/// ([`PriceBook::versioned`]), or nothing is worth paying for it.
+fn terms(book: &PriceBook, q: &crate::auctions::PriceQuote, references: &HashMap<ItemId, Reference>, params: &FlipParams) -> Option<Terms> {
+    let sold = q.sold_per_day.filter(|s| s.is_finite() && *s >= params.min_sold_per_day)?;
+    if book.versioned(q.item_id) {
+        return None;
+    }
+    let reference = references
+        .get(&q.item_id)
+        .copied()
+        .unwrap_or(Reference { price: q.median, kind: ReferenceKind::SnapshotMedian });
+    if reference.price <= 0 {
+        return None;
+    }
+    // A market sliding below its own history is no bargain: the discount
+    // and the resale are measured on the lowest of the reference,
+    // today's market value and what that value is expected to be by
+    // the time the units sell (drawn toward the week's usual price).
+    let base = if q.market_value > 0 { reference.price.min(q.market_value) } else { reference.price };
+    let base = book.expected_price(q.item_id, 1.0).filter(|p| *p > 0).map_or(base, |p| base.min(p));
+    // Resell slightly under it.
+    let sell_unit = ((base as f64) * 0.98).floor() as Copper;
+    let vendor_sell = book.item(q.item_id).and_then(|i| i.vendor_sell);
+    let deposit_loss_unit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(q.item_id));
+    let net_unit = book.fees.net_of_cut(sell_unit) - deposit_loss_unit;
+    // The highest price worth paying: under the discount, and still
+    // netting the same share of what a unit cost (at a 15 % cut, 20 %
+    // under the price nets only 4 %).
+    let discounted = ((base as f64) * (1.0 - params.min_discount)).floor() as Copper;
+    let threshold = bargain_ceiling(net_unit, discounted, params.min_discount)?;
+    let units = share_left((sold * params.max_share.clamp(0.0, 1.0)).floor() as u64, params.waiting.get(&q.item_id).copied().unwrap_or(0));
+    Some(Terms { sold, reference, base, sell_unit, net_unit, threshold, units })
+}
+
+/// How fast bargains go ([`still_there`]): an item that has one almost
+/// every day (on [`OFTEN_DAYS`] of the last seven at least) and the others.
+pub const FADE_OFTEN: f64 = 0.3;
+pub const FADE_OTHER: f64 = 0.6;
+/// All of a house's together.
+pub const FADE_ALL: f64 = 0.4;
+pub const OFTEN_DAYS: u8 = 6;
+
+/// The chance that a bargain seen `hours` ago is still on sale under its
+/// ceiling, for an item with one on `days` of the last seven: `(1 + hours)`
+/// to the power of minus [`FADE_OFTEN`] or [`FADE_OTHER`]. Measured on the
+/// 36 houses in December 2026 (docs/MARKET-DATA.md); the addon counts the
+/// same (Spots.lua `P.StillThere`; the shared cases are
+/// `fixtures/parity.lua`'s `still_there`).
+pub fn still_there(hours: f64, days: u8) -> f64 {
+    faded(hours, if days >= OFTEN_DAYS { FADE_OFTEN } else { FADE_OTHER })
+}
+
+/// The share of a house's bargains of `hours` ago still there.
+pub fn still_there_of_all(hours: f64) -> f64 {
+    faded(hours, FADE_ALL)
+}
+
+fn faded(hours: f64, by: f64) -> f64 {
+    let hours = if hours.is_finite() { hours.max(0.0) } else { 0.0 };
+    (1.0 + hours).powf(-by)
+}
+
+
+/// An item bargains come back on, with the price to buy it under.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BargainSpot {
+    pub item_id: ItemId,
+    pub name: String,
+    /// How many of the last seven days it was on sale under the bargains'
+    /// ceiling at this house.
+    pub days: u8,
+    /// Highest unit price worth paying.
+    pub max_buy: Copper,
+    /// The price to resell it at, and what is left of a unit then (after
+    /// the cut and the deposits expected to be lost).
+    pub sell_unit: Copper,
+    pub net_unit: Copper,
+    /// The most units worth buying: the player's share of a day's sales.
+    pub quantity: u64,
+    pub sold_per_day: f64,
+    /// The lowest price asked now, or when the prices were read.
+    pub lowest: Copper,
+}
+
+impl BargainSpot {
+    /// One is on sale under the ceiling, at the prices known.
+    pub fn standing(&self) -> bool {
+        self.lowest > 0 && self.lowest <= self.max_buy
+    }
+}
+
+/// The items of `items` (each with the days of the last seven it had a
+/// bargain; the ones to look at first, first) with the ceiling
+/// [`find_flips`] would give them at today's prices: what to ask the
+/// auction house for, and to buy when it is under. In the same order.
+pub fn bargain_spots(book: &PriceBook, references: &HashMap<ItemId, Reference>, params: &FlipParams, items: &[(ItemId, u8)]) -> Vec<BargainSpot> {
+    items
+        .iter()
+        .filter_map(|&(id, days)| {
+            let q = book.to_buy(id)?;
+            let t = terms(book, &q, references, params).filter(|t| t.units > 0)?;
+            Some(BargainSpot {
+                item_id: id,
+                name: book.name(id),
+                days,
+                max_buy: t.threshold,
+                sell_unit: t.sell_unit,
+                net_unit: t.net_unit,
+                quantity: t.units,
+                sold_per_day: t.sold,
+                lowest: q.min_buyout,
+            })
+        })
+        .collect()
+}
+
 /// Items whose current minimum (of others: the player's own listings are
 /// not on sale to it) is well below their reference price, the
 /// most expected profit first. Never gear whose price counts several
@@ -143,38 +276,12 @@ pub fn find_flips(
 ) -> Vec<FlipOpportunity> {
     let mut out = Vec::new();
     for q in book.quotes().filter_map(|q| book.to_buy(q.item_id)) {
-        let Some(sold) = q.sold_per_day.filter(|s| s.is_finite() && *s >= params.min_sold_per_day) else { continue };
-        if q.min_buyout <= 0 || book.versioned(q.item_id) {
+        if q.min_buyout <= 0 {
             continue;
         }
-        let reference = references
-            .get(&q.item_id)
-            .copied()
-            .unwrap_or(Reference { price: q.median, kind: ReferenceKind::SnapshotMedian });
-        if reference.price <= 0 {
-            continue;
-        }
-        // A market sliding below its own history is no bargain: the discount
-        // and the resale are measured on the lowest of the reference,
-        // today's market value and what that value is expected to be by
-        // the time the units sell (drawn toward the week's usual price).
-        let base = if q.market_value > 0 { reference.price.min(q.market_value) } else { reference.price };
-        let base = book.expected_price(q.item_id, 1.0).filter(|p| *p > 0).map_or(base, |p| base.min(p));
+        let Some(Terms { sold, reference, base, sell_unit, net_unit, threshold, units: demand_cap }) = terms(book, &q, references, params) else { continue };
         let discount = 1.0 - q.min_buyout as f64 / base as f64;
-        if discount < params.min_discount {
-            continue;
-        }
-        // Resell slightly under it.
-        let sell_unit = ((base as f64) * 0.98).floor() as Copper;
-        let vendor_sell = book.item(q.item_id).and_then(|i| i.vendor_sell);
-        let deposit_loss_unit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(q.item_id));
-        let net_unit = book.fees.net_of_cut(sell_unit) - deposit_loss_unit;
-        // The highest price worth paying: under the discount, and still
-        // netting the same share of what a unit cost (at a 15 % cut, 20 %
-        // under the price nets only 4 %).
-        let discounted = ((base as f64) * (1.0 - params.min_discount)).floor() as Copper;
-        let Some(threshold) = bargain_ceiling(net_unit, discounted, params.min_discount) else { continue };
-        if q.min_buyout > threshold {
+        if discount < params.min_discount || q.min_buyout > threshold {
             continue;
         }
         let net_per_unit = net_unit - q.min_buyout;
@@ -182,7 +289,6 @@ pub fn find_flips(
             continue;
         }
 
-        let demand_cap = share_left((sold * params.max_share.clamp(0.0, 1.0)).floor() as u64, params.waiting.get(&q.item_id).copied().unwrap_or(0));
         if demand_cap == 0 {
             continue;
         }
@@ -344,6 +450,27 @@ mod tests {
         assert!(bargain_worth(2_000, 10_000, 0.2) && !bargain_worth(1_999, 10_000, 0.2), "a fifth of the capital");
         assert!(!bargain_worth(75, 15_525, 0.2), "75 units for 1g 55s earning 75c");
         assert!(bargain_worth(1, 1, 0.0) && !bargain_worth(0, 1, 0.0), "without a share, a profit");
+    }
+
+    #[test]
+    fn where_bargains_come_back_has_the_ceiling_of_a_bargain() {
+        // The same item with nothing cheap now: no bargain, but the price
+        // to buy it under is the one its bargain had.
+        let refs: HashMap<ItemId, Reference> = [(1, Reference { price: 1_000, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
+        let params = FlipParams { budget: 1_000_000, ..Default::default() };
+        let cheap = book(House::Alliance, vec![quote(1, 600, 1_000, 100, Some(40.0))]);
+        let dear = book(House::Alliance, vec![quote(1, 990, 1_000, 100, Some(40.0)), quote(2, 100, 100, 10, Some(2.0))]);
+        let flip = &find_flips(&cheap, &refs, &params)[0];
+        assert!(find_flips(&dear, &refs, &params).is_empty());
+        let spots = bargain_spots(&dear, &refs, &params, &[(9, 7), (2, 6), (1, 5)]);
+        assert_eq!(spots.len(), 1, "one not on sale and one that sells too little are left out: {spots:?}");
+        let s = &spots[0];
+        assert_eq!((s.item_id, s.days, s.max_buy, s.sell_unit, s.quantity, s.lowest), (1, 5, flip.max_buy, flip.sell_unit, flip.max_quantity, 990));
+        assert!(!s.standing());
+        assert!(bargain_spots(&cheap, &refs, &params, &[(1, 5)])[0].standing());
+        // What waits to be sold already fills the share: nothing to look for.
+        let full = FlipParams { waiting: [(1, 10)].into_iter().collect(), ..params };
+        assert!(bargain_spots(&dear, &refs, &full, &[(1, 5)]).is_empty());
     }
 
     #[test]

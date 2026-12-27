@@ -729,6 +729,8 @@ export interface TradingView {
   merchant_resales: MerchantResaleInfo[];
   /** Gear on sale below what disenchanting it gives, on average. */
   disenchant_deals: DisenchantDealInfo[];
+  /** The items bargains come back on here, those to look at first, first. */
+  spots: SpotInfo[];
   /** Merchants the addon has seen selling for gold. */
   merchants_seen: number;
   /** The highest Enchanting skill of the characters trading here. */
@@ -738,6 +740,22 @@ export interface TradingView {
   history_origin: string | null;
   /** How the bargains found at this house lately turned out ("Bargains found at this auction house in the last 7 days: 94 in 100 were back at their resale price within 3 days (142 followed)."); none without enough results. */
   proof: string | null;
+  /** How many of the bargains are still there at the age of the prices, in words ("Prices read 2 hours ago: …"). */
+  still: string | null;
+}
+
+/** An item bargains come back on: the days of the last seven it had one, the price to buy it under, the one to resell it at and what is left of a unit then, the most units worth buying, and the lowest price now (`standing`: under the one to buy at). */
+export interface SpotInfo {
+  item_id: number;
+  name: string;
+  days: number;
+  max_buy: number;
+  sell_unit: number;
+  net_unit: number;
+  quantity: number;
+  sold_per_day: number;
+  lowest: number;
+  standing: boolean;
 }
 
 /** Goods to buy from a merchant and sell at auction: a unit's price at the merchant, its resale price, what it nets after the cut and the deposits expected to be lost, the units the player's share of the sales takes (no more than the merchant has). */

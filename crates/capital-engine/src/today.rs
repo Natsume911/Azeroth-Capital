@@ -629,6 +629,9 @@ impl Engine {
             /// Why its figure is the player's own, in place of the
             /// account's tuning ([`crate::learn`]), when it is.
             personal: Option<String>,
+            /// A bargain at auction: the hours since the prices it was
+            /// found at, and the chance it is still there.
+            still: Option<(f64, f64)>,
         }
         let mut extra: Vec<Extra> = Vec::new();
         // Minutes of `n` actions at the auction house (0 until measured).
@@ -760,6 +763,7 @@ impl Engine {
                     )
                     .filter(|_| c.paper.is_some())
                     .map(|r| r.text),
+                    still: None,
                 });
             }
         }
@@ -776,16 +780,22 @@ impl Engine {
         }
         // 2. The bargains of the house, unit by unit.
         if let Ok(tv) = self.trading_for(market, Some(wealth.max(1)), character.as_ref(), now) {
+            // Bargains go: one found at prices of some hours ago counts for
+            // the chance it is still there.
+            let hours = tv.priced_at.map_or(0.0, |t| (now - t).max(0) as f64 / 3_600.0);
+            let often: HashMap<ItemId, u8> = tv.spots.iter().map(|s| (s.item_id, s.days)).collect();
+            let still = |id: ItemId| capital_core::trading::still_there(hours, often.get(&id).copied().unwrap_or(0));
             if let Some(book) = &book {
                 for f in tv.flips.iter().filter(|f| f.quantity > 0).take(MAX_FLIPS) {
                     let (o, s) = capital_core::outcome::flip_outcome(book, &price, f, &draws);
                     let q = f.quantity as usize;
                     let sample = s.unwrap_or_else(|| point(f.total_profit as f64));
-                    let step = Step { gold: f.total_cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
+                    let there = still(f.item_id);
+                    let step = Step { gold: f.total_cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v * there / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: f.item_id, key: format!("flip:{}", f.item_id), name: f.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
                     let cash = Cash::Units { item: f.item_id, per: 1.0, price: f.sell_unit, bought: true };
                     let buy_max = Some(if f.max_buy > 0 { f.max_buy } else { f.buy_unit });
-                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max, per: 1.0, personal: None });
+                    extra.push(Extra { wanted: f.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max, per: 1.0, personal: None, still: Some((hours, there)) });
                 }
                 // Goods from a merchant of the character's side, sold at
                 // auction: unit by unit as a bargain, the sale drawn the
@@ -819,7 +829,7 @@ impl Engine {
                     let step = Step { gold: r.cost / q as Copper, minutes: at(2.0) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: r.item_id, key: format!("resale:{}:{}", r.item_id, r.npc_id), name: r.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
                     let cash = Cash::Units { item: r.item_id, per: 1.0, price: r.sell_unit, bought: false };
-                    extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale"), untimed: Some(Untimed::Merchant), cash, cooldown: None, outlet: None, buy_max: Some(r.buy_unit), per: 1.0, personal: None });
+                    extra.push(Extra { wanted: r.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: Some("resale"), untimed: Some(Untimed::Merchant), cash, cooldown: None, outlet: None, buy_max: Some(r.buy_unit), per: 1.0, personal: None, still: None });
                 }
                 // Gear to disenchant, for a character whose Enchanting can.
                 let skill = character.as_ref().and_then(crate::analysis::enchanting_skill);
@@ -836,11 +846,12 @@ impl Engine {
                     let (o, s) = disenchant_outcome(book, &price, d, &draws);
                     let q = d.quantity as usize;
                     let sample = s.unwrap_or_else(|| point(d.profit as f64));
+                    let there = capital_core::trading::still_there_of_all(hours);
                     let posts = d.results.len().max(1) as u32;
-                    let step = Step { gold: d.cost / q as Copper, minutes: at(1.0 + f64::from(posts)) / q as f64, value: Sample(sample.0.iter().map(|v| v / q as f64).collect()) };
+                    let step = Step { gold: d.cost / q as Copper, minutes: at(1.0 + f64::from(posts)) / q as f64, value: Sample(sample.0.iter().map(|v| v * there / q as f64).collect()) };
                     actions.push(Action { kind: ActionKind::Flip, item_id: d.item_id, key: format!("disenchant:{}", d.item_id), name: d.name.clone(), steps: vec![step; q], evidence: o.evidence, cases: o.cases });
                     let cash = Cash::Results(d.results.iter().map(|r| (r.item_id, r.units, r.unit)).collect());
-                    extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant"), untimed: Some(Untimed::Disenchanting), cash, cooldown: None, outlet: None, buy_max: Some(d.max_unit), per: 1.0, personal: None });
+                    extra.push(Extra { wanted: d.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts, buys: 1, speed: None, duration: None, sell: None, label: Some("disenchant"), untimed: Some(Untimed::Disenchanting), cash, cooldown: None, outlet: None, buy_max: Some(d.max_unit), per: 1.0, personal: None, still: Some((hours, there)) });
                 }
             }
         }
@@ -856,7 +867,7 @@ impl Engine {
             // The cross-market page's days, at the house it is sold at.
             let cash = Cash::Days(Some(o.days_to_sell), Borrowed::Trade);
             let buy_max = Some(if o.max_buy > 0 { o.max_buy } else { o.buy_unit });
-            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: Some(Untimed::Trip), cash, cooldown: None, outlet: None, buy_max, per: 1.0, personal: None });
+            extra.push(Extra { wanted: o.quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 1, speed: None, duration: None, sell: None, label: None, untimed: Some(Untimed::Trip), cash, cooldown: None, outlet: None, buy_max, per: 1.0, personal: None, still: None });
         }
         // 4. The sales from stock: what each adds over a merchant's price.
         // The units the plan's crafts take from stock are the crafts': they
@@ -881,7 +892,7 @@ impl Engine {
                 actions.push(Action { kind: ActionKind::Sell, item_id: a.item_id, key: format!("sell:{}", a.item_id), name: a.name.clone(), steps: vec![step], evidence: o.evidence, cases: o.cases });
                 // The stock advice's own days.
                 let cash = Cash::Days(a.days_to_sell, Borrowed::Stock);
-                extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max: None, per: 1.0, personal: a.personal.clone() });
+                extra.push(Extra { wanted: quantity, limit: None, share_cap: 0, next_sells: None, spell_id: 0, posts: 1, buys: 0, speed: a.speed.clone(), duration: a.duration, sell: None, label: None, untimed: None, cash, cooldown: None, outlet: None, buy_max: None, per: 1.0, personal: a.personal.clone(), still: None });
             }
         }
 
@@ -976,6 +987,10 @@ impl Engine {
             });
             if let Some(whose) = &held_text {
                 why_text = format!("{whose} {why_text}");
+            }
+            // A bargain of some hours ago: how often one is still there.
+            if let Some((hours, there)) = x.still.filter(|(h, _)| *h >= 1.0) {
+                why_text = format!("{why_text} {}", still_why(&settings, hours, there)).trim().to_string();
             }
             // The player's measured minutes; until then the addon's own,
             // said an estimate (`minutes_why` beside them).
@@ -1695,6 +1710,17 @@ fn evidence_text(settings: &Settings, o: &Outcome, measured: bool) -> String {
         Evidence::NotMeasured => t("nessuna fascia: vendite non misurate", "no range: sales not measured"),
         Evidence::FirstEstimate if !measured => t("la fascia arriva dopo due settimane di prezzi salvati", "the range comes after two weeks of saved prices"),
         Evidence::FirstEstimate => t("i prezzi salvati non bastano ancora per una fascia", "the saved prices are not enough for a range yet"),
+    }
+}
+
+/// "Seen 5 hours ago: still there about 6 times in 10, and counted so."
+fn still_why(settings: &Settings, hours: f64, there: f64) -> String {
+    let n = ((there * 10.0).round() as i64).clamp(1, 9);
+    let h = hours.floor() as i64;
+    match h {
+        0 | 1 => trf(settings, "Visto un'ora fa: c'è ancora circa {n} volte su 10, e conta così.", "Seen an hour ago: still there about {n} times in 10, and counted so.", &[("n", &n)]),
+        2..=47 => trf(settings, "Visto {h} ore fa: c'è ancora circa {n} volte su 10, e conta così.", "Seen {h} hours ago: still there about {n} times in 10, and counted so.", &[("h", &h), ("n", &n)]),
+        _ => trf(settings, "Visto {d} giorni fa: c'è ancora circa {n} volte su 10, e conta così.", "Seen {d} days ago: still there about {n} times in 10, and counted so.", &[("d", &(h / 24)), ("n", &n)]),
     }
 }
 

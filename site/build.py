@@ -53,6 +53,7 @@ import market  # noqa: E402
 import economy  # noqa: E402
 import reliability  # noqa: E402
 import scorecard  # noqa: E402
+import spots  # noqa: E402
 
 DIST = os.environ.get("SITE_DIST") or os.path.join(HERE, "dist")
 # Where the site is served (absolute links need it).
@@ -3216,6 +3217,61 @@ def score_table(first_col, rows, periods, s=None):
             f"<tr>{cols}</tr></thead><tbody>{body}</tbody></table></div>")
 
 
+def plain_table(cols, rows):
+    """A small table: a heading a column, the first cell of a row its name."""
+    head = "".join(f'<th scope="col">{esc(c)}</th>' for c in cols)
+    body = "".join(f'<tr><th scope="row">{esc(r[0])}</th>' + "".join(f"<td>{esc(v)}</td>" for v in r[1:]) + "</tr>" for r in rows)
+    return f'<div class="table-wrap"><table class="houses scorecard"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+
+
+def chance_section():
+    """The scorecard against chance: the items taken by chance beside the
+    bargains (scorecard.by_chance). (html, markdown)."""
+    parts = []
+    c = SCORE.get("chance")
+    if c:
+        rows = [(name, f"{one[1]:,}", f"{one[2]:,}", f"{scorecard.share(one) * 100:.0f}%" if scorecard.share(one) is not None else MT["sc_too_few"])
+                for name, one in zip(MT["sc_chance_rows"], (c["app"], c["chance"]))]
+        cols = [MT[k] for k in ("sc_col_kind", "sc_col_scored", "sc_col_worked", "sc_col_share")]
+        if all(scorecard.share(c[k]) is not None for k in ("app", "chance")):
+            said = MT["sc_chance_share"].format(since=score_day(c["since"]), app=rows[0][3], chance=rows[1][3])
+            parts.append((MT["sc_chance_title"], [MT["sc_chance_lead"], said], (cols, rows), ""))
+        else:
+            wait = MT["sc_chance_wait"].format(since=score_day(c["since"]), date=score_day(c["first"], hour=True))
+            parts.append((MT["sc_chance_title"], [MT["sc_chance_lead"], wait], (cols, rows) if c["chance"][1] else None, ""))
+    return score_parts(parts)
+
+
+def replay_section():
+    """The rule played over a month (docs/MARKET-DATA.md) and how many
+    bargains are still there some hours later (scorecard.stays). (html,
+    markdown)."""
+    parts = [(MT["sc_replay_title"], [MT["sc_replay_lead"]], (MT["sc_replay_cols"], MT["sc_replay_rows"]), MT["sc_replay_note"])]
+    one, many = MT["sc_stay_hours"]
+    rows = [(one if k == 1 else many.format(hours=k), f"{n:,}", f"{still / n * 100:.0f}%") for k, (n, still) in (SCORE.get("stay") or {}).items() if n >= scorecard.MIN_STAY]
+    if rows:
+        parts.append((MT["sc_stay_title"], [MT["sc_stay_lead"]], (MT["sc_stay_cols"], rows), ""))
+    return score_parts(parts)
+
+
+def score_parts(parts):
+    """A section of the scorecard page: [(title, sentences, (columns, rows)
+    or None, note)] as (html, markdown); ("", []) without any."""
+    if not parts:
+        return "", []
+    out, md = "", []
+    for title, lead, table, note in parts:
+        out += f'<h2 class="lists-title">{esc(title)}</h2>' + "".join(f'<p class="list-note">{esc(x)}</p>' for x in lead)
+        md += [f"## {title}", *lead]
+        if table:
+            out += plain_table(*table)
+            md.append("\n".join("- " + "; ".join([r[0]] + [f"{c.lower()} {v}" for c, v in zip(table[0][1:], r[1:])]) for r in table[1]))
+        if note:
+            out += f'<p class="table-note">{esc(note)}</p>'
+            md.append(note)
+    return f'<section class="section tight"><div class="wrap">{out}</div></section>', md
+
+
 def reliability_rows(table, kind):
     """The rows of a reliability table as (claim, said, happened, interval,
     cases, items), a row under the file's minimum saying too few."""
@@ -3311,6 +3367,8 @@ def scorecard_page():
                 f"- {m.label(where)}: {score_md(scorecard.counts(s, d, where))}" for _x, where, _b in house_rows))
         md += [MT["sc_split_note"], MT["sc_table_note"].format(min=scorecard.MIN_SCORED)]
     how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["sc_how"])
+    chance_html, chance_md = chance_section()
+    replay_html, replay_md = replay_section()
     old_html, old_md = score_old_section()
     rel_html, rel_md = reliability_section()
     p.body = f"""<section class="page-hero"><div class="wrap">{breadcrumbs(p)}<p class="kicker">{esc(MT['sc_kicker'])}</p>
@@ -3318,13 +3376,15 @@ def scorecard_page():
   <p class="score-big">{esc(big)}</p>{f'<p class="hint">{esc(following)}</p>' if following else ""}
 </div></section>
 {tables}
+{chance_html}
 {old_html}
 <section class="section alt"><div class="wrap">{section_head(MT['sc_how_title'])}<div class="trust-grid two">{how}</div></div></section>
+{replay_html}
 {rel_html}
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
 {market_cfg(p, "scorecard")}"""
-    md += old_md
-    md += [f"## {MT['sc_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["sc_how"])] + rel_md + [MT["attribution"]]
+    md += chance_md + old_md
+    md += [f"## {MT['sc_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["sc_how"])] + replay_md + rel_md + [MT["attribution"]]
     p.md = "\n\n".join(md)
     return p
 
@@ -5304,6 +5364,7 @@ def market_files():
     """/prices/search.json (the search's index), /prices/data.json (the
     hub's lists for every house), /prices/slugs.json (the slug registry)
     and /prices/scorecard.json (the bargain scorecard's numbers),
+    /prices/spots.json (the items bargains come back on, by house),
     /prices/reliability.json (the reliability tables as read) and
     /prices/market-index.json (the market index's record)."""
     m = MARKET
@@ -5335,6 +5396,8 @@ def market_files():
     # The bargain scorecard's numbers (its page's), the same way.
     if SCORE:
         write("prices/scorecard.json", json.dumps(scorecard.summary_json(SCORE), separators=(",", ":")))
+    # Where bargains come back (spots.py): the desktop app reads it once a day.
+    write("prices/spots.json", json.dumps(spots.to_json(m), separators=(",", ":")))
     # The market index with its baskets and weeks: to quote, and what the
     # next build goes on from if the release loses its copy (site.yml).
     write(INDEX_FILE, json.dumps(economy.to_json(ECONOMY, {h["key"]: m.label(h["key"]) for h in m.houses}), ensure_ascii=False, separators=(",", ":")))

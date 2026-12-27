@@ -23,7 +23,7 @@ use capital_core::pricing::PriceBook;
 use capital_core::recipe::Recipe;
 use capital_core::routes::{loop_length, plan_loop, Waypoint};
 use capital_core::stats::{median_of_days, PricePoint};
-use capital_core::trading::{find_flips, FlipOpportunity, FlipParams, Reference, ReferenceKind};
+use capital_core::trading::{bargain_spots, find_flips, still_there_of_all, BargainSpot, FlipOpportunity, FlipParams, Reference, ReferenceKind};
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_savedvars::MapPoint;
 use capital_store::{Store, WatchEntry};
@@ -93,6 +93,21 @@ const REFERENCE_MIN_DAYS: usize = 5;
 /// The price book of a market from its latest snapshot, and that snapshot:
 /// built once and shared until the database changes ([`Store::kept`]). Of the
 /// settings only those named in the key count.
+/// "Prices read 2 hours ago: at this age about 6 bargains in 10 are still
+/// there.": what the age of the prices (`secs`) says of the bargains found
+/// at them ([`still_there_of_all`]).
+pub(crate) fn still_words(settings: &Settings, secs: i64) -> String {
+    let hours = secs.max(0) as f64 / 3_600.0;
+    let n = ((still_there_of_all(hours) * 10.0).round() as i64).clamp(1, 9);
+    let h = hours.floor() as i64;
+    match h {
+        0 => trf(settings, "Prezzi letti meno di un'ora fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read less than an hour ago: at this age about {n} bargains in 10 are still there.", &[("n", &n)]),
+        1 => trf(settings, "Prezzi letti un'ora fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read an hour ago: at this age about {n} bargains in 10 are still there.", &[("n", &n)]),
+        2..=47 => trf(settings, "Prezzi letti {h} ore fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read {h} hours ago: at this age about {n} bargains in 10 are still there.", &[("h", &h), ("n", &n)]),
+        _ => trf(settings, "Prezzi letti {d} giorni fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read {d} days ago: at this age about {n} bargains in 10 are still there.", &[("d", &(h / 24)), ("n", &n)]),
+    }
+}
+
 pub(crate) fn book_for(db: &Store, settings: &Settings, market: &MarketKey) -> Result<Option<(Arc<MarketSnapshot>, Arc<PriceBook>)>> {
     let key = format!("book:{}:{:?}:{:?}:{}", market.id(), settings.fees_for(market.house), settings.sell_strategy, settings.tk_sales);
     Ok((*db.kept(&key, || new_book(db, settings, market))?).clone())
@@ -366,6 +381,10 @@ pub struct TradingView {
     /// skill it needs).
     #[serde(default)]
     pub disenchant_deals: Vec<capital_core::disenchant::DisenchantDeal>,
+    /// The items bargains come back on here, each with the price to buy it
+    /// under ([`crate::spots`]); none before the website's list was read.
+    #[serde(default)]
+    pub spots: Vec<BargainSpot>,
     /// Merchants the addon has seen selling for gold (none yet: the page
     /// says to open one in game).
     #[serde(default)]
@@ -386,6 +405,10 @@ pub struct TradingView {
     /// sentence ([`crate::proof`]); none without enough results.
     #[serde(default)]
     pub proof: Option<String>,
+    /// When the prices the bargains were found at were read.
+    pub priced_at: Option<Timestamp>,
+    /// How many of the bargains are still there at that age, in words.
+    pub still: Option<String>,
 }
 
 /// Prices older than this make no deal to disenchant: the age past which
@@ -1086,7 +1109,7 @@ impl Engine {
         let all_offers = db.merchant_offers()?;
         let merchants_seen = all_offers.iter().filter(|o| o.price.is_some()).map(|o| o.npc_id).collect::<HashSet<_>>().len() as u32;
         let enchanting = db.characters()?.iter().filter(|c| c.trades_in(market)).filter_map(enchanting_skill).max();
-        let Some((_, book)) = book_for(&db, &settings, market)? else {
+        let Some((snapshot, book)) = book_for(&db, &settings, market)? else {
             return Ok(TradingView {
                 market: market.id(),
                 flips: vec![],
@@ -1094,11 +1117,14 @@ impl Engine {
                 favor_values: vec![],
                 merchant_resales: vec![],
                 disenchant_deals: vec![],
+                spots: vec![],
                 merchants_seen,
                 enchanting,
                 history_backed: false,
                 history_origin: None,
                 proof: None,
+                priced_at: None,
+                still: None,
             });
         };
         let refs = references(&db, market, now)?;
@@ -1117,8 +1143,11 @@ impl Engine {
         let mut flips = find_flips(&book, &refs, &params);
         flips.retain(|f| tradeable(f.item_id));
         flips.truncate(200);
-        // Each bargain's range, from the house's price bands.
         drop(db);
+        // Where bargains come back, at the ceilings of the same rule.
+        let mut spots = bargain_spots(&book, &refs, &params, &self.spot_items(market, now)?);
+        spots.retain(|s| tradeable(s.item_id));
+        // Each bargain's range, from the house's price bands.
         let bands = self.bands(market)?;
         let none = capital_core::calibration::PriceBands::default();
         let price = bands.price_ok().unwrap_or(&none);
@@ -1170,11 +1199,14 @@ impl Engine {
             favor_values,
             merchant_resales,
             disenchant_deals,
+            spots,
             merchants_seen,
             enchanting,
             history_backed: !refs.is_empty(),
             history_origin: history_origin.filter(|_| !refs.is_empty()),
             proof: self.bargains_proof(&settings, market, now)?,
+            priced_at: Some(snapshot.taken_at),
+            still: Some(still_words(&settings, now - snapshot.taken_at)),
         })
     }
 
