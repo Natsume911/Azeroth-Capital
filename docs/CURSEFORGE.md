@@ -183,6 +183,6 @@ the top of the description.
 **The app** (the gallery's second half): `docs/screenshots/` holds them in English, on live prices:
 `services-dark.jpg`, `today-dark.jpg`, `market-dark.jpg`, `path-to-300-dark.jpg`, `where-to-farm-dark.jpg`,
 `production-dark.jpg`, `cross-market-dark.jpg` (2000 × 1250). Caption each with what it shows and *live prices of
-EU Normal Alliance, 20 December 2026; the character is fictional* (`site/README.md`, "App screenshots").
+EU Normal Alliance, 27 December 2026; the character is fictional* (`site/README.md`, "App screenshots").
 
 Never upload art taken from the game's files other than these screenshots of the game's own interface.

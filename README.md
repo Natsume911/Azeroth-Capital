@@ -22,7 +22,7 @@
   </picture>
 </p>
 
-> Independent project, not affiliated with or endorsed by Blizzard Entertainment. No automation: the addon prepares purchases, posts and cancellations, but each one starts only from a click of yours (one game action per click, as the game requires). The screenshots show the Windows app (the Mac app has the same pages) on live prices of the EU Normal Alliance auction house, 20 December 2026; the character, Liraen Ashwood, and what it holds and did are fictional.
+> Independent project, not affiliated with or endorsed by Blizzard Entertainment. No automation: the addon prepares purchases, posts and cancellations, but each one starts only from a click of yours (one game action per click, as the game requires). The screenshots show the Windows app (the Mac app has the same pages) on live prices of the EU Normal Alliance auction house, 27 December 2026; the character, Liraen Ashwood, and what it holds and did are fictional.
 
 ---
 
@@ -199,7 +199,7 @@ In game: the terminal's *Services* tab (`/ac services`), or the requests panel (
 |---|---|
 | ![Market: an item's prices, sales a day and forecast](docs/screenshots/market-dark.jpg) | ![Professions: the path to 300, stretch by stretch](docs/screenshots/path-to-300-dark.jpg) |
 | **Production plan** | **Between auction houses** |
-| ![Professions: the plan's crafts and shopping list](docs/screenshots/production-dark.jpg) | ![Cross-market: the best trade between houses](docs/screenshots/cross-market-dark.jpg) |
+| ![Professions: every recipe with what it earns a day](docs/screenshots/production-dark.jpg) | ![Cross-market: the best trade between houses](docs/screenshots/cross-market-dark.jpg) |
 | **Where to farm, at your measured pace** | **Overview** |
 | ![Explore, Atlas: where to farm and your farming sessions](docs/screenshots/where-to-farm-dark.jpg) | ![Wealth, Overview: net worth, gold over time, events, alerts](docs/screenshots/dashboard-dark.jpg) |
 
