@@ -1694,12 +1694,12 @@ Parity = {
 	-- `still_there`, Spots.lua `P.StillThere`.
 	still_there = {
 		{ hours = 0, days = 0, there = 1000 },
-		{ hours = 1, days = 7, there = 812 },
-		{ hours = 1, days = 5, there = 660 },
-		{ hours = 5, days = 6, there = 584 },
-		{ hours = 5, days = 0, there = 341 },
-		{ hours = 13, days = 7, there = 453 },
-		{ hours = 13, days = 2, there = 205 },
+		{ hours = 1, days = 7, there = 758 },
+		{ hours = 1, days = 5, there = 574 },
+		{ hours = 5, days = 6, there = 574 },
+		{ hours = 5, days = 0, there = 330 },
+		{ hours = 13, days = 7, there = 478 },
+		{ hours = 13, days = 2, there = 229 },
 		{ hours = -2, days = 7, there = 1000 },
 	},
 }

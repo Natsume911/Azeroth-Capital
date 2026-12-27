@@ -1,6 +1,6 @@
 -- Azeroth Capital — the bargains there are now.
 --
--- Most bargains are bought within the hour: a list made an hour ago names
+-- Bargains go, one in three within the hour: a list made this morning names
 -- many that are gone. But they come back on the same items
 -- (docs/MARKET-DATA.md). So the bargains' list is kept true in three ways:
 --
@@ -27,12 +27,13 @@ ns.Spots = P
 P.ASK = 90          -- items a search asks for (past 100 the server may close the connection)
 P.ROUNDS = 3        -- searches a click makes, at most
 P.ANSWER = 8        -- seconds an answer may take
+P.EMPTY = 30        -- asked for this many, an answer with none of them is no answer
 P.READY = 15        -- seconds the client may stay busy before the check gives up
 P.FRESH = 3600      -- a price seen longer ago makes no bargain of its own
 P.AGAIN = 10 * 60   -- the key checks again after this long
 P.WHOLE = 500       -- listings of a scan that says an item it did not see is not on sale
 P.OFTEN = 6         -- days of the last seven with a bargain: an item that has one almost every day
-P.FADE = { often = 0.3, other = 0.6, unknown = 0.4 } -- how fast a bargain goes (P.StillThere)
+P.FADE = { often = 0.2, other = 0.4, unknown = 0.28, pace = 3 } -- how fast a bargain goes (P.StillThere)
 P.SHOWN = 5         -- items named in the button's tooltip
 
 local function now() return ns.Now() end
@@ -75,7 +76,7 @@ end
 -- engine counts the same (trading.rs still_there, fixtures/parity.lua).
 function P.StillThere(hours, days)
 	local by = not days and P.FADE.unknown or days >= P.OFTEN and P.FADE.often or P.FADE.other
-	return (1 + math.max(0, tonumber(hours) or 0)) ^ -by
+	return (1 + P.FADE.pace * math.max(0, tonumber(hours) or 0)) ^ -by
 end
 
 local function daysOf()
@@ -377,6 +378,9 @@ function P.OnAnswer()
 		if not (id and w.ids[id]) then return end
 		there[id] = true
 	end
+	-- (Nothing at all of so many things that sell is the list just emptied,
+	-- not an answer: the real one follows, or P.ANSWER runs out.)
+	if not next(there) and w.n >= P.EMPTY then return end
 	if type(C.HasFullBrowseResults) == "function" and not C.HasFullBrowseResults() and type(C.RequestMoreBrowseResults) == "function" then
 		pcall(C.RequestMoreBrowseResults)
 		return

@@ -78,8 +78,8 @@ function note(tab: Tab): string[] {
     case "spots":
       return [
         L(
-          "Un affare dura poco: spesso dopo un'ora l'ha già comprato qualcuno. In gioco, alla casa d'aste, il pulsante «Cerca gli affari» sopra la ricerca chiede con un clic il prezzo di tutti questi oggetti e ti lascia davanti solo quelli convenienti in quel momento.",
-          "A bargain does not last: after an hour somebody has often bought it. In game, at the auction house, the «Find bargains» button over the search asks the price of all these items with one click and leaves you only the ones that are bargains at that moment.",
+          "Un affare dura poco: dopo un'ora uno su tre non c'è più, dopo cinque la metà. In gioco, alla casa d'aste, il pulsante «Cerca gli affari» sopra la ricerca chiede con un clic il prezzo di tutti questi oggetti e ti lascia davanti solo quelli convenienti in quel momento.",
+          "A bargain does not last: one in three is gone after an hour, half after five. In game, at the auction house, the «Find bargains» button over the search asks the price of all these items with one click and leaves you only the ones that are bargains at that moment.",
         ),
       ];
     case "resale":

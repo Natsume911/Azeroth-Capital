@@ -544,11 +544,13 @@ So each website build lists, for every house, the 270 items most likely to have 
 
 | Later | bargains | all | items with one on 6 or 7 days of 7 | the others |
 |---|---|---|---|---|
+| 1 hour | 416 | 66 % | 75 % | 54 % |
 | 5 hours | 421 | 49 % | 61 % | 33 % |
+| 6 hours | 421 | 49 % | 62 % | 32 % |
 | 13 hours | 382 | 35 % | 44 % | 26 % |
 | 80 hours | 360 | 40 % | 56 % | 23 % |
 
-(Days later part of them are new ones on the same items.) The dearest go first. The app and the addon count a bargain's gold times the chance that it is still there: `(1 + hours)^-b`, with *b* 0.3 for an item with one on six or seven of the last seven days, 0.6 for the others, 0.4 when that is not known (`capital_core::trading::still_there`, `Spots.lua`'s `P.StillThere`, on `fixtures/parity.lua`'s `still_there`). The same for what a merchant pays more for and what is bought to disenchant, always with 0.4 (merchant flips measured at 5 and 13 hours: 46 % and 37 %, the 0.4 says 49 % and 35 %). The scorecard page [counts it again](#bargain-scorecard-scorecardjsongz) at every collection.
+(Days later part of them are new ones on the same items.) The dearest go first. The app and the addon count a bargain's gold times the chance that it is still there: `(1 + 3 × hours)^-b`, with *b* 0.2 for an item with one on six or seven of the last seven days, 0.4 for the others, 0.28 when that is not known (`capital_core::trading::still_there`, `Spots.lua`'s `P.StillThere`, on `fixtures/parity.lua`'s `still_there`). The same for what a merchant pays more for and what is bought to disenchant, always with 0.28 (merchant flips measured at 1, 5 and 13 hours: 65, 46 and 37 %; it says 68, 46 and 36 %). The scorecard page [counts it again](#bargain-scorecard-scorecardjsongz) at every collection.
 
 ## For development
 

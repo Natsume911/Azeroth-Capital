@@ -1,7 +1,7 @@
 //! Where bargains come back: the items to ask the auction house for, each
 //! with the price to buy it under.
 //!
-//! Most bargains are bought within the hour, but they come back on the same
+//! Bargains go, one in three within the hour, but they come back on the same
 //! items: the website lists them for every house from the days it has seen
 //! ([`capital_sources::spots`], docs/MARKET-DATA.md). The engine reads that
 //! list once a day and works out each item's ceiling at the prices of the
@@ -121,7 +121,7 @@ mod tests {
         let s = crate::settings::Settings { language: "en".into(), ..Default::default() };
         let say = |secs| crate::analysis::still_words(&s, secs);
         assert_eq!(say(60), "Prices read less than an hour ago: at this age about 9 bargains in 10 are still there.");
-        assert_eq!(say(3_700), "Prices read an hour ago: at this age about 8 bargains in 10 are still there.");
+        assert_eq!(say(3_700), "Prices read an hour ago: at this age about 7 bargains in 10 are still there.");
         assert_eq!(say(5 * 3_600), "Prices read 5 hours ago: at this age about 5 bargains in 10 are still there.");
         assert_eq!(say(3 * 86_400), "Prices read 3 days ago: at this age about 2 bargains in 10 are still there.");
     }

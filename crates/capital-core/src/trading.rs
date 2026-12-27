@@ -185,16 +185,18 @@ fn terms(book: &PriceBook, q: &crate::auctions::PriceQuote, references: &HashMap
 
 /// How fast bargains go ([`still_there`]): an item that has one almost
 /// every day (on [`OFTEN_DAYS`] of the last seven at least) and the others.
-pub const FADE_OFTEN: f64 = 0.3;
-pub const FADE_OTHER: f64 = 0.6;
+pub const FADE_OFTEN: f64 = 0.2;
+pub const FADE_OTHER: f64 = 0.4;
 /// All of a house's together.
-pub const FADE_ALL: f64 = 0.4;
+pub const FADE_ALL: f64 = 0.28;
+/// How much of it is in the first hour.
+pub const FADE_PACE: f64 = 3.0;
 pub const OFTEN_DAYS: u8 = 6;
 
 /// The chance that a bargain seen `hours` ago is still on sale under its
-/// ceiling, for an item with one on `days` of the last seven: `(1 + hours)`
-/// to the power of minus [`FADE_OFTEN`] or [`FADE_OTHER`]. Measured on the
-/// 36 houses in December 2026 (docs/MARKET-DATA.md); the addon counts the
+/// ceiling, for an item with one on `days` of the last seven:
+/// `1 + FADE_PACE × hours` to the power of minus [`FADE_OFTEN`] or
+/// [`FADE_OTHER`]. Measured on the 36 houses in December 2026 (docs/MARKET-DATA.md); the addon counts the
 /// same (Spots.lua `P.StillThere`; the shared cases are
 /// `fixtures/parity.lua`'s `still_there`).
 pub fn still_there(hours: f64, days: u8) -> f64 {
@@ -208,9 +210,8 @@ pub fn still_there_of_all(hours: f64) -> f64 {
 
 fn faded(hours: f64, by: f64) -> f64 {
     let hours = if hours.is_finite() { hours.max(0.0) } else { 0.0 };
-    (1.0 + hours).powf(-by)
+    (1.0 + FADE_PACE * hours).powf(-by)
 }
-
 
 /// An item bargains come back on, with the price to buy it under.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

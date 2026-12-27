@@ -2,9 +2,9 @@
 the bargain rule's ceiling most often in the last days, in the order a buyer
 who can ask the prices of a few of them should ask.
 
-Of the bargains the rule finds (scorecard.app_bargain) most are bought within
-the hour: a list of an hour ago names few that are still there. But they come
-back on the same items. Over the 36 houses in December 2026, an item whose
+Of the bargains the rule finds (scorecard.app_bargain) one in three is gone
+after an hour and half after five: a list of this morning names many that are
+no longer there. But they come back on the same items. Over the 36 houses in December 2026, an item whose
 day's lowest price was under the ceiling on none of the last seven days had a
 bargain standing at a given moment once in a thousand; on seven of seven,
 once in five (CHANCE). A list of the ninety items at the top of this order,

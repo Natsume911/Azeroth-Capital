@@ -150,6 +150,9 @@ do
 	-- Another search's answer (the player's) is not ours.
 	answer({ HERB, 50, 10 })
 	check(#mock.keySearches == 1 and P.run ~= nil, "an answer with other items is another search's: still waiting")
+	-- The game's list just emptied is no answer: nothing is "not on sale".
+	answer()
+	check(#mock.keySearches == 1 and P.run ~= nil and P.run.asked == 0, "an empty list for ninety things that sell: still waiting")
 	mock.now = mock.now + 1
 	answer({ LOTUS, 700, 30 }, { 100003, 900, 5 })
 	check(#mock.keySearches == 2 and #mock.keySearches[2] == 90, "the answer came: the next ninety")
