@@ -9,8 +9,9 @@ that changes what the player sees.
   (CurseForge's search matches the name: the most downloaded Forever addons say what they do in it.)
 - **Summary** (one line):
 
-  > One button shows the best way to make gold right now, for your character. Item verdicts in tooltips, crafting
-  > profit, the right price written when you sell, the cheapest path to 300, enchanting customers. Free, 5 languages.
+  > One button shows the best way to make gold right now, for your character. Tooltip verdicts, crafting profit,
+  > the right price written when you sell, crates and writs that pay, the cheapest path to 300, enchanting customers.
+  > Free, 5 languages.
 
 - **Categories**: Auction & Economy first, then Professions and Tooltip.
 - **Description** (Markdown): the part between the two lines below. Insert the first gallery image (*Today* in
@@ -80,8 +81,8 @@ button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, wi
 ## New in 0.26: a new look, and gold in crates and writs
 
 - **Every window redrawn.** Cards, clear letters, an icon on every line, the game's own coins in every price. *Today* opens
-  on four figures: your gold, the best pay right now, what you have on sale, what waits at the mailbox. Nothing was taken
-  out, and *Classic style* keeps the game's frames.
+  on four figures: your gold, the best pay right now (with the app, today's plan), what you have on sale, what waits at the
+  mailbox. Nothing was taken out, and *Classic style* keeps the game's frames.
 - **Crates and writs.** Type `/ac crates`. Every Waylaid Crate with its cheapest filling today and what a point of
   Merchant's Favor costs you. Every Craftsman's Writ with its cost, its reputation and the gold it can pay back: at a
   typical auction house 34 of them cost less than half of the most they can pay. They pay once a character, and those you
@@ -176,6 +177,15 @@ benefit, not a feature name (*The best move right now, one click*).
 6. The auction house with the shopping list over the search.
 7. Your professions' cards (the *Professions* tab).
 8. The same *Today* in the *Classic* style.
+
+**Until those are taken**, `docs/screenshots/addon-*.jpg` (2880 × 1620) go first: *Today*, crates and writs, what Favor buys,
+the crafters. They are the addon's windows redrawn outside the game from its own code, on real prices, and each says so at
+its foot: keep that line, and never call them screenshots. In-game pictures take their place.
+
+1. `addon-1-today.jpg`: *The best move right now, and what pays most an hour*
+2. `addon-2-writs.jpg`: *Which crates and writs pay, and how much they cost you today*
+3. `addon-3-favor.jpg`: *What Merchant's Favor buys, the best earner first*
+4. `addon-4-crafters.jpg`: *Have it made: who can, and the fee that still pays*
 
 A short clip (10–20 s: minimap button, the big button, the game window opening) works well as an animated image at
 the top of the description.
