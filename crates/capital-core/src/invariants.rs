@@ -247,8 +247,9 @@ fn arb_params() -> impl Strategy<Value = PlannerParams> {
         prop::bool::weighted(0.8),
         vec((prop::sample::select(all_items()), 0u64..40), 0..3),
         option::of(0.5f64..6.0),
+        vec((prop::sample::select(all_items()), 0.0f64..400.0), 0..3),
     )
-        .prop_map(|(budget, reserve, horizon_days, share, max_crafts, known_only, own, wait)| PlannerParams {
+        .prop_map(|(budget, reserve, horizon_days, share, max_crafts, known_only, own, wait, pace)| PlannerParams {
             budget,
             reserve,
             horizon_days,
@@ -256,6 +257,7 @@ fn arb_params() -> impl Strategy<Value = PlannerParams> {
             max_crafts_per_recipe: max_crafts,
             known_only,
             own_supply: own.into_iter().collect(),
+            own_pace: pace.into_iter().collect(),
             wait_days: wait,
             ..PlannerParams::default()
         })
@@ -472,7 +474,7 @@ proptest! {
             prop_assert!(c.cash >= 0);
             let sold = book.sold_per_day(c.product_id).unwrap_or(0.0);
             let have = params.own_supply.get(&c.product_id).copied().unwrap_or(0) as f64;
-            let room = sold * params.max_market_share.clamp(0.0, 1.0) * params.horizon_days.max(0.0) - have;
+            let room = crate::velocity::day_room(sold, params.max_market_share, params.own_pace.get(&c.product_id).copied()) * params.horizon_days.max(0.0) - have;
             if quantity == QuantityRule::Share || within_share {
                 prop_assert!(c.units <= room.max(0.0) + 1e-6, "{}: {} units for a share of {:.2}", c.name, c.units, room);
             }

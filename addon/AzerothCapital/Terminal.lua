@@ -774,9 +774,10 @@ end
 
 -- The recipes this character knows that pay, the best first, those that pay
 -- at today's price only last (see Crafting.lua for the sum).
-function T.Recipes(limit)
+-- `all`: of every profession, whichever window is open.
+function T.Recipes(limit, all)
 	local out = {}
-	for _, v in ipairs((ns.CraftQueue and ns.CraftQueue.Recipes and ns.CraftQueue.Recipes()) or {}) do
+	for _, v in ipairs((ns.CraftQueue and ns.CraftQueue.Recipes and ns.CraftQueue.Recipes(all)) or {}) do
 		if v.profit and v.profit > 0 and (not limit or #out < limit) then out[#out + 1] = v end
 	end
 	return out

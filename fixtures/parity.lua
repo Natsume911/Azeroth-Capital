@@ -143,6 +143,26 @@ Parity = {
 		{ sold = 0.1, units = 1, out = 0.14285714285714285, raised = true },
 		{ sold = 300, units = 2000, out = 300, raised = false },
 	},
+	-- How many of an item the player sells on a day it sells any: the units
+	-- of each of the last 14 days (`days`), the middle one of the selling
+	-- days, three at least. velocity.rs `own_pace`, Market.lua `ns.PaceOf`.
+	own_pace = {
+		{ days = { 40, 60, 0, 90 }, out = 60 },
+		{ days = { 40, 60, 80, 90 }, out = 70 },
+		{ days = { 400, 60, 0, 0 } }, -- two days are no pace
+		{ days = { 0, 0, 0 } },
+		{ days = { 5, 5, 5, 5, 200 }, out = 5 }, -- one lucky day is none either
+	},
+	-- The units the player can count on selling in a day, of the `sold` the
+	-- house sells: its `share` or its own `pace` when more, never more than
+	-- the house sells. velocity.rs `day_room`, Market.lua `ns.DayRoom`.
+	day_room = {
+		{ sold = 300, share = 0.1, out = 30 },
+		{ sold = 300, share = 0.1, pace = 60, out = 60 },
+		{ sold = 300, share = 0.1, pace = 12, out = 30 },
+		{ sold = 40, share = 0.1, pace = 60, out = 40 },
+		{ sold = 0, share = 0.1, pace = 60, out = 0 },
+	},
 	-- The hours between two moments weighed by the hours' rhythm of sales
 	-- (UTC; 24 for a whole day): the share of a day's sales they hold,
 	-- times 24. velocity.rs `rhythm_share` × 24, History.lua

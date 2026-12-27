@@ -5,7 +5,16 @@ The addon's section is also its release notes on CurseForge.
 
 ## Unreleased
 
+### Changed
+- **What you sell every day counts in what to craft.** The app and the addon stopped at a tenth of a day's sales at your auction house (a little more in game), whoever you were. If you sell more than that yourself, your own usual day is now the measure: the middle one of your selling days of the last two weeks, once there are three. A leather its crafter sold by the hundred, with a recipe that paid, was never offered to them: a tenth of the market was less than what they already had in the bags.
+- **Addon: *Today* adds your own paying crafts to the app's plan.** With the app connected the list showed only the crafts of the app's plan, made with the gold you had when it last looked. The recipes that pay with what you hold now stand beside them, whichever profession's window is open, and when the plan is done the next step is the best of those instead of "all done".
+- **Addon: materials worth more in a craft are not offered for sale.** The essences and the leather a paying recipe of yours takes stay out of the goods to post, for two days of crafts, and their tooltip says what for: *Keep it to craft Enchanted Leather*.
+
 ### Fixed
+- **Sales the game reported without the item's number.** A sale letter names the item in words, and when the game had not loaded it yet the sale was kept without its number: the item stood twice in the sheet to copy, the sale did not count with the others, and its auction was still said to be on sale until its hours ran out. Letters now take the name from your own auctions, bags and recipes too, those already kept are put right at the next mailbox, and what you have on sale is checked against the auction house's whole list, counting only the units left. In the app's record as well.
+- **Transmutes that share one cooldown are one craft a day.** Arcanite, the elements and the others start the same cooldown, but the plan and *Today* counted each as its own. Only the best of them is offered now, in the app and in game.
+- **Addon: essences bought as the other one cost what you paid.** A greater essence bought and split into three was forgotten, and its three lesser counted as free: what you made with them looked cheaper than it was, and so did its break-even price. Each now costs a third of the greater.
+- **The price each of a sold lot** read the whole lot's price as one unit's, in the list of your auctions.
 - **Mac: the update command waits for a release still being built, on every Mac.** With curl 8.14 (some Macs have it through Homebrew or Anaconda) it stopped with "no disk image for this Mac's processor yet" right after a release, instead of waiting for its files. Nothing was changed on the Mac: running it again later was enough.
 
 ## 0.26.0

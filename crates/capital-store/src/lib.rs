@@ -3088,6 +3088,43 @@ impl Store {
         )?)
     }
 
+    /// Puts the item's number on the sales and purchases kept without one:
+    /// the game answers by name only for goods it has at hand, so a letter
+    /// about goods just sold may say the name alone. First from `entries`
+    /// (the same letters read again, with the number the addon has found
+    /// since), then by the name, when one item only bears it among the
+    /// letters that have a number and the items known. Returns how many.
+    pub fn name_ledger_items(&mut self, entries: &[LedgerEntry]) -> Result<usize> {
+        let tx = self.conn.transaction()?;
+        let mut n = 0;
+        {
+            let mut nameless = tx.prepare("SELECT DISTINCT item_name FROM ledger WHERE item_id IS NULL AND item_name <> '' AND kind IN ('sale', 'purchase')")?;
+            if !nameless.exists([])? {
+                return Ok(0);
+            }
+            let mut known = tx.prepare("UPDATE ledger SET item_id = ?2 WHERE id = ?1 AND item_id IS NULL")?;
+            for e in entries {
+                if let Some(item) = e.item_id {
+                    n += known.execute(params![e.id, item])?;
+                }
+            }
+            let names: Vec<String> = nameless.query_map([], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
+            let mut bears = tx.prepare(
+                "SELECT item_id FROM ledger WHERE item_name = ?1 AND item_id IS NOT NULL AND kind IN ('sale', 'purchase')
+                 UNION SELECT id FROM items WHERE name = ?1 COLLATE NOCASE AND name = ?1 LIMIT 2",
+            )?;
+            let mut put = tx.prepare("UPDATE ledger SET item_id = ?2 WHERE item_name = ?1 AND item_id IS NULL AND kind IN ('sale', 'purchase')")?;
+            for name in names {
+                let ids: Vec<u32> = bears.query_map([&name], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
+                if let [item] = ids[..] {
+                    n += put.execute(params![name, item])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
     pub fn insert_ledger(&mut self, entries: &[LedgerEntry]) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let mut n = 0;

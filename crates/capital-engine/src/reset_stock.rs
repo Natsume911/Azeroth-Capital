@@ -525,7 +525,7 @@ fn evidence_text(settings: &Settings, o: &Outcome, lines: usize, state: &str, da
 fn limit_text(settings: &Settings, limit: Option<QuantityLimit>) -> Option<String> {
     let t = |it: &str, en: &str| tr(settings, it, en);
     Some(match limit? {
-        QuantityLimit::Share => return None,
+        QuantityLimit::Share | QuantityLimit::OwnPace => return None,
         QuantityLimit::Cash => t("Di più non si può: finito l'oro.", "No more: the gold ran out."),
         QuantityLimit::Max => trf(settings, "Di più non si può: il massimo di creazioni per ricetta ({planner_max_crafts}).", "No more: the most crafts a recipe may have ({planner_max_crafts}).", &[("planner_max_crafts", &settings.planner_max_crafts)]),
         QuantityLimit::Materials => t("Di più non si può: non ci sono altri materiali in vendita.", "No more: no more materials on sale."),

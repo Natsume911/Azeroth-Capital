@@ -477,6 +477,66 @@ function ns.ForgetNames(db)
 	db.noNames = true
 end
 
+-- The number of the item a letter names. The client answers by name only
+-- for goods it has at hand, and those just sold are gone from the bags:
+-- then by the names of what the character deals in (its posts, its
+-- auctions, what it holds and what it makes). nil: none of them, or two of
+-- that name.
+local function namesOf(c)
+	local out, seen = {}, {}
+	local get = C_Item and C_Item.GetItemNameByID
+	local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	local function add(id, ask)
+		id = tonumber(id)
+		if not id or seen[id] then return end
+		seen[id] = true
+		local name = get and get(id) or info and (info(id)) or nil
+		if type(name) == "string" and name ~= "" then
+			if out[name] == nil then out[name] = id elseif out[name] ~= id then out[name] = false end
+		elseif ask and ns.RequestItem then
+			ns.RequestItem(id) -- (Known at the next read of the mailbox.)
+		end
+	end
+	for _, p in ipairs(ns.Auctions and type(c.posts) == "table" and ns.Auctions.Posts(c) or {}) do add(p.item, true) end
+	for _, place in ipairs({ "auctions", "bags", "bank", "mail" }) do
+		for _, h in ipairs(type(c[place]) == "table" and c[place] or {}) do add(type(h) == "table" and h.i) end
+	end
+	local made = ns.db and type(ns.db.schematics) == "table" and ns.db.schematics or {}
+	for spell in pairs(type(c.recipes) == "table" and c.recipes or {}) do add(type(made[spell]) == "table" and made[spell].out) end
+	return out
+end
+
+local function itemNamed(name, c, names)
+	local id = type(name) == "string" and name ~= "" and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(name)
+	if type(id) == "number" then return id end
+	if not names.by then names.by = namesOf(c) end
+	return names.by[name] or nil
+end
+
+-- The letters kept without their item's number (the client did not know
+-- the name when they were read) get it as soon as something says it: the
+-- sales of an item count together, and an auction its letter says sold is
+-- no longer counted as on sale (LETTER_END: older ones have run out).
+local LETTER_END = 26 * 3600
+local function nameInvoices(c, names)
+	local tried, found = {}, false
+	for _, e in ipairs(c.invoices) do
+		if type(e) == "table" and not tonumber(e.itemId) and type(e.item) == "string" and e.item ~= "" then
+			if tried[e.item] == nil then tried[e.item] = itemNamed(e.item, c, names) or false end
+			local id = tried[e.item]
+			if id then
+				e.itemId, found = id, true
+				local at, n = tonumber(e.at) or 0, tonumber(e.n) or 0
+				if e.kind == "sale" and n > 0 and at >= ns.Now() - LETTER_END and ns.Auctions then
+					ns.Auctions.RecordEnd(0, id, n, "s", "m", at, math.floor(((tonumber(e.amount) or 0) + (tonumber(e.cut) or 0)) / n + 0.5))
+				end
+			end
+		end
+	end
+	if found and ns.OwnSalesChanged then ns.OwnSalesChanged() end
+	return found
+end
+
 function ns.CaptureMail()
 	if not mailOpen then return end
 	local c = ns.Char()
@@ -485,6 +545,8 @@ function ns.CaptureMail()
 	-- The sale letters whose gold is still to take (Auctions.lua A.Waiting).
 	local sales = { n = 0, gold = 0 }
 	c.invoices = c.invoices or {}
+	local names = {}
+	nameInvoices(c, names)
 	-- Identical letters are counted apart: the k-th of its hour gets "#k".
 	local now = ns.Now()
 	local oldest = now - AH_MAIL_DAYS * 86400
@@ -555,9 +617,8 @@ function ns.CaptureMail()
 					entry.id = LETTER.Copy(ids, invoiceKey(entry))
 					ids[entry.id] = true
 					LETTER.now[entry] = true
-					-- The item id, when the client knows the name (any language).
-					local id = itemName and C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfoInstant(itemName)
-					if type(id) == "number" then entry.itemId = id end
+					-- The item's number, by its name (any language).
+					entry.itemId = itemNamed(itemName, c, names)
 					c.invoices[#c.invoices + 1] = entry
 					if ns.OwnSalesChanged then ns.OwnSalesChanged() end
 					-- A sale: how one of your auctions ended.
@@ -667,6 +728,26 @@ function ns.RequestOwnedAuctions()
 	end
 end
 
+-- The unit price of an auction of yours already sold: the list gives some
+-- of them the price of a unit and some the whole sale's (seen in game: 21
+-- at 1g 89s 99c beside 10 at 19g 50s). The reading nearest to what it was
+-- posted at, else to the usual price; with neither, as for one on sale.
+local function soldUnitPrice(buyout, qty, item, posted)
+	local unit = ns.OwnUnitPrice(buyout, qty)
+	if qty <= 1 then return unit end
+	local near = posted
+	if not near then
+		local low, usual = ns.GetPrice(item)
+		near = tonumber(usual) or tonumber(low)
+	end
+	if not (near and near > 0) then return unit end
+	local each = math.floor(buyout / qty)
+	if each < 1 then return buyout end
+	-- (Times too much against times too little.)
+	local function off(x) return x > near and x / near or near / x end
+	return off(each) < off(buyout) and each or buyout
+end
+
 function ns.CaptureOwnedAuctions()
 	if not (ahOpen and C_AuctionHouse and C_AuctionHouse.GetOwnedAuctions) then return end
 	local c = ns.Char()
@@ -681,7 +762,10 @@ function ns.CaptureOwnedAuctions()
 		local oldHouse = old.h == "neutral" and "neutral" or "faction"
 		if oldHouse ~= house then out[#out + 1] = old else before[#before + 1] = old end
 	end
-	local mine = {}
+	local mine, posted = {}, {}
+	for _, p in ipairs(ns.Auctions and type(c.posts) == "table" and ns.Auctions.Posts(c) or {}) do
+		if p.id ~= 0 then posted[p.id] = p.price end
+	end
 	for _, a in ipairs(list) do
 		local id = a.itemKey and a.itemKey.itemID
 		if id then
@@ -691,7 +775,7 @@ function ns.CaptureOwnedAuctions()
 			-- kept (marked) for the record of how it ended.
 			if a.status == 1 then entry.s = 1 end
 			if a.buyoutAmount and a.buyoutAmount > 0 and qty > 0 then
-				entry.p = ns.OwnUnitPrice(a.buyoutAmount, qty)
+				entry.p = entry.s and soldUnitPrice(a.buyoutAmount, qty, id, posted[a.auctionID]) or ns.OwnUnitPrice(a.buyoutAmount, qty)
 			end
 			local v = ns.VariantFromLink(a.itemLink)
 			if v ~= "" then entry.v = v end
@@ -704,6 +788,12 @@ function ns.CaptureOwnedAuctions()
 	local seen = c.seen and c.seen.auctions
 	c.auctions = out
 	ns.Seen(c, "auctions")
+	-- (The whole list of this house, when it was read: what is not in it is
+	-- no longer on sale, Auctions.lua A.OnSale.)
+	if not C_AuctionHouse.HasFullOwnedAuctionResults or C_AuctionHouse.HasFullOwnedAuctionResults() then
+		c.owned = type(c.owned) == "table" and c.owned or {}
+		c.owned[house == "neutral" and "n" or "f"] = ns.Now()
+	end
 	captured()
 	if ns.Auctions then ns.Auctions.FromOwnedList(before, mine, seen) end
 end

@@ -549,5 +549,101 @@ do
 	check(tries(2447) == 0, "over eight days ago: none")
 end
 
+-- ------------------------- letters of goods the client no longer names
+-- The client answers by name only for goods it has at hand: those just
+-- sold are gone from the bags. The number then comes from the character's
+-- own posts, and an auction its letter says sold is on sale no more.
+do
+	c.posts, c.ends, c.invoices, c.mailEnds, c.auctions, c.owned, c.mailSales = {}, {}, {}, {}, {}, nil, nil
+	A.sent, A.fresh, mock.itemNames, mock.owned = {}, {}, {}, {}
+	local LEATHER = 12810
+	mock.itemInfo[LEATHER] = { "Enchanted Leather", 2, 60, 0, 20, nil, 0, 7, 6 }
+	mock.cachedItems[LEATHER] = false
+	local function mail(qty, unit)
+		local gross = qty * unit
+		return { money = math.floor(gross * 0.95), daysLeft = 30, items = {}, invoice = { "seller", "Enchanted Leather", "Somebody", gross, gross, 0, math.ceil(gross * 0.05), 0, 0, 0, qty } }
+	end
+	local function read(...)
+		mock.mail = { ... }
+		mock.fire("MAIL_SHOW")
+		mock.fire("MAIL_INBOX_UPDATE")
+		mock.mail = {}
+		mock.fire("MAIL_INBOX_UPDATE")
+		mock.fire("MAIL_CLOSED")
+	end
+	AzerothCapitalDB.settings.autoMail = false
+	mock.now = mock.now + 60
+	post(LEATHER, 20, 19000, 2, 8001)
+	mock.now = mock.now + 60
+	post(LEATHER, 20, 19000, 2, 8002)
+	check(A.OnSale()[LEATHER] == 40, "two lots on sale: " .. tostring(A.OnSale()[LEATHER]))
+	-- Nobody can say what it is: kept, without its number.
+	mock.now = mock.now + 1200
+	local get = C_Item.GetItemNameByID
+	C_Item.GetItemNameByID = function() return nil end
+	local asked = #mock.loadRequests
+	read(mail(20, 19000))
+	check(#c.invoices == 1 and c.invoices[1].itemId == nil and A.OnSale()[LEATHER] == 40, "a letter nobody can put a number on is kept all the same")
+	check(#mock.loadRequests > asked, "and the client is asked the names of what was posted")
+	-- The next read of the mailbox: the client knows the name of the posts.
+	C_Item.GetItemNameByID = function(id) return id == LEATHER and "Enchanted Leather" or get and get(id) or nil end
+	mock.now = mock.now + 60
+	read()
+	check(c.invoices[1].itemId == LEATHER, "its number comes later, from the character's own posts: " .. tostring(c.invoices[1].itemId))
+	check(A.OnSale()[LEATHER] == 20, "and its auction is on sale no more: " .. tostring(A.OnSale()[LEATHER]))
+	check(ns.OwnSales(LEATHER, ns.MarketKey and ns.MarketKey() or nil) >= 0 and #A.LastSales(LEATHER) == 1, "its sale counts with the item's others")
+	read()
+	check(#c.ends == 1, "said once: " .. #c.ends)
+	-- A letter read with the name known: at once.
+	mock.now = mock.now + 60
+	read(mail(5, 19000))
+	check(#c.invoices == 2 and c.invoices[2].itemId == LEATHER, "the next letter has it at once")
+	local open = A.Open(c, LEATHER)
+	check(#open == 1 and open[1].left == 15 and A.OnSale()[LEATHER] == 15, "five of the second lot sold: fifteen left: " .. tostring(A.OnSale()[LEATHER]))
+	-- An old letter gets its number and touches no auction made since.
+	c.invoices[#c.invoices + 1] = { kind = "sale", item = "Enchanted Leather", n = 15, amount = 1, at = mock.now - 3 * 86400, id = "old#1" }
+	read()
+	check(c.invoices[3].itemId == LEATHER and A.OnSale()[LEATHER] == 15, "a letter of three days ago: its number, no auction closed")
+	-- Two items of one name: no guess.
+	mock.itemInfo[99001] = { "Enchanted Leather", 2, 60, 0, 20, nil, 0, 7, 6 }
+	post(99001, 1, 100, 2, 8003)
+	C_Item.GetItemNameByID = function(id) return (id == LEATHER or id == 99001) and "Enchanted Leather" or nil end
+	c.invoices[#c.invoices + 1] = { kind = "sale", item = "Enchanted Leather", n = 1, amount = 1, at = mock.now, id = "two#1" }
+	read()
+	check(c.invoices[4].itemId == nil, "two items of that name: none is picked")
+	table.remove(c.invoices)
+	C_Item.GetItemNameByID = get
+
+	-- The house's own list, read whole: what is not in it is not on sale,
+	-- and of what is, the units left.
+	mock.now = mock.now + 60
+	post(LEATHER, 20, 19000, 2, 8004)
+	mock.now = mock.now + 60
+	mock.owned = {
+		{ auctionID = 8004, itemKey = { itemID = LEATHER }, quantity = 12, buyoutAmount = 19000, status = 0, timeLeftSeconds = 3600 },
+		{ auctionID = 8005, itemKey = { itemID = LEATHER }, quantity = 10, buyoutAmount = 195020, status = 1 },
+		{ auctionID = 8006, itemKey = { itemID = LEATHER }, quantity = 21, buyoutAmount = 18999, status = 1 },
+	}
+	local full = false
+	C_AuctionHouse.HasFullOwnedAuctionResults = function() return full end
+	c.posts[#c.posts + 1] = "8005:12810:10:19502:" .. (mock.now - 3600) .. ":12:0::::f"
+	c.posts[#c.posts + 1] = "8006:12810:21:18999:" .. (mock.now - 3600) .. ":12:0::::f"
+	mock.fire("AUCTION_HOUSE_SHOW")
+	ns.CaptureOwnedAuctions()
+	check(A.OnSale()[LEATHER] == 35, "a list read in part takes nothing away: " .. tostring(A.OnSale()[LEATHER]))
+	full = true
+	ns.CaptureOwnedAuctions()
+	check(A.OnSale()[LEATHER] == 12, "read whole: the units still in it: " .. tostring(A.OnSale()[LEATHER]))
+	local by = {}
+	for _, a in ipairs(c.auctions) do by[a.a] = a.p end
+	check(by[8005] == 19502 and by[8006] == 18999 and by[8004] == 19000, "a lot sold for its whole price reads by the unit: " .. tostring(by[8005]) .. " " .. tostring(by[8006]))
+	-- Posted since that reading: on sale.
+	mock.now = mock.now + 60
+	post(LEATHER, 5, 19000, 2, 8007)
+	check(A.OnSale()[LEATHER] == 17, "what was posted since counts: " .. tostring(A.OnSale()[LEATHER]))
+	C_AuctionHouse.HasFullOwnedAuctionResults = nil
+	mock.fire("AUCTION_HOUSE_CLOSED")
+end
+
 io.write(string.format("auction record tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

@@ -799,6 +799,12 @@ do
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.crafts, AzerothCapitalAppData.posts, AzerothCapitalAppData.notices = {}, {}, {}, {}
 	S.Start()
 	mock.player.money = mock.player.money + 12345
+	-- (The plan done, a recipe that pays with what the bags hold is next.)
+	card = S.Card()
+	check(not card.done and card.title:find("Minor Healing Potion", 1, true) ~= nil, "the plan done: the next craft that pays: " .. tostring(card.title))
+	local recipes = ns.Terminal.Recipes
+	ns.Terminal.Recipes = function() return {} end
+	ns.Touch()
 	card = S.Card()
 	check(card.done and card.title == "Tutto fatto per oggi" and card.after[1]:find("Oro in questa sessione: +", 1, true) ~= nil and card.button.kind == "none", "all done for today, with the session's gold")
 	check(S.SessionGold():sub(1, 1) == "+", "session gold up")
@@ -808,6 +814,8 @@ do
 	-- Old data: a line under the step.
 	AzerothCapitalAppData.generated = mock.now - 20 * 3600
 	check(S.Card().note:find("20 ore fa", 1, true) ~= nil, "the step says the app's data is old")
+	ns.Terminal.Recipes = recipes
+	ns.Touch()
 	AzerothCapitalAppData.generated = mock.now - 60
 
 	-- Another market's lists are not followed.

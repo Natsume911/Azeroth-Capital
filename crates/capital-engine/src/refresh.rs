@@ -226,6 +226,39 @@ pub(crate) fn own_sales_key(market: &MarketKey) -> String {
     format!("sales.own:{}", market.id())
 }
 
+/// The units the player's characters of this house sold at auction over the
+/// last `days` (their sale invoices), each with how many days ago: a
+/// character's sales count at its faction's house.
+fn own_sales(db: &capital_store::Store, market: &MarketKey, days: i64, now: Timestamp) -> Result<Vec<(capital_core::ItemId, i64, u64)>> {
+    let here: std::collections::HashSet<String> = db
+        .characters()?
+        .into_iter()
+        .filter(|c| c.trades_in(market) && c.house() == Some(market.house))
+        .map(|c| c.id)
+        .collect();
+    if here.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(db
+        .ledger(now - days * DAY, now + 1)?
+        .into_iter()
+        .filter(|e| e.kind == capital_core::ledger::EntryKind::Sale && here.contains(&e.character_id))
+        .filter_map(|e| Some((e.item_id?, (now - e.at).max(0) / DAY, e.quantity)))
+        .collect())
+}
+
+/// How many of each item the player sells at this house on a day it sells
+/// any ([`capital_core::velocity::own_pace`]): the room a batch of it has,
+/// when more than the share of the house's sales (the addon's `ns.OwnPace`).
+pub(crate) fn own_paces(db: &capital_store::Store, market: &MarketKey, now: Timestamp) -> Result<BTreeMap<capital_core::ItemId, f64>> {
+    use capital_core::velocity::{own_pace, OWN_PACE_DAYS};
+    let mut by: BTreeMap<capital_core::ItemId, Vec<u64>> = BTreeMap::new();
+    for (item, ago, n) in own_sales(db, market, OWN_PACE_DAYS, now)? {
+        by.entry(item).or_insert_with(|| vec![0; OWN_PACE_DAYS as usize])[ago.min(OWN_PACE_DAYS - 1) as usize] += n;
+    }
+    Ok(by.into_iter().filter_map(|(item, days)| Some((item, own_pace(&days)?))).collect())
+}
+
 /// Observed first: the units the player's characters of this house sold
 /// at auction over the last week (their sale invoices) are sales the house
 /// had, so a figure under them (an estimate, or sales inferred or counted
@@ -236,21 +269,9 @@ pub(crate) fn own_sales_key(market: &MarketKey) -> String {
 /// say which house sold).
 pub(crate) fn own_sales_floor(db: &capital_store::Store, market: &MarketKey, quotes: &mut [capital_core::auctions::PriceQuote], now: Timestamp) -> Result<()> {
     use capital_core::velocity::{own_floor, OWN_SALES_DAYS};
-    let here: std::collections::HashSet<String> = db
-        .characters()?
-        .into_iter()
-        .filter(|c| c.trades_in(market) && c.house() == Some(market.house))
-        .map(|c| c.id)
-        .collect();
     let mut units: HashMap<capital_core::ItemId, u64> = HashMap::new();
-    if !here.is_empty() {
-        for e in db.ledger(now - OWN_SALES_DAYS * DAY, now + 1)? {
-            if e.kind == capital_core::ledger::EntryKind::Sale && here.contains(&e.character_id) {
-                if let Some(item) = e.item_id {
-                    *units.entry(item).or_default() += e.quantity;
-                }
-            }
-        }
+    for (item, _, n) in own_sales(db, market, OWN_SALES_DAYS, now)? {
+        *units.entry(item).or_default() += n;
     }
     let mut raised: BTreeMap<capital_core::ItemId, u64> = BTreeMap::new();
     for q in quotes.iter_mut().filter(|q| q.is_base()) {

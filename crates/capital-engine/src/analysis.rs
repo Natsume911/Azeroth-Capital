@@ -741,6 +741,18 @@ pub(crate) fn plan_notes(settings: &Settings, p: &ProductionPlan) -> Vec<String>
             list(&p.saturated)
         ));
     }
+    if let Some(first) = p.shared.first() {
+        let n = p.shared.len();
+        let names: Vec<String> = p.shared.iter().map(|s| s.name.clone()).collect();
+        notes.push(format!(
+            "{}: {}.",
+            match n {
+                1 => trf(settings, "1 ricetta esclusa perché condivide il cooldown con {name}, che rende di più al giorno", "1 recipe left out: it shares its cooldown with {name}, which is worth more a day", &[("name", &first.with)]),
+                _ => trf(settings, "{n} ricette escluse perché condividono il cooldown con {name}, che rende di più al giorno", "{n} recipes left out: they share their cooldown with {name}, which is worth more a day", &[("n", &n), ("name", &first.with)]),
+            },
+            list(&names)
+        ));
+    }
     if !p.owned.is_empty() {
         let n = p.owned.len();
         notes.push(format!(
@@ -950,6 +962,7 @@ impl Engine {
         let waiting: HashSet<u32> = character.map(|c| c.cooldowns.iter().filter(|(_, ready)| **ready > now).map(|(id, _)| *id).collect()).unwrap_or_default();
         let evaluations: Vec<CraftEvaluation> = evaluations.into_iter().filter(|e| !waiting.contains(&e.spell_id)).collect();
         let stock = character.map(stock_of).unwrap_or_default();
+        let own_pace = crate::refresh::own_paces(&db, market, now)?;
         drop(db);
         let bands = self.bands(market)?;
         let risk = applied_risk(&settings);
@@ -975,6 +988,7 @@ impl Engine {
             known_only: character.is_some(),
             // Products waiting to be sold, wherever they are.
             own_supply: character.map(|c| c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions])).unwrap_or_default(),
+            own_pace,
             wait_days: Some(SUPPLY_WAIT_DAYS),
             ..Default::default()
         };

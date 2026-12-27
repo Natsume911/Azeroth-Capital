@@ -79,7 +79,8 @@ function A.Ends(c)
 end
 
 -- Posts still on sale as far as the record knows, oldest first: no end
--- names them, and a sale has not covered all their units.
+-- names them, and a sale has not covered all their units (`left`: those
+-- not sold yet).
 function A.Open(c, item)
 	local ends = A.Ends(c)
 	local sold, over = {}, {}
@@ -93,6 +94,7 @@ function A.Open(c, item)
 	local out = {}
 	for _, p in ipairs(A.Posts(c)) do
 		if (not item or p.item == item) and not (p.id ~= 0 and (over[p.id] or (sold[p.id] or 0) >= p.qty)) then
+			p.left = p.qty - (p.id ~= 0 and sold[p.id] or 0)
 			out[#out + 1] = p
 		end
 	end
@@ -138,18 +140,44 @@ function A.PostedSince(since, later, house)
 	return out, out2
 end
 
+-- The posts still on sale now: open in the record (A.Open), their time not
+-- run out, and in the house's own list of your auctions when it was read
+-- whole after they were made (Capture.lua `owned`), with the units left
+-- there (`left`). An auction can be sold, its letter taken, without the
+-- record ever knowing which it was.
+local JUST_POSTED = 5 -- seconds a new auction takes to be in the list
+local function stillUp(c)
+	local now, up, some = ns.Now(), {}, {}
+	for _, a in ipairs(type(c.auctions) == "table" and c.auctions or {}) do
+		if type(a) == "table" and a.s ~= 1 then
+			local house = a.h == "neutral" and "n" or "f"
+			if tonumber(a.a) then up[a.a] = tonumber(a.n) or 1 end
+			if tonumber(a.i) then some[house .. a.i] = true end
+		end
+	end
+	local out = {}
+	for _, p in ipairs(A.Open(c)) do
+		local house = p.house == "n" and "n" or "f"
+		local read = type(c.owned) == "table" and tonumber(c.owned[house]) or nil
+		-- (Several posted at once have no id in the record: gone when the
+		-- list has none of the item.)
+		local listed = read and p.at + JUST_POSTED <= read
+		if listed and p.id ~= 0 then p.left = math.min(p.left, up[p.id] or 0) end
+		if listed and p.id == 0 and not some[house .. tostring(p.item)] then p.left = 0 end
+		if p.at + p.hours * 3600 > now and p.left > 0 then out[#out + 1] = p end
+	end
+	return out
+end
+
 -- Units of each item this character has on sale at the house the player
--- is at, as far as the record knows (A.Open, their time not run out).
--- { [itemID] = units }.
+-- is at, as far as is known (stillUp). { [itemID] = units }.
 function A.OnSale()
 	local c = ns.Char()
 	local out = {}
 	if not c then return out end
-	local house, now = here(), ns.Now()
-	for _, p in ipairs(A.Open(c)) do
-		if p.item and (p.house == "n" and "n" or "f") == house and p.at + p.hours * 3600 > now then
-			out[p.item] = (out[p.item] or 0) + p.qty
-		end
+	local house = here()
+	for _, p in ipairs(stillUp(c)) do
+		if p.item and (p.house == "n" and "n" or "f") == house then out[p.item] = (out[p.item] or 0) + p.left end
 	end
 	return out
 end
@@ -168,15 +196,15 @@ A.DEAR = 1.25
 function A.Coming()
 	local c = ns.Char()
 	if not (c and type(c.posts) == "table") then return 0 end
-	local now, sum, told = ns.Now(), A.Waiting().gold, {}
+	local sum, told = A.Waiting().gold, {}
 	-- (A stack some of which sold, nobody says how much of it: its gold is
 	-- counted above, the rest is not sure.)
 	for _, e in ipairs(A.Untaken(c, "s")) do told[e.id] = true end
-	for _, p in ipairs(A.Open(c)) do
+	for _, p in ipairs(stillUp(c)) do
 		local low, usual = ns.GetPrice(p.item)
 		usual = tonumber(usual) or low
-		if usual and p.price and p.price <= usual * A.DEAR and p.at + p.hours * 3600 > now and not (p.id ~= 0 and told[p.id]) then
-			sum = sum + net(p, p.qty)
+		if usual and p.price and p.price <= usual * A.DEAR and not (p.id ~= 0 and told[p.id]) then
+			sum = sum + net(p, p.left)
 		end
 	end
 	return sum

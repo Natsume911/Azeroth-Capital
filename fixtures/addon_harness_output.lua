@@ -152,6 +152,7 @@ AzerothCapitalDB = {
 					["at"] = 1764136000,
 					["id"] = "purchase|Peacebloom|20|6000||490037#1",
 					["item"] = "Peacebloom",
+					["itemId"] = 2447,
 					["kind"] = "purchase",
 					["n"] = 20,
 				},
@@ -193,6 +194,9 @@ AzerothCapitalDB = {
 				},
 			},
 			["name"] = "Liraen",
+			["owned"] = {
+				["f"] = 1765000000,
+			},
 			["play"] = {
 				[20428] = "60:0:0:0:0:0:0:0:32",
 			},

@@ -91,6 +91,13 @@ for i, c in ipairs(Parity.own_floor) do
 	check(near(out, c.out) and raised == c.raised, string.format("own_floor %d: %s %s, not %s %s", i, tostring(out), tostring(raised), tostring(c.out), tostring(c.raised)))
 end
 check(#Parity.own_floor >= 6, "own_floor cases")
+for i, c in ipairs(Parity.own_pace) do
+	check(near(ns.PaceOf(c.days), c.out), string.format("own_pace %d: %s, not %s", i, tostring(ns.PaceOf(c.days)), tostring(c.out)))
+end
+for i, c in ipairs(Parity.day_room) do
+	check(near(ns.DayRoom(c.sold, c.share, c.pace), c.out), string.format("day_room %d: %s, not %s", i, tostring(ns.DayRoom(c.sold, c.share, c.pace)), tostring(c.out)))
+end
+check(#Parity.own_pace >= 5 and #Parity.day_room >= 5, "own_pace and day_room cases")
 
 for i, c in ipairs(Parity.rhythm_hours) do
 	local hours = ns.History.RhythmHours(c.from, c.to)

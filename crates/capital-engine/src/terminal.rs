@@ -87,18 +87,6 @@ pub fn per_day(profit: Copper, secs: u32) -> Copper {
     (profit as f64 * DAY as f64 / f64::from(secs).max(DAY as f64)).round() as Copper
 }
 
-/// The cooldowns that share one: an alchemist's transmutes of a day or
-/// more are counted as one (Arcanite and Legionite share theirs; whether
-/// the elemental ones share it too is not known, so the plan never
-/// counts two transmutes a day); any other recipe has its own.
-pub fn cooldown_group(recipe: &Recipe, secs: u32) -> String {
-    if recipe.name.to_ascii_lowercase().starts_with("transmute") && i64::from(secs) >= DAY / 2 {
-        "transmute".into()
-    } else {
-        format!("spell:{}", recipe.spell_id)
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct GoldToday {
     /// Gold of all characters at the start of the day (as logged).
@@ -431,9 +419,8 @@ mod tests {
         let arcanite = recipe(17_187, "Transmute: Arcanite", Some(169_200));
         let water = recipe(17_562, "Transmute: Earth to Water", Some(82_800));
         let gold = recipe(11_479, "Transmute: Iron to Gold", Some(3_600));
-        assert_eq!(cooldown_group(&arcanite, 169_200), cooldown_group(&water, 82_800), "an alchemist's transmutes of a day: one a day");
-        assert_ne!(cooldown_group(&gold, 3_600), cooldown_group(&arcanite, 169_200));
-        assert_ne!(cooldown_group(&moon, 342_000), cooldown_group(&arcanite, 169_200));
+        assert!(arcanite.shared_cooldown().is_some() && arcanite.shared_cooldown() == water.shared_cooldown(), "an alchemist's transmutes of a day: one a day");
+        assert!(gold.shared_cooldown().is_none() && moon.shared_cooldown().is_none());
     }
 
     #[test]

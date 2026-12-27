@@ -1098,7 +1098,8 @@ pub struct PlannedCraft {
     /// estimate".
     pub outcome: Option<OutcomeInfo>,
     /// Why it has the crafts it has: `share` (the player's share of a
-    /// day's sales), `liquidity` (the next unit would not sell often
+    /// day's sales), `own_pace` (the units it usually sells in a day, when
+    /// more than that share), `liquidity` (the next unit would not sell often
     /// enough to pay: "12, not 40"), `supply_ahead` (more would wait over
     /// the horizon behind the units on sale), `cash`, `price`, `max`,
     /// `cooldown`, `materials`.
@@ -4120,7 +4121,7 @@ pub struct PlanLineInfo {
     pub evidence_text: String,
     /// `whole`, `value`, `cash`, `time`, `item_cap`.
     pub stop: String,
-    /// A batch: `share`, `liquidity`, `supply_ahead`, `cash`, `price`,
+    /// A batch: `share`, `own_pace`, `liquidity`, `supply_ahead`, `cash`, `price`,
     /// `max`, `cooldown`, `materials`.
     pub limit: Option<String>,
     pub share_cap: u32,

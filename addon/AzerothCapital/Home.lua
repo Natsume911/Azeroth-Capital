@@ -308,7 +308,8 @@ end
 
 -- The chance that `units` of an item sell in time, for every source, then
 -- its sales a day. `o`: day (the source's own figure), price (H.Ahead's),
--- mine (units among those cheaper that are bought first), held.
+-- mine (units among those cheaper that are bought first), have (the
+-- player's own units to sell before these), held.
 local function saleOf(item, units, o)
 	o = o or {}
 	local day = salesOf(item, o.day)
@@ -321,7 +322,7 @@ local function saleOf(item, units, o)
 		local h = H.HIDDEN
 		sells = day * h.times ^ clamp(math.log(day / h.from) / math.log(h.full / h.from), 0, 1)
 	end
-	return H.SaleChance(sells, units, { ahead = H.Ahead(item, o.price) - num(o.mine), held = o.held, seen = seen }), day
+	return H.SaleChance(sells, units, { ahead = H.Ahead(item, o.price) - num(o.mine) + num(o.have), held = o.held, seen = seen }), day
 end
 
 local function showItem(id, label)
@@ -350,12 +351,15 @@ local function crafts(out)
 	if not (C and ns.db) then return end
 	local d = ns.AppData()
 	if d then
+		local plan = {}
 		for _, line in ipairs(ns.Lists().crafts or {}) do
+			plan[line.spell] = 0
 			local sch = ns.db.schematics and ns.db.schematics[line.spell]
 			local total = num(line.n)
 			local left = math.max(0, total - num(C.Done and C.Done(line.spell)))
 			local profit = num(line.profit)
 			if left > 0 and profit > 0 then
+				plan[line.spell] = left
 				local ready = num(C.Craftable and C.Craftable(line.spell))
 				local legs = {}
 				if ready < left then legs[#legs + 1] = { at = "auction", work = A.buy } end
@@ -375,20 +379,26 @@ local function crafts(out)
 				}
 			end
 		end
+		-- The plan was made with the gold and the prices of the app's last
+		-- sync: beside it, what the character can make with those of now.
+		if not (ns.Guard.ForeignHouse and ns.Guard.ForeignHouse()) then H.OwnCrafts(out, plan) end
 		return
 	end
 	H.OwnCrafts(out)
 end
 
--- ---------------------------------------------- the crafts without the app
--- What this character can make now and gains most by: as many as sell in
--- about half a day, never more than the gold pays the materials still to
+-- ------------------------------------------------- the crafts worked out here
+-- What this character can make now and gains most by, without the app or
+-- beside its plan: as many as sell in about half a day, ten at most or, when
+-- more, those it can count on selling in a day (H.Most), never more than the
+-- gold pays the materials still to
 -- buy (those held are paid already), a recipe on a cooldown once when it is
--- ready and not at all until then. Ranked by the gold the whole batch is
+-- ready and not at all until then (one of those that share a cooldown, the
+-- best). Ranked by the gold the whole batch is
 -- expected to bring. H.CRAFTS rows, and one more at most that the gold does
 -- not pay yet: the cheapest of those that would bring more than any of
 -- them, marked with the gold it asks.
-H.CRAFTS, H.CRAFT_MOST, H.CRAFT_DAY = 3, 10, 0.5
+H.CRAFTS, H.CRAFT_MOST, H.CRAFT_DAY, H.CRAFT_CAP = 3, 10, 0.5, 50
 
 -- Whether a recipe has a cooldown, and whether it is running: the game's
 -- own (Capture.lua keeps when each is ready again) or one known to have it.
@@ -416,13 +426,34 @@ local function toBuy(v, n, held)
 	return math.floor(plain + 0.5), math.floor(other + 0.5)
 end
 
+-- The units of a product the character can count on selling in a day: a
+-- tenth of what the house sells, or what it sells itself on a day it sells
+-- any, when more (the app's rule, ns.DayRoom). Second value: true when it is
+-- its own pace. nil when nothing says the sales.
+function H.DayRoom(item, day)
+	day = day or salesOf(item)
+	if not day then return nil end
+	local share = ns.RecipeItems and ns.RecipeItems.SHARE or 0.10
+	local pace = ns.OwnPace and ns.OwnPace(item)
+	local room = ns.DayRoom(day, share, pace)
+	return room, room > day * share
+end
+
+-- The most crafts of a valued recipe to propose at once: H.CRAFT_MOST, or as
+-- many as fill the day's room above beside the `have` units already made.
+function H.Most(v, have)
+	local room = H.DayRoom(v.out) or 0
+	return math.min(H.CRAFT_CAP, math.max(H.CRAFT_MOST, math.floor((room - num(have)) / math.max(1, num(v.yield)))))
+end
+
 -- How many crafts of a valued recipe to make now (0: none), at most `most`,
 -- the chance the product sells in time (nil: nothing says it) and the sales
 -- a day. `mine(item)`: the units of it already made, on sale or in the bags.
 function H.CraftCount(v, mine, most)
 	local slow, running = H.Cooldown(v.spell)
 	if running then return 0 end
-	most = slow and 1 or most or H.CRAFT_MOST
+	local have = mine and v.outlet ~= "merchant" and v.outlet ~= "disenchant" and num(mine(v.out)) or 0
+	most = slow and 1 or most or H.Most(v, have)
 	local yield = math.max(1, num(v.yield))
 	if v.outlet == "merchant" then return most, 1 end
 	if v.outlet == "disenchant" and v.offer then
@@ -430,11 +461,57 @@ function H.CraftCount(v, mine, most)
 		return n, H.SaleChance(v.offer.day, n * yield)
 	end
 	local day = salesOf(v.out)
-	local have = mine and num(mine(v.out)) or 0
-	local want = (day and day * H.CRAFT_DAY or 1) - have
+	local want = (day and math.max(day * H.CRAFT_DAY, (H.DayRoom(v.out, day))) or 1) - have
 	if have > 0 and want < 1 then return 0 end
 	local n = math.max(1, math.min(most, math.floor(want / yield + 0.5)))
-	return n, (saleOf(v.out, n * yield)), day
+	return n, (saleOf(v.out, n * yield, { have = have })), day
+end
+
+-- What the bags hold that a recipe of the character turns into more gold
+-- than selling it as it is: kept for it, as many crafts as sell in
+-- H.KEEP_DAYS (never more than the materials held make). Only recipes that
+-- add at least H.KEEP_GAIN of what they cost, at a price that can be trusted.
+-- (What the app's plan crafts keeps its materials by itself: its list of
+-- what to sell leaves them out.)
+-- { [itemID] = { n = units, name, out = the product, gain = a craft's } },
+-- the recipe that gains most when several want it (Native.lua N.Spare).
+H.KEEP_DAYS, H.KEEP_GAIN = 2, 0.05
+local function craftKeep()
+	local out, group = {}, {}
+	local T = ns.Terminal
+	local mine = H.Made()
+	local shared = ns.Planner and ns.Planner.SHARED or {}
+	local plan = {}
+	for _, l in ipairs(ns.AppData() and ns.Lists().crafts or {}) do plan[l.spell] = true end
+	for _, v in ipairs(T and T.Recipes and T.Recipes(nil, true) or {}) do
+		local can, cost, gain = num(v.craftable), num(v.cost), num(v.profit)
+		local g = shared[v.spell]
+		if can > 0 and not plan[v.spell] and v.outlet == "auction" and not v.onlyToday and cost > 0 and gain >= cost * H.KEEP_GAIN and not (g and group[g])
+			and not H.Doubt(v.out, gain, cost, v.usual or v.ask, v.sold) then
+			local slow = H.Cooldown(v.spell)
+			local have = num(mine(v.out))
+			local n = H.CraftCount(v, mine)
+			if not slow then n = math.max(n, math.floor(((H.DayRoom(v.out) or 0) * H.KEEP_DAYS - have) / math.max(1, num(v.yield)))) end
+			n = math.min(n, can)
+			if n > 0 then
+				if g then group[g] = true end
+				for _, x in ipairs(v.reagents or {}) do
+					local units = math.ceil(num(x.n) / math.max(1, num(v.crafts)) * n - 1e-9)
+					local e = out[x.i]
+					if not e then
+						e = { n = 0, name = ns.Plain(v.name or ""), out = v.out, gain = gain }
+						out[x.i] = e
+					end
+					e.n = e.n + units
+				end
+			end
+		end
+	end
+	return out
+end
+function H.CraftKeep(itemID)
+	local all = ns.Memo and ns.Memo("home:keep", craftKeep) or craftKeep()
+	return all[itemID]
 end
 
 -- The units of a product already made: the character's auctions of it and
@@ -477,14 +554,34 @@ function H.Doubt(item, gain, cost, ask, day, held)
 	return (num(day) < (N3.DEAL and N3.DEAL.sold or 5) or not held and gain > cost * H.MARKUP) and "unpaid" or nil
 end
 
-function H.OwnCrafts(out)
+-- `plan`: the crafts of the app's plan still to make, { [spell] = how many
+-- }: listed already, the materials and the gold they take are theirs.
+function H.OwnCrafts(out, plan)
 	local C, T = ns.CraftQueue, ns.Terminal
 	local money = (GetMoney and GetMoney()) or 0
 	local held = ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings() or function(id) return C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, true) or 0 end
 	local mine = H.Made()
-	local now, dear = {}, {}
-	for _, v in ipairs(T and T.Recipes and T.Recipes() or {}) do
-		local n, sale, day = H.CraftCount(v, mine)
+	local now, dear, group = {}, {}, {}
+	local shared = ns.Planner and ns.Planner.SHARED or {}
+	if plan then
+		local taken, list = {}, {}
+		for spell in pairs(plan) do list[#list + 1] = { spell = spell } end
+		local values = C.Valued and C.Valued(list) or {}
+		for spell, left in pairs(plan) do
+			local v = values[spell]
+			if shared[spell] then group[shared[spell]] = true end
+			if v and left > 0 then
+				money = money - (toBuy(v, left, held) or 0)
+				for _, x in ipairs(v.reagents or {}) do taken[x.i] = (taken[x.i] or 0) + num(x.n) / math.max(1, num(v.crafts)) * left end
+			end
+		end
+		money = math.max(0, money)
+		local all = held
+		held = function(id) return math.max(0, num(all(id)) - (taken[id] or 0)) end
+	end
+	for _, v in ipairs(T and T.Recipes and T.Recipes(nil, true) or {}) do
+		local n, sale, day = 0, nil, nil
+		if not (plan and plan[v.spell]) then n, sale, day = H.CraftCount(v, mine) end
 		local one = n > 0 and toBuy(v, 1, held)
 		if one then
 			local most = n
@@ -523,11 +620,19 @@ function H.OwnCrafts(out)
 		if a.worth ~= b.worth then return a.worth > b.worth end
 		return tostring(a.v.name) < tostring(b.v.name)
 	end)
+	-- Of those that share a cooldown, the best alone.
+	local kept = {}
+	for _, e in ipairs(now) do
+		local g = shared[e.v.spell]
+		if not (g and group[g]) then kept[#kept + 1] = e end
+		if g then group[g] = true end
+	end
+	now = kept
 	while #now > H.CRAFTS do table.remove(now) end
 	local aim
 	local floor = now[1] and not now[1].doubt and now[1].worth or H.MIN_GOLD
 	for _, e in ipairs(dear) do
-		if e.worth > floor and not e.v.onlyToday and not e.doubt and (not aim or e.asks < aim.asks or (e.asks == aim.asks and e.worth > aim.worth)) then aim = e end
+		if e.worth > floor and not e.v.onlyToday and not e.doubt and not group[shared[e.v.spell] or ""] and (not aim or e.asks < aim.asks or (e.asks == aim.asks and e.worth > aim.worth)) then aim = e end
 	end
 	now[#now + 1] = aim
 	local memo = {}
@@ -551,6 +656,8 @@ function H.OwnCrafts(out)
 		why[#why + 1] = cost > 0 and string.format(ns.T("materiali da comprare: %s", "materials to buy: %s"), ns.Coins(cost)) or ns.T("materiali pronti", "materials ready")
 		if e.day and e.day >= 0.5 and v.outlet ~= "merchant" and not e.doubt then
 			why[#why + 1] = string.format(ns.T("se ne vendono circa %s al giorno", "about %s sell a day"), ns.Count and (ns.Count(e.day)) or tostring(math.floor(e.day + 0.5)))
+			local pace = ns.OwnPace and ns.OwnPace(v.out)
+			if pace and pace >= 1 then why[#why + 1] = string.format(ns.T("tu di solito %s", "you usually %s"), (ns.Count(math.min(pace, e.day)))) end
 		end
 		out[#out + 1] = {
 			kind = "craft", key = "recipe:" .. tostring(v.spell or name),

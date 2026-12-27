@@ -2507,6 +2507,7 @@ mod tests {
             no_volume: vec![],
             low_demand: vec![],
             saturated: vec![],
+            shared: vec![],
             owned: vec![],
             crumbs: vec![],
             crumbs_below: 0,

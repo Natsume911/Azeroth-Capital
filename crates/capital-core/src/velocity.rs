@@ -259,6 +259,34 @@ pub fn own_floor(sold: Option<f64>, own_units: u64) -> (Option<f64>, bool) {
     }
 }
 
+/// Days of the player's own sales a selling day's units are read from.
+pub const OWN_PACE_DAYS: i64 = 14;
+
+/// The days with a sale it takes to call their units a pace.
+pub const OWN_PACE_ACTIVE: usize = 3;
+
+/// How many of an item the player sells on a day it sells any: the middle
+/// one of its selling days over the last [`OWN_PACE_DAYS`] (`by_day`: the
+/// units of each day, days without a sale left out). Fewer than
+/// [`OWN_PACE_ACTIVE`] such days are no pace: `None`.
+pub fn own_pace(by_day: &[u64]) -> Option<f64> {
+    let mut days: Vec<u64> = by_day.iter().copied().filter(|n| *n > 0).collect();
+    if days.len() < OWN_PACE_ACTIVE {
+        return None;
+    }
+    days.sort_unstable();
+    let mid = days.len() / 2;
+    Some(if days.len() % 2 == 1 { days[mid] as f64 } else { (days[mid - 1] as f64 + days[mid] as f64) / 2.0 })
+}
+
+/// The units of an item the player can count on selling in a day, of the
+/// `sold` its house sells: the share it plans for (`share`), or its own
+/// pace ([`own_pace`]) when that is more. Never more than the house sells.
+pub fn day_room(sold: f64, share: f64, pace: Option<f64>) -> f64 {
+    let sold = if sold.is_finite() { sold.max(0.0) } else { 0.0 };
+    (sold * share.clamp(0.0, 1.0)).max(pace.filter(|p| p.is_finite()).unwrap_or(0.0).min(sold))
+}
+
 /// The range of a week of sales inferred from two scans, widened by
 /// [`INFERRED_BAND`]: the low end by its low side, the high end by its high
 /// side. The median stays.
@@ -603,6 +631,15 @@ mod tests {
         assert_eq!(own_floor(Some(5.0), 14), (Some(5.0), false), "the house's own figure when higher");
         assert_eq!(own_floor(None, 0), (None, false), "nothing sold, nothing known");
         assert_eq!(own_floor(Some(f64::NAN), 0), (None, false));
+        // The pace: the middle one of the selling days, three at least.
+        assert_eq!(own_pace(&[40, 60, 0, 90]), Some(60.0));
+        assert_eq!(own_pace(&[40, 60, 80, 90]), Some(70.0));
+        assert_eq!(own_pace(&[400, 60, 0, 0]), None, "two days are no pace");
+        assert_eq!(day_room(300.0, 0.10, None), 30.0);
+        assert_eq!(day_room(300.0, 0.10, Some(60.0)), 60.0);
+        assert_eq!(day_room(300.0, 0.10, Some(12.0)), 30.0, "never under the share");
+        assert_eq!(day_room(40.0, 0.10, Some(60.0)), 40.0, "never more than the house sells");
+        assert_eq!(day_room(f64::NAN, 0.10, Some(60.0)), 0.0);
         let d = DailySales { median: 40.0, low: Some(20.0), high: Some(60.0), auctions: 30, days: 5 };
         let w = widen_inferred(d);
         assert_eq!((w.median, w.low, w.high), (40.0, Some(15.0), Some(75.0)));

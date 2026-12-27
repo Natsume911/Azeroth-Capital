@@ -166,7 +166,11 @@ do
 	-- be lost, with thousands on sale before it, 83c).
 	local stock = T.LocalStock()
 	local herb = ns.Guard.Outlet(2447)
-	check(#stock == 3 and stock[1].i == 2447 and stock[1].n == 40 and stock[1].action == "sell" and stock[1].unit == 95 and herb.auction == 83 and stock[1].value == 40 * herb.auction,
+	-- (Three herbs of each stay for the three potions the bags allow: they
+	-- are worth more in them, Home.lua H.CraftKeep.)
+	local keep = ns.Home.CraftKeep(2447)
+	check(keep and keep.n == 3 and keep.out == 118 and keep.gain > 0 and ns.Native.Spare(2447, 40) == 37, "what a paying recipe takes is kept for it: " .. tostring(keep and keep.n))
+	check(#stock == 3 and stock[1].i == 2447 and stock[1].n == 37 and stock[1].action == "sell" and stock[1].unit == 95 and herb.auction == 83 and stock[1].value == 37 * herb.auction,
 		"herbs to the auction house, net of the cut and the deposits: " .. tostring(stock[1] and stock[1].value))
 	check(stock[2].i == 765 and stock[2].action == "sell", "the next most valuable")
 	check(stock[3].i == 3371 and stock[3].action == "vendor" and stock[3].unit == 1, "what a merchant pays more for goes to the merchant")
@@ -256,7 +260,7 @@ do
 	check(#profs == 1 and profs[1].name == "Alchemy" and profs[1].crafts == 2, "the professions of the recipes known, to open from the terminal")
 	GetProfessionInfo = professionInfo
 	T.Select("sell")
-	check(has(T.panes.sell.posts.title:GetText(), "Dalle borse") and T.panes.sell.posts.rows[1].left:GetText() == "40× Peacebloom" and has(T.panes.sell.posts.rows[1].right:GetText(), "all'asta · 95c"),
+	check(has(T.panes.sell.posts.title:GetText(), "Dalle borse") and T.panes.sell.posts.rows[1].left:GetText() == "37× Peacebloom" and has(T.panes.sell.posts.rows[1].right:GetText(), "all'asta · 95c"),
 		"Sell lists the bags at today's prices")
 	check(has(T.panes.sell.posts.rows[3].right:GetText(), "al mercante · 1c"), "and where")
 	-- Nothing to sell after a scan: said so, not that a scan is needed.

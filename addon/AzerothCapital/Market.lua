@@ -75,15 +75,39 @@ function ns.OwnFloor(sold, units)
 	return nil, false
 end
 
--- This account's units sold at auction over the last week, by house and
--- item: { [market] = { [itemID] = units } }, from every character's sale
+-- How many of an item the player sells on a day it sells any: the middle
+-- one of its selling days over the last two weeks (`days`: { [days ago] =
+-- units }), three such days at least (nil under them). And the units it can
+-- count on selling in a day, of the `sold` the house sells: the share it
+-- plans for, or its own pace when that is more; never more than the house
+-- sells. The app's rules (velocity.rs `own_pace`, `day_room`;
+-- fixtures/parity.lua).
+ns.OWN_PACE_DAYS, ns.OWN_PACE_ACTIVE = 14, 3
+function ns.PaceOf(days)
+	local list = {}
+	for _, n in pairs(days) do if n > 0 then list[#list + 1] = n end end
+	if #list < ns.OWN_PACE_ACTIVE then return nil end
+	table.sort(list)
+	local mid = math.floor(#list / 2)
+	return #list % 2 == 1 and list[mid + 1] or (list[mid] + list[mid + 1]) / 2
+end
+function ns.DayRoom(sold, share, pace)
+	sold = valid(sold) and sold or 0
+	return math.max(sold * math.max(0, math.min(1, share)), math.min(valid(pace) and pace or 0, sold))
+end
+
+-- This account's units sold at auction, by house and item: { week = {
+-- [market] = { [itemID] = units of the last week } }, pace = { [market] = {
+-- [itemID] = ns.PaceOf's } } }, from every character's sale
 -- invoices (Capture.lua). A character's sales count at its faction's
 -- house: the invoice does not say which house sold. Its region is its own,
 -- else the one the save's client plays in (a character saved before its
 -- region was kept, as the app reads it); with neither, its sales count
 -- nowhere. Kept under the stamp.
 local function ownSalesIndex()
-	local out, since = {}, ns.Now() - ns.OWN_SALES_DAYS * 86400
+	local out, days = { week = {}, pace = {} }, {}
+	local now = ns.Now()
+	local since, from = now - ns.OWN_SALES_DAYS * 86400, now - ns.OWN_PACE_DAYS * 86400
 	local client = ns.db and type(ns.db.client) == "table" and ns.db.client.region
 	for _, c in pairs(ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
 		local faction = type(c) == "table" and type(c.faction) == "string" and c.faction:lower()
@@ -93,13 +117,24 @@ local function ownSalesIndex()
 			local market = string.format("%s/%s/%s", region:lower(), ruleset, faction)
 			for _, e in ipairs(c.invoices) do
 				local id, n, at = type(e) == "table" and tonumber(e.itemId), type(e) == "table" and tonumber(e.n), type(e) == "table" and tonumber(e.at)
-				if e.kind == "sale" and id and n and n > 0 and at and at >= since then
-					local m = out[market] or {}
-					out[market] = m
-					m[id] = (m[id] or 0) + n
+				if e.kind == "sale" and id and n and n > 0 and at and at >= from then
+					if at >= since then
+						local m = out.week[market] or {}
+						out.week[market] = m
+						m[id] = (m[id] or 0) + n
+					end
+					local d = days[market] or {}
+					days[market] = d
+					d[id] = d[id] or {}
+					local ago = math.min(ns.OWN_PACE_DAYS - 1, math.floor(math.max(0, now - at) / 86400))
+					d[id][ago] = (d[id][ago] or 0) + n
 				end
 			end
 		end
+	end
+	for market, items in pairs(days) do
+		out.pace[market] = {}
+		for id, d in pairs(items) do out.pace[market][id] = ns.PaceOf(d) end
 	end
 	return out
 end
@@ -111,16 +146,22 @@ local ownIndex, ownAt = nil, nil
 local OWN_KEEP = 600
 function ns.OwnSalesChanged() ownIndex = nil end
 
--- Units of an item this account sold at the house of `market` (the priced
--- one by default) over the last week.
-function ns.OwnSales(itemID, market)
-	if not itemID then return 0 end
+local function ownOf(what, itemID, market)
+	if not itemID then return nil end
 	local t = ns.Clock()
 	if not ownIndex or t < ownAt or t - ownAt >= OWN_KEEP then ownIndex, ownAt = ownSalesIndex(), t end
-	if next(ownIndex) == nil then return 0 end
-	local m = ownIndex[market or pricedMarket() or ""]
-	return m and m[itemID] or 0
+	if next(ownIndex[what]) == nil then return nil end
+	local m = ownIndex[what][market or pricedMarket() or ""]
+	return m and m[itemID]
 end
+
+-- Units of an item this account sold at the house of `market` (the priced
+-- one by default) over the last week.
+function ns.OwnSales(itemID, market) return ownOf("week", itemID, market) or 0 end
+
+-- How many of it this account sells there on a day it sells any (ns.PaceOf);
+-- nil when too few days say it.
+function ns.OwnPace(itemID, market) return ownOf("pace", itemID, market) end
 
 -- minBuyout, marketValue, soldPerDay (nil when unknown) in copper. A full
 -- scan of this house newer than the app's data gives the prices, and a
@@ -292,8 +333,8 @@ local NO_LINES = {}
 
 -- What this character crafted, by the item made: each batch of the record
 -- of crafts (Crafting.lua C.Produced) whose reagents' cost was known when
--- it was made ({ at, units, cost, c }). Kept under the stamp as the
--- purchases are.
+-- it was made ({ at, units, cost, c, full = every reagent's cost is in it
+-- }). Kept under the stamp as the purchases are.
 local function madeByItem()
 	local out = {}
 	local log = ns.db and type(ns.db.produced) == "table" and ns.db.produced or {}
@@ -306,25 +347,16 @@ local function madeByItem()
 			local per = tonumber(e.y) or ((math.max(1, tonumber(s.min) or 1) + math.max(1, tonumber(s.max) or tonumber(s.min) or 1)) / 2)
 			local list = out[out_]
 			if not list then list = {} out[out_] = list end
-			list[#list + 1] = { at = tonumber(e.at) or 0, units = math.max(1, math.floor(n * per + 0.5)), cost = x, c = e.c }
+			list[#list + 1] = { at = tonumber(e.at) or 0, units = math.max(1, math.floor(n * per + 0.5)), cost = x, c = e.c, full = tonumber(e.f) == n }
 		end
 	end
 	return out
 end
 
--- What the units held cost this character: what it paid at auction (and
--- what the addon bought from a merchant), and what the reagents of what it
--- crafted cost it when it made them (a reagent it crafted itself carries
--- its own cost on: ore to bars to the piece). The newest lots first, up to
--- the units held; then the app's figure. { units, unit, total, held, made
--- (units of them crafted) } or nil.
-function ns.Paid(itemID, held)
-	if not itemID then return nil end
-	held = held or (ns.Sets and ns.Sets.Holdings()(itemID)) or ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
-	if held <= 0 then return nil end
-	local d = appData()
-	local basis = ns.AppBasis(d) or 0
-	local units, cost, made = 0, 0, 0
+-- What this character is known to have spent on an item since `basis`, the
+-- newest first: { at, n, cost, made (crafted, not bought), full (the cost
+-- of a craft with every reagent's in it) }.
+local function lotsOf(itemID, basis)
 	local index = ns.Memo and ns.Memo("market:paid", linesByItem) or linesByItem()
 	local log, lines = index.log, index.lines[itemID] or NO_LINES
 	local guid = UnitGUID and UnitGUID("player")
@@ -333,18 +365,42 @@ function ns.Paid(itemID, held)
 		local e = log[lines[x]]
 		local n, spent = type(e) == "table" and tonumber(e.n) or 0, type(e) == "table" and tonumber(e.s) or 0
 		if n > 0 and spent > 0 and e.i == itemID and (tonumber(e.at) or 0) > basis and (not e.c or not guid or e.c == guid) then
-			lots[#lots + 1] = { at = tonumber(e.at) or 0, n = n, cost = spent, k = #lots }
+			lots[#lots + 1] = { at = tonumber(e.at) or 0, n = n, cost = spent, full = true, k = #lots }
 		end
 	end
 	local madeIndex = ns.Memo and ns.Memo("market:made", madeByItem) or madeByItem()
 	for _, m in ipairs(madeIndex[itemID] or NO_LINES) do
 		if m.at > basis and (not m.c or not guid or m.c == guid) then
-			lots[#lots + 1] = { at = m.at, n = m.units, cost = m.cost, made = true, k = #lots }
+			lots[#lots + 1] = { at = m.at, n = m.units, cost = m.cost, made = true, full = m.full, k = #lots }
 		end
 	end
 	-- Newest first (a purchase and a craft at the same moment: the record's order).
 	table.sort(lots, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.k < b.k end)
-	for _, l in ipairs(lots) do
+	return lots
+end
+ns.PaidLots = lotsOf
+
+local function heldOf(itemID)
+	return (ns.Sets and ns.Sets.Holdings()(itemID)) or ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
+end
+
+-- What the units held cost this character: what it paid at auction (and
+-- what the addon bought from a merchant), and what the reagents of what it
+-- crafted cost it when it made them (a reagent it crafted itself carries
+-- its own cost on: ore to bars to the piece). The newest lots first, up to
+-- the units held; then the app's figure; then, of an essence, what was
+-- paid for the other one of its tier it was converted from (a greater
+-- bought and split gives three lesser at a third of its price each), past
+-- those of it still held. { units, unit, total, held, made (units of them
+-- crafted) } or nil.
+function ns.Paid(itemID, held)
+	if not itemID then return nil end
+	held = held or heldOf(itemID)
+	if held <= 0 then return nil end
+	local d = appData()
+	local basis = ns.AppBasis(d) or 0
+	local units, cost, made = 0, 0, 0
+	for _, l in ipairs(lotsOf(itemID, basis)) do
 		if units >= held then break end
 		local take = math.min(l.n, held - units)
 		units, cost = units + take, cost + take * l.cost / l.n
@@ -354,6 +410,20 @@ function ns.Paid(itemID, held)
 	if units < held and type(p) == "table" and positiveNumber(tonumber(p.c)) and positiveNumber(tonumber(p.n)) then
 		local take = math.min(p.n, held - units)
 		units, cost = units + take, cost + take * p.c
+	end
+	local other, greater
+	if units < held and ns.Disenchant and ns.Disenchant.EssencePair then other, greater = ns.Disenchant.EssencePair(itemID) end
+	if other then
+		-- Units of this one a unit of the other gives.
+		local gives, whole = greater and 1 / 3 or 3, heldOf(other)
+		for _, l in ipairs(lotsOf(other, basis)) do
+			if units >= held then break end
+			local left = math.max(0, l.n - whole)
+			whole = math.max(0, whole - l.n)
+			local take = math.min(left * gives, held - units)
+			units, cost = units + take, cost + take * l.cost / l.n / gives
+		end
+		units = math.floor(units + 0.001)
 	end
 	if units <= 0 then return nil end
 	return { units = units, unit = math.floor(cost / units + 0.5), total = math.floor(cost + 0.5), held = held, made = made }

@@ -80,6 +80,16 @@ impl Recipe {
             || self.name.to_ascii_lowercase().starts_with("transmute")
     }
 
+    /// The cooldown this recipe shares with others, by its name: an
+    /// alchemist's transmutes of a day or more (Arcanite, Legionite, the
+    /// elemental ones) run on one, as the times the game gives show (made
+    /// one, all of them come back together). `None`: one of its own (Iron to
+    /// Gold, Mooncloth), or none.
+    pub fn shared_cooldown(&self) -> Option<&'static str> {
+        let secs = self.cooldown_secs.or_else(|| known_cooldown(&self.name))?;
+        (i64::from(secs) >= crate::DAY / 2 && self.name.to_ascii_lowercase().starts_with("transmute")).then_some("transmute")
+    }
+
     /// True if the character knows this recipe: `known` holds the spell
     /// ids the game reported and the profile's recipe ids tagged with
     /// [`api_id`] (see `Character::known_recipe_set`). An id is only ever
@@ -145,6 +155,9 @@ mod tests {
         assert_eq!(r.normalized_reagents(), vec![Reagent { item_id: 1, quantity: 3 }]);
         assert!((r.expected_yield() - 2.0).abs() < 1e-9);
         assert!(r.has_cooldown());
+        let of = |name: &str| Recipe { name: name.into(), ..r.clone() }.shared_cooldown();
+        assert!(of("Transmute: Arcanite").is_some() && of("Transmute: Arcanite") == of("Transmute: Undeath to Water"));
+        assert!(of("Transmute: Iron to Gold").is_none() && of("Mooncloth").is_none() && of("Elixir of Giants").is_none());
         // The item that teaches a recipe is no proof of knowing it, and a
         // recipe id of the Web API is not a spell id.
         let item: std::collections::HashSet<u32> = [99].into_iter().collect();

@@ -229,6 +229,9 @@ impl PlanContext<'_> {
 pub enum QuantityLimit {
     /// The player's share of a day's sales of the product.
     Share,
+    /// The units the player sells on a day it sells the product, more than
+    /// that share ([`crate::velocity::own_pace`]).
+    OwnPace,
     /// The most crafts a recipe may have in a plan.
     Max,
     /// A cooldown: one craft.
@@ -252,6 +255,7 @@ impl QuantityLimit {
     pub fn as_str(self) -> &'static str {
         match self {
             QuantityLimit::Share => "share",
+            QuantityLimit::OwnPace => "own_pace",
             QuantityLimit::Max => "max",
             QuantityLimit::Cooldown => "cooldown",
             QuantityLimit::Cash => "cash",
@@ -291,6 +295,11 @@ pub struct PlannerParams {
     /// mail, on auction): they take their share of the demand first.
     #[serde(default)]
     pub own_supply: BTreeMap<ItemId, u64>,
+    /// The units of each product the player sells on a day it sells any
+    /// ([`crate::velocity::own_pace`]): the room for a batch when more than
+    /// the share of the sales.
+    #[serde(default)]
+    pub own_pace: BTreeMap<ItemId, f64>,
     /// The longest a batch's last unit may wait to sell behind the units on
     /// sale and the player's own ([`SupplyRule::Bound`]); `None`: the
     /// horizon. [`SUPPLY_WAIT_DAYS`] by default.
@@ -319,6 +328,7 @@ impl Default for PlannerParams {
             known_only: true,
             min_batch_profit: default_min_batch_profit(),
             own_supply: BTreeMap::new(),
+            own_pace: BTreeMap::new(),
             wait_days: default_wait_days(),
         }
     }
@@ -439,6 +449,16 @@ struct Use {
     as_is: bool,
 }
 
+/// A recipe whose cooldown another of the plan takes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SharedCooldown {
+    pub name: String,
+    pub product_id: ItemId,
+    pub product_name: String,
+    /// The product of the craft that takes the cooldown.
+    pub with: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProductionPlan {
     pub crafts: Vec<PlannedCraft>,
@@ -460,6 +480,10 @@ pub struct ProductionPlan {
     /// product than it buys in [`MAX_LISTED_DAYS`].
     #[serde(default)]
     pub saturated: Vec<String>,
+    /// Recipes left out because they share their cooldown with one of the
+    /// plan that is worth more a day.
+    #[serde(default)]
+    pub shared: Vec<SharedCooldown>,
     /// Recipes left out because the player already has enough of the
     /// product to sell.
     #[serde(default)]
@@ -637,6 +661,8 @@ fn plan_once(
         impact_cap: u32,
         /// Crafted to disenchant: valued on its results, never listed.
         de: bool,
+        /// The player's own pace gives it its room, not the share.
+        paced: bool,
     }
 
     let mut candidates: Vec<Candidate> = Vec::new();
@@ -691,6 +717,7 @@ fn plan_once(
                 supply_cap: cap,
                 impact_cap: cap,
                 de: true,
+                paced: false,
             });
             continue;
         }
@@ -708,7 +735,11 @@ fn plan_once(
         let share = params.max_market_share.clamp(0.0, 1.0);
         // What the player already has to sell takes its share first.
         let have = params.own_supply.get(&e.product_id).copied().unwrap_or(0) as f64;
-        let room = sold * share * params.horizon_days.max(0.0);
+        // A share of the house's sales, or what the player is seen selling.
+        let pace = params.own_pace.get(&e.product_id).copied();
+        let day = crate::velocity::day_room(sold, share, pace);
+        let paced = day > sold * share;
+        let room = day * params.horizon_days.max(0.0);
         // (The liquidity rule without the share's bound puts them ahead of
         // the batch in the queue instead.)
         if have > 0.0 && room - have < e.expected_yield.max(1e-9) && !(liquidity && !ctx.within_share) {
@@ -787,6 +818,7 @@ fn plan_once(
             supply_cap,
             impact_cap,
             de: false,
+            paced,
         });
     }
 
@@ -883,6 +915,36 @@ fn plan_once(
         }
         Some((cash, opportunity, usage))
     };
+
+    // Recipes on one cooldown (an alchemist's transmutes of a day): one of
+    // them can be made, the one worth the most a day that the gold pays.
+    let mut shared: Vec<SharedCooldown> = Vec::new();
+    let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (i, c) in candidates.iter().enumerate() {
+        if let Some(g) = c.recipe.shared_cooldown() {
+            groups.entry(g).or_default().push(i);
+        }
+    }
+    for members in groups.into_values().filter(|m| m.len() > 1) {
+        let mut best: Option<(usize, f64)> = None;
+        for &i in &members {
+            let c = &candidates[i];
+            let Some((cash, opportunity, _)) = marginal(c, &stock, &bought, &as_is, cash_left).filter(|m| m.0 <= cash_left) else { continue };
+            let secs = c.recipe.cooldown_secs.or_else(|| crate::recipe::known_cooldown(&c.recipe.name)).unwrap_or(0);
+            let a_day = (c.eval.plan_revenue() - cash - opportunity) as f64 / f64::from(secs).max(crate::DAY as f64);
+            if best.map_or(true, |b| a_day > b.1) {
+                best = Some((i, a_day));
+            }
+        }
+        let Some((first, _)) = best else { continue };
+        let with = candidates[first].eval.product_name.clone();
+        for i in members.into_iter().filter(|i| *i != first) {
+            let c = &mut candidates[i];
+            c.cap = 0;
+            notes.push(format!("{}: shares its cooldown with {with}, excluded", c.eval.name));
+            shared.push(SharedCooldown { name: c.eval.name.clone(), product_id: c.eval.product_id, product_name: c.eval.product_name.clone(), with: with.clone() });
+        }
+    }
 
     // The plan's own sample, and its worst fifth (the prudent value).
     let mut plan_sample = Sample::zeros(draws.as_ref().map_or(0, |d| d.scenarios));
@@ -996,6 +1058,8 @@ fn plan_once(
                 QuantityLimit::SupplyAhead
             } else if c.cap >= params.max_crafts_per_recipe && (c.share_cap > c.cap || liquidity && !ctx.within_share) {
                 QuantityLimit::Max
+            } else if c.paced {
+                QuantityLimit::OwnPace
             } else {
                 QuantityLimit::Share
             }
@@ -1129,6 +1193,7 @@ fn plan_once(
         no_volume,
         low_demand,
         saturated,
+        shared,
         owned,
         crumbs: Vec::new(),
         crumbs_below: 0,
@@ -1159,8 +1224,31 @@ mod tests {
         let recipes = vec![recipe];
         let known: HashSet<u32> = [11].into_iter().collect();
         let evals = evaluate_all(&book, &recipes, &known, &CraftingParams::default());
-        let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000_000, ..Default::default() });
-        assert!(p.crafts.iter().all(|c| c.crafts <= 1), "{:?}", p.crafts);
+        let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000_000, min_batch_profit: 0, ..Default::default() });
+        assert_eq!(p.crafts.iter().map(|c| c.crafts).collect::<Vec<_>>(), vec![1]);
+    }
+
+    #[test]
+    fn recipes_on_one_cooldown_are_planned_once_between_them() {
+        let book = demo_book();
+        let named = |spell_id: u32, name: &str, herbs: u32, cooldown: u32| {
+            let mut r = elixir_recipe();
+            (r.spell_id, r.name, r.cooldown_secs) = (spell_id, name.into(), Some(cooldown));
+            r.reagents[0].quantity += herbs;
+            r
+        };
+        // The dearer one of the day's, one on two days, and one of its own.
+        let recipes = vec![named(11, "Transmute: Water to Air", 1, 82_800), named(12, "Transmute: Arcanite", 0, 169_200), named(13, "Transmute: Air to Fire", 0, 82_800), named(14, "Transmute: Iron to Gold", 0, 3_600)];
+        let known: HashSet<u32> = [11, 12, 13, 14].into_iter().collect();
+        let evals = evaluate_all(&book, &recipes, &known, &CraftingParams::default());
+        let p = plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000_000, min_batch_profit: 0, ..Default::default() });
+        let mut made: Vec<(u32, u32)> = p.crafts.iter().map(|c| (c.spell_id, c.crafts)).collect();
+        made.sort();
+        assert_eq!(made, vec![(13, 1), (14, 1)], "the one worth the most a day, and the one with its own cooldown");
+        let mut left: Vec<&str> = p.shared.iter().map(|s| s.name.as_str()).collect();
+        left.sort();
+        assert_eq!(left, vec!["Transmute: Arcanite", "Transmute: Water to Air"]);
+        assert!(p.shopping.iter().flat_map(|s| &s.for_crafts).all(|(spell, _)| *spell == 13 || *spell == 14), "nothing bought for the others");
     }
 
     fn run(budget: Copper, stock: &[(ItemId, u64)], tweak: impl Fn(&mut PlannerParams)) -> ProductionPlan {
@@ -1399,6 +1487,29 @@ mod tests {
             p.horizon_days = 1.0;
         });
         assert!(p.crafts.is_empty() && p.owned.len() == 1, "{:?}", p.owned);
+    }
+
+    #[test]
+    fn the_players_own_pace_makes_room_beyond_the_share() {
+        // A tenth of 400 a day is 40; the player sells 48 on a selling day:
+        // 48, and said to be its pace. With 40 in the bags, 8 more, where
+        // the share alone left the recipe out for good.
+        let at = |pace: f64, have: u64| {
+            run(10_000_000, &[], |p| {
+                p.own_pace.insert(3, pace);
+                if have > 0 {
+                    p.own_supply.insert(3, have);
+                }
+                p.min_batch_profit = 0;
+            })
+        };
+        let p = at(48.0, 0);
+        assert_eq!((p.crafts[0].crafts, p.crafts[0].limit), (48, Some(QuantityLimit::OwnPace)));
+        assert_eq!(at(48.0, 40).crafts[0].crafts, 8);
+        assert!(at(48.0, 48).crafts.is_empty());
+        // A slower pace never takes the share away.
+        let slow = at(5.0, 0);
+        assert_eq!((slow.crafts[0].crafts, slow.crafts[0].limit), (40, Some(QuantityLimit::Share)));
     }
 
     /// A product rarely at the front of the queue: a tenth of a day's

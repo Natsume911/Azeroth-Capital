@@ -639,7 +639,7 @@ export interface PlannedCraft {
   event_note: string | null;
   /** The batch's range ("about 4g (1 to 6)"), or its point and "first estimate". */
   outcome: OutcomeInfo | null;
-  /** Why it has the crafts it has: `share` (the player's share of a day's sales), `liquidity` (the next unit would not sell often enough to pay: "12, not 40"), `supply_ahead` (more would wait over the horizon behind the units on sale), `cash`, `price`, `max`, `cooldown`, `materials`. */
+  /** Why it has the crafts it has: `share` (the player's share of a day's sales), `own_pace` (the units it usually sells in a day, when more than that share), `liquidity` (the next unit would not sell often enough to pay: "12, not 40"), `supply_ahead` (more would wait over the horizon behind the units on sale), `cash`, `price`, `max`, `cooldown`, `materials`. */
   limit: string | null;
   /** The crafts the share of a day's sales allows (the "40"). */
   share_cap: number;
@@ -2099,7 +2099,7 @@ export interface PlanLineInfo {
   evidence_text: string;
   /** `whole`, `value`, `cash`, `time`, `item_cap`. */
   stop: string;
-  /** A batch: `share`, `liquidity`, `supply_ahead`, `cash`, `price`, `max`, `cooldown`, `materials`. */
+  /** A batch: `share`, `own_pace`, `liquidity`, `supply_ahead`, `cash`, `price`, `max`, `cooldown`, `materials`. */
   limit: string | null;
   share_cap: number;
   next_sells_tenths: number | null;

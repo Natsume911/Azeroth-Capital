@@ -347,7 +347,14 @@ do
 	AzerothCapitalAppData.notices = {}
 	local saved = { AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan }
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan = {}, {}, {}, nil
+	-- Nothing left of the plan: what the bags allow and pays now; then none.
+	check(has(S.LoginLine(), "Minor Healing Potion"), "the plan done: a recipe that pays with what the bags hold: " .. tostring(S.LoginLine()))
+	local recipes = ns.Terminal.Recipes
+	ns.Terminal.Recipes = function() return {} end
+	ns.Touch()
 	check(S.LoginLine() == nil, "nothing to do: no line at all")
+	ns.Terminal.Recipes = recipes
+	ns.Touch()
 	AzerothCapitalAppData.shopping, AzerothCapitalAppData.posts, AzerothCapitalAppData.crafts, AzerothCapitalAppData.plan = saved[1], saved[2], saved[3], saved[4]
 	-- The minimap button's tooltip: the next step (one, the guide's), the
 	-- day's number, then the latest news, the day's plan among them.

@@ -366,13 +366,15 @@ function N.NeededNow()
 	return N.Needed()
 end
 
--- Of `count` units of an item in the bags, those the path to 300 and the
--- next raid nights (Raid.lua R.Keep) leave to sell: what they would buy
--- again is not sold. All of them when neither uses it.
+-- Of `count` units of an item in the bags, those the path to 300, the
+-- next raid nights (Raid.lua R.Keep) and the recipes that make more gold of
+-- them (Home.lua H.CraftKeep) leave to sell: what they would buy
+-- again is not sold. All of them when none uses it.
 function N.Spare(itemID, count)
 	local e = N.NeededNow()[itemID]
 	if e and e.kind == "learn" then return 0 end
-	local keep = (e and tonumber(e.keep) or 0) + (ns.Raid and ns.Raid.Keep and ns.Raid.Keep(itemID) or 0)
+	local craft = ns.Home and ns.Home.CraftKeep and ns.Home.CraftKeep(itemID)
+	local keep = (e and tonumber(e.keep) or 0) + (ns.Raid and ns.Raid.Keep and ns.Raid.Keep(itemID) or 0) + (craft and craft.n or 0)
 	if keep <= 0 then return count end
 	local held = math.max(count, (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
 	return math.max(0, math.min(count, held - keep))
@@ -750,6 +752,13 @@ function N.Verdict(itemID, link, o)
 			local toMake = (tonumber(l.n) or 0) - (ns.CraftQueue and ns.CraftQueue.Done(spell) or 0)
 			if toMake > 0 then return { text = string.format(T("Crea %d per il reset", "Craft %d for the reset"), toMake), color = GREEN, kind = "craft" } end
 		end
+	end
+
+	-- All of it better crafted than sold (Home.lua H.CraftKeep).
+	local craft = bags(itemID) > 0 and not bound and ns.Home and ns.Home.CraftKeep and ns.Home.CraftKeep(itemID) or nil
+	if craft and craft.n >= bags(itemID) then
+		return { text = string.format(T("Tienilo per creare %s", "Keep it to craft %s"), craft.name), color = GREEN, kind = "keep",
+			context = string.format(T("+%s a creazione, più che a venderlo così", "+%s a craft, more than selling it as it is"), coins(craft.gain)) }
 	end
 
 	-- Sell. Not what was bought to disenchant: its word is the disenchant

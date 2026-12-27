@@ -76,18 +76,18 @@ local PRODUCED_MAX, PRODUCED_DAYS = 1000, 21
 -- what was paid for it (ns.Paid on the units used: bought at auction, or
 -- crafted by the player at its own cost), else at a merchant's price; one
 -- of no known price (gathered, looted) counts as nothing. 0 when nothing
--- is known.
+-- is known. Second value: whether every reagent's cost is in it.
 function C.CraftCostPaid(spell)
 	local s = ns.db and type(ns.db.schematics) == "table" and ns.db.schematics[spell]
-	if not (type(s) == "table" and type(s.r) == "table") then return 0 end
-	local total = 0
+	if not (type(s) == "table" and type(s.r) == "table") then return 0, false end
+	local total, full = 0, #s.r > 0
 	for _, r in ipairs(s.r) do
 		local item, n = r[1], math.max(1, tonumber(r[2]) or 1)
 		local p = ns.Paid and ns.Paid(item, n)
 		local unit = (p and p.units >= n and p.unit) or (ns.VendorBuyPrice and ns.VendorBuyPrice(item))
-		if tonumber(unit) then total = total + unit * n end
+		if tonumber(unit) then total = total + unit * n else full = false end
 	end
-	return math.floor(total + 0.5)
+	return math.floor(total + 0.5), full
 end
 
 function C.Produced(spell)
@@ -98,11 +98,14 @@ function C.Produced(spell)
 	local guid = UnitGUID and UnitGUID("player")
 	local last = log[#log]
 	-- What the craft cost in reagents (`x`, the batch's total), so that what
-	-- it made has a price to break even at (Market.lua ns.BreakEven).
-	local cost = C.CraftCostPaid(spell)
+	-- it made has a price to break even at (Market.lua ns.BreakEven), and
+	-- the crafts of the batch with every reagent's cost in it (`f`: what a
+	-- sale of it earned can be told, Export.lua).
+	local cost, full = C.CraftCostPaid(spell)
 	if type(last) == "table" and last.s == spell and last.c == guid and now - (tonumber(last.at) or 0) < 120 then
 		last.n, last.at = (tonumber(last.n) or 0) + 1, now
 		if cost > 0 then last.x = (tonumber(last.x) or 0) + cost end
+		if full then last.f = (tonumber(last.f) or 0) + 1 end
 		if ns.HeldMoved then ns.HeldMoved() end
 		if ns.Play then ns.Play.Count("crafts") end
 		return
@@ -112,7 +115,7 @@ function C.Produced(spell)
 	for _, l in ipairs((ns.Lists and ns.Lists().crafts) or {}) do
 		if l.spell == spell and tonumber(l.k) then k = tonumber(l.k) end
 	end
-	log[#log + 1] = { t = now, at = now, c = guid, s = spell, n = 1, k = k, x = cost > 0 and cost or nil }
+	log[#log + 1] = { t = now, at = now, c = guid, s = spell, n = 1, k = k, x = cost > 0 and cost or nil, f = full and 1 or nil }
 	if ns.HeldMoved then ns.HeldMoved() end
 	if ns.Play then ns.Play.Count("crafts") end
 	local oldest = now - PRODUCED_DAYS * 86400
@@ -700,8 +703,10 @@ function C.Valued(list)
 	end
 	return out
 end
-function C.Recipes()
-	local prof = currentProfession()
+-- `all`: those of every profession, also with one's window open (Today, the
+-- guide and what is kept to craft look at the character, not at a window).
+function C.Recipes(all)
+	local prof = not all and currentProfession() or nil
 	return ns.Memo("crafts:" .. tostring(prof or ""), function() return recipesOf(prof) end)
 end
 

@@ -528,6 +528,9 @@ fn planner_notes_are_one_line_per_reason_in_the_users_language() {
     p.behind = vec!["Fish Bowl".into()];
     assert_eq!(crate::analysis::plan_notes(&en, &p), vec!["1 recipe left out: it would wait over 3 days behind the units already on sale: Fish Bowl.".to_string()]);
     assert_eq!(crate::analysis::plan_notes(&s, &p), vec!["1 ricetta esclusa perché aspetterebbe oltre 3 giorni dietro quelli già in vendita: Fish Bowl.".to_string()]);
+    p.behind.clear();
+    p.shared = ["Transmute: Legionite", "Transmute: Earth to Life"].map(|n| capital_core::planner::SharedCooldown { name: n.into(), with: "Arcanite Bar".into(), ..Default::default() }).into();
+    assert_eq!(crate::analysis::plan_notes(&en, &p), vec!["2 recipes left out: they share their cooldown with Arcanite Bar, which is worth more a day: Transmute: Legionite, Transmute: Earth to Life.".to_string()]);
 }
 
 #[test]
@@ -1828,6 +1831,19 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
             (Some(a), Some(b)) => assert!((a - b).abs() < 1e-9, "{c:?}: {a}"),
             (a, b) => assert_eq!(a, b, "{c:?}"),
         }
+    }
+    // What the player sells on a selling day, and the room it makes.
+    let pace = cases("own_pace");
+    assert!(pace.len() >= 5);
+    for c in &pace {
+        let days: Vec<u64> = c.get("days").and_then(|v| v.as_table()).unwrap().entries.values().filter_map(|v| v.as_i64()).map(|n| n as u64).collect();
+        assert_eq!(capital_core::velocity::own_pace(&days), num(c, "out"), "{c:?}");
+    }
+    let room = cases("day_room");
+    assert!(room.len() >= 5);
+    for c in &room {
+        let got = capital_core::velocity::day_room(num(c, "sold").unwrap(), num(c, "share").unwrap(), num(c, "pace"));
+        assert!((got - num(c, "out").unwrap()).abs() < 1e-9, "{c:?}: {got}");
     }
     let ceiling = cases("ceiling");
     assert!(ceiling.len() >= 5);
@@ -3182,6 +3198,46 @@ fn the_players_own_sales_are_a_floor_of_the_houses_and_say_so() {
     let mut snap2 = snap.clone();
     crate::refresh::own_sales_floor(&e.db(), &horde, &mut snap2.quotes, NOW).unwrap();
     assert!(e.sales_origin(&horde, NOW).unwrap().own.is_empty());
+}
+
+#[test]
+fn the_players_own_pace_makes_the_plans_batch() {
+    let (e, m) = demo();
+    let plan = e.addon_plan_at(&m, None, NOW).unwrap();
+    let c = plan.crafts.iter().find(|c| c.limit == Some(capital_core::planner::QuantityLimit::Share)).expect("a batch its share stops").clone();
+    let who = plan.character_id.clone().unwrap();
+    let db = e.db();
+    let sold = db.latest_snapshot(&m).unwrap().unwrap().quotes.iter().find(|q| q.is_base() && q.item_id == c.product_id).unwrap().sold_per_day.unwrap();
+    drop(db);
+    // Four selling days in two weeks, of twice the share each: the house
+    // sells them all the same.
+    let n = (sold * 0.2).ceil() as u64;
+    let sale = |k: i64, item: Option<u32>| capital_core::ledger::LedgerEntry {
+        id: format!("pace{k}"),
+        at: NOW - k * 86_400 - 3_600,
+        character_id: who.clone(),
+        kind: EntryKind::Sale,
+        item_id: item,
+        item_name: c.product_name.clone(),
+        quantity: n,
+        amount: 1_000,
+        fee: 50,
+        counterparty: None,
+        note: None,
+    };
+    // Three of the letters say the name alone: no pace from one day.
+    e.db().insert_ledger(&[sale(1, Some(c.product_id)), sale(3, None), sale(6, None), sale(9, None)]).unwrap();
+    assert!(!crate::refresh::own_paces(&e.db(), &m, NOW).unwrap().contains_key(&c.product_id));
+    // Their number comes from the letter that has it (one item bears it).
+    assert_eq!(e.db().name_ledger_items(&[]).unwrap(), 3);
+    assert_eq!(e.db().name_ledger_items(&[]).unwrap(), 0);
+    assert_eq!(crate::refresh::own_paces(&e.db(), &m, NOW).unwrap().get(&c.product_id), Some(&(n as f64)));
+    let paced = e.addon_plan_at(&m, None, NOW).unwrap();
+    let p = paced.crafts.iter().find(|x| x.spell_id == c.spell_id).expect("still planned");
+    assert!(p.crafts > c.crafts, "{} crafts at the player's pace, {} at its share", p.crafts, c.crafts);
+    // At the other faction's house the player's sales count for nothing.
+    let horde = m.with_house(if m.house == House::Alliance { House::Horde } else { House::Alliance });
+    assert!(crate::refresh::own_paces(&e.db(), &horde, NOW).unwrap().is_empty());
 }
 
 // ------------------------------------------------- the goal as odds

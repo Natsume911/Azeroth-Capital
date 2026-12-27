@@ -663,8 +663,8 @@ impl Engine {
 
         // 1. The crafts: the production plan, with everything the
         // character owns or has on its way. A recipe on a cooldown that is
-        // ready is a `cooldown` line of its own (one craft, the plan's):
-        // the best of the cooldowns that share one, the others wait.
+        // ready is a `cooldown` line of its own (one craft, the plan's);
+        // of the ones that share it the plan makes the best, the others wait.
         let plan = self.addon_plan_at(market, character.as_ref().map(|c| c.id.as_str()), now).ok();
         let mut slow = Vec::new();
         let mut behind = Vec::new();
@@ -691,32 +691,19 @@ impl Engine {
             let ranged = p.outcome.as_ref().is_some_and(|o| o.evidence.ranged());
             let cases = p.outcome.as_ref().map_or(0, |o| o.cases);
             let cooldown_of = |spell: u32| recipes.get(&spell).filter(|r| r.has_cooldown()).map(|r| {
-                let length = crate::terminal::cooldown_length(r, &read);
-                (r, length, crate::terminal::cooldown_group(r, length.map_or(0, |l| l.0)))
+                (r, crate::terminal::cooldown_length(r, &read))
             });
-            // The best craft of each shared cooldown.
-            let mut best: HashMap<String, (u32, Copper, String)> = HashMap::new();
-            for c in &p.crafts {
-                if let Some((_, _, group)) = cooldown_of(c.spell_id) {
-                    if best.get(&group).map_or(true, |b| c.expected_profit > b.1) {
-                        best.insert(group, (c.spell_id, c.expected_profit, c.product_name.clone()));
-                    }
-                }
+            for s in &p.shared {
+                left_out_extra.push(TodayLeftOut {
+                    kind: "cooldown".into(),
+                    item_id: s.product_id,
+                    name: s.product_name.clone(),
+                    why_code: "cooldown".into(),
+                    why: trf(&settings, "Condivide il cooldown con {name}: uno al giorno.", "It shares its cooldown with {name}: one a day.", &[("name", &s.with)]),
+                });
             }
             for c in &p.crafts {
                 let cd = cooldown_of(c.spell_id);
-                if let Some((_, _, group)) = &cd {
-                    if let Some((_, _, name)) = best.get(group).filter(|b| b.0 != c.spell_id) {
-                        left_out_extra.push(TodayLeftOut {
-                            kind: "cooldown".into(),
-                            item_id: c.product_id,
-                            name: c.product_name.clone(),
-                            why_code: "cooldown".into(),
-                            why: trf(&settings, "Condivide il cooldown con {name}: uno al giorno.", "It shares its cooldown with {name}: one a day.", &[("name", &name)]),
-                        });
-                        continue;
-                    }
-                }
                 let n = c.crafts.max(1) as usize;
                 let sample = if c.sample.len() == SCENARIOS { Sample(c.sample.clone()) } else { point(c.expected_profit as f64) };
                 let reagents = p.shopping.iter().filter(|s| s.used_for.first() == Some(&c.name)).count() as f64;
@@ -753,7 +740,7 @@ impl Engine {
                     label: cd.is_some().then_some("cooldown"),
                     untimed: None,
                     cash,
-                    cooldown: cd.map(|(_, length, _)| length),
+                    cooldown: cd.map(|(_, length)| length),
                     outlet: Some(c.outlet.as_str().to_string()),
                     buy_max: None,
                     per: per_craft,
@@ -1767,6 +1754,7 @@ fn why(settings: &Settings, kind: ActionKind, stop: Stop, limit: Option<Quantity
                 trf(settings, "{quantity} e non {cap}: il successivo si vende {n} volte su 10 e non copre i materiali.", "{quantity}, not {cap}: the next one sells {n} times in 10 and does not cover its materials.", &[("quantity", &quantity), ("cap", &cap), ("n", &n)])
             }
             Some(QuantityLimit::Share) => trf(settings, "{quantity}: la tua quota ({share}%) di un giorno di vendite.", "{quantity}: your share ({share}%) of a day's sales.", &[("quantity", &quantity), ("share", &share)]),
+            Some(QuantityLimit::OwnPace) => trf(settings, "{quantity}: quante ne vendi di solito in un giorno, più della tua quota ({share}%).", "{quantity}: as many as you usually sell in a day, more than your share ({share}%).", &[("quantity", &quantity), ("share", &share)]),
             Some(QuantityLimit::Cash) => trf(settings, "{quantity}: finito l'oro.", "{quantity}: the gold ran out.", &[("quantity", &quantity)]),
             Some(QuantityLimit::Price) => trf(settings, "{quantity}: di più renderebbe meno, il prezzo scende con quante ne metti in vendita.", "{quantity}: more would earn less, the price falls with the units you list.", &[("quantity", &quantity)]),
             Some(QuantityLimit::Max) => trf(settings, "{quantity}: il massimo di creazioni per ricetta.", "{quantity}: the most crafts a recipe may have.", &[("quantity", &quantity)]),

@@ -67,6 +67,15 @@ local COOLDOWN = {
 }
 P.COOLDOWN = COOLDOWN
 
+-- The transmutes that share one cooldown (making one of them starts it for
+-- all; seen in game: Arcanite, the elemental ones and Legionite all ready
+-- at the same minute, Iron to Gold and Mithril to Truesilver apart): one of
+-- them at a time is all a character can make.
+P.SHARED = {
+	[17187] = "transmute", [17559] = "transmute", [17560] = "transmute", [17561] = "transmute", [17562] = "transmute",
+	[17563] = "transmute", [17564] = "transmute", [17565] = "transmute", [17566] = "transmute", [1317279] = "transmute",
+}
+
 -- What merchants of trade goods sell without limit: threads, dyes, vials,
 -- flux, coal, spices, salt, stock. Until you have seen one at a merchant
 -- (then the price is the merchant's own), it is counted at four times what

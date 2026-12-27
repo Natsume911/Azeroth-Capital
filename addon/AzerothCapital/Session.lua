@@ -306,7 +306,6 @@ function S.Crafts()
 	local out = {}
 	local C = ns.CraftQueue
 	if not C then return out end
-	local d = ns.AppData()
 	local lists = ns.Lists()
 	local reset = ns.Never and ns.Never.ResetLines() or {}
 	local planned = {}
@@ -333,14 +332,14 @@ function S.Crafts()
 			if can > 0 then out[#out + 1] = { kind = "reset", spell = spell, n = can, name = ns.Plain(l.name or sch.name or ""), prof = sch.prof } end
 		end
 	end
-	-- Without the app: the recipe that pays most and the bags allow, as many
-	-- as Today would make (Home.lua H.CraftCount: about half a day's sales,
-	-- none while its cooldown runs).
-	if not d and ns.Terminal and ns.Terminal.Recipes then
-		for _, v in ipairs(ns.Terminal.Recipes(20)) do
-			if (v.craftable or 0) > 0 then
+	-- Without the app, or with nothing of its plan left to craft: the recipe
+	-- that pays most and the bags allow, whatever its profession, as many as
+	-- Today would make (Home.lua H.CraftCount; none while its cooldown runs).
+	if #out == 0 and not (ns.Guard.ForeignHouse and ns.Guard.ForeignHouse()) and ns.Terminal and ns.Terminal.Recipes then
+		for _, v in ipairs(ns.Terminal.Recipes(20, true)) do
+			if (v.craftable or 0) > 0 and not planned[v.spell] then
 				local Ho = ns.Home
-				local n = Ho and Ho.CraftCount and Ho.CraftCount(v, Ho.Made(), math.min(v.craftable, Ho.CRAFT_MOST)) or v.craftable
+				local n = Ho and Ho.CraftCount and math.min(v.craftable, (Ho.CraftCount(v, Ho.Made()))) or v.craftable
 				if n > 0 then
 					local sch = ns.db.schematics and ns.db.schematics[v.spell]
 					out[#out + 1] = { kind = "profit", spell = v.spell, n = n, name = ns.Plain(v.name or ""), prof = sch and sch.prof }
