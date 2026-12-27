@@ -9,6 +9,7 @@ it, and exits with 1 on any problem:
 - every JSON-LD block parses;
 - every script written in a page, and every handler (onclick…), is one the
   Content-Security-Policy in _headers names by its hash;
+- every picture has the proportions the page gives it (width, height);
 - every page's share image (og:image, twitter:image) is a file of the site;
 - every sitemap address (sitemap.xml is an index of sitemaps), llms.txt
   link and _redirects target exists;
@@ -44,6 +45,7 @@ class Parsed(html.parser.HTMLParser):
         self.refs, self.ids, self.ld, self.canonical, self.alternates, self.markdown, self.images = [], set(), [], [], [], [], []
         self.title, self.description, self.noindex = "", "", False
         self.imgs = []
+        self.sized = []  # (picture, the width and height the page gives it)
         self.code = []  # what runs and is written in the page
         self._in_title, self._in_ld, self._in_code = False, False, False
 
@@ -74,9 +76,10 @@ class Parsed(html.parser.HTMLParser):
             if a.get("src"):
                 self.refs.append(a["src"])
                 self.imgs.append(a["src"])
-            for part in (a.get("srcset") or "").split(","):
-                if part.strip():
-                    self.refs.append(part.split()[0])
+            files = [part.split()[0] for part in (a.get("srcset") or "").split(",") if part.strip()]
+            self.refs += files
+            if a.get("width", "").isdigit() and a.get("height", "").isdigit():
+                self.sized += [(x, int(a["width"]), int(a["height"])) for x in {a.get("src"), *files} if x]
         elif tag == "script" and a.get("type") == "application/ld+json":
             self._in_ld = True
             self.ld.append("")
@@ -122,6 +125,31 @@ def to_file(link, base):
     return os.path.join(DIST, path), parts.fragment
 
 
+def picture_size(file):
+    """(width, height) of a WebP, PNG or JPEG file; None for the others."""
+    with open(file, "rb") as f:
+        b = f.read()
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        kind, body = b[12:16], b[20:30]
+        if kind == b"VP8 ":
+            return int.from_bytes(body[6:8], "little") & 0x3FFF, int.from_bytes(body[8:10], "little") & 0x3FFF
+        if kind == b"VP8L":
+            bits = int.from_bytes(body[1:5], "little")
+            return (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+        if kind == b"VP8X":
+            return int.from_bytes(body[4:7], "little") + 1, int.from_bytes(body[7:10], "little") + 1
+    elif b[:8] == b"\x89PNG\r\n\x1a\n":
+        return int.from_bytes(b[16:20], "big"), int.from_bytes(b[20:24], "big")
+    elif b[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 <= len(b) and b[i] == 0xFF:
+            if 0xC0 <= b[i + 1] <= 0xCF and b[i + 1] not in (0xC4, 0xC8, 0xCC):
+                return int.from_bytes(b[i + 7:i + 9], "big"), int.from_bytes(b[i + 5:i + 7], "big")
+            i += 2 + int.from_bytes(b[i + 2:i + 4], "big")
+    return None
+
+
+sizes = {}  # file -> its picture's size
 pages = {}
 for folder, _dirs, files in os.walk(DIST):
     for name in files:
@@ -156,6 +184,17 @@ for full, p in sorted(pages.items()):
     for src in p.imgs:
         if to_file(src, base) is None and not src.startswith(ICON_HOST):
             errors.append(f"{rel}: image from outside the site and Blizzard's icon host: {src}")
+    # A picture keeps its own proportions: a new screenshot cut otherwise than
+    # the page says would be stretched.
+    for src, w, h in p.sized:
+        target = to_file(src, base)
+        if target is None or not os.path.isfile(target[0]):
+            continue
+        file = target[0]
+        if file not in sizes:
+            sizes[file] = picture_size(file)
+        if sizes[file] and abs(sizes[file][0] * h / (sizes[file][1] * w) - 1) > 0.02:
+            errors.append(f"{rel}: {src} is {sizes[file][0]}x{sizes[file][1]}, the page gives it {w}x{h}")
     for ref in p.refs:
         if ref.startswith(("mailto:", "javascript:")):
             continue
