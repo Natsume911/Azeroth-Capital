@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.27.0
 
 ### Added
 - **Addon: *Quests and goods*, who buys what you make.** Under *Professions* (or `/ac quests`). 336 quests ask players to bring goods sold at auction, from the first levels to the Tier 0.5 set and the class epic mounts: twenty Enchanted Leather, three Mooncloth, flasks, bars. The page puts first the ones you can craft at a profit today, with what they earn a day, who asks for them and from which level. The other list has the quests you can still do, what you lack for each and what it costs, bought or made by you; one button puts it on the auction house's list. A quest says who buys, not how many do: the gold is always worked out from what sells.
@@ -18,7 +18,6 @@ The addon's section is also its release notes on CurseForge.
 - **What you sell every day counts in what to craft.** The app and the addon stopped at a tenth of a day's sales at your auction house (a little more in game), whoever you were. If you sell more than that yourself, your own usual day is now the measure: the middle one of your selling days of the last two weeks, once there are three. A leather its crafter sold by the hundred, with a recipe that paid, was never offered to them: a tenth of the market was less than what they already had in the bags.
 - **Addon: *Today* adds your own paying crafts to the app's plan.** With the app connected the list showed only the crafts of the app's plan, made with the gold you had when it last looked. The recipes that pay with what you hold now stand beside them, whichever profession's window is open, and when the plan is done the next step is the best of those instead of "all done".
 - **Addon: materials worth more in a craft are not offered for sale.** The essences and the leather a paying recipe of yours takes stay out of the goods to post, for two days of crafts, and their tooltip says what for: *Keep it to craft Enchanted Leather*.
-
 - **App: how many bargains like it paid, on the line.** In *Trade* almost every bargain that counts on the days ahead said *more risk*. It now says the measure itself, *9 in 10*, and why on hover; *more risk* stays where there is much more on sale than usual. The *Discount* column says what it is measured against: the price the bargain counts on reselling at.
 
 ### Fixed

@@ -75,25 +75,24 @@ No new auction house to learn. Azeroth Capital adds what to do, and why, to the 
 - **Mailbox and bank**: auction mail collected as the mailbox opens; the bank hands over the reagents you need.
 
 One window of its own, the terminal, opens with the minimap button: *Today*, *Market* with a week of prices,
-*Professions* with *Crates and writs*, *Trade* and *Crafters* (*Services*, with the enchanting requests too, if you enchant). Every command is a
-button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, with the game's own frames.
+*Professions* with *All recipes*, *Crates and writs* and *Quests and goods*, *Trade* and *Crafters* (*Services*, with the
+enchanting requests too, if you enchant). Every command is a button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, with the game's own frames.
 
-## New in 0.26: a new look, and gold in crates and writs
+## New in 0.27: every recipe of the game, and who buys what you make
 
-- **Every window redrawn.** Cards, clear letters, an icon on every line, the game's own coins in every price. *Today* opens
-  on four figures: your gold, the best pay right now (with the app, today's plan), what you have on sale, what waits at the
-  mailbox. Nothing was taken out, and *Classic style* keeps the game's frames.
-- **Crates and writs.** Type `/ac crates`. Every Waylaid Crate with its cheapest filling today and what a point of
-  Merchant's Favor costs you. Every Craftsman's Writ with its cost, its reputation and the gold it can pay back: at a
-  typical auction house 34 of them cost less than half of the most they can pay. They pay once a character, and those you
-  did are marked, on their tooltip too.
-- **What Favor buys.** The recipes by profession, the one that earns the most a day first, with what you still lack and
-  what it costs to get there. One button puts what is missing on the auction house's list, another opens the world map
-  with the pin on the place.
-- **Bargains in the order that suits your gold.** With little of it, first those that earn the most on what they cost; with
-  gold to spare, those that earn the most.
-- **Since 0.25**: *Find bargains*, one click over the auction house's search, how the bargains like each one turned out
-  (*93 in 100 worked*), and `/ac export`, your character in one text to copy.
+- **All recipes.** Type `/ac recipes all`. About 2,500 recipes in nine professions, known or not: what each earns at your
+  auction house today, its materials and what you have of them, how many to make. For those you do not know, where they
+  are learned, what they cost and in how many crafts they pay for themselves. Search by name or by material.
+- **Quests and goods.** Type `/ac quests`. 336 quests ask players for goods sold at auction, from the first levels to the
+  Tier 0.5 set and the class epic mounts. First the ones you can craft at a profit, with who asks for them and from which
+  level; then what your own quests still take, on the auction house's list with one button.
+- **What you sell every day counts.** If you sell more of a thing than the usual share of the market, your own usual day
+  now sets how many to craft. *Today* adds the crafts that pay with what you hold now to the app's plan.
+- **Nothing sold raw that is worth more in a craft.** Materials a paying recipe of yours takes, and goods a quest in your
+  log asks for, stay out of what to sell, and their tooltip says why.
+- **What you really earned.** `/ac export` now says what the goods you sold had cost you, and the profit.
+- **Since 0.26**: the new look of every window (*Classic style* keeps the game's frames) and `/ac crates`, what each crate
+  and writ costs today and what it pays.
 
 After this update quit the game and start it again: there are new files, and `/reload` is not enough.
 
