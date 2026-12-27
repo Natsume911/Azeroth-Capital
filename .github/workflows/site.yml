@@ -91,9 +91,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p market
-          if gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
-               --pattern index.json.gz --pattern current.json.gz --pattern history.json.gz 2>/dev/null \
-             && [ -s market/index.json.gz ] && [ -s market/current.json.gz ] && [ -s market/history.json.gz ]; then
+          # (While the collector puts a new file in an old one's place, for a
+          # few seconds neither is there: asked again, up to five times.)
+          prices() {
+            gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+              --pattern index.json.gz --pattern current.json.gz --pattern history.json.gz 2>/dev/null \
+            && [ -s market/index.json.gz ] && [ -s market/current.json.gz ] && [ -s market/history.json.gz ]
+          }
+          got=
+          for wait in 0 10 20 30 40; do
+            sleep "$wait"
+            rm -f market/index.json.gz market/current.json.gz market/history.json.gz
+            if prices; then got=1; break; fi
+          done
+          if [ -n "$got" ]; then
             echo "dir=$PWD/market" >> "$GITHUB_OUTPUT"
             # What links the items (made daily): the pages are built without
             # it when it is missing.
