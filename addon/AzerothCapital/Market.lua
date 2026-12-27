@@ -546,7 +546,7 @@ local function planLines(tooltip, itemID, posted)
 	-- (The price to sell at and the floor already said by the first lines.)
 	for _, l in ipairs(posted and {} or lists.posts or {}) do
 		if l.i == itemID and tonumber(l.normal) and tonumber(l.min) then
-			tooltip:AddDoubleLine(ns.T("Vendi a", "Sell at"), money(l.normal) .. "  |cff888888" .. ns.T("non sotto ", "not below ") .. money(l.min) .. "|r", 1, 0.82, 0, 1, 1, 1)
+			tooltip:AddDoubleLine(ns.T("Vendi a", "Sell at"), ns.Coined(money(l.normal) .. "  |cff888888" .. ns.T("non sotto ", "not below ") .. money(l.min) .. "|r"), 1, 0.82, 0, 1, 1, 1)
 			return true
 		end
 	end
@@ -555,14 +555,14 @@ local function planLines(tooltip, itemID, posted)
 	for _, l in ipairs(type(lists.carry) == "table" and lists.carry or {}) do
 		if l.i == itemID and tonumber(l.max) and tonumber(l.sell) and ns.Queue and ns.Queue.HouseName then
 			tooltip:AddDoubleLine(string.format("%s -> %s", ns.Queue.HouseName(l.at), ns.Queue.HouseName(l.to)),
-				string.format("%s %s  |cff888888%s %s|r", ns.T("compra fino a", "buy up to"), money(tonumber(l.max)), ns.T("rivendi a", "sell at"), money(tonumber(l.sell))), 1, 0.82, 0, 1, 1, 1)
+				ns.Coined(string.format("%s %s  |cff888888%s %s|r", ns.T("compra fino a", "buy up to"), money(tonumber(l.max)), ns.T("rivendi a", "sell at"), money(tonumber(l.sell)))), 1, 0.82, 0, 1, 1, 1)
 			return true
 		end
 	end
 	local sets = ns.Sets and appData() and ns.Sets.Current()
 	local e = sets and ns.Sets.LineFor(sets, itemID)
 	if e and not e.vendor then
-		tooltip:AddDoubleLine(ns.T("Da comprare", "To buy"), string.format("%d  |cff888888%s %s|r", e.need, ns.T("al massimo", "at most"), money(tonumber(e.max) or 0)), 1, 0.82, 0, 1, 1, 1)
+		tooltip:AddDoubleLine(ns.T("Da comprare", "To buy"), ns.Coined(string.format("%d  |cff888888%s %s|r", e.need, ns.T("al massimo", "at most"), money(tonumber(e.max) or 0))), 1, 0.82, 0, 1, 1, 1)
 		if e.set then
 			tooltip:AddLine("|cffaaaaaa" .. ns.Sets.BuyText(e, true) .. "|r", 1, 1, 1, true)
 			tooltip:AddLine("|cff888888" .. ns.Sets.GoldText(sets) .. "|r", 1, 1, 1, true)
@@ -779,7 +779,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 		local c = head.color or COLORS.gold or { 0.85, 0.72, 0.4 }
 		if right then
 			rc = rc or { 1, 1, 1 }
-			tooltip:AddDoubleLine(head.text, right, c[1], c[2], c[3], rc[1], rc[2], rc[3])
+			tooltip:AddDoubleLine(head.text, ns.Coined(right), c[1], c[2], c[3], rc[1], rc[2], rc[3])
 		else
 			-- No number: the verdict alone, wrapped to the tooltip's width.
 			tooltip:AddLine(head.text, c[1], c[2], c[3], true)
@@ -823,7 +823,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 		if verdict.figureText then right, rc = verdict.figureText, verdict.figureColor elseif verdict.figure then right, rc = N.Figure(verdict.figure, verdict.fig) end
 		if right then
 			rc = rc or { 1, 1, 1 }
-			tooltip:AddDoubleLine(verdict.text, right, c[1], c[2], c[3], rc[1], rc[2], rc[3])
+			tooltip:AddDoubleLine(verdict.text, ns.Coined(right), c[1], c[2], c[3], rc[1], rc[2], rc[3])
 		else
 			tooltip:AddLine(verdict.text, c[1], c[2], c[3], true)
 		end
@@ -840,7 +840,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 		end
 	end
 	if essence and from ~= "essence" then tooltip:AddLine(De.EssenceLine(itemID), 0.85, 0.72, 0.4, true) end
-	if min and from ~= "price" then tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), priceRight(), 1, 1, 1, 1, 1, 1) end
+	if min and from ~= "price" then tooltip:AddDoubleLine(ns.T("Prezzo", "Price"), ns.Coined(priceRight()), 1, 1, 1, 1, 1, 1) end
 	for _, l in ipairs(move) do tooltip:AddLine(l, INFO[1], INFO[2], INFO[3], true) end
 	if anyVariant then tooltip:AddLine(ns.T("Nessun prezzo per questa variante: è il prezzo dell'oggetto, di ogni variante.", "No price for this variant: this is the item's price, any variant."), 1, 0.76, 0.3, true) end
 	if sales and from ~= "price" then tooltip:AddLine(sales, INFO[1], INFO[2], INFO[3]) end
@@ -853,7 +853,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	-- brought after the cut, and when.
 	local mine = ns.Auctions and ns.Auctions.LastSalesText and ns.Auctions.LastSalesText(itemID)
 	if mine then tooltip:AddLine(mine, INFO[1], INFO[2], INFO[3], true) end
-	if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), worth, 1, 1, 1, 1, 1, 1) end
+	if worth then tooltip:AddDoubleLine(ns.T("Ricavo", "Fetches"), ns.Coined(worth), 1, 1, 1, 1, 1, 1) end
 	if gain then fitLines(tooltip, gain, changes or {}, role, effects) end
 	-- Each result of a disenchant, its chance and value; the skill.
 	if de then De.TooltipDetails(tooltip, de) end
@@ -875,7 +875,7 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	if min and not de and not unread and plain and ns.Guard and ns.Guard.Outlet then
 		local v = verdict and verdict.value or ns.Guard.Outlet(itemID, { bound = state == "bound" })
 		if v and v.outlet == "merchant" and v.merchant and v.auction then
-			tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), money(v.merchant) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(v.auction) .. ns.T(" netti", " net") .. "|r", 1, 0.76, 0.3, 1, 1, 1)
+			tooltip:AddDoubleLine(ns.T("Rende di più al mercante", "A merchant pays more"), ns.Coined(money(v.merchant) .. "  |cff888888" .. ns.T("all'asta ", "at auction ") .. money(v.auction) .. ns.T(" netti", " net") .. "|r"), 1, 0.76, 0.3, 1, 1, 1)
 		end
 	end
 	-- Where the prices come from and how old they are, last (in amber once

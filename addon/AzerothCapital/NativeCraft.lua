@@ -437,7 +437,7 @@ function K.PaintRow(frame, elementData)
 	end
 	if not label then return nil end
 	if not text then label:Hide() return nil end
-	label:SetText(text)
+	label:SetText(ns.Coined(text))
 	label:Show()
 	-- Right of the row, left of the game's lock when it shows one.
 	local lock = frame.LockedIcon
@@ -1205,7 +1205,7 @@ function K.PaintTrainerRow(button, elementData)
 	end
 	if not label then return nil end
 	if not text then label:Hide() return nil end
-	label:SetText(text)
+	label:SetText(ns.Coined(text))
 	label:Show()
 	return text
 end

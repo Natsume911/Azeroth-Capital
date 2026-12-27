@@ -135,6 +135,11 @@ local bags = { [13442] = 10, [14047] = 60, [8838] = 20, [13463] = 60, [8925] = 1
 C_Item.GetItemCount = function(id) return bags[id] or 0 end
 ns.Touch()
 
+-- (The client's coins in a text; the drawing stands for them.)
+C_CurrencyInfo.GetCoinTextureString = function(c)
+	local function art(n, k) return n .. "|TInterface\\MoneyFrame\\UI-" .. k .. "Icon:14:14:2:0|t" end
+	return art(math.floor(c / 10000), "Gold") .. " " .. art(math.floor(c / 100) % 100, "Silver") .. " " .. art(c % 100, "Copper")
+end
 local T = ns.Terminal
 local function shot(name, frame, margin)
 	D.write("out/" .. name .. ".json", frame, margin, name)

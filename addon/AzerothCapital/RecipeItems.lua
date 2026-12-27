@@ -410,7 +410,7 @@ function R.Tooltip(tooltip, itemID)
 	if not a then return false end
 	for _, l in ipairs(a.lines) do
 		local c = COLOR[l[3] or ""] or { 1, 1, 1 }
-		tooltip:AddDoubleLine(l[1], l[2], 1, 0.82, 0, c[1], c[2], c[3])
+		tooltip:AddDoubleLine(l[1], ns.Coined(l[2]), 1, 0.82, 0, c[1], c[2], c[3])
 	end
 	local c = COLOR[a.level] or COLOR.unknown
 	tooltip:AddLine(a.verdict, c[1], c[2], c[3], true)

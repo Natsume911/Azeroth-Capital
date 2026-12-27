@@ -425,6 +425,41 @@ function ns.Signed(copper)
 	return (v < 0 and "-" or "+") .. ns.Coins(v)
 end
 
+-- The game's own coins, as the client itself writes them in a text; nil
+-- where it does not, or when the player asked for letters (the game's
+-- colourblind mode, which does the same with every amount of the game).
+local coins
+local function coinArt()
+	if GetCVar and GetCVar("colorblindMode") == "1" then return nil end
+	if coins == nil then
+		local C = C_CurrencyInfo
+		local ok, s = false, nil
+		if C and type(C.GetCoinTextureString) == "function" then ok, s = pcall(C.GetCoinTextureString, 10101) end
+		local g, si, co = (ok and type(s) == "string" and s or ""):match("^1(|[TA].-|[ta])%s*1(|[TA].-|[ta])%s*1(|[TA].-|[ta])$")
+		-- (As high as the letters beside them, whatever their size.)
+		local function fit(t) return (t:gsub("^(|[TA][^:|]+):%d+:%d+", "%1:0:0")) end
+		coins = g and { fit(g), fit(si), fit(co) } or false
+	end
+	return coins or nil
+end
+
+-- A figure to look at (a list's right column, a card, a tooltip) with the
+-- coins in place of their letters: "3g 20s" as the game writes it. Only
+-- for what is drawn: sentences, chat, whispers and what is copied keep the
+-- letters (a coin cannot be sent, nor pasted outside the game).
+function ns.Coined(text)
+	if type(text) ~= "string" or not text:find("%d") then return text end
+	local art = coinArt()
+	if not art then return text end
+	-- (A colour's code may end in a figure and a letter of its own.)
+	local out = text:gsub("|c%x%x%x%x%x%x%x%x", "%0\1")
+	for i, k in ipairs({ "coin.gold", "coin.silver", "coin.copper" }) do
+		local letter = ns.Symbol(k):gsub("%p", "%%%0")
+		out = out:gsub("(%d)" .. letter .. "%f[^%w\1\128-\255]", "%1" .. art[i]:gsub("%%", "%%%%"))
+	end
+	return (out:gsub("\1", ""))
+end
+
 -- Where the free desktop app is (it is optional: the addon works alone):
 -- the site's download page, for Mac and Windows, with how to install it.
 -- The game cannot open a link: it is shown to copy (ns.Items.Copy).

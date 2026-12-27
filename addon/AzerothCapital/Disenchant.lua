@@ -870,13 +870,13 @@ end
 -- The tooltip's one line for an item (Market.lua's block).
 function D.Tooltip(tooltip, a)
 	local left, right, c = D.Line(a)
-	tooltip:AddDoubleLine(left, right, c[1], c[2], c[3], 1, 1, 1)
+	tooltip:AddDoubleLine(left, ns.Coined(right), c[1], c[2], c[3], 1, 1, 1)
 end
 
 -- The details, while Shift is held.
 function D.TooltipDetails(tooltip, a)
 	for _, l in ipairs(D.Details(a)) do
-		if l[2] then tooltip:AddDoubleLine("|cffaaaaaa" .. l[1] .. "|r", l[2], 1, 1, 1, 0.75, 0.75, 0.75) else tooltip:AddLine("|cff888888" .. l[1] .. "|r", 1, 1, 1, true) end
+		if l[2] then tooltip:AddDoubleLine("|cffaaaaaa" .. l[1] .. "|r", ns.Coined(l[2]), 1, 1, 1, 0.75, 0.75, 0.75) else tooltip:AddLine("|cff888888" .. l[1] .. "|r", 1, 1, 1, true) end
 	end
 end
 

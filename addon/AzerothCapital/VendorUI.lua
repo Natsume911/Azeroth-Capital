@@ -196,7 +196,7 @@ function U.Summary()
 		end
 		if V.ReservePct() > 0 then planText = planText .. string.format(ns.T(", riserva %d%%", ", reserve %d%%"), V.ReservePct()) end
 	end
-	local second = string.format(ns.T("Migliore: %s +%s · %s", "Best: %s +%s · %s"), V.Name(best.i), ns.Coins(best.p), planText)
+	local second = string.format(ns.T("Migliore: %s +%s · %s", "Best: %s +%s · %s"), V.Name(best.i), ns.Coins(best.p), planText):gsub(" · $", "")
 	-- Never said to be all there is when some prices were missing.
 	if (st.missing or 0) > 0 then
 		second = second .. (st.missing == 1 and ns.T(" · incompleta: 1 oggetto senza prezzo", " · incomplete: 1 item without a price")
@@ -284,7 +284,7 @@ function U.Tip(owner, g)
 			GameTooltip:AddLine(string.format(ns.T("…e altri %d livelli", "…and %d more levels"), #g.lots - 8), 0.6, 0.6, 0.6)
 			break
 		end
-		GameTooltip:AddDoubleLine(string.format("%d × %s", lot.n, ns.Coins(lot.u)), "+" .. ns.Coins(lot.p), 0.9, 0.9, 0.9, 0.25, 0.75, 0.5)
+		GameTooltip:AddDoubleLine(string.format("%d × %s", lot.n, ns.Coins(lot.u)), ns.Coined("+" .. ns.Coins(lot.p)), 0.9, 0.9, 0.9, 0.25, 0.75, 0.5)
 	end
 	local planned = U.PlanUnits(g)
 	if planned then GameTooltip:AddLine(string.format(ns.T("Il piano col tuo oro ne compra %d.", "The plan with your gold buys %d."), planned), 0.85, 0.72, 0.4, true) end
@@ -450,11 +450,11 @@ function U.Fill(p)
 			local planned = U.PlanUnits(g)
 			local mark = planned and (planned < g.n and string.format("|cffd9b866● %d/%d|r ", planned, g.n) or "|cffd9b866●|r ") or ""
 			b.cells.name:SetText(mark .. v.name .. (g.k ~= "" and " |cffb3a998*|r" or ""))
-			b.cells.buy:SetText(ns.Coins(v.buy))
-			b.cells.vs:SetText(ns.Coins(v.vs))
+			b.cells.buy:SetText(ns.Coined(ns.Coins(v.buy)))
+			b.cells.vs:SetText(ns.Coined(ns.Coins(v.vs)))
 			b.cells.n:SetText(tostring(v.n))
-			b.cells.c:SetText(ns.Coins(v.c))
-			b.cells.p:SetText(w.GREEN .. "+" .. ns.Coins(v.p) .. "|r")
+			b.cells.c:SetText(ns.Coined(ns.Coins(v.c)))
+			b.cells.p:SetText(w.GREEN .. ns.Coined("+" .. ns.Coins(v.p)) .. "|r")
 			b.cells.roi:SetText(roiText(v.roi))
 			b.cells.age:SetText(ageText(v.age))
 			b.cells.state:SetText((v.state >= 2 and w.GREEN or w.GREY) .. V.StateText(g.state) .. "|r")

@@ -473,7 +473,7 @@ local function drawStrip(f)
 	show(s.more, v.next ~= nil)
 	for k in pairs({ count = true, fee = true }) do
 		for _, part in ipairs({ "less", "more", "value" }) do show(s[k][part], v[k] ~= nil) end
-		s[k].value:SetText(v[k] or "")
+		s[k].value:SetText(ns.Coined(v[k] or ""))
 	end
 	show(s.side, v.side ~= nil)
 	set(s.side, v.side or "", { T("Di chi sono i materiali", "Whose materials"), T("Tuoi: glieli dai tu, e paghi la tariffa. Suoi: ci pensa lui, e il prezzo comprende quanto valgono oggi.", "Yours: you hand them over, and pay the fee. Theirs: they see to it, and the price includes what they are worth today.") })
@@ -507,7 +507,7 @@ function U.Draw()
 		show(b, r ~= nil)
 		if r then
 			b.left:SetText(r.text)
-			b.right:SetText(r.right)
+			b.right:SetText(ns.Coined(r.right))
 			show(b.on, r.who == U.who)
 		end
 	end

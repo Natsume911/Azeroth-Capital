@@ -238,7 +238,8 @@ local function goodsView(slug)
 	for _, g in ipairs(goods) do
 		local name = F.Name(g.item)
 		local left = g.known and dim(ns.TICK .. " " .. name) or g == x and w.GOLD_TEXT .. name .. "|r" or name
-		if g.day and not g.known then left = left .. "  " .. w.GREEN .. "+" .. coins(g.day) .. "|r" .. dim(ns.T(" al giorno", " a day")) end
+		-- (In a narrow window a name leaves no room for it: the card says it.)
+		if g.day and not g.known and (P.rw or 400) >= 360 then left = left .. "  " .. w.GREEN .. ns.Coined("+" .. coins(g.day)) .. "|r" .. dim(ns.T(" al giorno", " a day")) end
 		local standing = g.need and F.Standing(g.need) or nil
 		local right = string.format(ns.T("%d Favore", "%d Favor"), g.favor)
 		if g.known then right = dim(ns.T("la sai", "known")) elseif standing then right = (g.met and w.GREEN or w.RED) .. standing .. "|r · " .. right end
@@ -364,6 +365,7 @@ function U.Layout(p, w, h)
 	local lw = math.max(250, math.min(P.w, math.floor(w * 0.42)))
 	P.rx = P.x + lw + 2 * pad + gap
 	local rw = math.max(240, w - P.rx - P.x)
+	P.rw = rw
 	p.left:Place(P.x - pad, -top, lw + 2 * pad, h - top)
 	local one = math.floor((lw - 8) / 3)
 	for i, b in ipairs(p.chips) do
@@ -418,8 +420,8 @@ function U.Fill(p)
 		b.card = card
 		if b.glyph then ns.Theme.SetGlyph(b.glyph, card.glyph) end
 		b.label:SetText(card.label)
-		b.figure:SetText(card.figure)
-		b.sub:SetText(dim(card.sub))
+		b.figure:SetText(ns.Coined(card.figure))
+		b.sub:SetText(dim(ns.Coined(card.sub)))
 	end
 	for _, b in ipairs(p.chips) do
 		b.label:SetText(U.ViewName(b.view))

@@ -1174,7 +1174,7 @@ local function column(parent, title, x, y, width, rows, rightWidth, tight)
 				local wide = (l[2] or "") == ""
 				self:Seat(b, #lines == 1 and not l[3] and wide, l[7] and true or false, bare, wide)
 				b.left:SetText(l[1] or "")
-				b.right:SetText(l[2] or "")
+				b.right:SetText(ns.Coined(l[2] or ""))
 				local takes = wide and rightWidth or math.min(rightWidth, T.TextWidth(b.right) + 10)
 				if takes ~= b.takes then
 					b.takes = takes
@@ -2107,8 +2107,8 @@ local function fillStats(p)
 		b.card = c or false
 		if c then
 			b.label:SetText(c.label)
-			b.figure:SetText(c.figure)
-			b.sub:SetText(c.sub or "")
+			b.figure:SetText(ns.Coined(c.figure))
+			b.sub:SetText(ns.Coined(c.sub or ""))
 			if b.glyph then
 				Th.SetGlyph(b.glyph, c.glyph)
 				Th.Tint(b.glyph, c.tint or "soft")
@@ -2430,11 +2430,11 @@ end
 local function fillRow(b, o)
 	local left, right, sub, rate = T.OpportunityText(o)
 	b.left:SetText(left or "")
-	b.right:SetText(right or "")
+	b.right:SetText(ns.Coined(right or ""))
 	b.sub:SetText(sub or "")
 	-- (A range is wider than one figure: in the small letters.)
 	Th.Role(b.rate, o.low and "strong" or "figure")
-	b.rate:SetText(rate or "")
+	b.rate:SetText(ns.Coined(rate or ""))
 	b.tip, b.click, b.o = T.OpportunityTip(o), o.click or false, o
 	b.icon:SetTexture(T.KindIcon(o))
 	b.icon:Show()
@@ -2919,7 +2919,7 @@ function T.FillItem(p, id)
 	}
 	for i, fig in ipairs(p.figures) do
 		fig.label:SetText(figures[i][1])
-		fig.value:SetText(figures[i][2])
+		fig.value:SetText(ns.Coined(figures[i][2]))
 	end
 	local parts = {}
 	if item.change24 then parts[#parts + 1] = "24 h " .. pct(item.change24) end
