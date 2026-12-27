@@ -720,8 +720,10 @@ export interface Flip {
   sold_per_day: number;
   /** The bargain's range and its chance of a loss ("+1g 80s (−40s to +3g); loses 2 times in 10"). */
   outcome: OutcomeInfo | null;
-  /** Much more is on sale than usual: what became of the bargains like this one, in words. */
+  /** Much more is on sale than usual, or it counts on the days ahead: what became of the bargains like this one, in words. */
   warning: string | null;
+  /** Of ten bargains like this one, those that paid, when it counts on the days ahead; none with much more on sale than usual. */
+  paid_in_ten: number | null;
 }
 
 export interface TradingView {

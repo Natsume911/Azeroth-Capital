@@ -191,6 +191,15 @@ pub struct FlipOpportunity {
     pub warning: Option<String>,
 }
 
+impl FlipOpportunity {
+    /// Of ten bargains like this one, those that paid: known for the ones
+    /// that count on the days ahead ([`AHEAD_PAID`]). With much more on sale
+    /// than usual no such figure holds.
+    pub fn paid_in_ten(&self) -> Option<u8> {
+        (self.ahead && self.crowded.is_none()).then_some(AHEAD_PAID[usize::from(!self.comeback)])
+    }
+}
+
 /// What an item is worth buying at under the bargains' rule, whatever it
 /// costs now.
 struct Terms {
@@ -608,6 +617,8 @@ mod tests {
         // 8s 28c is expected in three days (what a unit nets then is 770).
         let f = &of(&known(600, 560, Some(0.0)))[0];
         assert!(f.ahead && f.comeback, "{f:?}");
+        assert_eq!(f.paid_in_ten(), Some(AHEAD_PAID[0]));
+        assert_eq!(FlipOpportunity { crowded: Some(2.0), ..f.clone() }.paid_in_ten(), None, "much more on sale: no such figure");
         assert_eq!((f.sell_unit, f.quantity, f.max_buy), (811, 6, 571), "35 % asked, not 20");
         assert!(f.total_profit as f64 >= 0.35 * f.total_cost as f64);
         // Without the world's prices, or when the world fell as much: none.
@@ -618,7 +629,7 @@ mod tests {
         // A listing cheap at today's price is a bargain as ever, resold at
         // today's price.
         let f = &of(&known(600, 400, Some(0.0)))[0];
-        assert!(!f.ahead && !f.comeback && f.sell_unit == 588, "{f:?}");
+        assert!(!f.ahead && !f.comeback && f.sell_unit == 588 && f.paid_in_ten().is_none(), "{f:?}");
         // A purse with gold to spare takes a smaller return.
         let rich = FlipParams { budget: 100_000_000, ..Default::default() };
         let f = &find_flips(&known(600, 580, Some(0.0)), &refs, &rich)[0];
@@ -634,7 +645,7 @@ mod tests {
         let refs: HashMap<ItemId, Reference> = [(1, Reference { price: 1_000, kind: ReferenceKind::HistoryMedian })].into_iter().collect();
         let params = FlipParams { budget: 100_000, ..Default::default() };
         let f = &find_flips(&known(2_000, 1_100, Some((2.0f64).ln())), &refs, &params)[0];
-        assert!(f.ahead && !f.comeback && f.sell_unit == 1_960, "{f:?}");
+        assert!(f.ahead && !f.comeback && f.sell_unit == 1_960 && f.paid_in_ten() == Some(AHEAD_PAID[1]), "{f:?}");
         assert!(find_flips(&known(2_000, 1_100, None), &refs, &params).is_empty());
         // Up at this house alone, most of it goes.
         let alone = find_flips(&known(2_000, 1_100, Some(0.0)), &refs, &params);

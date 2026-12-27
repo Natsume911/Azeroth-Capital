@@ -189,11 +189,17 @@ struct TradingView: View {
                 let shown = flipOrder.isEmpty ? rows : rows.sorted(using: flipOrder)
                 Table(shown, sortOrder: $flipOrder) {
                     TableColumn(L("Oggetto", "Item"), value: \.name) { f in
-                        // (Much more on sale than usual: why, on hover.)
+                        // (How many like it paid, when it counts on the days
+                        // ahead; else much more on sale than usual. In
+                        // words, on hover.)
                         HStack(spacing: 6) {
                             Text(f.name).lineLimit(1)
                             if let warning = f.warning {
-                                Chip(text: L("più rischio", "more risk"), color: .caution).help(warning)
+                                if let paid = f.paidInTen {
+                                    Chip(text: Lf("{n} su 10", "{n} in 10", ["n": "\(paid)"]), color: .muted).help(warning)
+                                } else {
+                                    Chip(text: L("più rischio", "more risk"), color: .caution).help(warning)
+                                }
                             }
                         }
                     }.width(min: 160, ideal: 220)
@@ -205,7 +211,10 @@ struct TradingView: View {
                                   : L("Unità contate sulle inserzioni sotto il prezzo massimo.", "Units counted on the listings under the price ceiling."))
                     }.width(60)
                     TableColumn(L("Prezzo normale", "Usual price"), value: \.referencePrice) { f in Text(coins: f.referencePrice).numeric() }
-                    TableColumn(L("Sconto", "Discount"), value: \.discount) { f in Text(Fmt.ratio(f.discount)).numeric() }.width(70)
+                    TableColumn(L("Sconto", "Discount"), value: \.discount) { f in
+                        Text(Fmt.ratio(f.discount)).numeric()
+                            .help(L("Quanto costa meno del prezzo a cui conta di rivenderlo, che può non essere il prezzo normale.", "How much less it costs than the price it counts on reselling at, which may not be the usual one."))
+                    }.width(70)
                     TableColumn(L("Rivendi a (l'uno)", "Resell at (each)"), value: \.sellUnit) { f in Text(coins: f.sellUnit).numeric() }
                     // The profit's median and its range bar, how often it
                     // loses as a chip from 2 in 10; or the mean with why

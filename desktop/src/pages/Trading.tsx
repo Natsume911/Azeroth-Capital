@@ -273,7 +273,11 @@ function flipColumns(scale: RangeScale | null, simple: boolean): Column<Flip>[] 
         f.warning ? (
           <span class="row" style={{ gap: "6px" }}>
             {name(f.name)}
-            <Chip text={L("più rischio", "more risk")} color="var(--caution)" title={f.warning} />
+            {f.paid_in_ten != null ? (
+              <Chip text={Lf("{n} su 10", "{n} in 10", { n: f.paid_in_ten })} color="var(--secondary)" title={f.warning} />
+            ) : (
+              <Chip text={L("più rischio", "more risk")} color="var(--caution)" title={f.warning} />
+            )}
           </span>
         ) : (
           name(f.name)
@@ -299,7 +303,7 @@ function flipColumns(scale: RangeScale | null, simple: boolean): Column<Flip>[] 
       ),
     },
     { key: "usual", title: L("Prezzo normale", "Usual price"), num: true, sort: byNum((f) => f.reference_price), render: (f) => <Coins copper={f.reference_price} /> },
-    { key: "discount", title: L("Sconto", "Discount"), num: true, width: 84, sort: byNum((f) => f.discount), render: (f) => Fmt.ratio(f.discount) },
+    { key: "discount", title: L("Sconto", "Discount"), num: true, width: 84, sort: byNum((f) => f.discount), render: (f) => Fmt.ratio(f.discount), help: L("Quanto costa meno del prezzo a cui conta di rivenderlo, che può non essere il prezzo normale.", "How much less it costs than the price it counts on reselling at, which may not be the usual one.") },
     { key: "sell", title: L("Rivendi a (l'uno)", "Resell at (each)"), num: true, sort: byNum((f) => f.sell_unit), render: (f) => <Coins copper={f.sell_unit} /> },
     { key: "profit", title: L("Profitto", "Profit"), num: true, sort: byNum((f) => Fmt.median(f.outcome, f.total_profit)), render: (f) => <OutcomeFigure o={f.outcome} fallback={f.total_profit} loss scale={scale} bar={!simple} /> },
     { key: "roi", title: L("Resa", "Return"), num: true, width: 74, sort: byNum((f) => f.roi), render: (f) => Fmt.ratio(f.roi) },
