@@ -18,9 +18,9 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 
 | Address | What |
 | --- | --- |
-| `/` | home, the addon first: what it is beside a table of what known materials sell for this hour (with `MARKET_DATA`); one pinned scene on *Today* (the app's screenshot, from its first row to the whole page); where the addon shows up in the game, as a row of cards; the week's movers and the price search; the optional app in four steps; the film; six tiles; five questions; the closing band (see "Motion" below) |
+| `/` | home, the addon first: what it is beside a table of what known materials sell for this hour (with `MARKET_DATA`); one pinned scene on *Today* (the app's screenshot, from its first row to the whole page); where the addon shows up in the game, as a row of cards; the week's movers and the price search; the optional app in four steps; the trailer; six tiles; five questions; the closing band (see "Motion" below) |
 | `/addon/` | what the addon does in game: what is new, buy, craft and sell in three steps, the features in six groups (the details to open), what it will and won't do, commands, installation |
-| `/app/` | the optional desktop app for Mac and Windows: each of its pages with its screenshot (live prices, the character made up: "App screenshots" below), the 45-second film |
+| `/app/` | the optional desktop app for Mac and Windows: each of its pages with its screenshot (live prices, the character made up: "App screenshots" below), the 45-second trailer |
 | `/enchanting/` | the enchanting services (0.12) |
 | `/crafters/` | who can make it for you: the crafter book and the crafters' network (0.24), with its drawing (`net_map`, also on the home) |
 | `/download/` | the addon first (CurseForge or the .zip), then the optional Mac and Windows apps; requirements, install steps, checksums |
@@ -54,7 +54,7 @@ Each page is a folder (`/addon/`, `/it/addon/`):
 - **Shared results:** `functions/api/share.js` at `/api/share` takes, deletes and (with the job's key) gives the weekly cards, in the D1 database bound as `SHARE_DB`; `learned.py` works out `learned.json` from them (`.github/workflows/learned.yml`, daily), which `build.py` reads from the `MARKET_DATA` folder or from the file in `LEARNED`. What, why and the setup: `docs/SHARED-RESULTS.md`.
 - **Screenshots:** `assets/shot-<name>[-it]-<2000|1000>.webp`, the app's window on live prices in the dark theme (see "App screenshots" below), made with `scripts/screenshots-window.cjs` and converted with `python3 site/webp.py <file> <name>` (Pillow). The README's and CurseForge's English screenshots are in `docs/screenshots/`.
 - **Pictures of the game:** `assets/game-<name>[-it]-<1000|2000>.webp`; see "Pictures of the game" below.
-- **The promotional video** (`assets/video/`, on the home, `/app/` and in the press kit; nothing of it is downloaded before the visitor presses play): one 45-second cut per language and a vertical one, a tour of the desktop app. Its poster, `promo-<lang>-poster.webp` (1920×1080), is drawn by `node site/og.js video/` with the home page's promise (`hero_title`, and `poster_sub` under it) and needs Pillow for the WebP. The video's own opening card (its first four seconds) still says an older line; changing it means cutting the video again.
+- **The trailer** (`assets/video/`, on the home, `/app/` and in the press kit; nothing of it is downloaded before the visitor presses play): one 45-second cut per language and a vertical one, a tour of the desktop app. Its poster, `promo-<lang>-poster.webp` (1920×1080), is drawn by `node site/og.js video/` with the home page's promise (`hero_title`, and `poster_sub` under it) and needs Pillow for the WebP. The video's own opening card (its first four seconds) still says an older line; changing it means cutting the video again.
 
 ## Pictures of the game
 
@@ -80,8 +80,8 @@ The app's screenshots show the desktop app: on the home, `/app/` and in the pres
 
 - blocks marked `data-reveal` rise 30 px and fade in once, when their top passes 85% of the screen (`--d` staggers them by 0.15 s); the home's first words do the same with CSS alone;
 - one pinned scene on the home (`.scene`, 220vh tall, 170svh on a phone): the script writes `--p` (0 to 1) while it is pinned, the stylesheet fades the title and pulls the screenshot back from `--z` times its size to the whole page;
-- `data-p="enter"` (the market band, which widens from a rounded card to the page, and the film's card, which grows from 0.9 to 1): `--p` from the screen's foot to 30% from its top. The scroll listener runs only while one of these is on screen;
-- the cards' row gets its dots and arrows; the app's screenshot follows the step read (wide screens); the film starts on a click (`preload="none"`) and stops when scrolled away.
+- `data-p="enter"` (the market band, which widens from a rounded card to the page, and the trailer's card, which grows from 0.9 to 1): `--p` from the screen's foot to 30% from its top. The scroll listener runs only while one of these is on screen;
+- the cards' row gets its dots and arrows; the app's screenshot follows the step read (wide screens); the trailer starts on a click (`preload="none"`) and stops when scrolled away.
 
 Every hidden or moved state sits under `html.js` and `prefers-reduced-motion: no-preference`: without the script, or with reduced motion, each page is whole and still. The price tables are never hidden, moved or delayed.
 
