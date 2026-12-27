@@ -291,10 +291,38 @@ end
 A.SHOP = { "Azeroth Capital · Spesa", "Azeroth Capital · Shopping" }
 A.DEALS = { "Azeroth Capital · Occasioni", "Azeroth Capital · Bargains" }
 
+-- The lists made under another language's names go when the language
+-- changes: nothing would update them, and they would go on offering what
+-- was worth buying weeks ago. Only names of ours: the Italian and the
+-- English ones, and the last used (`db.auctionator.names`). Auctionator's
+-- public API removes no list: its own list manager does, else the list is
+-- emptied.
+local function dropOthers(api)
+	local M = type(Auctionator.Shopping) == "table" and Auctionator.Shopping.ListManager
+	local last = type(ns.db.auctionator) == "table" and type(ns.db.auctionator.names) == "table" and ns.db.auctionator.names or {}
+	local seen, names = {}, {}
+	for k, l in ipairs({ A.SHOP, A.DEALS }) do
+		seen[ns.T(l[1], l[2])] = true
+		names[#names + 1], names[#names + 2] = l[1], l[2]
+		if type(last[k]) == "string" then names[#names + 1] = last[k] end
+	end
+	for _, name in ipairs(names) do
+		if not seen[name] then
+			seen[name] = true
+			if type(M) == "table" and type(M.GetIndexForName) == "function" and type(M.Delete) == "function" then
+				pcall(function() if M:GetIndexForName(name) then M:Delete(name) end end)
+			elseif type(api.GetShoppingListItems) == "function" and pcall(api.GetShoppingListItems, CALLER, name) then
+				pcall(api.CreateShoppingList, CALLER, name, {})
+			end
+		end
+	end
+end
+
 -- Lists with nothing left are emptied, never left stale.
 function A.Push()
 	local api = A.API()
 	if not api then return false, "missing" end
+	dropOthers(api)
 	local shop, deals = A.Lists(api)
 	-- Without the app, the lists are made only when the addon has bargains
 	-- of its own, or emptied when it made them before.
@@ -304,7 +332,7 @@ function A.Push()
 		local ok, err = pcall(api.CreateShoppingList, CALLER, ns.T(l[1][1], l[1][2]), l[2])
 		if not ok then errors[#errors + 1] = tostring(err) end
 	end
-	ns.db.auctionator = { at = ns.Now(), shop = #shop, deals = #deals, err = errors[1] and errors[1]:sub(1, 200) or nil }
+	ns.db.auctionator = { at = ns.Now(), shop = #shop, deals = #deals, names = { ns.T(A.SHOP[1], A.SHOP[2]), ns.T(A.DEALS[1], A.DEALS[2]) }, err = errors[1] and errors[1]:sub(1, 200) or nil }
 	return errors[1] == nil, errors[1]
 end
 

@@ -471,6 +471,8 @@ do
 	mock.now = mock.now + 2
 	local v = C.Value(1)
 	check(v.profit == 565 and v.today == 850 and v.usual == 700 and v.revenue == 665, "a product dearer today than usual: the profit counts the usual price: " .. tostring(v.profit))
+	check(has(K.Facts(v), "di solito ne ricavi 6s 65c") and has(K.Facts(v), "+5s 65c a creazione (+8s 50c al prezzo di adesso)"), "and its line says both: " .. tostring(K.Facts(v)))
+	check(has(ns.RecipesUI.Sells(v), "di solito la vendi a 7s: +5s 65c l'una"), "All recipes and Quests and goods name the price the gain counts: " .. tostring(ns.RecipesUI.Sells(v)))
 	v = C.Value(2)
 	check(v.profit == 850 and v.today == nil and v.usual == nil, "no usual price: today's: " .. tostring(v.profit))
 	v = C.Value(3)

@@ -452,6 +452,23 @@ do
 	function label:GetStringWidth() return 150 end
 	K.PaintRow(row, mock.recipeNode(WAND_SPELL))
 	check(row.Label.w == 400 - 150 - 30 - 16 - 22, "the name is cut so that it, the game's count and the label fit: " .. row.Label.w)
+	-- A shorter label on the same row: the name grows back, never over what
+	-- the game gave it.
+	function label:GetStringWidth() return 80 end
+	K.PaintRow(row, mock.recipeNode(WAND_SPELL))
+	check(row.Label.w == 400 - 80 - 30 - 16 - 22, "a shorter label gives the name its room back: " .. row.Label.w)
+	function label:GetStringWidth() return 10 end
+	K.PaintRow(row, mock.recipeNode(WAND_SPELL))
+	check(row.Label.w == 300, "at most the game's own width: " .. row.Label.w)
+	function label:GetStringWidth() return 150 end
+	K.PaintRow(row, mock.recipeNode(WAND_SPELL))
+	K.PaintRow(row, { recipeInfo = {} })
+	check(row.Label.w == 300, "no label any more: the name whole again: " .. row.Label.w)
+	-- The game set the row up again for a shorter name: that one counts.
+	K.PaintRow(row, mock.recipeNode(WAND_SPELL))
+	row.Label.w = 90
+	K.PaintRow(row, mock.recipeNode(WAND_SPELL))
+	check(row.Label.w == 90, "a shorter name is left as it is: " .. row.Label.w)
 	-- A locked recipe: the label stands left of the game's lock.
 	row.Label.w = 300
 	row.LockedIcon = mock.widget()

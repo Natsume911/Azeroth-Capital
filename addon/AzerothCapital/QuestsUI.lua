@@ -114,8 +114,7 @@ local function goodsView(id)
 	local e, v = pick, pick.value
 	local out = { id = e.item, name = name(e.item), icon = W().iconOf(e.item), rows = {}, buttons = {} }
 	if v then
-		out.first = string.format(ns.T("La crei con %s e la vendi a %s: %s l'una.", "You make it for %s and sell it at %s: %s each."),
-			coins(v.cost / math.max(1, num(v.yield))), coins(v.ask or e.low or 0), signed(v.profit / math.max(1, num(v.yield))))
+		out.first = ns.RecipesUI.Sells(v)
 	else
 		out.first = e.low and string.format(ns.T("Costa %s.", "It costs %s."), coins(e.low)) or ns.T("Manca un prezzo: scansiona la casa d'aste.", "A price is missing: scan the auction house.")
 	end

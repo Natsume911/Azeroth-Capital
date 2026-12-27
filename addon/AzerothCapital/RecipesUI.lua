@@ -164,6 +164,14 @@ end
 
 -- ----------------------------------------------------------- what is chosen
 
+-- What a unit costs to make, the price its gain counts and the gain: the
+-- usual price when today's is higher (Guard.lua G.Shown), and it says so.
+local function sells(v)
+	local y = math.max(1, num(v.yield))
+	return string.format(v.today and v.usual and ns.T("La crei con %s e di solito la vendi a %s: %s l'una.", "You make it for %s and usually sell it at %s: %s each.")
+		or ns.T("La crei con %s e la vendi a %s: %s l'una.", "You make it for %s and sell it at %s: %s each."), coins(num(v.cost) / y), coins(num(v.today and v.usual or v.ask)), signed(v.profit / y))
+end
+
 -- What one costs and earns.
 local function worth(e, f)
 	local v, y = f.v, math.max(1, num(e.yield))
@@ -187,7 +195,7 @@ local function worth(e, f)
 	elseif each <= 0 then
 		return string.format(ns.T("La crei con %s e si vende a %s: ci perdi %s l'una.", "You make it for %s and it sells at %s: you lose %s each."), cost, coins(num(v.ask)), coins(-each))
 	end
-	return string.format(ns.T("La crei con %s e la vendi a %s: %s l'una.", "You make it for %s and sell it at %s: %s each."), cost, coins(num(v.ask)), signed(each))
+	return sells(v)
 end
 
 -- How much of it sells, and the part of one seller.
@@ -439,6 +447,7 @@ U = B.New({
 	sizes = { list = 24, right = 118 }, head = 140,
 })
 ns.RecipesUI = U
+U.Sells = sells
 
 -- The page on a profession (its name in any of the game's languages, or its
 -- key), or on a text searched in all of them; none: without a search.

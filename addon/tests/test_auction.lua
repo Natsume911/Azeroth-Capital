@@ -654,6 +654,29 @@ do
 	Q.Record(4368, 1, 900)
 	ns.Auctionator.Push()
 	check(#lists["Azeroth Capital · Spesa"] == 0 and #lists["Azeroth Capital · Occasioni"] == 0, "bought lines leave the lists")
+	-- The language changed: the lists under the old names go, nobody else's.
+	lists["Mine"] = { "x" }
+	Auctionator.Shopping = { ListManager = {
+		GetIndexForName = function(_, name) return lists[name] and 1 or nil end,
+		Delete = function(_, name) assert(lists[name]) lists[name] = nil end,
+	} }
+	local function named() local t = {} for name in pairs(lists) do t[#t + 1] = name end table.sort(t) return table.concat(t, ", ") end
+	ns.SetLanguage("en")
+	ns.Auctionator.Push()
+	check(named() == "Azeroth Capital · Bargains, Azeroth Capital · Shopping, Mine", "in English: the Italian lists are gone: " .. named())
+	ns.SetLanguage("de")
+	ns.Auctionator.Push()
+	local german = named()
+	ns.SetLanguage("it")
+	ns.Auctionator.Push()
+	check(not german:find("Bargains", 1, true) and named() == "Azeroth Capital · Occasioni, Azeroth Capital · Spesa, Mine", "from any language: " .. german .. " / " .. named())
+	-- Without its list manager: emptied, and never made when missing.
+	Auctionator.Shopping = nil
+	Auctionator.API.v1.GetShoppingListItems = function(_, name) return assert(lists[name]) end
+	lists["Azeroth Capital · Bargains"] = { "old" }
+	ns.Auctionator.Push()
+	check(#lists["Azeroth Capital · Bargains"] == 0 and lists["Azeroth Capital · Shopping"] == nil, "no list manager: the old list is emptied: " .. named())
+	lists["Azeroth Capital · Bargains"], lists["Mine"], Auctionator.API.v1.GetShoppingListItems = nil, nil, nil
 	-- Prices of another ruleset: no lists rather than wrong ones.
 	AzerothCapitalAppData.shopping[1].n = 99
 	AzerothCapitalAppData.market = "eu/pvp/alliance"

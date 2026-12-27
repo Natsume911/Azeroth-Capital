@@ -244,7 +244,9 @@ function K.Want(spell)
 end
 
 -- «Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione»: one
--- craft's three facts, which add up.
+-- craft's three facts, which add up. A product dearer today than usual
+-- counts at its usual price (Guard.lua G.Shown): said, with the profit at
+-- the price right now beside it, which is what other addons show.
 function K.Facts(v)
 	if not v then return nil end
 	if not v.cost then
@@ -252,11 +254,12 @@ function K.Facts(v)
 	end
 	local text = string.format(T("Costo %s", "Cost %s"), ns.Coins(v.cost))
 	if v.revenue then
-		text = text .. " · " .. string.format(T("ricavo %s", "fetches %s"), ns.Coins(v.revenue)) .. (v.outlet == "merchant" and T(" (mercante)", " (merchant)") or (v.outlet == "disenchant" and T(" (da disincantare)", " (to disenchant)") or ""))
+		text = text .. " · " .. string.format(v.today and T("di solito ne ricavi %s", "usually fetches %s") or T("ricavo %s", "fetches %s"), ns.Coins(v.revenue)) .. (v.outlet == "merchant" and T(" (mercante)", " (merchant)") or (v.outlet == "disenchant" and T(" (da disincantare)", " (to disenchant)") or ""))
 	else
 		text = text .. " · " .. T("ricavo sconosciuto", "sale price unknown")
 	end
 	if v.profit then text = text .. " · " .. string.format(T("%s a creazione", "%s a craft"), ns.Signed(v.profit)) end
+	if v.profit and v.today then text = text .. string.format(T(" (%s al prezzo di adesso)", " (%s at the price right now)"), ns.Signed(v.today)) end
 	if v.onlyToday then text = text .. ". " .. ns.Guard.OnlyToday(v.usual) end
 	return text
 end
@@ -424,6 +427,23 @@ local function rowSpell(frame, elementData)
 	return type(info) == "table" and info.recipeID or nil
 end
 
+-- The rows whose name was cut for our label: { [frame] = { to, was, text } }.
+local cuts = setmetatable({}, { __mode = "k" })
+-- Cuts a row's name to `room`, from the width the game gave it: a row
+-- painted again with a shorter label, or with none (no `room`), gets its
+-- name back.
+local function fitName(frame, room)
+	local name = frame.Label
+	if type(name) ~= "table" or type(name.GetWidth) ~= "function" then return end
+	local now, c = tonumber((name:GetWidth())), cuts[frame]
+	cuts[frame] = nil
+	if not now then return end
+	local was = c and math.abs(now - c.to) < 1 and name:GetText() == c.text and c.was or now
+	local to = room and room > 40 and room < was and room or was
+	if to < was then cuts[frame] = { to = to, was = was, text = name:GetText() } end
+	if to ~= now then name:SetWidth(to) end
+end
+
 function K.PaintRow(frame, elementData)
 	if type(frame) ~= "table" then return nil end
 	local spell = rowSpell(frame, elementData)
@@ -436,7 +456,11 @@ function K.PaintRow(frame, elementData)
 		labels[frame] = label
 	end
 	if not label then return nil end
-	if not text then label:Hide() return nil end
+	if not text then
+		label:Hide()
+		fitName(frame)
+		return nil
+	end
 	label:SetText(ns.Coined(text))
 	label:Show()
 	-- Right of the row, left of the game's lock when it shows one.
@@ -447,10 +471,9 @@ function K.PaintRow(frame, elementData)
 	-- The recipe's name is cut short so that it, the game's count after it
 	-- ("[16]") and the label all fit: the game sizes the name for its own
 	-- elements only.
-	local name = frame.Label
 	local w = tonumber(label.GetStringWidth and label:GetStringWidth())
 	local rowW = tonumber(frame.GetWidth and frame:GetWidth())
-	if type(name) == "table" and type(name.GetWidth) == "function" and w and rowW and rowW > 0 then
+	if w and rowW and rowW > 0 then
 		local function width(f)
 			if type(f) ~= "table" or type(f.IsShown) ~= "function" or not f:IsShown() then return 0 end
 			-- A font string's text, else the frame (a button has no text width).
@@ -458,9 +481,7 @@ function K.PaintRow(frame, elementData)
 			if not w and type(f.GetWidth) == "function" then w = tonumber((f:GetWidth())) end
 			return w or 0
 		end
-		local room = rowW - w - width(frame.Count) - width(frame.SkillUps) - (locked and width(lock) or 0) - 22
-		local now = tonumber((name:GetWidth()))
-		if now and room > 40 and now > room then name:SetWidth(room) end
+		fitName(frame, rowW - w - width(frame.Count) - width(frame.SkillUps) - (locked and width(lock) or 0) - 22)
 	end
 	return text
 end
