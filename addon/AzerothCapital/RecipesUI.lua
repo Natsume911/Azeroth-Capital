@@ -165,16 +165,28 @@ end
 -- ----------------------------------------------------------- what is chosen
 
 -- What a unit costs to make, the price its gain counts and the gain: the
--- usual price when today's is higher (Guard.lua G.Shown), and it says so.
+-- usual price when today's is higher (Guard.lua G.Shown), and it says so;
+-- a merchant's, or what disenchanting brings, when that is where the gain
+-- comes from (at the usual price too).
 local function sells(v)
 	local y = math.max(1, num(v.yield))
-	return string.format(v.today and v.usual and ns.T("La crei con %s e di solito la vendi a %s: %s l'una.", "You make it for %s and usually sell it at %s: %s each.")
-		or ns.T("La crei con %s e la vendi a %s: %s l'una.", "You make it for %s and sell it at %s: %s each."), coins(num(v.cost) / y), coins(num(v.today and v.usual or v.ask)), signed(v.profit / y))
+	local cost, each, got = coins(num(v.cost) / y), v.profit / y, coins(num(v.revenue) / y)
+	local usual, outlet = v.today and v.usual, v.outlet
+	if usual then outlet = v.revenue == v.merchant and "merchant" or v.revenue == v.disenchant and "disenchant" or outlet end
+	if outlet == "merchant" then
+		return string.format(ns.T("La crei con %s e un mercante la paga %s: %s l'una.", "You make it for %s and a merchant pays %s: %s each."), cost, got, signed(each))
+	elseif outlet == "disenchant" then
+		return string.format(ns.T("La crei con %s e a disincantarla ne ricavi %s: %s l'una.", "You make it for %s and disenchanting it brings %s: %s each."), cost, got, signed(each))
+	elseif each <= 0 then
+		return string.format(ns.T("La crei con %s e si vende a %s: ci perdi %s l'una.", "You make it for %s and it sells at %s: you lose %s each."), cost, coins(num(v.ask)), coins(-each))
+	end
+	return string.format(usual and ns.T("La crei con %s e di solito la vendi a %s: %s l'una.", "You make it for %s and usually sell it at %s: %s each.")
+		or ns.T("La crei con %s e la vendi a %s: %s l'una.", "You make it for %s and sell it at %s: %s each."), cost, coins(num(usual or v.ask)), signed(each))
 end
 
 -- What one costs and earns.
 local function worth(e, f)
-	local v, y = f.v, math.max(1, num(e.yield))
+	local v = f.v
 	if not e.out then
 		return f.mats and string.format(ns.T("Non crea un oggetto da vendere. I materiali costano %s.", "It makes no item to sell. The materials cost %s."), coins(f.mats)) or ns.T("Manca un prezzo: scansiona la casa d'aste.", "A price is missing: scan the auction house.")
 	end
@@ -186,15 +198,7 @@ local function worth(e, f)
 		local lacks = v and v.missing and v.missing[1]
 		return lacks and string.format(ns.T("Manca il prezzo di: %s. Scansiona la casa d'aste.", "No price for: %s. Scan the auction house."), table.concat(v.missing, ", ")) or ns.T("Manca un prezzo: scansiona la casa d'aste.", "A price is missing: scan the auction house.")
 	end
-	local cost, each = coins(num(v.cost) / y), v.profit / y
-	if v.outlet == "none" then return string.format(ns.T("La crei con %s, ma qui nessuno la compra.", "You make it for %s, but nobody buys it here."), cost) end
-	if v.outlet == "merchant" then
-		return string.format(ns.T("La crei con %s e un mercante la paga %s: %s l'una.", "You make it for %s and a merchant pays %s: %s each."), cost, coins(num(v.revenue) / y), signed(each))
-	elseif v.outlet == "disenchant" then
-		return string.format(ns.T("La crei con %s e a disincantarla ne ricavi %s: %s l'una.", "You make it for %s and disenchanting it brings %s: %s each."), cost, coins(num(v.revenue) / y), signed(each))
-	elseif each <= 0 then
-		return string.format(ns.T("La crei con %s e si vende a %s: ci perdi %s l'una.", "You make it for %s and it sells at %s: you lose %s each."), cost, coins(num(v.ask)), coins(-each))
-	end
+	if v.outlet == "none" then return string.format(ns.T("La crei con %s, ma qui nessuno la compra.", "You make it for %s, but nobody buys it here."), coins(num(v.cost) / math.max(1, num(v.yield)))) end
 	return sells(v)
 end
 
@@ -399,8 +403,10 @@ local function best()
 		local f = R.Facts(e)
 		if rank <= 1 and f and not (never and never.InRecipe and never.InRecipe(e)) then
 			if R.Known(e) then
-				if rank == 0 then make = make or e end
-				if R.Ready(e) > 0 then ready, first = ready + 1, first or e end
+				-- (Of those that share a cooldown, the one to make alone.)
+				local turn = ns.Home.Turn(e.id)
+				if rank == 0 and turn then make = make or e end
+				if turn and R.Ready(e) > 0 then ready, first = ready + 1, first or e end
 			elseif rank == 0 and not learn and own and num(f.skill) <= own and R.Ways(e)[1] then
 				learn = e
 			end

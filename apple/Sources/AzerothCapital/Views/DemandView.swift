@@ -108,7 +108,9 @@ struct DemandView: View {
     private func brackets(_ f: LevelForecastInfo) -> some View {
         Panel(title: L("Dove sono i giocatori (per livello)", "Where the players are (by level)")) {
             HStack(spacing: 14) {
-                legend(Lf("{days} giorni fa", "{days} days ago", ["days": "\(Int(f.windowDays))"]), .secondary.opacity(0.5))
+                if f.windowDays >= 1 {
+                    legend(Lf("{days} giorni fa", "{days} days ago", ["days": "\(Int(f.windowDays))"]), .secondary.opacity(0.5))
+                }
                 legend(L("oggi", "today"), .gold)
                 legend(Lf("tra {days} giorni", "in {days} days", ["days": "\(Int(f.horizonDays))"]), .blue)
             }

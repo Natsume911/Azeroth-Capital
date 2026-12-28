@@ -72,9 +72,14 @@ pub(crate) fn cooldown_lengths(db: &capital_store::Store) -> Result<BTreeMap<u32
 /// How long a recipe's cooldown lasts, and whether that is an estimate:
 /// the game's own reading when the addon caught one starting (`read`),
 /// else the recipe's, from the table of known cooldowns
-/// ([`capital_core::recipe::known_cooldown`]), an estimate. `None`: no
+/// ([`capital_core::recipe::known_cooldown`]), an estimate. Of recipes that
+/// share one, the known length first: the game gives them all that of the
+/// one made (an elemental transmute read as Arcanite's two days). `None`: no
 /// length known.
 pub fn cooldown_length(recipe: &Recipe, read: &BTreeMap<u32, u32>) -> Option<(u32, bool)> {
+    if let Some(secs) = recipe.shared_cooldown().and_then(|_| recipe.cooldown()) {
+        return Some((secs, true));
+    }
     if let Some(secs) = std::iter::once(recipe.spell_id).chain(recipe.aliases.iter().copied()).find_map(|id| read.get(&id)) {
         return Some((*secs, false));
     }
@@ -413,6 +418,10 @@ mod tests {
         let read: BTreeMap<u32, u32> = [(18_560, 345_600)].into_iter().collect();
         assert_eq!(cooldown_length(&moon, &read), Some((345_600, false)), "the game's own reading");
         assert_eq!(cooldown_length(&recipe(1, "Elixir", None), &none), None);
+        // A shared cooldown is read as long as that of the transmute made.
+        let read: BTreeMap<u32, u32> = [(17_561, 169_200), (17_187, 169_200)].into_iter().collect();
+        assert_eq!(cooldown_length(&recipe(17_561, "Transmute: Earth to Water", None), &read).map(|l| l.0), Some(82_800));
+        assert_eq!(cooldown_length(&recipe(17_187, "Transmute: Arcanite", None), &read).map(|l| l.0), Some(169_200));
         // 42g 76s a craft every 95 hours: about 10g 80s a day.
         assert_eq!(per_day(427_600, 342_000), 108_025);
         assert_eq!(per_day(10_000, 3_600), 10_000, "an hour's cooldown: one craft a day in a plan");

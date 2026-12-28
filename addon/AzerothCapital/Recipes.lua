@@ -480,17 +480,17 @@ end
 
 -- ------------------------------------------------- the shopping list
 
--- How many of it to make: what sells (Home.lua H.CraftCount) for one the
+-- How many of it to make: what sells (Home.lua H.ToMake) for one the
 -- character knows, else one. Second value: whether it is to be made today
 -- (not one whose price is to check, nor one that shares a cooldown with a
 -- better one: the third value).
 function R.Crafts(e)
 	local f, H = facts[e.id], ns.Home
-	if not (R.Known(e) and f and f.v and num(f.v.profit) > 0 and H and H.CraftCount) then return 1, false end
+	if not (R.Known(e) and f and f.v and num(f.v.profit) > 0 and H and H.ToMake) then return 1, false end
 	if not f.sure then return 1, false end
 	local turn, first = H.Turn(e.id)
 	if not turn then return 1, false, first end
-	local n = H.CraftCount(f.v, H.Made and H.Made() or nil)
+	local n = H.ToMake(f.v, H.Made and H.Made() or nil)
 	return math.max(1, num(n)), num(n) > 0
 end
 

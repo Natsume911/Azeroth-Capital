@@ -124,7 +124,7 @@ function Brackets(p: { f: LevelForecastInfo }) {
   return (
     <Panel title={L("Dove sono i giocatori (per livello)", "Where the players are (by level)")}>
       <div class="dm-legend caption">
-        <Legend text={Lf("{days} giorni fa", "{days} days ago", { days: Math.trunc(f.window_days) })} cls="before" />
+        {f.window_days >= 1 && <Legend text={Lf("{days} giorni fa", "{days} days ago", { days: Math.trunc(f.window_days) })} cls="before" />}
         <Legend text={L("oggi", "today")} cls="today" />
         <Legend text={Lf("tra {days} giorni", "in {days} days", { days: Math.trunc(f.horizon_days) })} cls="projected" />
       </div>

@@ -378,7 +378,10 @@ function N.Spare(itemID, count)
 	local keep = (e and tonumber(e.keep) or 0) + (ns.Raid and ns.Raid.Keep and ns.Raid.Keep(itemID) or 0) + (craft and craft.n or 0)
 		+ (ns.QuestGoods and (ns.QuestGoods.Keep(itemID)) or 0)
 	if keep <= 0 then return count end
-	local held = math.max(count, (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
+	-- (A craft's materials are counted on those of the bags alone: more of
+	-- them in the bank frees none.)
+	count = math.max(0, count - (craft and craft.n or 0))
+	local held = math.max(count + (craft and craft.n or 0), (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0)
 	return math.max(0, math.min(count, held - keep))
 end
 

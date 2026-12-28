@@ -228,12 +228,20 @@ impl Engine {
         let mut made: HashMap<ItemId, (Copper, f64)> = HashMap::new();
         for r in recipes.iter().filter(|r| r.is_known_by(&known) && !crate::quests::of(r.product_id, market.house).is_empty()) {
             let Some(c) = capital_core::crafting::evaluate(&book, r, true, &settings.crafting) else { continue };
-            if !c.complete || c.profit <= 0 || c.outlet != capital_core::crafting::Outlet::Auction {
+            // (Nor one that pays at today's price only: at the usual one it
+            // loses, and the recipes' list says so.)
+            if !c.complete || c.profit <= 0 || c.only_today || c.outlet != capital_core::crafting::Outlet::Auction {
                 continue;
             }
             let unit = (c.profit as f64 / c.expected_yield.max(1.0)).round() as Copper;
             let sold = book.quote(r.product_id).and_then(|q| q.sold_per_day).unwrap_or(0.0);
-            let day = unit as f64 * capital_core::velocity::day_room(sold, settings.market_share, paces.get(&r.product_id).copied());
+            let mut units = capital_core::velocity::day_room(sold, settings.market_share, paces.get(&r.product_id).copied());
+            // One craft a cooldown, whatever the house sells.
+            if r.has_cooldown() {
+                let secs = r.cooldown().map_or(capital_core::DAY as f64, f64::from);
+                units = units.min(capital_core::DAY as f64 / secs * c.expected_yield.max(1.0));
+            }
+            let day = unit as f64 * units;
             if made.get(&r.product_id).map_or(true, |m| m.0 < unit) {
                 made.insert(r.product_id, (unit, day));
             }

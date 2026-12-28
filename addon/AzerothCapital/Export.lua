@@ -173,7 +173,7 @@ local function itemRows(list)
 			if v.profit and v.outlet == "auction" and H and H.Doubt then doubt, usually = H.Doubt(v.out, v.profit, num(v.cost), v.usual or v.ask, v.sold) end
 			local pays = v.profit and v.profit > 0 and not v.onlyToday and not doubt
 			if pays and v.outlet == "merchant" and not slow then make = "any"
-			elseif pays and turn and H and H.CraftCount then make = H.CraftCount(v, mine) end
+			elseif pays and turn and H and H.ToMake then make = H.ToMake(v, mine) end
 			local merchant = not v.ask and v.merchant and v.yield and v.yield > 0 and v.merchant / v.yield or nil
 			rows[#rows + 1] = {
 				rank = not v.profit and 3 or pays and 0 or v.profit > 0 and 1 or 2, profit = v.profit or 0, name = recipeName(e.spell, e.rec),

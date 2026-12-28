@@ -246,8 +246,9 @@ end
 -- What `crafts` crafts of a recipe still lack in the bags: for each reagent
 -- that is short, how many are needed and held, how many the bank has, and
 -- whether the plan buys it (with the most to pay) or a merchant sells it.
--- (`all`: every reagent, those the bags hold in full too.)
-function T.Missing(spell, crafts, names, all)
+-- (`all`: every reagent, those the bags hold in full too; `own`: a craft
+-- worked out here, not the plan's.)
+function T.Missing(spell, crafts, names, all, own)
 	local sch = ns.db and ns.db.schematics and ns.db.schematics[spell]
 	local out = {}
 	if not (sch and type(sch.r) == "table") then return out end
@@ -265,7 +266,8 @@ function T.Missing(spell, crafts, names, all)
 			-- A reagent of a craft whose set cannot be completed: why.
 			local b = not l and sets and ns.Sets.BatchOf(sets, id)
 			out[#out + 1] = { i = id, name = T.Name(id, names), need = need, have = bags, bank = math.max(0, (tonumber(owned) or bags) - bags),
-				buy = l and not l.vendor and tonumber(l.max) or nil, vendor = l and l.vendor and true or false,
+				buy = l and not l.vendor and tonumber(l.max) or nil, own = own,
+				vendor = l and l.vendor and true or not l and own and ns.VendorBuyPrice and ns.VendorBuyPrice(id) and true or false,
 				wait = b and b.fit == 0 and ns.Sets.WhyNot(b) or nil }
 		end
 	end
@@ -320,6 +322,7 @@ function T.LacksText(m)
 	elseif m.buy then where = string.format(ns.T("nella lista d'acquisto, max %s", "on the shopping list, max %s"), money(m.buy))
 	elseif m.vendor then where = ns.T("dal mercante", "from a merchant")
 	elseif m.wait then where = m.wait
+	elseif m.own then where = ns.T("da comprare all'asta", "to buy at auction")
 	else where = ns.T("non nella lista: sincronizza per un piano nuovo", "not on the list: sync for a new plan") end
 	return string.format(ns.T("%s: ne servono %d, nelle borse %d (%s)", "%s: %d needed, %d in your bags (%s)"), m.name, m.need, m.have, where)
 end
@@ -329,7 +332,7 @@ end
 -- searches it at the auction house, as on the shopping list.
 function T.MaterialLines(k, names)
 	local lines = {}
-	for _, m in ipairs(T.Missing(k.spell, k.n, names, true)) do
+	for _, m in ipairs(T.Missing(k.spell, k.n, names, true, k.own)) do
 		local whole = m.have >= m.need
 		local right = (whole and TX.gain or TX.warn) .. string.format("%d/%d", math.min(m.have, m.need), m.need) .. "|r"
 		if not whole and m.bank >= m.need - m.have then right = TX.muted .. ns.T("in banca", "in the bank") .. "|r  " .. right end
@@ -354,7 +357,7 @@ function T.CraftState(k, names)
 			for id, name in pairs(knownNames()) do names[id] = name end
 			names.read = true
 		end
-		local missing = T.Missing(k.spell, k.n, names)
+		local missing = T.Missing(k.spell, k.n, names, nil, k.own)
 		right = k.ready > 0 and string.format(ns.T("%d pronti", "%d ready"), k.ready)
 			or TX.muted .. (#missing == 1 and ns.T("manca 1 materiale", "1 material short") or #missing > 0 and string.format(ns.T("mancano %d materiali", "%d materials short"), #missing) or ns.T("mancano materiali", "materials short")) .. "|r"
 		tip = { string.format("%d× %s", k.n, k.name) }
@@ -807,12 +810,37 @@ function T.NoRecipesText()
 	return ns.T("Nessuna delle tue ricette rende ai prezzi di adesso.", "None of your recipes pays at the prices of now.")
 end
 
+-- The recipes that pay, per craft; last and dimmed those at a price to
+-- check, as Today and All recipes do (Home.lua H.Doubt).
 local function recipeLines(limit)
-	local lines = {}
+	local lines, last = {}, {}
 	for _, v in ipairs(T.Recipes()) do
-		lines[#lines + 1] = { v.name, TX.gain .. "+" .. money(v.profit) .. "|r" .. (v.onlyToday and ns.T(" (solo oggi)", " (today only)") or "") .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out }
+		local doubt, usually
+		if ns.Home and ns.Home.Sure then doubt, usually = select(2, ns.Home.Sure(v)) end
+		local to = doubt and last or lines
+		to[#to + 1] = { v.name, (doubt and TX.muted or TX.gain) .. "+" .. money(v.profit) .. "|r" .. (v.onlyToday and ns.T(" (solo oggi)", " (today only)") or "") .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out,
+			doubt and { v.name, ns.Native.Capital(ns.Home.DoubtText(usually)) .. "." } or nil }
 	end
+	for _, l in ipairs(last) do lines[#lines + 1] = l end
 	return T.CutList(lines, limit)
+end
+
+-- The crafts Today works out here (Home.lua H.OwnCrafts: without the app, or
+-- beside what is left of its plan), as T.Cycle tells the plan's.
+function T.OwnCrafts()
+	local H = ns.Home
+	if not (H and H.OwnCrafts and ns.CraftQueue and ns.db) or data() and ns.Guard.ForeignHouse and ns.Guard.ForeignHouse() then return {} end
+	local function work()
+		local list, out = {}, {}
+		H.OwnCrafts(list, H.PlanLeft())
+		for _, e in ipairs(list) do
+			local sch = ns.db.schematics and ns.db.schematics[e.spell]
+			out[#out + 1] = { own = true, spell = e.spell, n = e.n, name = ns.Plain(sch and sch.name or ""), profit = tonumber(e.gold) or 0, prof = e.prof,
+				ready = ns.CraftQueue.Craftable(e.spell) or 0, doubt = e.doubt, later = e.later, why = e.why, what = e.what }
+		end
+		return out
+	end
+	return ns.Memo and ns.Memo("terminal:own", work) or work()
 end
 
 -- The grey items' one row, their names on hover.
@@ -3534,6 +3562,13 @@ function T.Professions()
 			count[prof] = (count[prof] or 0) + left
 		end
 	end
+	-- (Beside the app's plan, those worked out here.)
+	for _, k in ipairs(data() and T.OwnCrafts() or {}) do
+		if type(k.prof) == "string" then
+			if not count[k.prof] then order[#order + 1] = k.prof end
+			count[k.prof] = (count[k.prof] or 0) + k.n
+		end
+	end
 	if #order == 0 and not data() then
 		-- No plan: the professions of the recipes this character knows.
 		local c = ns.Char()
@@ -3606,24 +3641,47 @@ function T.FitList(rows, keep, room)
 	return out
 end
 
+-- Under each craft its materials, while there is room for all of a
+-- craft's: what is there and what is not, without asking. `lines`: the list,
+-- the rows of `crafts` first.
+local function withMaterials(lines, crafts, room, names)
+	local free, at = room - #lines, 0
+	for _, k in ipairs(crafts) do
+		at = at + 1
+		local mats = T.MaterialLines(k, names)
+		if #mats > free then break end
+		-- (The rows under it say what is short.)
+		if #mats > 0 and k.ready <= 0 then lines[at][2] = k.gain end
+		for m, l in ipairs(mats) do table.insert(lines, at + m, l) end
+		at, free = at + #mats, free - #mats
+	end
+end
+
 local function fillProduction(p)
 	local c = T.Cycle()
 	local crafts = {}
 	local names = {}
-	for _, k in ipairs(c.crafts) do
+	-- The plan's crafts, then those Today works out beside them.
+	local todo = {}
+	for _, k in ipairs(c.crafts) do todo[#todo + 1] = k end
+	for _, k in ipairs(T.OwnCrafts()) do todo[#todo + 1] = k end
+	for _, k in ipairs(todo) do
 		local state, tip = T.CraftState(k, names)
 		-- The plan's profit, and what the bags allow now.
-		tip[#tip] = string.format(ns.T("Profitto atteso del piano: +%s.", "The plan's expected profit: +%s."), money(k.profit))
+		tip[#tip] = k.own and k.what .. ": " .. k.why .. "." or string.format(ns.T("Profitto atteso del piano: +%s.", "The plan's expected profit: +%s."), money(k.profit))
 		-- Where the batch goes when it is not the auction house: «5× X (da disincantare)».
 		local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(k) or ""
 		-- (Its product is the row's item, as in the recipes' list: a click
 		-- opens it, a right click its menu.)
 		local sch = ns.db and ns.db.schematics and ns.db.schematics[k.spell]
-		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), TX.gain .. "+" .. short(k.profit) .. "|r  " .. state, type(sch) == "table" and tonumber(sch.out) or nil, tip }
+		-- (One at a price to check, or that the gold does not pay yet, is not
+		-- gold to count on.)
+		k.gain = ((k.doubt or k.later) and TX.muted or TX.gain) .. "+" .. short(k.profit) .. "|r"
+		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), k.gain .. "  " .. state, type(sch) == "table" and tonumber(sch.out) or nil, tip }
 	end
 	if data() then
 		-- (Cut, the last row says how many more there are: no materials then.)
-		local shown = #crafts <= p.crafts:Capacity() and c.crafts or {}
+		local shown = #crafts <= p.crafts:Capacity() and todo or {}
 		crafts = T.CutList(crafts, p.crafts:Capacity())
 		-- The stock for the next weekly reset after the plan's crafts, under
 		-- a row of its own with what it should bring (it left Today, which
@@ -3637,24 +3695,26 @@ local function fillProduction(p)
 		p.crafts:SetTitle(ns.T("Da creare", "To craft"))
 		local empty = ns.T("Niente da creare: il piano è fatto.", "Nothing to craft: the plan is done.")
 		local lines = T.WithRaid(crafts, p.crafts:Capacity(), empty)
-		-- Under each craft its materials, while there is room for all of a
-		-- craft's: what is there and what is not, without asking.
-		local free, at = p.crafts:Capacity() - #lines, 0
-		for _, k in ipairs(shown) do
-			at = at + 1
-			local mats = T.MaterialLines(k, names)
-			if #mats > free then break end
-			-- (The rows under it say what is short.)
-			if #mats > 0 and k.ready <= 0 then lines[at][2] = TX.gain .. "+" .. short(k.profit) .. "|r" end
-			for m, l in ipairs(mats) do table.insert(lines, at + m, l) end
-			at, free = at + #mats, free - #mats
-		end
+		withMaterials(lines, shown, p.crafts:Capacity(), names)
 		p.crafts:Fill(lines, empty)
 	else
-		-- No plan without the app: the recipes that pay, per craft.
-		p.crafts:SetTitle(ns.T("Ricette che rendono (a creazione · pronte)", "Recipes that pay (per craft · ready)"))
+		-- No plan without the app: what Today says to craft, then the recipes
+		-- that pay, per craft.
+		local room, title = p.crafts:Capacity(), ns.T("Ricette che rendono (a creazione · pronte)", "Recipes that pay (per craft · ready)")
 		local empty = T.NoRecipesText()
-		p.crafts:Fill(T.WithRaid(recipeLines(p.crafts:Capacity()), p.crafts:Capacity(), empty), empty)
+		local head = #crafts > 0 and #crafts + 3 <= room
+		p.crafts:SetTitle(head and ns.T("Da creare", "To craft") or title)
+		local rows = recipeLines(head and room - #crafts - 1 or room)
+		if head then
+			-- (With another profession's window open the list below is that one's:
+			-- none of its recipes pays, no title over nothing.)
+			if #rows > 0 then crafts[#crafts + 1] = { TX.muted .. title .. "|r", "" } end
+			for _, l in ipairs(rows) do crafts[#crafts + 1] = l end
+			rows = crafts
+		end
+		rows = T.WithRaid(rows, room, empty)
+		if head then withMaterials(rows, todo, room, names) end
+		p.crafts:Fill(rows, empty)
 	end
 	-- What to buy now: the plan's complete sets, a craft's reagents
 	-- together, each saying which craft it is for; then a line for each

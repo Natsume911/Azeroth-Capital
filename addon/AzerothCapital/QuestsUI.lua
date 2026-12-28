@@ -122,7 +122,7 @@ local function goodsView(id)
 	out.third = growth(asked(e).level) or ns.T("Le missioni dicono chi la compra, non quanti: conta quanto si vende.", "Quests say who buys it, not how many: what counts is how much sells.")
 	if v then
 		local text = ns.T("Vai a crearla", "Go and craft it")
-		out.buttons[1] = { text = text, click = function() T.ShowTab("production") end, tip = { text, ns.T("Apre «Da creare e comprare»: quante farne oggi e i materiali.", "Opens \"To craft and buy\": how many to make today, and the materials.") } }
+		out.buttons[1] = { text = text, click = function() T.ShowTab("production") end, tip = { text, ns.T("Apre «Da creare e comprare»: cosa creare adesso, i materiali e i pulsanti che aprono le professioni.", "Opens \"To craft and buy\": what to craft now, the materials and the buttons that open the professions.") } }
 	end
 	local look = ns.T("Vedi il prezzo", "See the price")
 	out.buttons[#out.buttons + 1] = { text = look, click = toItem(e.item), tip = { look, ns.T(CLICK[1], CLICK[2]) } }

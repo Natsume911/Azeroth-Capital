@@ -247,7 +247,13 @@ do
 
 	T.Select("production")
 	local prod = T.panes.production
-	check(has(prod.crafts.title:GetText(), "Ricette che rendono") and prod.crafts.rows[1].left:GetText() == "Minor Healing Potion", "Production lists the recipes that pay")
+	local listed = {}
+	for k, r in ipairs(prod.crafts.rows) do if r:IsShown() then listed[k] = tostring(r.left:GetText()) end end
+	local text = table.concat(listed, " / ")
+	local own = {}
+	ns.Home.OwnCrafts(own)
+	check(prod.crafts.title:GetText() == "Da creare" and #own > 0 and has(listed[1], own[1].n .. "× Minor Healing Potion"), "Production opens on what Today says to craft: " .. text)
+	check(text:find("Ricette che rendono (a creazione · pronte)|r / Minor Healing Potion", 1, true) ~= nil, "then the recipes that pay: " .. text)
 	-- Without the app the shopping column falls back to the auction
 	-- house's own list (the path, the bargains), silently.
 	check(has(prod.shop.rows[1].left:GetText(), "Niente da comprare adesso") and not has(prod.shop.rows[1].left:GetText(), "app"), "and says, without naming the app, that there is nothing to buy: " .. tostring(prod.shop.rows[1].left:GetText()))

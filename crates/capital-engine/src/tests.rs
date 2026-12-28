@@ -3322,6 +3322,102 @@ fn the_players_own_pace_makes_the_plans_batch() {
     assert!(crate::refresh::own_paces(&e.db(), &horde, NOW).unwrap().is_empty());
 }
 
+/// A crafter's own market: goods quests ask for, made at 75 silver a piece
+/// and 15g 50s (on a cooldown), and one that pays at today's price only.
+fn quest_crafts() -> (Engine, MarketKey, u32) {
+    use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
+    use capital_core::item::ItemInfo;
+    use capital_core::recipe::{Reagent, Recipe};
+    let (d, m) = demo();
+    let mut who = d.characters().unwrap().into_iter().find(|c| c.id == "demo-liraen").unwrap();
+    let e = engine_with(Arc::new(MockClient::new()));
+    e.save_settings(&d.settings().unwrap()).unwrap();
+    let risen = crate::quests::goods(m.house).into_iter().map(|g| g.0).find(|i| ![12_810, 12_360].contains(i)).unwrap();
+    let names = [(12_810, "Enchanted Leather"), (12_360, "Arcanite Bar"), (risen, "Risen"), (990_801, "Leather"), (990_802, "Crystal")];
+    e.db().upsert_items(&names.iter().map(|(i, n)| ItemInfo { max_stack: Some(20), ..ItemInfo::named(*i, *n) }).collect::<Vec<_>>(), NOW).unwrap();
+    let quote = |id: u32, price: i64, sold: f64| PriceQuote {
+        item_id: id,
+        variant: String::new(),
+        min_buyout: price,
+        market_value: price,
+        median: price,
+        quantity: 100,
+        auctions: 20,
+        sold_per_day: Some(sold),
+        change_24h: None,
+        sale_rate: None,
+        avg_sale: None,
+        depth: Vec::new(),
+    };
+    for d in (0..10).rev() {
+        let at = NOW - d * capital_core::DAY;
+        let quotes = vec![quote(12_810, 19_000, 120.0), quote(12_360, 250_000, 1_100.0), quote(risen, if d == 0 { 12_000 } else { 7_000 }, 200.0), quote(990_801, 7_500, 300.0), quote(990_802, 155_000, 300.0)];
+        e.db().insert_snapshot(&MarketSnapshot { market: m.clone(), source: SourceKind::Umbral, taken_at: at, quotes }, at).unwrap();
+    }
+    let recipe = |spell_id: u32, name: &str, product_id: u32, with: u32| Recipe {
+        spell_id,
+        name: name.into(),
+        profession: "Alchemy".into(),
+        product_id,
+        yield_min: 1,
+        yield_max: 1,
+        reagents: vec![Reagent { item_id: with, quantity: 1 }],
+        recipe_item_id: None,
+        taught_by: vec![],
+        skill_required: None,
+        cooldown_secs: None,
+        aliases: vec![],
+    };
+    e.db().upsert_recipes("addon", &[recipe(17_181, "Enchanted Leather", 12_810, 990_801), recipe(17_187, "Transmute: Arcanite", 12_360, 990_802), recipe(990_803, "Risen", risen, 990_801)], NOW).unwrap();
+    who.known_recipes = [17_181, 17_187, 990_803].into_iter().collect();
+    who.holdings.clear();
+    who.cooldowns.clear();
+    e.db().upsert_character(&who).unwrap();
+    (e, m, risen)
+}
+
+#[test]
+fn goods_quests_ask_for_earn_what_can_be_made_of_them_in_a_day() {
+    let (e, m, risen) = quest_crafts();
+    e.db().insert_demand_profile(&m, NOW, &[("lvl:3", 1.0), ("total", 1.0), ("median_level", 35.0)].into_iter().map(|(k, v)| (k.to_string(), v)).collect()).unwrap();
+    let goods = e.demand_view(&m, NOW).unwrap().quest_goods;
+    let at = |id: u32| goods.iter().position(|g| g.item_id == id).unwrap();
+    let (leather, bar) = (&goods[at(12_810)], &goods[at(12_360)]);
+    assert!(leather.craft_profit.unwrap() > 0 && bar.craft_profit.unwrap() > leather.craft_profit.unwrap());
+    // One bar every two days earns less than a dozen pieces of leather a
+    // day, however many bars the house sells.
+    assert!(at(12_810) < at(12_360), "{:?}", goods.iter().map(|g| (&g.name, g.craft_profit)).collect::<Vec<_>>());
+    // At its usual price it loses: no gain is promised.
+    assert_eq!(goods[at(risen)].craft_profit, None);
+}
+
+#[test]
+fn stock_is_crafted_at_the_players_own_pace_as_in_the_plan() {
+    use capital_core::character::{Holding, Location};
+    let (e, m, _) = quest_crafts();
+    let mut who = e.characters().unwrap().remove(0);
+    who.holdings = vec![Holding { item_id: 990_801, variant: String::new(), quantity: 500, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None }];
+    e.db().upsert_character(&who).unwrap();
+    let crafts = || e.stock_advice(&m, NOW).unwrap().into_iter().find(|a| a.item_id == 990_801).unwrap().craft.expect("worth crafting").crafts;
+    let window = capital_core::planner::SELL_WINDOW_DAYS;
+    assert_eq!(crafts(), (120.0 * 0.1 * window).floor() as u64, "a tenth of the sales");
+    let sale = |k: i64| capital_core::ledger::LedgerEntry {
+        id: format!("own{k}"),
+        at: NOW - k * capital_core::DAY - 3_600,
+        character_id: who.id.clone(),
+        kind: EntryKind::Sale,
+        item_id: Some(12_810),
+        item_name: "Enchanted Leather".into(),
+        quantity: 40,
+        amount: 1_000,
+        fee: 50,
+        counterparty: None,
+        note: None,
+    };
+    e.db().insert_ledger(&[sale(1), sale(3), sale(6), sale(9)]).unwrap();
+    assert_eq!(crafts(), (40.0 * window).floor() as u64, "as many as the player sells");
+}
+
 // ------------------------------------------------- the goal as odds
 
 #[test]

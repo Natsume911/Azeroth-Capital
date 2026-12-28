@@ -202,6 +202,7 @@ impl Engine {
         let Some((_, book)) = book_for(&db, &settings, market)? else { return Ok(Vec::new()) };
         let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market) && !c.profile_only()).collect();
         let recipes = offered_recipes(&db, &settings)?;
+        let paces = crate::refresh::own_paces(&db, market, now)?;
         drop(db);
         let kept = self.kept_units(market, &characters, now)?;
 
@@ -277,15 +278,16 @@ impl Engine {
                 if listed / product_sold > MAX_LISTED_DAYS {
                     continue;
                 }
-                // How many crafts this material supports, within the user's
-                // share of two days of the product's sales (the planner's
-                // rule) and what the cooldown allows.
+                // How many crafts this material supports, within two days of
+                // the product's sales the user can count on (the planner's
+                // rule: its share, or its own pace when it sells more) and
+                // what the cooldown allows.
                 let per_craft = e.reagents.iter().find(|g| g.item_id == item).map(|g| u64::from(g.quantity.max(1))).unwrap_or(1);
                 let share = settings.market_share.clamp(0.01, 1.0);
                 // The product the player already has to sell takes its share
                 // of the demand first.
                 let have = (pool.get(&e.product_id).copied().unwrap_or(0) + on_sale.get(&e.product_id).copied().unwrap_or(0)) as f64;
-                let room = product_sold * CRAFT_DAYS * share - have;
+                let room = capital_core::velocity::day_room(product_sold, share, paces.get(&e.product_id).copied()) * CRAFT_DAYS - have;
                 if have > 0.0 && room < e.expected_yield.max(1.0) {
                     continue;
                 }

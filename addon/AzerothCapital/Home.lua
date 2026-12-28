@@ -344,12 +344,15 @@ local function professionLabel(name)
 end
 
 -- The crafts of the app's plan: { [spell] = how many are still to make, 0
--- when done or when it earns nothing }; nil without the app.
+-- when done or when it earns nothing }; nil without the app. One on a
+-- cooldown leaves the plan once made: when it is ready again, what to make
+-- is weighed anew, not after the app's next sync.
 function H.PlanLeft()
 	if not (ns.AppData and ns.AppData()) then return nil end
 	local C, plan = ns.CraftQueue, {}
 	for _, line in ipairs(ns.Lists().crafts or {}) do
-		plan[line.spell] = num(line.profit) > 0 and math.max(0, num(line.n) - num(C and C.Done and C.Done(line.spell))) or 0
+		local left = num(line.profit) > 0 and math.max(0, num(line.n) - num(C and C.Done and C.Done(line.spell))) or 0
+		if left > 0 or num(line.profit) <= 0 or not H.Cooldown(line.spell) then plan[line.spell] = left end
 	end
 	return plan
 end
@@ -411,10 +414,20 @@ H.CRAFTS, H.CRAFT_MOST, H.CRAFT_DAY, H.CRAFT_CAP = 3, 10, 0.5, 50
 
 -- Whether a recipe has a cooldown, and whether it is running: the game's
 -- own (Capture.lua keeps when each is ready again) or one known to have it.
--- Third value: when it was or will be ready again, once seen running.
+-- Third value: when it was or will be ready again, once seen running. Of
+-- recipes that share one (Planner.lua P.SHARED), the last seen of them all:
+-- one just learned waits for it too.
 function H.Cooldown(spell)
 	local c = ns.Char and ns.Char()
-	local at = type(c) == "table" and type(c.cooldowns) == "table" and tonumber(c.cooldowns[spell]) or nil
+	local seen = type(c) == "table" and type(c.cooldowns) == "table" and c.cooldowns or {}
+	local at = tonumber(seen[spell])
+	local shared = ns.Planner and type(ns.Planner.SHARED) == "table" and ns.Planner.SHARED or {}
+	if shared[spell] then
+		for other, group in pairs(shared) do
+			local t = group == shared[spell] and tonumber(seen[other])
+			if t and (not at or t > at) then at = t end
+		end
+	end
 	local lengths = ns.db and type(ns.db.cdlen) == "table" and ns.db.cdlen or {}
 	local slow = at ~= nil or num(lengths[spell]) > 0 or (ns.Planner and type(ns.Planner.COOLDOWN) == "table" and ns.Planner.COOLDOWN[spell]) or false
 	return slow and true or false, at ~= nil and at > ns.Now(), at
@@ -647,6 +660,23 @@ function H.Turn(spell)
 	local pick = (ns.Memo and ns.Memo("home:shared", work) or work())[g]
 	if pick == nil or pick == spell then return true end
 	return false, pick
+end
+
+-- How many of a valued recipe to make now, the same number wherever it is
+-- said (Today, All recipes, the sheet to copy): the app's plan's when it has
+-- some, else H.CraftCount's as far as the gold goes for the materials still
+-- to buy, one at least when it says any.
+function H.ToMake(v, mine)
+	local function work()
+		local plan = H.PlanLeft()
+		local money, held = beside(plan)
+		return { plan = plan or {}, money = money, held = held }
+	end
+	local b = ns.Memo and ns.Memo("home:beside", work) or work()
+	if b.plan[v.spell] then return b.plan[v.spell] end
+	local n = H.CraftCount(v, mine)
+	while n > 1 and (toBuy(v, n, b.held) or math.huge) > b.money do n = n - 1 end
+	return n
 end
 
 -- `plan`: the crafts of the app's plan still to make (H.PlanLeft): listed
