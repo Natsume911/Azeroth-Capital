@@ -59,7 +59,7 @@ impl Engine {
             if answers.slots.len() >= MOST {
                 answers.slots.retain(|_, s| Arc::strong_count(s) > 1);
             }
-            answers.slots.entry(format!("{}|{key}", now.div_euclid(60))).or_default().clone()
+            answers.slots.entry(format!("{}|{}|{key}", now.div_euclid(60), crate::i18n::spoken().unwrap_or_default())).or_default().clone()
         };
         let mut held = hold(&slot);
         if let Some(answer) = held.clone().and_then(|a| a.downcast::<T>().ok()) {

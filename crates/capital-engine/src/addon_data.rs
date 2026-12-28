@@ -28,6 +28,9 @@ pub const FILE_NAME: &str = "AppData.lua";
 /// Setting: the newest addon save imported (the `updated` time the addon
 /// writes at logout or /reload).
 pub const BASIS_KEY: &str = "addon.basis";
+/// Setting: the language chosen in game, as the newest save says (empty:
+/// none, the addon speaks the app's).
+pub const LANGUAGE_KEY: &str = "addon.language";
 
 /// Escapes any text as a double-quoted Lua 5.1 string literal: printable
 /// ASCII except `"` and `\` is kept, everything else is written as
@@ -549,6 +552,9 @@ pub struct AddonPayload {
     /// The app's language (`it`, `en`): the addon speaks it too, whatever
     /// the client reports.
     pub language: String,
+    /// The language the sentences below are in: the one chosen in game, else
+    /// the app's.
+    pub said: String,
     /// (item, min buyout, market value, sold per day)
     pub prices: Vec<(u32, i64, i64, Option<f64>)>,
     /// What the priced items usually sold for here lately (those with a
@@ -783,6 +789,10 @@ pub fn render(p: &AddonPayload) -> String {
     // when it has its catalogue (Locale.lua), else its own choice.
     if crate::i18n::is_language(&p.language) {
         let _ = writeln!(s, "\tlang = \"{}\",", p.language);
+    }
+    // (The sentences below, when they are in the one chosen in game.)
+    if p.said != p.language && crate::i18n::is_language(&p.said) {
+        let _ = writeln!(s, "\tsaid = \"{}\",", p.said);
     }
     let _ = writeln!(s, "\tmarket = {},\n\tattribution = {},", lua_string(&p.market), lua_string(&p.attribution));
     // Items the player asked never to be offered: { [itemID] = true }.
@@ -1408,6 +1418,10 @@ impl Engine {
     /// list with price ceilings, bargains with thresholds, a post queue for
     /// the character's bags, the craft queue, routes and notices.
     pub fn addon_payload(&self, market: &MarketKey, character_id: Option<&str>, zones: &[String], now: Timestamp) -> Result<AddonPayload> {
+        // Its sentences in the language chosen in game, else the app's.
+        let app_language = self.settings()?.language;
+        let chosen = self.db().setting(LANGUAGE_KEY)?.filter(|l| crate::i18n::is_language(l));
+        let _speaks = crate::i18n::speaking(chosen);
         let settings = self.settings()?;
         let plan = self.addon_plan_at(market, character_id, now).ok();
         // Every character the addon has seen that trades here gets its own
@@ -1531,7 +1545,7 @@ impl Engine {
             // No lists without prices: every character's goal alone.
             let listed = players.iter().zip(goals).filter_map(|(c, g)| Some((c.id.clone(), g?)));
             let goals = listed.chain(goal_only).collect();
-            return Ok(AddonPayload { market: market.id(), excluded: settings.excluded_items.clone(), excluded_at, generated: now, cut_off, saves, basis, language: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, goals, ..Default::default() });
+            return Ok(AddonPayload { market: market.id(), excluded: settings.excluded_items.clone(), excluded_at, generated: now, cut_off, saves, basis, language: app_language, said: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, goals, ..Default::default() });
         };
         let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
         // Sales seen at this house in the last week (own hourly scans of
@@ -1675,7 +1689,7 @@ impl Engine {
             cut_off,
             saves,
             basis,
-            language: settings.language.clone(),
+            language: app_language, said: settings.language.clone(),
             prices,
             usual,
             unsettled,
@@ -2147,6 +2161,7 @@ mod tests {
             saves: vec![("Player-1-01".into(), 39)],
             basis: Some(40),
             language: "it".into(),
+            said: "it".into(),
             prices: vec![(2447, 10, 12, Some(3.25)), (765, 5, 6, None)],
             usual: vec![(2447, 11)],
             unsettled: vec![2447],
@@ -2443,6 +2458,44 @@ mod tests {
         write_atomic(&p, "x = 2\n").unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "x = 2\n");
         assert_eq!(std::fs::read_dir(p.parent().unwrap()).unwrap().count(), 1, "no temp file left");
+    }
+
+    #[test]
+    fn the_addon_reads_the_apps_sentences_in_the_language_chosen_in_game() {
+        use std::sync::Arc;
+        let e = Engine::in_memory(Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let now = 1_796_400_000;
+        e.seed_demo(now).unwrap();
+        let market = e.active_market().unwrap();
+        let speaks = |app: &str, game: &str| {
+            let mut s = e.settings().unwrap();
+            (s.language, s.language_auto) = (app.into(), false);
+            e.save_settings(&s).unwrap();
+            e.db().set_setting(LANGUAGE_KEY, game).unwrap();
+            let p = e.addon_payload(&market, None, &[], now).unwrap();
+            assert_eq!(e.settings().unwrap().language, app, "the app's own language stays");
+            p
+        };
+        let english = speaks("en", "");
+        let italian = speaks("it", "");
+        let mixed = speaks("it", "en");
+        assert_eq!((english.language.as_str(), italian.language.as_str(), mixed.language.as_str()), ("en", "it", "it"), "the addon is told the app's language");
+        assert!(render(&mixed).contains("\tlang = \"it\",\n\tsaid = \"en\",\n") && !render(&italian).contains("said = "));
+        let said = |p: &AddonPayload| render(&AddonPayload { language: String::new(), said: String::new(), ..p.clone() });
+        assert_ne!(said(&english), said(&italian));
+        assert_eq!(said(&mixed), said(&english), "every sentence in the game's language");
+        assert!(said(&italian).contains("Materiali: ") && !said(&mixed).contains("Materiali: "));
+        // A language the engine does not speak: the app's.
+        assert_eq!(said(&speaks("it", "xx")), said(&italian));
+        // The newest save says which it is, and that it is chosen no more.
+        let save = |at: i64, lang: &str| format!("AzerothCapitalDB = {{ schema = 2, settings = {{ {lang} }}, characters = {{ [\"Player-1\"] = {{ guid = \"Player-1\", name = \"Liraen\", realm = \"Demo\", region = \"eu\", faction = \"alliance\", updated = {at} }} }} }}");
+        let chosen = || e.db().setting(LANGUAGE_KEY).unwrap();
+        e.import_saved_variables(&save(now - 20, "lang = \"de\""), now).unwrap();
+        assert_eq!(chosen().as_deref(), Some("de"));
+        e.import_saved_variables(&save(now - 40, "lang = \"fr\""), now).unwrap();
+        assert_eq!(chosen().as_deref(), Some("de"), "an older save changes nothing");
+        e.import_saved_variables(&save(now - 10, ""), now).unwrap();
+        assert_eq!(chosen().as_deref(), Some(""));
     }
 
     #[test]

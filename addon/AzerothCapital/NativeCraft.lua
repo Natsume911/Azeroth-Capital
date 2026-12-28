@@ -393,9 +393,6 @@ function K.DetailText(spell)
 				head = head .. " · " .. tostring(L.LacksText({ step.row }))
 			end
 			out[#out + 1] = head
-			-- With Shift: what else the path weighed for the stretch.
-			local alt = shift and L and L.AltLines and step.row and L.AltLines(step.row.step)
-			for _, line in ipairs(alt or {}) do out[#out + 1] = GREY .. line .. "|r" end
 		end
 	end
 	local at = step or (first and cur) or nil
@@ -404,6 +401,9 @@ function K.DetailText(spell)
 		-- bought now, so it stays.
 		local cap = step and L and L.Capital(step.row, step.path, prices())
 		if cap and cap.text then out[#out + 1] = cap.text .. "." end
+		-- With Shift: what else the path weighed for the stretch.
+		local alt = shift and step and not step.tool and L and L.AltLines and step.row and L.AltLines(step.row.step)
+		for _, line in ipairs(alt or {}) do out[#out + 1] = GREY .. line .. "|r" end
 		-- The longer horizons (the rest of the rank against the gold, the
 		-- rest of the path to 300) with Shift: one horizon at a time.
 		if shift and L and L.HorizonLines and at.rows then
@@ -545,6 +545,64 @@ function K.Sync()
 	return n
 end
 
+-- Where the recipe's reagents end in the pane, from the screen's bottom;
+-- nil when the client does not say.
+local function reagentsEnd(form)
+	local low
+	local function take(f)
+		local on = type(f) == "table" and type(f.GetBottom) == "function" and type(f.IsShown) == "function" and f:IsShown()
+		local y = on and tonumber((f:GetBottom()))
+		if y and (not low or y < low) then low = y end
+	end
+	for _, key in ipairs({ "Reagents", "OptionalReagents", "FinishingReagents" }) do take(form[key]) end
+	for _, slots in pairs(type(form.reagentSlots) == "table" and form.reagentSlots or {}) do
+		for _, slot in ipairs(type(slots) == "table" and slots or {}) do take(slot) end
+	end
+	return low
+end
+
+-- The text in the room under the reagents, never over them: beside the
+-- button while it fits, else above it as wide as the pane, and then the
+-- last sentences left out until it does (the first ones matter most; the
+-- first alone is cut to the lines there are).
+K.PANE = { side = 22, foot = 46, above = 70, gap = 6 }
+function K.Fit(form, line, button, text)
+	local P = K.PANE
+	local beside = button and button:IsShown()
+	local wide = type(form.GetWidth) == "function" and tonumber((form:GetWidth())) or 0
+	local function place(over)
+		line:ClearAllPoints()
+		line:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", P.side, over and P.above or P.foot)
+		if beside and not over then
+			line:SetPoint("BOTTOMRIGHT", button, "BOTTOMLEFT", -8, 2)
+		else
+			line:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -P.side, over and P.above or P.foot)
+		end
+		if wide > 0 then line:SetWidth(math.max(60, wide - 2 * P.side - ((beside and not over) and (tonumber((button:GetWidth())) or 150) + 8 or 0))) end
+	end
+	if line.SetMaxLines then line:SetMaxLines(0) end
+	line:SetText(text)
+	place(false)
+	local top, foot = reagentsEnd(form), type(form.GetBottom) == "function" and tonumber((form:GetBottom())) or nil
+	if not (top and foot) then return text end
+	local function tall() return tonumber((line:GetStringHeight())) or 0 end
+	local room = top - foot - P.gap
+	if tall() <= room - P.foot then return text end
+	if beside then place(true) end
+	room = room - (beside and P.above or P.foot)
+	while tall() > room do
+		local cut = text:match("^(.*)\n[^\n]*$")
+		if not cut then
+			-- (A client's own line is about 12 high.)
+			if line.SetMaxLines then line:SetMaxLines(math.max(1, math.floor(room / 12))) end
+			break
+		end
+		text = cut
+		line:SetText(text)
+	end
+	return text
+end
+
 function K.Detail(p, spell)
 	local form = p.SchematicForm
 	if type(form) ~= "table" or type(form.CreateFontString) ~= "function" then return nil end
@@ -558,22 +616,13 @@ function K.Detail(p, spell)
 		-- under the reagents is left to the game and other addons.
 		line = form:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 		line.ignoreInLayout = true
-		line:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 22, 46)
-		line:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -22, 46)
 		line:SetJustifyH("LEFT")
 		if line.SetJustifyV then line:SetJustifyV("BOTTOM") end
 		lines[form] = line
 	end
 	if not line then return nil end
-	line:ClearAllPoints()
-	line:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 22, 46)
-	if button and button:IsShown() then
-		line:SetPoint("BOTTOMRIGHT", button, "BOTTOMLEFT", -8, 2)
-	else
-		line:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -22, 46)
-	end
 	if text then
-		line:SetText(text)
+		text = K.Fit(form, line, button, text)
 		line:Show()
 	else
 		line:Hide()

@@ -177,7 +177,7 @@ do
 	run(5)
 	check(C.done == 0 and not C.button:IsShown() and not C.line:IsShown(), "the window closed: nothing left of the visit")
 	local said, sure = ns.Session.WaitingText()
-	check(said == "1 of your auctions has sold; 2 cancelled auctions: collect at the mailbox" and sure == 3, "beside a sale: " .. tostring(said))
+	check(said == "1 of your auctions has sold, 30s 40c; 2 cancelled auctions: collect at the mailbox" and sure == 3, "beside a sale, with the price it was listed at: " .. tostring(said))
 	local waiting = ns.Auctions.Waiting
 	ns.Auctions.Waiting = function() return { n = 0, gold = 0, upTo = 0 } end
 	said, sure = ns.Session.WaitingText()

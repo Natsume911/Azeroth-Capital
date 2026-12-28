@@ -762,7 +762,8 @@ function ns.CaptureOwnedAuctions()
 		local oldHouse = old.h == "neutral" and "neutral" or "faction"
 		if oldHouse ~= house then out[#out + 1] = old else before[#before + 1] = old end
 	end
-	local mine, posted = {}, {}
+	local mine, posted, was = {}, {}, {}
+	for _, old in ipairs(before) do if old.a then was[old.a] = old.p end end
 	for _, p in ipairs(ns.Auctions and type(c.posts) == "table" and ns.Auctions.Posts(c) or {}) do
 		if p.id ~= 0 then posted[p.id] = p.price end
 	end
@@ -776,6 +777,9 @@ function ns.CaptureOwnedAuctions()
 			if a.status == 1 then entry.s = 1 end
 			if a.buyoutAmount and a.buyoutAmount > 0 and qty > 0 then
 				entry.p = entry.s and soldUnitPrice(a.buyoutAmount, qty, id, posted[a.auctionID]) or ns.OwnUnitPrice(a.buyoutAmount, qty)
+			elseif entry.s then
+				-- (A sale listed without its price: what it was on sale at.)
+				entry.p = was[a.auctionID]
 			end
 			local v = ns.VariantFromLink(a.itemLink)
 			if v ~= "" then entry.v = v end

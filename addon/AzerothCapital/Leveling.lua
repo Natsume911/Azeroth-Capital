@@ -209,6 +209,30 @@ function L.OwnSteps(path, slug)
 	return out
 end
 
+-- The app's path in the language spoken here: when the app wrote it in
+-- another (ns.AppSpeaks), a copy whose sentences and rank names the addon
+-- writes from its figures (Planner.lua P.Sentences); the app's notes, which
+-- have no figures, are left out. The path itself is never changed.
+local spoken = setmetatable({}, { __mode = "k" })
+function L.Spoken(path, slug)
+	if ns.AppSpeaks() or not (ns.Planner and ns.Planner.Sentences) then return path end
+	local lang, kept = ns.Language(), spoken[path]
+	if kept and kept.lang == lang then return kept.path end
+	local out = {}
+	for k, v in pairs(path) do out[k] = v end
+	out.notes, out.steps = {}, {}
+	for i, s in ipairs(path.steps) do
+		local c = {}
+		for k, v in pairs(s) do c[k] = v end
+		c.alt, c.t = nil, ns.Planner.Sentences(s, slug)
+		if s.k == "r" and s.rank then c.n = ns.Planner.RankName(s.rank) end
+		out.steps[i] = c
+	end
+	if type(path.stop) == "string" and path.stop ~= "" then out.stop = ns.Planner.StopText(slug, num(path.to)) end
+	spoken[path] = { lang = lang, path = out }
+	return out
+end
+
 -- ------------------------------------------------ not levelling this one
 
 -- A profession the player does not raise («Non la salgo», on its card):
@@ -285,7 +309,7 @@ function L.Path(professionName)
 		local own = slug and ns.Planner and ns.Planner.For and ns.Planner.For(slug, professionName)
 		return own or nil, slug
 	end
-	path = L.OwnSteps(path, slug)
+	path = L.Spoken(L.OwnSteps(path, slug), slug)
 	-- One that makes or asks for an item the player never wants offered
 	-- (chosen since the app worked it out): the addon's own, without it.
 	if L.AsksNever(path) then
@@ -1041,7 +1065,13 @@ function L.HorizonLines(rows, skill, memo)
 	if rank then out[#out + 1] = (rank:gsub("^%l", string.upper)) .. "." end
 	local crafts, net, steps, lacks = L.Remaining(rows)
 	if steps > 0 then
-		out[#out + 1] = string.format(ns.T("Fino a 300: %d creazioni · %s.", "To 300: %d crafts · %s."), crafts, lacks or net <= 0 and ns.T("si ripaga", "it pays for itself") or string.format(ns.T("circa %s", "about %s"), ns.Coins(math.floor(net + 0.5))))
+		-- (Where the path gets to: a rank the level does not open yet ends it.)
+		local to = 0
+		for _, r in ipairs(rows) do if r.kind == "c" then to = math.max(to, num(r.to)) end end
+		-- (The rank's line said what it takes to get there: one cost, once.)
+		local ahead = rank and L.ToNext(rows, skill, memo)
+		out[#out + 1] = ahead and ahead.to >= to and string.format(ns.T("Fino a %d: %d creazioni.", "To %d: %d crafts."), to, crafts)
+			or string.format(ns.T("Fino a %d: %d creazioni · %s.", "To %d: %d crafts · %s."), to, crafts, lacks or net <= 0 and ns.T("si ripaga", "it pays for itself") or string.format(ns.T("circa %s", "about %s"), ns.Coins(math.floor(net + 0.5))))
 	end
 	return out
 end

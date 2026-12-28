@@ -1447,8 +1447,12 @@ function T.StatCards()
 	local parts = {}
 	if sold > 0 then parts[1] = sold == 1 and ns.T("1 venduta", "1 sold") or string.format(ns.T("%d vendute", "%d sold"), sold) end
 	if ended > 0 then parts[#parts + 1] = ended == 1 and ns.T("1 finita", "1 ended") or string.format(ns.T("%d finite", "%d ended"), ended) end
+	-- (A sale whose price nobody told is not worth nothing: a dash, or «at
+	-- least» what the others bring.)
+	local got = tonumber(w.gold) or 0
+	local taken = got <= 0 and "—" or (tonumber(w.unpriced) or 0) > 0 and string.format(ns.T("almeno %s", "at least %s"), short(got)) or short(got)
 	out[4] = { glyph = "mail", label = ns.T("Alla cassetta", "At the mailbox"),
-		figure = sold > 0 and short(w.gold) or ended > 0 and string.format(ns.T("fino a %s", "up to %s"), short(e.upTo)) or short(0),
+		figure = sold > 0 and taken or ended > 0 and string.format(ns.T("fino a %s", "up to %s"), short(e.upTo)) or short(0),
 		sub = parts[1] and table.concat(parts, " · ") or ns.T("niente da ritirare", "nothing to collect"), tint = parts[1] and "gain" or "soft",
 		tip = function()
 			return { ns.T("Alla cassetta", "At the mailbox"), (S and S.WaitingText and S.WaitingText()) or ns.T("Le aste vendute e quelle finite che non hai ancora ritirato.", "The auctions sold, and those over, that you have not collected yet.") }
@@ -2375,12 +2379,15 @@ function T.FillHero(p, hero)
 	T.hero = hero
 	if not hero then return end
 	local opp = hero.source == "opportunity"
-	-- A title too long for its line gives its last part (after « · ») to
-	-- the line under it: «Vendi 6× …» / «Prima prendilo dalla banca · …».
+	-- A title too long for its line gives its last part (after « · », else
+	-- after the colon) to the line under it: «Vendi 6× …» / «Prima prendilo
+	-- dalla banca · …»; «2 delle tue aste sono vendute» / «Ritira alla
+	-- cassetta».
 	local title, tail = hero.title or "", nil
 	p.guideTitle:SetText(title)
 	if p.guideTitle.GetStringWidth and p.guideTitle.GetWidth and (tonumber((p.guideTitle:GetStringWidth())) or 0) > (tonumber((p.guideTitle:GetWidth())) or math.huge) then
 		local head, rest = title:match("^(.-) · (.+)$")
+		if not head then head, rest = title:match("^(.+): (.+)$") end
 		if head then title, tail = head, rest:sub(1, 1):upper() .. rest:sub(2) end
 	end
 	-- One colour for the title whatever its source (the app's plan, the

@@ -130,10 +130,17 @@ ns.Touch()
 check(#ns.Queue.PostList() == 0, "and are not among the goods to sell")
 local verdict = N.Verdict(ESSENCE)
 check(verdict and verdict.kind == "keep" and has(verdict.text, "Tienilo per creare Enchanted Leather") and has(verdict.context, "+"), "their tooltip says why: " .. tostring(verdict and verdict.text))
--- The recipe barely pays: they are for sale.
+-- The recipe barely pays: as long as Today says to make it, its essences
+-- are not for sale (the craft on one page and its essence sold on the other).
 AzerothCapitalAppData.prices[LEATHER] = { 16100, 16000, 3050 }
 ns.Touch()
-check(H.CraftKeep(ESSENCE) == nil and #ns.Queue.PostList() == 1, "a recipe that hardly pays keeps nothing")
+local thin = ns.Terminal.OwnCrafts()[1]
+check(thin and thin.spell and H.CraftKeep(ESSENCE) and H.CraftKeep(ESSENCE).n >= math.min(40, thin.n) and N.Spare(ESSENCE, 40) <= 40 - math.min(40, thin.n),
+	"a thin gain: what Today says to make keeps its essences: " .. tostring(thin and thin.n) .. " " .. tostring(H.CraftKeep(ESSENCE) and H.CraftKeep(ESSENCE).n))
+-- It pays no more: nothing says to make it, and they are for sale.
+AzerothCapitalAppData.prices[LEATHER] = { 15000, 15000, 3050 }
+ns.Touch()
+check(#ns.Terminal.OwnCrafts() == 0 and H.CraftKeep(ESSENCE) == nil and #ns.Queue.PostList() == 1, "a recipe that does not pay keeps nothing")
 
 -- ------------------------------------------------------ one cooldown
 bags = { [THORIUM] = 5, [CRYSTAL] = 2 }

@@ -583,8 +583,7 @@ function P.Plan(input, env)
 		if r.cap > cap then
 			if reach >= target then break end
 			if num(input.level) < r.level then
-				stop = string.format(T("Il rango %s chiede il livello %d (sei al %d): il percorso si ferma a %d.", "The %s rank asks for level %d (you are %d): the path stops at %d."),
-					P.RankName(r.key), r.level, num(input.level), reach)
+				stop = P.RankStop(r, num(input.level), reach)
 				break
 			end
 			toLearn[#toLearn + 1] = { rank = r, before = reach }
@@ -1059,6 +1058,47 @@ local RANK_NAMES = {
 function P.RankName(key)
 	local n = RANK_NAMES[key]
 	return n and T(n[1], n[2]) or tostring(key)
+end
+
+-- «Il rango Esperto chiede il livello 20 (sei al 19): il percorso si ferma
+-- a 150.»
+function P.RankStop(rank, level, reach)
+	return string.format(T("Il rango %s chiede il livello %d (sei al %d): il percorso si ferma a %d.", "The %s rank asks for level %d (you are %d): the path stops at %d."),
+		P.RankName(rank.key), rank.level, level, reach)
+end
+
+-- Why a path of the app stops at `reach`, from what the addon knows: a rank
+-- the character's level does not open yet, else no recipe it knows of.
+function P.StopText(slug, reach)
+	local guide = ns.RankGuide or {}
+	local how = guide.professions and guide.professions[slug] or {}
+	local level = UnitLevel and tonumber((UnitLevel("player"))) or 0
+	local env = P.Env(slug)
+	for _, r in ipairs(guide.ranks or {}) do
+		local o = how[r.key]
+		if r.cap > reach and level > 0 then
+			local rank = { key = r.key, cap = r.cap, level = (o and o.level) or r.level, from = (o and o.from) or r.from }
+			rank.level = env.rankLevel(rank) or rank.level
+			if level < rank.level then return P.RankStop(rank, level, reach) end
+			break
+		end
+	end
+	return string.format(T("Da %d nessuna ricetta che conosco dà punti.", "From %d no recipe I know of gives points."), reach)
+end
+
+-- The sentences of a step of the app's path, written here from its figures
+-- (the app's own are in another language: Leveling.lua L.Spoken).
+function P.Sentences(s, slug)
+	local env = P.Env(slug)
+	if s.k == "r" then return P.RankStep(slug, { key = s.rank, cap = num(s.b), level = num(s.lv), from = num(s.fs) }, num(s.a), env, num(s.a)).t end
+	if s.k ~= "c" then return {} end
+	local m = {}
+	for i, x in ipairs(type(s.m) == "table" and s.m or {}) do
+		m[i] = { num(x[1]), num(x[2]), num(x[3]), num(x[4]), num(x[5]), num(x[6]), x[7], x[8], x[9], with = x[9] }
+	end
+	return P.CraftLines({ a = num(s.a), b = num(s.b), y = num(s.y), g = num(s.g), x = num(s.x), m = m, c = num(s.c), r = num(s.r), v = num(s.v),
+		p = num(s.p), made = num(s.made), kept = num(s.kept), ah = num(s.ah), ve = num(s.ve),
+		src = { l = s.l, ls = num(s.ls), cost = num(s.r) > 0 and num(s.r) or nil, fixed = num(s.r), li = num(s.li) } }, env)
 end
 
 -- A rank step in the shape the app sends (`before`: the cap it lifts,

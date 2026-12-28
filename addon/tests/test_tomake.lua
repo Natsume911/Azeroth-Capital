@@ -213,5 +213,25 @@ do
 end
 
 for _, e in ipairs(mock.recorded or {}) do check(false, "an error was recorded: " .. tostring(e)) end
+-- ------------------------------ what it says to make keeps its materials
+do
+	-- The bag gains 2 % on its silk: under what keeps a material by itself,
+	-- and the only craft there is.
+	AzerothCapitalAppData = nil
+	ns.db.schematics = { [6695] = recipe(BAG, "Silk Bag", "Tailoring", { { SILK, 3 } }) }
+	c.professions, c.recipes = { { name = "Tailoring", rank = 300, max = 300 } }, { [6695] = true }
+	held, bank = { [SILK] = 9 }, {}
+	scan({ [BAG] = { 8000, 400, 200, 8000 }, [SILK] = { 2600, 4000, 100, 2600 } })
+	local v = C.Value(6695)
+	check(v.profit > 0 and v.profit < v.cost * H.KEEP_GAIN, "a thin gain: " .. tostring(v.profit) .. " on " .. tostring(v.cost))
+	local guide = ns.Session.Crafts()[1]
+	check(guide and guide.kind == "profit" and guide.spell == 6695 and guide.n == 3, "the guide says to make three: " .. tostring(guide and guide.n))
+	eq(N.Spare(SILK, 9), 0, "and none of its silk is for sale")
+	held[SILK] = 12
+	moved()
+	local n = ns.Session.Crafts()[1].n
+	eq(N.Spare(SILK, 12), 12 - 3 * n, "beyond what it says to make, the rest is")
+end
+
 io.write(string.format("what to craft: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

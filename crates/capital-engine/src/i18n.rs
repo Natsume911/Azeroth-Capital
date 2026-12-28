@@ -92,6 +92,32 @@ pub fn text_with(lang: &str, it: &str, en: &str, values: &[(&str, &dyn Display)]
     fill(&text(lang, it, en), values)
 }
 
+thread_local! {
+    static SPOKEN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// While it lives, this thread's settings speak another language than the
+/// stored one ([`speaking`]).
+pub(crate) struct Speaking(Option<String>);
+
+impl Drop for Speaking {
+    fn drop(&mut self) {
+        SPOKEN.with(|s| *s.borrow_mut() = self.0.take());
+    }
+}
+
+/// What this thread works out from here on is said in `lang` (what goes to
+/// the addon, in the language chosen in game), until the answer is dropped.
+#[must_use]
+pub(crate) fn speaking(lang: Option<String>) -> Speaking {
+    Speaking(SPOKEN.with(|s| s.replace(lang)))
+}
+
+/// The language of [`speaking`], when there is one.
+pub(crate) fn spoken() -> Option<String> {
+    SPOKEN.with(|s| s.borrow().clone())
+}
+
 /// A message in the settings' language.
 pub(crate) fn tr(settings: &Settings, it: &str, en: &str) -> String {
     text(&settings.language, it, en)

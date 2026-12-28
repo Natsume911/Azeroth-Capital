@@ -66,7 +66,7 @@ The codes a catalogue can have, and what picks them automatically:
 the pseudo-locale. `de`, `fr` and `es` ship for the apps and the engine.
 
 **Who chooses.** In game: `/ac lang <code>` (or the options' *Language* row),
-else the app's language (sent in `AzerothCapitalAppData.lang`), else the
+else the app's language (sent in `AzerothCapitalAppData.lang`; `said` names the language of the app's sentences when it is the one chosen in game), else the
 game client's. In the apps: the language setting (`auto` follows the
 system's preferred language when the app speaks it, else English), and the
 first window shows the system's. The pickers offer *Automatic*,

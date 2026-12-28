@@ -329,6 +329,10 @@ impl Engine {
         if s.language_auto {
             s.language = system_language().to_string();
         }
+        // (While the addon's data is worked out: the game's choice.)
+        if let Some(l) = crate::i18n::spoken() {
+            s.language = l;
+        }
         Ok(s)
     }
 

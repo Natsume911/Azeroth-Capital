@@ -250,7 +250,7 @@ do
 	IsShiftKeyDown = function() return true end
 	local deeper = K.DetailText(2331)
 	IsShiftKeyDown = function() return false end
-	check(has(deeper, "62 to 130 needs about") and has(deeper, "To 300: ") and has(deeper, " crafts · "), "with Shift, the rank's cost and the path to 300: " .. tostring(deeper))
+	check(has(deeper, "62 to 130 needs about") and has(deeper, "To 130: 214 crafts.|r"), "with Shift, the rank's cost and the crafts to where the path ends, no second cost for the same stretch: " .. tostring(deeper))
 	check(L.NextText(L.NextRow(select(2, L.Current("alchemy")))) == "Next: 42 × Minor Mana Potion, 62 to 90", "the same words for the next step everywhere")
 end
 prof:Hide()
@@ -276,11 +276,11 @@ do
 	check(shown[785].need == want[785] and shown[785].need < 100, "the chip's quantity is the next step's: " .. tostring(shown[785].need))
 	-- The line over the strip: the next step; the rank and 300 on its hover.
 	check(A.why == "Next: 42 × Minor Mana Potion, 62 to 90" and A.bar.why:GetText() == A.why, "the strip's line: " .. tostring(A.why))
-	check(A.horizon and has(A.horizon[1], "62 to 130 needs about") and has(A.horizon[2], "To 300: "), "the hover: the rank and the path to 300: " .. joined(A.horizon))
+	check(A.horizon and has(A.horizon[1], "62 to 130 needs about") and A.horizon[2] == "To 130: 214 crafts.", "the hover: the rank and the rest of the path: " .. joined(A.horizon))
 	check(A.bar.whyHover:IsShown(), "the line can be hovered")
 	GameTooltip = mock.newTooltip()
 	A.bar.whyHover.OnEnter(A.bar.whyHover)
-	check(GameTooltip.lines[1] == A.why and has(GameTooltip.lines[2], "62 to 130") and has(GameTooltip.lines[3], "To 300"), "its tooltip: " .. joined(GameTooltip.lines))
+	check(GameTooltip.lines[1] == A.why and has(GameTooltip.lines[2], "62 to 130") and has(GameTooltip.lines[3], "To 130: "), "its tooltip: " .. joined(GameTooltip.lines))
 	-- Chosen explicitly (the profession panel's button), the whole path.
 	local path, all = L.Current("alchemy")
 	L.SendToBuy(path, "alchemy", all)

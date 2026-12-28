@@ -434,6 +434,19 @@ local function postOf(c, id, item, at)
 	return loose
 end
 
+-- The same from the list of your auctions as it was last read (Capture.lua),
+-- for one posted without the addon: nil when it is not there, or its price
+-- is not.
+local function listedPost(c, id, item)
+	if id == 0 then return nil end
+	for _, a in ipairs(type(c.auctions) == "table" and c.auctions or {}) do
+		if num(a.a) == id and a.i == item and (num(a.p) or 0) > 0 then
+			return { id = id, item = item, price = num(a.p), qty = math.max(1, num(a.n) or 1), house = a.h == "neutral" and "n" or "f" }
+		end
+	end
+	return nil
+end
+
 -- The auction a letter is about, among those the game already told of
 -- (A.Untaken) no earlier than two hours before the letter came (it comes
 -- within the hour): the same unit price when the letter says it, the same
@@ -599,7 +612,7 @@ local function told(outcome, name, auctionID)
 	local post = id ~= 0 and postOf(c, id, nil, at) or nil
 	local item = post and post.item or itemOf(name)
 	if item and id == 0 then id = A.Resolve(c, item, nil, outcome, at) end
-	post = post or (item and postOf(c, id, item, at)) or nil
+	post = post or (item and (postOf(c, id, item, at) or listedPost(c, id, item))) or nil
 	-- One unit on sale, or one of several posted at once: that unit. Of a
 	-- stack the game does not say how many went: the letter will.
 	local units = post and (post.qty == 1 or post.id == 0) and 1 or 0
@@ -664,12 +677,14 @@ end
 -- gold = copper after the cut, upTo = at most }. The letters waiting at
 -- the mailbox when it was last read (Capture.lua `mailSales`), and the
 -- sales the game told of since. Of a stack that sold nobody knows how much
--- of, `gold` counts one unit and `upTo` all of it. `c`: another character
--- of the account, as it was last seen. A letter older than A.DAYS is gone:
--- the game keeps them no longer.
+-- of, `gold` counts one unit and `upTo` all of it. One posted without the
+-- addon has its price in the list of your auctions (Capture.lua); of one
+-- with no price anywhere, `unpriced` counts it and no gold does. `c`: another
+-- character of the account, as it was last seen. A letter older than A.DAYS
+-- is gone: the game keeps them no longer.
 function A.Waiting(c)
 	c = c or ns.Char()
-	local out = { n = 0, gold = 0, upTo = 0 }
+	local out = { n = 0, gold = 0, upTo = 0, unpriced = 0 }
 	if not c then return out end
 	local oldest = ns.Now() - A.DAYS * 86400
 	local letters = type(c.mailSales) == "table" and mailRead(c) > oldest and c.mailSales or {}
@@ -680,11 +695,14 @@ function A.Waiting(c)
 	for _, e in ipairs(A.Untaken(c, "s")) do
 		if e.at + A.LETTER > read and e.at > oldest then
 			local p = postOf(c, e.id, e.item, e.at)
+			if not (p and p.price) then p = listedPost(c, e.id, e.item) or p end
 			out.n = out.n + 1
 			if p and p.price then
 				local units = e.qty > 0 and e.qty or 1
 				out.gold = out.gold + net(p, units)
 				out.upTo = out.upTo + net(p, e.qty > 0 and e.qty or p.qty)
+			else
+				out.unpriced = out.unpriced + 1
 			end
 		end
 	end

@@ -54,6 +54,16 @@ local function appLanguage()
 	return type(l) == "string" and l ~= "" and l or nil
 end
 
+-- Whether the app wrote its sentences in the language spoken here. (It
+-- writes them in the one chosen in game from the save after the choice:
+-- until then, or with an older app, what it said in another language is
+-- left out where the addon has the figures of its own.)
+function ns.AppSpeaks()
+	local d = AzerothCapitalAppData
+	local l = type(d) == "table" and (d.said or d.lang)
+	return not (type(l) == "string" and l ~= "") or l == lang or lang == PSEUDO
+end
+
 -- The text in the language spoken: Italian and English inline, any other
 -- from its catalogue, English when the catalogue lacks it.
 function ns.T(it, en)

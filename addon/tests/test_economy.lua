@@ -152,7 +152,7 @@ do
 	IsShiftKeyDown = function() return true end
 	local deeper = K.DetailText(WAND_SPELL)
 	IsShiftKeyDown = function() return false end
-	check(has(deeper, "Da 90 a 150 servono circa 1g 61s; hai 31g 20s.") and has(deeper, "Fino a 300: 60 creazioni · circa 1g 61s."), "with Shift, the cost to the rank's cap and the gold, and to 300: " .. tostring(deeper))
+	check(has(deeper, "Da 90 a 150 servono circa 1g 61s; hai 31g 20s.") and has(deeper, "Fino a 150: 60 creazioni.|r"), "with Shift, the cost to the rank's cap and the gold, and the crafts to where the path ends: " .. tostring(deeper))
 	-- The cost a point agrees with one craft's loss (orange: a point a craft).
 	local step = K.Info(WAND_SPELL).step
 	local c = K.PathCost(step)

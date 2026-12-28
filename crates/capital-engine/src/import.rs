@@ -321,6 +321,11 @@ impl Engine {
                 }
             }
         }
+        // The language chosen in game: what is written for the addon speaks
+        // it, whatever the app speaks.
+        if newest_save {
+            db.set_setting(crate::addon_data::LANGUAGE_KEY, export.language.as_deref().unwrap_or_default())?;
+        }
         // The addon's health, shown in Settings: the newest save's (each
         // account of the game has its own file, one may be months old).
         if newest_save || db.setting(DIAGNOSTICS_KEY)?.is_none() {

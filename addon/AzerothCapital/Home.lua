@@ -510,6 +510,9 @@ end
 -- { [itemID] = { n = units, name, out = the product, gain = a craft's } },
 -- the recipe that gains most when several want it (Native.lua N.Spare). One
 -- on a cooldown that is over within those days keeps the materials of one.
+-- What Today or the guide says to make now keeps its own whatever it gains
+-- and whoever buys it: never the craft on one page, its cloth for sale on
+-- the other.
 H.KEEP_DAYS, H.KEEP_GAIN = 2, 0.05
 local function craftKeep()
 	local out = {}
@@ -517,14 +520,21 @@ local function craftKeep()
 	local mine = H.Made()
 	local plan = {}
 	for _, l in ipairs(ns.AppData() and ns.Lists().crafts or {}) do plan[l.spell] = true end
+	local said = {}
+	for _, k in ipairs(T and T.OwnCrafts and T.OwnCrafts() or {}) do
+		if not k.later and not k.doubt then said[k.spell] = num(k.n) end
+	end
+	for _, k in ipairs(ns.Session and ns.Session.Crafts and ns.Session.Crafts() or {}) do
+		if k.kind == "profit" then said[k.spell] = math.max(said[k.spell] or 0, num(k.n)) end
+	end
 	for _, v in ipairs(T and T.Recipes and T.Recipes(nil, true) or {}) do
 		local can, cost, gain = num(v.craftable), num(v.cost), num(v.profit)
-		if can > 0 and not plan[v.spell] and v.outlet == "auction" and cost > 0 and gain >= cost * H.KEEP_GAIN and H.Sure(v) and H.Turn(v.spell) then
+		if can > 0 and not plan[v.spell] and (said[v.spell] or v.outlet == "auction" and cost > 0 and gain >= cost * H.KEEP_GAIN and H.Sure(v) and H.Turn(v.spell)) then
 			local slow, running, at = H.Cooldown(v.spell)
 			local have = num(mine(v.out))
 			local n = H.CraftCount(v, mine, nil, running and at - ns.Now() <= H.KEEP_DAYS * 86400)
 			if not slow then n = math.max(n, math.floor(((H.DayRoom(v.out) or 0) * H.KEEP_DAYS - have) / math.max(1, num(v.yield)))) end
-			n = math.min(n, can)
+			n = math.min(math.max(n, said[v.spell] or 0), can)
 			if n > 0 then
 				for _, x in ipairs(v.reagents or {}) do
 					local units = math.ceil(num(x.n) / math.max(1, num(v.crafts)) * n - 1e-9)
@@ -923,7 +933,7 @@ local function paths(out)
 			local legs = {}
 			if num(step.ready) < n then legs[#legs + 1] = { at = "auction", work = A.buy } end
 			legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * n }
-			local make = string.format(ns.T("Crea %d %s (verso 300)", "Craft %d %s (to 300)"), n, ns.Plain(step.name or ""))
+			local make = string.format(ns.T("Crea %d %s (per salire)", "Craft %d %s (to level)"), n, ns.Plain(step.name or ""))
 			local from, to, net = num(row.from), num(row.to), num(row.net)
 			local what, where, why = make, professionLabel(p.name), string.format(ns.T("da %d a %d", "%d to %d"), from, to)
 			-- What costs gold says how much in all, and what for; a price it
@@ -934,9 +944,14 @@ local function paths(out)
 				why = (why and (why .. " · ") or "") .. (lacks or net <= 0 and ns.T("si ripaga", "it pays for itself")
 					or string.format(ns.T("circa %s a punto", "about %s a point"), ns.Coins(math.floor(net / (to - from) + 0.5))))
 			end
+			-- Not one of them in the bags, and the gold does not pay one: said,
+			-- and after what can be done now.
+			local cap = num(step.ready) < 1 and ns.Leveling.Capital(row, step.path) or nil
+			local short = cap and cap.short and num(cap.missing) > 0 and cap.missing or nil
+			if short then why = string.format(ns.T("ti mancano %s per iniziare", "%s short to start"), ns.Coins(short)) .. ((why and why ~= "") and (" · " .. why) or "") end
 			out[#out + 1] = {
 				kind = "path", key = "path:" .. tostring(p.name), what = what, where = where, why = why or "",
-				gold = -num(row.net), sale = 1, legs = legs, click = toTab("production"), spell = step.spell, prof = p.name,
+				gold = -num(row.net), sale = 1, legs = legs, click = toTab("production"), spell = step.spell, prof = p.name, later = short and num(cap.to_have) or nil,
 			}
 		end
 	end

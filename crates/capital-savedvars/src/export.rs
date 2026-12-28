@@ -96,6 +96,9 @@ pub struct FlipDiag {
 pub struct AddonExport {
     pub schema: i64,
     pub client: ClientInfo,
+    /// The language chosen in game (`/ac lang`, the options); `None`: the
+    /// app's, or the client's.
+    pub language: Option<String>,
     pub characters: Vec<Character>,
     pub ledger: Vec<LedgerEntry>,
     pub points: Vec<MapPoint>,
@@ -765,6 +768,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
         .get("settings")
         .and_then(LuaValue::as_table)
         .and_then(|s| string(s, "ruleset"));
+    out.language = db.get("settings").and_then(LuaValue::as_table).and_then(|s| string(s, "lang")).filter(|l| l.len() <= 8);
 
     if let Some(chars) = db.get("characters").and_then(LuaValue::as_table) {
         // An account has a few dozen characters at most.
