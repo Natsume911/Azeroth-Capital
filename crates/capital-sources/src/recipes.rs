@@ -9,12 +9,15 @@
 //! * `GET /data/wow/recipe/{id}` — a recipe: the item it makes, how many,
 //!   and its reagents.
 //!
-//! Recipes do not change between runs: a recipe already known is not asked
-//! again ([`fetch`]'s `known`). An enchant (no item made) is kept with no
+//! A hotfix changes a recipe's reagents (11 December 2026: a third fewer
+//! herbs in the flasks), so every recipe is read again each run, once a day;
+//! one already known that cannot be read this time stays as it was
+//! ([`fetch`]'s `known`). An enchant (no item made) is kept with no
 //! product. Every document is read leniently: an unknown field is ignored,
-//! a recipe whose document cannot be read is left out and reported.
+//! a new recipe whose document cannot be read is left out and reported.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -66,21 +69,27 @@ struct Listed {
     category: Option<String>,
 }
 
-/// Every recipe of the region's catalogue: the lists each run, the
-/// documents of the recipes not in `known` (those are kept as they are).
-/// Fails only when no token can be had or the profession index cannot be
+/// Known recipes that may fail to be read again before the rest are left as
+/// they were: the API is out of order, and there are thousands of them.
+const MAX_MISSES: usize = 20;
+
+/// Every recipe of the region's catalogue, read now: the lists, then each
+/// recipe's document. One in `known` is asked once and kept as it was when
+/// it does not answer; one never read is tried again as `opts` says. Fails only when no token can be had or the profession index cannot be
 /// read; a profession, tier or recipe that fails is reported and skipped.
 pub fn fetch(http: &dyn HttpClient, creds: &Credentials, region: Region, known: &BTreeMap<u32, Recipe>, opts: &CollectOptions, clock: &dyn Clock) -> Result<Fetched> {
     let b = Blizzard::new(http, region);
     let token = retry(opts, clock, || b.request_token(creds, clock.now()))?;
     let ns = b.static_namespace();
-    let get = |path: &str| -> Result<Option<serde_json::Value>> {
+    let once = CollectOptions { retries: 0, ..CollectOptions::default() };
+    let ask = |path: &str, opts: &CollectOptions| -> Result<Option<serde_json::Value>> {
         let resp = retry(opts, clock, || b.get(&token, path, &ns, &[("locale", "en_US")], None))?;
         if resp.status != 200 {
             return Ok(None);
         }
         serde_json::from_slice(&resp.body).map(Some).map_err(|e| crate::blizzard::schema(format!("{path}: {e}")))
     };
+    let get = |path: &str| ask(path, opts);
     let mut report = Vec::new();
 
     let index = get("/data/wow/profession/index")?.ok_or_else(|| SourceError::Unsupported("the profession index is not served".into()))?;
@@ -111,28 +120,49 @@ pub fn fetch(http: &dyn HttpClient, creds: &Credentials, region: Region, known: 
     listed.sort_by_key(|l| l.id);
     listed.dedup_by_key(|l| l.id);
 
+    let misses = AtomicUsize::new(0);
+    let read = parallel(&listed, opts.workers, |l| {
+        let path = format!("/data/wow/recipe/{}", l.id);
+        let parsed = |doc: Result<Option<serde_json::Value>>| doc.ok().flatten().and_then(|d| parse_recipe(&d));
+        if !known.contains_key(&l.id) {
+            return parsed(get(&path));
+        }
+        if misses.load(Ordering::Relaxed) >= MAX_MISSES {
+            return None;
+        }
+        let p = parsed(ask(&path, &once));
+        if p.is_none() {
+            misses.fetch_add(1, Ordering::Relaxed);
+        }
+        p
+    });
     let mut recipes: BTreeMap<u32, Recipe> = BTreeMap::new();
-    let mut ask: Vec<Listed> = Vec::new();
-    for l in listed {
-        match known.get(&l.id) {
-            Some(r) => {
-                recipes.insert(l.id, Recipe { profession: l.profession, category: l.category.or_else(|| r.category.clone()), ..r.clone() });
+    let (mut new, mut changed, mut kept, mut failed) = (0, 0, 0, 0);
+    for (l, p) in listed.into_iter().zip(read) {
+        let before = known.get(&l.id);
+        let r = match (p, before) {
+            (Some(p), _) => Recipe { name: if p.name.is_empty() { l.name } else { p.name }, profession: l.profession, category: l.category, item: p.item, made: p.made, reagents: p.reagents, names: p.names },
+            (None, Some(b)) => {
+                kept += 1;
+                Recipe { profession: l.profession, category: l.category.or_else(|| b.category.clone()), ..b.clone() }
             }
-            None => ask.push(l),
-        }
-    }
-    let asked = ask.len();
-    let read = parallel(&ask, opts.workers, |l| get(&format!("/data/wow/recipe/{}", l.id)));
-    let mut failed = 0;
-    for (l, r) in ask.into_iter().zip(read) {
-        match r.map(|doc| doc.map(|d| parse_recipe(&d))) {
-            Ok(Some(Some(p))) => {
-                recipes.insert(l.id, Recipe { name: if p.name.is_empty() { l.name } else { p.name }, profession: l.profession, category: l.category, item: p.item, made: p.made, reagents: p.reagents, names: p.names });
+            (None, None) => {
+                failed += 1;
+                continue;
             }
-            _ => failed += 1,
+        };
+        match before {
+            None => new += 1,
+            Some(b) if (b.item, b.made, &b.reagents) != (r.item, r.made, &r.reagents) => changed += 1,
+            Some(_) => {}
         }
+        recipes.insert(l.id, r);
     }
-    report.push(format!("recipes: {} professions, {} recipes ({} read now, {} not readable)", professions.len(), recipes.len(), asked - failed, failed));
+    report.push(format!(
+        "recipes: {} professions, {} recipes ({new} new, {changed} changed, {kept} not read again and kept, {failed} not readable)",
+        professions.len(),
+        recipes.len()
+    ));
     Ok(Fetched { recipes, report })
 }
 
@@ -273,14 +303,40 @@ mod tests {
     }
 
     #[test]
-    fn known_recipes_are_not_asked_again() {
+    fn a_known_recipe_follows_the_hotfixes() {
         let m = mock();
-        let first = fetch(&m, &creds(), Region::Eu, &BTreeMap::new(), &opts(), &NoWait).unwrap();
-        let before = m.requests.lock().unwrap().len();
-        let second = fetch(&m, &creds(), Region::Eu, &first.recipes, &opts(), &NoWait).unwrap();
-        let asked: Vec<String> = m.requests.lock().unwrap()[before..].iter().map(|r| r.url.clone()).filter(|u| u.contains("/recipe/")).collect();
-        assert_eq!(asked.len(), 1, "only the recipe not read the first time is asked again: {asked:?}");
-        assert_eq!(second.recipes, first.recipes);
+        let now = fetch(&m, &creds(), Region::Eu, &BTreeMap::new(), &opts(), &NoWait).unwrap().recipes;
+        // As read before a hotfix: more herbs in the potion; the flask, not
+        // readable today, as it was.
+        let mut known = now.clone();
+        known.get_mut(&2330).unwrap().reagents = vec![(2447, 3), (765, 1), (3371, 1)];
+        let flask = Recipe { name: "Flask of the Titans".into(), profession: "Alchemy".into(), item: Some(13510), made: (1, 1), reagents: vec![(8846, 20)], ..Recipe::default() };
+        known.insert(17635, flask.clone());
+        let got = fetch(&m, &creds(), Region::Eu, &known, &opts(), &NoWait).unwrap();
+        assert_eq!(got.recipes[&2330], now[&2330], "the materials of today");
+        assert_eq!(got.recipes[&17635], Recipe { category: Some("Flasks".into()), ..flask }, "one that does not answer stays as it was");
+        assert!(got.report.iter().any(|l| l.contains("0 new, 1 changed, 1 not read again and kept, 0 not readable")), "{:?}", got.report);
+        // The same twice: nothing changes.
+        let again = fetch(&m, &creds(), Region::Eu, &got.recipes, &opts(), &NoWait).unwrap();
+        assert_eq!(again.recipes, got.recipes);
+        assert!(again.report.iter().any(|l| l.contains("0 changed")), "{:?}", again.report);
+    }
+
+    #[test]
+    fn an_api_out_of_order_keeps_what_was_known_and_is_not_insisted_on() {
+        let m = MockClient::new();
+        m.route("https://oauth.battle.net/token", 200, r#"{"access_token":"t0k","expires_in":86400}"#);
+        m.route(&format!("{EU}/profession/index?"), 200, r#"{"professions":[{"id":171,"name":"Alchemy"}]}"#);
+        m.route(&format!("{EU}/profession/171?"), 200, r#"{"id":171,"skill_tiers":[{"id":2485}]}"#);
+        let list: Vec<String> = (1..=200).map(|i| format!(r#"{{"id":{i},"name":"R{i}"}}"#)).collect();
+        m.route(&format!("{EU}/profession/171/skill-tier/2485?"), 200, format!(r#"{{"categories":[{{"name":"Potions","recipes":[{}]}}]}}"#, list.join(",")));
+        let known: BTreeMap<u32, Recipe> =
+            (1..=200).map(|i| (i, Recipe { name: format!("R{i}"), profession: "Alchemy".into(), category: Some("Potions".into()), made: (1, 1), reagents: vec![(2447, i)], ..Recipe::default() })).collect();
+        let patient = CollectOptions { retries: 3, backoff_ms: 0, workers: 2, ..CollectOptions::default() };
+        let got = fetch(&m, &creds(), Region::Eu, &known, &patient, &NoWait).unwrap();
+        assert_eq!(got.recipes, known);
+        let asked = m.requests.lock().unwrap().iter().filter(|r| r.url.contains("/recipe/")).count();
+        assert!((MAX_MISSES..MAX_MISSES + 2).contains(&asked), "asked {asked} times");
     }
 
     #[test]

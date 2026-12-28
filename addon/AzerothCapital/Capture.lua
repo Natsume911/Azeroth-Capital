@@ -283,6 +283,54 @@ local function noteTools(id)
 	rec.tools = #tools > 0 and tools or nil
 end
 
+-- A hotfix changes a recipe's materials with no new client (11 December
+-- 2026: a third fewer herbs in the flasks), and a record is written once:
+-- each is read again once a session, where the game answers for it, and
+-- corrected in place. What the client does not tell in full (no item made
+-- where there was one) leaves the record as it is.
+local readAgain = {}
+local function again(T, id, rec)
+	local ok, made, effect = pcall(schematicOf, T, id, rec.name, rec.prof)
+	local new = ok and (rec.out and made or not rec.out and not made and effect) or nil
+	if not new then return false end
+	readAgain[id] = true
+	local same = rec.out == new.out and rec.min == new.min and rec.max == new.max and type(rec.r) == "table" and #rec.r == #new.r
+	for i = 1, same and #new.r or 0 do
+		local was = rec.r[i]
+		if type(was) ~= "table" or was[1] ~= new.r[i][1] or was[2] ~= new.r[i][2] then same = false break end
+	end
+	if same then return false end
+	rec.out, rec.min, rec.max, rec.r = new.out, new.min, new.max, new.r
+	return true
+end
+
+-- The plans, the path and the lists of recipes are worked out again.
+local function materialsMoved()
+	captured()
+	if ns.Planner and ns.Planner.Listed then ns.Planner.Listed() end
+end
+
+-- Every record kept, at the login, a few a frame (the game answers for a
+-- recipe with its window closed; one that does not is read when the window
+-- opens: ns.CaptureRecipes).
+function ns.ReadRecipesAgain(pause)
+	local T = C_TradeSkillUI
+	if not (T and T.GetRecipeSchematic and ns.db) then return end
+	local changed, n = false, 0
+	for _, set in ipairs({ "schematics", "effects", "unlearned" }) do
+		local ids = {}
+		for id in pairs(type(ns.db[set]) == "table" and ns.db[set] or {}) do ids[#ids + 1] = id end
+		for _, id in ipairs(ids) do
+			local rec = ns.db[set] and ns.db[set][id]
+			if type(rec) == "table" and not readAgain[id] and again(T, id, rec) then changed = true end
+			n = n + 1
+			if pause and n % 20 == 0 then pause() end
+		end
+	end
+	if changed then materialsMoved() end
+end
+ns.On("PLAYER_LOGIN", function() if ns.Later then ns.Later("later", ns.ReadRecipesAgain) end end)
+
 -- Whether the profession window shows somebody else's: another player's
 -- (a link in the chat), the guild's, an NPC's.
 function ns.OthersProfession()
@@ -350,7 +398,7 @@ function ns.CaptureRecipes()
 				if T.GetRecipeSchematic and not ns.db.schematics[id] and not effects[id] then
 					local sch, effect = schematicOf(T, id, info.name, profession)
 					ns.db.schematics[id] = sch
-					if sch or keepEffect(id, effect) then changed = true end
+					if sch or keepEffect(id, effect) then changed, readAgain[id] = true, true end
 					effects = ns.db.effects or effects
 				end
 				if ns.db.unlearned then ns.db.unlearned[id] = nil end
@@ -365,12 +413,17 @@ function ns.CaptureRecipes()
 					if sch then
 						ns.db.unlearned = ns.db.unlearned or {}
 						ns.db.unlearned[id] = sch
-						changed = true
+						changed, readAgain[id] = true, true
 					elseif keepEffect(id, effect) then
-						changed = true
+						changed, readAgain[id] = true, true
 						effects = ns.db.effects or effects
 					end
 				end
+			end
+			local kept = ns.db.schematics[id] or effects[id] or (ns.db.unlearned and ns.db.unlearned[id])
+			if T.GetRecipeSchematic and type(kept) == "table" and not readAgain[id] then
+				if again(T, id, kept) then changed = true end
+				readAgain[id] = true -- asked with its window open: once
 			end
 			noteTools(id)
 		end

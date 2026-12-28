@@ -222,7 +222,8 @@ built without it when it is missing.
   `n` name, `p` profession, `c` category (optional), `i` the item made
   (absent for an enchant), `q` units made `[least, most]`, `r` reagents
   `[[item, units], …]`. Without API credentials the recipes of the last
-  run are kept; a recipe already known is not asked again.
+  run are kept. Every recipe is read again each day (a hotfix changes the
+  materials with no new client); one that does not answer stays as it was.
 - `sold`, `drops`, `farm`: from Efficient Games' world data (CC BY 4.0,
   credited wherever it is shown as `credit` says), downloaded file by file
   into `--cache` and only again when a file changed. `sold`: per item, up
