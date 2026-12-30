@@ -84,8 +84,8 @@ enchanting requests too, if you enchant). Every command is a button under its op
   one step at a time: what to buy and where, who teaches the next rank, what to craft and how many, what to sell first
   when your gold does not pay the next craft. It counts what you already hold and comes back after a fight or a logout.
   *Buy the materials* follows a single recipe the same way, down to the last craft.
-- **Where to go, on the map.** Every recipe to learn shows its place: the trainer who really teaches it, the merchant, the
-  creature or the dungeon that drops it.
+- **Where to go, on the map.** Recipes to learn show their place: the trainer who really teaches them, the merchant, the
+  creature or the dungeon that drops them.
 - **Fewer clicks.** Buy a material and the page of the next one opens by itself, its quantity written. Several stacks go
   up in one post. At a merchant one click buys the whole line.
 - **Post with the space bar.** Off until you turn it on (Options › Advanced). One press, one post, then the next item goes

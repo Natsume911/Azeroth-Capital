@@ -29,7 +29,7 @@
 ## New in 0.28: one click takes you to 300
 
 - ***Take me to 300*.** One click on a profession and a bar stays on screen until you are there, one step at a time: what to buy and where, who teaches the next rank, what to craft and how many, what to sell first when your gold does not pay the next craft. It counts what you already hold, and it comes back after a fight or a logout. A single recipe can be followed the same way, down to the last craft.
-- **Where to go, on the map.** Every recipe to learn shows its place: the trainer who really teaches it, the merchant, the creature or the dungeon that drops it.
+- **Where to go, on the map.** Recipes to learn show their place: the trainer who really teaches them, the merchant, the creature or the dungeon that drops them.
 - **Fewer clicks.** Buy a material and the page of the next one opens by itself, its quantity written. Sixty potions in three stacks go up in one post. At a merchant one click buys the whole line. And, if you turn it on, the space bar presses *Post*: one press, one post, at a checked price.
 - **A material you can make yourself counts at what it costs you.** Bolts woven from cheap cloth instead of bought: nearly one recipe in four costs at least 5% less this way.
 - **The farming's meter stays on screen, in fights too**, with the gold an hour and whether it beats your best elsewhere. It tells you when the bags are almost full, and the way to the nearest merchant.
