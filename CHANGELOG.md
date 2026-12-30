@@ -3,7 +3,7 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.28.0
 
 ### Added
 - **Addon: *Take me to 300*.** One click on a profession's card, over the game's profession window or `/ac follow alchemy`, and the bar on screen takes you there one step at a time: what to buy and where, which rank or recipe to learn and from whom, what to craft and how many, what to sell first when the gold does not pay the next craft. It counts what the bags, the bank and the mailbox hold, stays there until you are at 300 or you stop it, comes back after a fight or a logout, and says why when nothing can go on (*your gold does not pay the next craft (5g is kept aside)*). Buying, posting and crafting stay your click.

@@ -41,8 +41,8 @@ you: it opens the recipe, searches the item, writes the price or takes you to th
   *Disenchant it — ~94s*, *Buy 60, max 1s 10c — +6g*. One line, one number. Hold Shift for the details.
 - **The right price, already written.** Open the game's sell window: the price is filled in, with the length to
   post for and a warning when the lowest listing is bait or below what the item cost you.
-- **Professions 1 to 300 for less.** The cheapest path at today's prices, a bar to 300 on the profession window
-  with the next step one click away, and the addon never tells you to sell what your path still needs. Herbalism,
+- **Professions 1 to 300 for less.** The cheapest path at today's prices. Press *Take me to 300* and a bar takes you there
+  one step at a time: buy, learn, craft, sell. The addon never tells you to sell what your path still needs. Herbalism,
   Mining and Skinning too: the zone for your skill, what to gather there and what it sells for.
 - **A recipe's materials in one click.** *Buy the materials* in the profession window counts what the crafts need
   minus what you already have, keeps only the whole sets your gold covers, and opens the auction house search for
@@ -78,21 +78,24 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 *Professions* with *All recipes*, *Crates and writs* and *Quests and goods*, *Trade* and *Crafters* (*Services*, with the
 enchanting requests too, if you enchant). Every command is a button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, with the game's own frames.
 
-## New in 0.27: every recipe of the game, and who buys what you make
+## New in 0.28: one click takes you to 300
 
-- **All recipes.** Type `/ac recipes all`. About 2,500 recipes in nine professions, known or not: what each earns at your
-  auction house today, its materials and what you have of them, how many to make. For those you do not know, where they
-  are learned, what they cost and in how many crafts they pay for themselves. Search by name or by material.
-- **Quests and goods.** Type `/ac quests`. 336 quests ask players for goods sold at auction, from the first levels to the
-  Tier 0.5 set and the class epic mounts. First the ones you can craft at a profit, with who asks for them and from which
-  level; then what your own quests still take, on the auction house's list with one button.
-- **What you sell every day counts.** If you sell more of a thing than the usual share of the market, your own usual day
-  now sets how many to craft. *Today* adds the crafts that pay with what you hold now to the app's plan.
-- **Nothing sold raw that is worth more in a craft.** Materials a paying recipe of yours takes, and goods a quest in your
-  log asks for, stay out of what to sell, and their tooltip says why.
-- **What you really earned.** `/ac export` now says what the goods you sold had cost you, and the profit.
-- **Since 0.26**: the new look of every window (*Classic style* keeps the game's frames) and `/ac crates`, what each crate
-  and writ costs today and what it pays.
+- **Take me to 300.** One click on a profession, or `/ac follow alchemy`, and a bar stays on screen until you are there,
+  one step at a time: what to buy and where, who teaches the next rank, what to craft and how many, what to sell first
+  when your gold does not pay the next craft. It counts what you already hold and comes back after a fight or a logout.
+  *Buy the materials* follows a single recipe the same way, down to the last craft.
+- **Where to go, on the map.** Every recipe to learn shows its place: the trainer who really teaches it, the merchant, the
+  creature or the dungeon that drops it.
+- **Fewer clicks.** Buy a material and the page of the next one opens by itself, its quantity written. Several stacks go
+  up in one post. At a merchant one click buys the whole line.
+- **Post with the space bar.** Off until you turn it on (Options › Advanced). One press, one post, then the next item goes
+  in. It waits for the prices of right now and never posts at a wrong one.
+- **A material you can make yourself counts at what it costs you.** Nearly one recipe in four costs at least 5% less this
+  way.
+- **A farming meter that stays in fights**, with the gold an hour and a word when the bags are almost full.
+- **Your other characters may already have it.** Before you buy, the addon says who holds the material and where.
+- **Since 0.27**: every recipe of the game with what it earns here (`/ac recipes all`), and the goods quests ask for
+  (`/ac quests`).
 
 After this update quit the game and start it again: there are new files, and `/reload` is not enough.
 
@@ -113,7 +116,8 @@ After this update quit the game and start it again: there are new files, and `/r
 
 ## Safe by design
 
-Every purchase, post, cancel, craft, invite and chat message is **your own click**, one action each: no
+Every purchase, post, cancel, craft, invite and chat message is **your own click** (or, for a post, your key press if you
+turn that on), one action each: no
 automation of protected actions, no bots. No account, no ads. Nothing leaves your computer unless you say yes: the
 addon has no internet access, and `/ac share` only shows a card of your week's results, with no names, for you to
 read, copy and send if you want to. No message from chat is ever saved; the crafter

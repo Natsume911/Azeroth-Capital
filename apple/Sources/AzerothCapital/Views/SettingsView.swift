@@ -1482,7 +1482,7 @@ struct SettingsView: View {
             }
             WorldSourceRow()
             SettingRow(L("Nessuna automazione", "No automation"),
-                       helper: L("Ogni acquisto, vendita o annullamento dell'addon parte da un tuo clic.", "Every purchase, post or cancellation by the addon starts from your click.")) {
+                       helper: L("Ogni acquisto, vendita o annullamento dell'addon parte da un tuo clic o da un tuo tasto.", "Every purchase, post or cancellation by the addon starts from your click or key press.")) {
                 EmptyView()
             }
             VStack(alignment: .leading, spacing: 2) {

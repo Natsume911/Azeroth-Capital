@@ -1558,7 +1558,7 @@ const DISCORD_URL = "https://discord.gg/Mbw7CKqhy";
 const FEEDBACK_PAGES: Record<string, string> = { it: "https://azerothcapital.com/it/feedback/" };
 
 /** The feedback page in the app's language, told this version:
- *  ".../feedback/?v=0.27.0&p=windows". */
+ *  ".../feedback/?v=0.28.0&p=windows". */
 function feedbackUrl(version: string): string {
   // The website speaks Italian and English: every other language reads the English page.
   const base = FEEDBACK_PAGES[lang()] ?? "https://azerothcapital.com/feedback/";
@@ -1629,10 +1629,10 @@ function AboutTab(p: { app: AppState }) {
         <WorldSourceRow />
         <SettingRow
           label={L("Nessuna automazione", "No automation")}
-          helper={L("Ogni acquisto, vendita o annullamento dell'addon parte da un tuo clic.", "Every purchase, post or cancellation by the addon starts from your click.")}
+          helper={L("Ogni acquisto, vendita o annullamento dell'addon parte da un tuo clic o da un tuo tasto.", "Every purchase, post or cancellation by the addon starts from your click or key press.")}
           helperTitle={L(
-            "Nessuna automazione: l'addon prepara acquisti, vendite e annullamenti, ma ognuno parte solo da un tuo clic, un'azione per clic.",
-            "No automation: the addon prepares purchases, posts and cancellations, but each one starts only from your click, one action per click.",
+            "Nessuna automazione: l'addon prepara acquisti, vendite e annullamenti, ma ognuno parte solo da un tuo clic o da un tuo tasto, un'azione per volta.",
+            "No automation: the addon prepares purchases, posts and cancellations, but each one starts only from your click or key press, one action each time.",
           )}
         />
         <div class="set-row-wrap">
