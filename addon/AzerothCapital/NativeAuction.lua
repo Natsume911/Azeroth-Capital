@@ -750,6 +750,8 @@ end)
 function A.Search(e)
 	if not e then return nil end
 	A.lastChip = e.i
+	A.opened = A.opened or {}
+	A.opened[e.i] = true
 	if not ns.WriteBoxes() then
 		ns.Flash(string.format(T("Cerca «%s» nella casa d'aste (la scrittura nelle finestre del gioco è spenta).", "Search “%s” at the auction house (writing in the game's windows is off)."), ns.Plain(e.name or ("#" .. tostring(e.i)))))
 		return nil
@@ -786,6 +788,53 @@ local function within(itemID, max)
 		if not r.own and r.unit <= max then n = n + r.qty end
 	end
 	return n
+end
+
+-- The item whose page the game shows, a commodity's or one bought an
+-- auction at a time.
+local function pageItem()
+	local id = shownItem((buyPage()))
+	if id then return id end
+	local f = type(AuctionHouseFrame) == "table" and AuctionHouseFrame.ItemBuyFrame
+	local on = type(f) == "table" and f.IsShown and f:IsShown() and type(f.itemKey) == "table"
+	return on and f.itemKey.itemID or nil
+end
+
+-- A line of ours bought: the next one opens by itself, so that a list is
+-- the game's two clicks a line and no others (opening a page buys
+-- nothing). Only from a page our own chip or key opened, while it is still
+-- on screen, and each line once a visit: what the player opens is left
+-- alone. `fresh`: the search of the item came after the purchase; with
+-- nothing left within the ceiling the rest waits, and the list goes on.
+-- Returns "search" when it opened one, "done" with the whole list bought.
+A.GO_ON = 0.5
+A.HABIT = 3
+local going
+function A.GoOn(fresh)
+	local g = going
+	if not g then return nil end
+	if not ns.WriteBoxes() or A.lastChip ~= g.i or pageItem() ~= g.i then
+		going = nil
+		return nil
+	end
+	local e = A.Line(g.i)
+	if e and not fresh then return nil end
+	going = nil
+	if e and within(g.i, e.max) ~= 0 then return nil end
+	-- One recipe's materials all bought: the strip said so, and the rest of
+	-- the list is another thing.
+	local lines = A.Lines()
+	if g.recipe and (not A.recipe or #lines == 0) then return nil end
+	for _, l in ipairs(lines) do
+		if not (A.opened and A.opened[l.i]) and within(l.i, l.max) ~= 0 then
+			A.byItself = { i = l.i, at = ns.Now() }
+			A.Search(l)
+			return "search"
+		end
+	end
+	if #lines > 0 then return nil end
+	ns.Flash(T("Hai comprato tutto quello che era nella lista.", "Everything on the list is bought."))
+	return "done"
 end
 
 -- The units the game's own quantity box asks for.
@@ -968,9 +1017,8 @@ local function leftOf(e, away)
 	return n
 end
 
--- How many units of an item the sell list still posts (leftOf). A plan of
--- 60 in three stacks of 20 is three posts, not one. nil when it is not on
--- the list, or kept (A.Kept).
+-- How many units of an item the sell list still posts (leftOf). nil when it
+-- is not on the list, or kept (A.Kept).
 function A.PlanQuantity(itemID)
 	local Q = ns.Queue
 	if not (itemID and Q and Q.PostList) or A.Kept(itemID) then return nil end
@@ -981,6 +1029,25 @@ function A.PlanQuantity(itemID)
 		end
 	end
 	return nil
+end
+
+-- The units one post of the sell list's `plan` takes from the bags: as many
+-- as the game puts in one auction (every stack of them: its own «Max»), and
+-- not only the stack that was put in the window. nil without a plan, and
+-- where the client does not say its most and the plan asks for more than
+-- the window holds.
+local function inOnePost(frame, plan)
+	if not plan then return nil end
+	local most = tonumber(call(frame, "GetMaxQuantity")) or tonumber(call(frame, "GetQuantity"))
+	return most and math.max(1, math.min(plan, most)) or nil
+end
+
+-- The number the game itself put in the window: the slot's whole stack, one
+-- for what does not stack. Another one is the player's.
+local function gamesOwn(frame, n)
+	local location = call(frame, "GetItem")
+	local stack = location and frame == AuctionHouseFrame.CommoditiesSellFrame and C_Item and C_Item.GetStackCount and tonumber(C_Item.GetStackCount(location)) or 1
+	return n == stack
 end
 
 -- Writes a price (and, when `withDuration`, the length and the quantity)
@@ -997,20 +1064,22 @@ function A.WritePrice(frame, s, itemID, withDuration, plan)
 	end
 	-- The quantity, written with the first price only: the sell list's
 	-- (the game puts the slot's whole stack: a plan of 10 from a stack of
-	-- 20 would post 20), and under a market reset that sells at its new
-	-- level (Anomaly.lua) no more units than a quarter of a day's sales at
-	-- it. Only ever lowered: a smaller number stays, and so does one
-	-- changed after.
+	-- 20 would post 20, one of 60 in three stacks would take three posts),
+	-- and under a market reset that sells at its new level (Anomaly.lua) no
+	-- more units than a quarter of a day's sales at it. Raised only over the
+	-- game's own number: a smaller one of the player's stays, and so does
+	-- one changed after.
 	local input = frame.QuantityInput
 	local qty = tonumber(s.qty)
 	if withDuration then
 		-- (`plan`: A.PlanQuantity already asked, false for none.)
 		if plan == nil then plan = A.PlanQuantity(itemID) end
-		if plan and not (qty and qty <= plan) then qty = plan end
+		local whole = inOnePost(frame, plan)
+		if whole and not (qty and qty <= whole) then qty = whole end
 	end
 	if withDuration and qty and qty >= 1 and type(input) == "table" and type(input.SetQuantity) == "function" then
 		local current = tonumber(call(frame, "GetQuantity"))
-		if current and current > qty then
+		if current and (current > qty or plan and current < qty and gamesOwn(frame, current)) then
 			pcall(input.SetQuantity, input, qty)
 			call(frame, "OnQuantityChanged")
 		end
@@ -1046,7 +1115,7 @@ function A.OnSellItem(frame, location)
 	local qty = tonumber(call(frame, "GetQuantity")) or 1
 	-- (The length is advised for the units that will be posted.)
 	local plan = A.PlanQuantity(itemID)
-	if plan and plan < qty then qty = plan end
+	qty = inOnePost(frame, plan) or qty
 	local s = G.SellPrice(itemID, qty, link)
 	if s then A.WritePrice(frame, s, itemID, true, plan or false) end
 	if plan then A.ShowKeep(frame, itemID) end
@@ -1996,8 +2065,12 @@ local function buyStep(lines)
 		A.ShopToday(lines)
 		return "auctionator"
 	end
-	local f = buyPage()
-	local onPage = shownItem(f)
+	local onPage = pageItem()
+	-- The line that opened by itself a moment ago is the one this press was
+	-- for.
+	local own = A.byItself
+	A.byItself = nil
+	if own and own.i == onPage and A.lastChip == onPage and ns.Now() - own.at < A.HABIT and A.Line(onPage) then return "search" end
 	local current = (onPage and A.Line(onPage)) and onPage or A.lastChip
 	local pick = lines[1]
 	for i, e in ipairs(lines) do
@@ -2174,8 +2247,8 @@ end
 -- first): the post is in the record of your auctions by then, whichever
 -- handler of the event ran first (Auctions.lua), so the sell list counts
 -- it. The item is done for this visit when nothing of it is left to post;
--- a post of fewer units than that (one stack of a plan of 60 in three)
--- leaves the rest, and the next stack goes in for it. Counted by the sell
+-- a post of fewer units than that (the player's own number, or a client
+-- that takes one stack a post) leaves the rest, and it goes in again. Counted by the sell
 -- list alone: the same post confirmed twice, or several auctions of one
 -- post (the game's multisell), take nothing more off.
 local function afterCreated()
@@ -2324,6 +2397,7 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	A.Attach()
 	attachBags()
 	A.lastChip, A.written, A.writtenItem = nil, nil, nil
+	A.opened, A.byItself, going = nil, nil, nil
 	-- A new visit: the whole list, and the key's search in Auctionator's
 	-- Shopping tab still to do; nothing posted yet.
 	A.recipe, A.shopped, A.followed = nil, nil, nil
@@ -2352,6 +2426,7 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
 	A.checking, A.recipe, A.shopped, A.followed = nil, nil, nil, nil
+	going = nil
 	A.PaintBags()
 end)
 ns.On("BAG_UPDATE_DELAYED", function()
@@ -2369,17 +2444,32 @@ local function bought()
 	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end
 	A.RefreshChips()
 end
+-- (The game's own dialog closes, its page searches the item again and the
+-- list is worked out anew first: the next line opens a moment later,
+-- A.GoOn.)
+local function goOnFrom()
+	local id = pageItem()
+	local g = id and id == A.lastChip and { i = id, recipe = A.recipe ~= nil } or nil
+	going = g
+	if not g then return end
+	later(function()
+		g.ready = true
+		if going == g then A.GoOn(g.fresh) end
+	end, A.GO_ON)
+end
 ns.On("COMMODITY_PURCHASE_SUCCEEDED", function()
 	later(function()
 		bought()
 		A.WriteBuyQuantity()
 	end, 0.2)
+	goOnFrom()
 end)
 ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function()
 	later(function()
 		bought()
 		A.UpdateItemCeiling()
 	end, 0.2)
+	goOnFrom()
 end)
 ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
 	later(function()
@@ -2389,6 +2479,10 @@ ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
 		-- auctions, a page's own updates).
 		if A.bar and ns.Items and ns.Items.AuctionOpen() then soon("chips", A.RefreshChips, 0.2) end
 		A.WriteBuyQuantity(itemID)
+		if going and going.i == itemID then
+			going.fresh = true
+			if going.ready then A.GoOn(true) end
+		end
 		paintAuctionsSoon()
 	end, 0.05)
 end)

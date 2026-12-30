@@ -423,7 +423,9 @@ function GetMerchantItemMaxStack() return 20 end
 M.bought = {}
 function BuyMerchantItem(i, qty)
 	M.bought[#M.bought + 1] = { M.merchant[i].itemID, qty or 1 }
-	M.player.money = M.player.money - M.merchant[i].price * (qty or 1)
+	-- (The price is a bundle's; the number asked for is in units.)
+	local e = M.merchant[i]
+	M.player.money = M.player.money - e.price * math.ceil((qty or e.stackCount or 1) / (e.stackCount or 1))
 end
 function GetMerchantItemID(i) return M.merchant[i] and M.merchant[i].itemID end
 function GetMerchantItemCostInfo(i) return M.merchant[i].cost and #M.merchant[i].cost or 0 end
@@ -554,6 +556,11 @@ C_Item = {
 		local suffix = type(x) == "string" and x:match("|h%[.- (of [^%]]+)%]|h")
 		for k, v in pairs(suffix and M.suffixStats[suffix] or {}) do out[k] = (out[k] or 0) + v end
 		return out
+	end,
+	GetStackCount = function(location)
+		local bag = location and M.containers[location.bag]
+		local e = bag and bag[location.slot]
+		return e and e.stackCount or nil
 	end,
 	GetItemID = function(location)
 		local c = type(location) == "table" and M.containers[location.bag]
@@ -814,6 +821,8 @@ function M.installBlizzardFrames()
 		function f.QuantityInput:SetQuantity(n) self.frame.qty = n end
 		function f:GetItem() return self.location end
 		function f:GetQuantity() return self.qty end
+		-- (Every stack of the bags: the game's own «Max».)
+		function f:GetMaxQuantity() return self.location and C_AuctionHouse.GetAvailablePostCount(self.location) or 1 end
 		function f:GetDuration() return self.Duration.index end
 		function f:GetDepositAmount() return 15 * self.qty end
 		function f:UpdatePostState() self.updates = self.updates + 1 end

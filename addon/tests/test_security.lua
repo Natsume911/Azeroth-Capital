@@ -44,7 +44,7 @@ check(not live:find("|H", 1, true) and not live:find("|T", 1, true) and not live
 -- -------------------------------------------- one key press is one step
 AzerothCapitalAppData.generated = mock.now - 20 * 3600
 mock.merchant[1].stackCount = 1
-AzerothCapitalAppData.shopping[2] = { i = 3371, n = 40, cost = 800, max = 21, vendor = true, name = "Empty Vial" }
+AzerothCapitalAppData.shopping[2] = { i = 3371, n = 200, cost = 4000, max = 21, vendor = true, name = "Empty Vial" }
 mock.bought = {}
 -- (At a merchant, the auction house is closed.)
 AuctionHouseFrame:Hide()
@@ -52,7 +52,12 @@ mock.fire("MERCHANT_SHOW")
 local btn = AzerothCapitalNextButton
 btn.OnClick(btn, "LeftButton", true)
 btn.OnClick(btn, "LeftButton", false)
-check(#mock.bought <= 1, "key down and key up of one press do one step: " .. #mock.bought)
+do
+	-- (200 vials: six purchases of a stack in the one click, E.CALLS.)
+	local n = 0
+	for _, b in ipairs(mock.bought) do n = n + b[2] end
+	check(#mock.bought == 6 and n == 120, "key down and key up of one press do one step: " .. #mock.bought .. " purchases, " .. n .. " units")
+end
 mock.fire("MERCHANT_CLOSED")
 
 -- A click of the player's on a button of the game's own window: the

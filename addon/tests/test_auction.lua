@@ -815,7 +815,7 @@ do
 	card = S.Card()
 	check(card.title == "Compra 1 reagente da un mercante" and card.button.label == "Compra", "at the merchant: buy the reagents: " .. tostring(card.title))
 	local bought = #mock.bought
-	check(press() == "merchant" and #mock.bought == bought + 1, "one press buys")
+	check(press() == "merchant" and #mock.bought == bought + 2 and mock.bought[bought + 1][2] == 20 and mock.bought[bought + 2][2] == 20 and #E.VendorList() == 0, "one press buys the 40, a stack a purchase")
 	mock.fire("MERCHANT_CLOSED")
 
 	-- Nothing left: all done, and the session's gold.

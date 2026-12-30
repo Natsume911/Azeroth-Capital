@@ -113,10 +113,20 @@ end
 local function post()
 	local id, f = inWindow()
 	click(function() C_AuctionHouse.PostCommodity(f.location, 3, f.qty, f.PriceInput.amount) end)
-	local bag = mock.containers[f.location.bag]
-	local e = bag[f.location.slot]
-	e.stackCount = e.stackCount - f.qty
-	if e.stackCount <= 0 then table.remove(bag, f.location.slot) end
+	-- (From the slot put in first, then from the other stacks.)
+	local left = f.qty
+	local function take(bag, slot)
+		local e = mock.containers[bag][slot]
+		local n = math.min(left, e.stackCount)
+		e.stackCount, left = e.stackCount - n, left - n
+		if e.stackCount <= 0 then table.remove(mock.containers[bag], slot) end
+	end
+	take(f.location.bag, f.location.slot)
+	for _, bag in ipairs({ 0, 1 }) do
+		for slot = #mock.containers[bag], 1, -1 do
+			if left > 0 and mock.containers[bag][slot].itemID == id then take(bag, slot) end
+		end
+	end
 	f.location = nil
 	return id
 end
@@ -141,9 +151,9 @@ local function newVisit(keep)
 end
 
 -- ------------------------------------------------------------ the quantity
--- The game puts the slot's whole stack in its sell window: the plan's 10
--- go in its place; a plan larger than the stack never raises the game's
--- number; one the player changed after stays.
+-- The game puts the slot's whole stack in its sell window: the plan's
+-- number goes in its place, fewer than the stack or, from every stack of
+-- the bags, more; one the player changed after stays.
 do
 	newVisit()
 	check(A.PlanQuantity(MINOR) == 10 and A.PlanQuantity(HEALING) == 60, "the sell list's quantities: 10 and 60")
@@ -159,8 +169,30 @@ do
 	check(f.qty == 15, "a number changed after stays: " .. tostring(f.qty))
 	mock.commodityResults[MINOR] = nil
 	f.location = nil
-	-- 60 to post, a stack of 20: the game's 20 stays, never raised to 60.
-	check(A.PutToSell(HEALING) == true and inWindow() == HEALING and ah.CommoditiesSellFrame.qty == 20, "a plan larger than the stack: the game's 20 stays")
+	-- 60 to post in three stacks of 20: one post for all of them.
+	check(A.PutToSell(HEALING) == true and inWindow() == HEALING and ah.CommoditiesSellFrame.qty == 60, "a plan of three stacks: the 60 in one post: " .. tostring(ah.CommoditiesSellFrame.qty))
+	ah.CommoditiesSellFrame.location = nil
+	-- One stack mailed away: the 40 there are, not the plan's 60.
+	mock.containers[0][4].stackCount = 5
+	ns.HeldMoved()
+	A.PutToSell(HEALING)
+	check(ah.CommoditiesSellFrame.qty == 45, "never more than the bags hold: " .. tostring(ah.CommoditiesSellFrame.qty))
+	mock.containers[0][4].stackCount = 20
+	ns.HeldMoved()
+	ah.CommoditiesSellFrame.location = nil
+	-- What is not on the sell list: the game's own number, never raised.
+	local kept = A.PlanQuantity
+	A.PlanQuantity = function() return nil end
+	A.PutToSell(HEALING)
+	check(ah.CommoditiesSellFrame.qty == 20, "not on the sell list: the game's 20 stays: " .. tostring(ah.CommoditiesSellFrame.qty))
+	A.PlanQuantity = kept
+	ah.CommoditiesSellFrame.location = nil
+	-- A client that does not say its most: the stack, as before.
+	local most = ah.CommoditiesSellFrame.GetMaxQuantity
+	ah.CommoditiesSellFrame.GetMaxQuantity = function() return nil end
+	A.PutToSell(HEALING)
+	check(ah.CommoditiesSellFrame.qty == 20, "the most not said: the stack put in: " .. tostring(ah.CommoditiesSellFrame.qty))
+	ah.CommoditiesSellFrame.GetMaxQuantity = most
 	ah.CommoditiesSellFrame.location = nil
 	-- The guard off: nothing written, the quantity either.
 	AzerothCapitalDB.settings.guard = false
@@ -172,21 +204,28 @@ do
 end
 
 -- ---------------------------------------------------- 60 in three stacks
--- One stack posted of a plan of 60: the step after the post puts the next
--- stack in, for what is left, until the 60 are up; then the next item.
+-- One click posts the 60. The player who posts a stack at a time finds the
+-- rest in the window after each, until the 60 are up; then the next item.
 do
+	newVisit()
+	A.Next()
+	post()
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9099)
+	check(#mock.calls == 1 and mock.calls[1][4] == 60 and A.posted[HEALING] and A.PlanQuantity(HEALING) == nil and inWindow() ~= HEALING, "one click: the 60 up, on to the next item: " .. tostring(mock.calls[1][4]))
 	newVisit()
 	local posts = A.Posts()
 	check(posts[1].i == HEALING, "the Healing potions first: the most gold")
 	check(A.Next() == "sell" and inWindow() == HEALING, "the key puts them in")
+	ah.CommoditiesSellFrame.qty = 20
 	post()
 	check(#mock.calls == 1 and mock.calls[1][1] == "PostCommodity" and mock.calls[1][4] == 20 and #mock.violations == 0, "the player's click posted a stack of 20")
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9101)
 	check(not A.posted[HEALING] and A.PlanQuantity(HEALING) == 40 and inWindow() == HEALING, "20 of 60 up: not done, the next stack goes in: " .. tostring(A.PlanQuantity(HEALING)))
-	check(ah.CommoditiesSellFrame.qty == 20, "the stack of 20, under the 40 left")
+	check(ah.CommoditiesSellFrame.qty == 40, "the 40 left, in one post: " .. tostring(ah.CommoditiesSellFrame.qty))
+	ah.CommoditiesSellFrame.qty = 20
 	post()
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9102)
-	check(A.PlanQuantity(HEALING) == 20 and inWindow() == HEALING, "40 up: the last stack goes in")
+	check(A.PlanQuantity(HEALING) == 20 and inWindow() == HEALING and ah.CommoditiesSellFrame.qty == 20, "40 up: the last 20 go in")
 	post()
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9103)
 	local id = inWindow()
@@ -199,6 +238,7 @@ do
 	-- The same post confirmed twice (the game's multisell): counted once.
 	newVisit()
 	A.PutToSell(HEALING)
+	ah.CommoditiesSellFrame.qty = 20
 	post()
 	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9111)
 	ah.CommoditiesSellFrame.location = nil

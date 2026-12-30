@@ -224,6 +224,57 @@ do
 	local line
 	for _, l in ipairs(E.VendorList()) do if l.i == VIAL then line = l end end
 	check(line and line.need == n, "and at the merchant the errand has as many: " .. tostring(line and line.need) .. " of " .. tostring(n))
+	-- Sold five at a time: the whole line with one click, in bundles, four
+	-- of them (the merchant's 20) a purchase; its price is a bundle's.
+	mock.bought = {}
+	local gold, log = mock.player.money, ns.Queue.Log().log
+	local logged, bundles = #log, math.ceil(n / 5)
+	check(E.BuyNext() == true, "the click buys")
+	local units, odd = 0, false
+	for _, b in ipairs(mock.bought) do units, odd = units + b[2], odd or b[2] % 5 ~= 0 or b[2] > 20 end
+	check(units == bundles * 5 and not odd and #mock.bought == math.ceil(bundles / 4), "whole bundles, a stack a purchase: " .. units .. " in " .. #mock.bought)
+	check(gold - mock.player.money == bundles * 20 and #log == logged + 1 and log[#log].n == units and log[#log].s == bundles * 20, "paid and logged at the bundle's price: " .. tostring(log[#log].s))
+	-- The bags do not show them yet: a second click right after buys nothing.
+	check(#E.VendorList() == 0 and E.BuyNext() == false and #mock.bought == math.ceil(bundles / 4), "on their way: not asked for twice")
+	-- Ten came, the rest did not: the log keeps what came, the line comes back.
+	-- (The gold says it too: only two bundles were paid.)
+	hold({ [MAGE] = 50, [SILVER] = 50, [VIAL] = 10 })
+	mock.player.money = gold - 40
+	mock.now = mock.now + E.ARRIVES + 1
+	E.Settle()
+	local rest = E.VendorList()[1]
+	check(#log == logged + 1 and log[#log].n == 10 and log[#log].s == 40, "what did not come is not a cost: " .. tostring(log[#log].n))
+	check(rest and rest.i == VIAL and rest.need == n - 10, "and is asked for again: " .. tostring(rest and rest.need))
+	-- All paid, and the bags do not show them (used at once, a slow
+	-- connection): bought.
+	E.BuyNext()
+	mock.now = mock.now + E.ARRIVES + 1
+	E.Settle()
+	check(#log == logged + 2, "paid in full: bought, whatever the bags say")
+	table.remove(log)
+	-- None came: no purchase at all.
+	local before = mock.player.money
+	E.BuyNext()
+	mock.player.money = before
+	mock.now = mock.now + E.ARRIVES + 1
+	E.Settle()
+	check(#ns.Queue.Log().log == logged + 1, "nothing came: nothing logged")
+	-- Four bags' slots, or the merchant's last ones: no more than they allow.
+	local slots = C_Container.GetContainerNumFreeSlots
+	C_Container.GetContainerNumFreeSlots = function(bag) return bag == 0 and 1 or 0 end
+	hold({ [MAGE] = 50, [SILVER] = 50 })
+	mock.bought = {}
+	E.BuyNext()
+	check(#mock.bought == 1 and mock.bought[1][2] == math.min(20, bundles * 5), "one free slot: one stack")
+	C_Container.GetContainerNumFreeSlots = slots
+	mock.now = mock.now + E.ARRIVES + 1
+	E.Settle()
+	mock.merchant[1].numAvailable = 2
+	mock.bought = {}
+	E.BuyNext()
+	check(#mock.bought == 1 and mock.bought[1][2] == 10, "two left at the merchant: two bundles")
+	mock.now = mock.now + E.ARRIVES + 1
+	E.Settle()
 	hold({ [MAGE] = 50, [SILVER] = 50, [VIAL] = 60 })
 	check(merchantTask() == nil and #E.VendorList() == 0, "bought: neither the task nor the errand")
 	mock.fire("MERCHANT_CLOSED")

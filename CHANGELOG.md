@@ -14,6 +14,9 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: one round of shopping instead of five.** With the materials of some crafts already in the bags, the path no longer sends you back to the auction house for the last coins' worth.
 - **Addon: the path knows the recipes merchants sell anywhere in the world,** not only at the merchants you visited, and names the merchant; a material it makes with a recipe you have not learned says so.
 - **Addon: what to sell for the next step is sold once.** The line covers the whole stretch, one good at a time.
+- **Addon: buy a whole list without looking for the next thing.** At the auction house, once a line is bought in full, or nothing is left on sale within your most to pay, the page of the next one opens by itself with its quantity written. Only the game's own two clicks to buy are left for each.
+- **Addon: several stacks go up in one post.** Sixty potions in three stacks were three posts; the sell window now gets the whole quantity to sell, as much as the game posts at once.
+- **Addon: at a merchant one click buys the whole line.** Sixty vials sold five at a time were twelve clicks. What does not reach the bags is not counted as spent.
 
 ### Fixed
 - **Essences bought to be converted while the ones to convert were in the bags.** When one essence of a tier is far dearer today than usual, the path kept the ones you held for sale and bought more of the same to split. What you hold is now used first, in the app and in game.

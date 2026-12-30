@@ -166,10 +166,27 @@ end
 
 -- ------------------------------------------------------------- merchant
 
+-- What a click bought: { [item] = { n, had (units in the bags before), at,
+-- paid (the gold left once all of it is paid), entry (its line of the
+-- purchases' log) } }, until the bags show it or
+-- E.ARRIVES seconds pass (E.Settle).
+local coming = {}
+E.ARRIVES = 3
+local function count(id) return tonumber(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id)) or 0 end
+local function arrived(id, c) return math.max(0, math.min(c.n, count(id) - c.had)) end
+local function onItsWay(id)
+	local c = coming[id]
+	if not c or ns.Clock() - c.at >= E.ARRIVES then return 0 end
+	return c.n - arrived(id, c)
+end
+
 -- The merchant reagents this merchant sells, still to buy: the plan's,
 -- only for the crafts whose whole set the gold and the auction house can
 -- complete (Sets.lua), each with the craft it is for; then those of the
--- paths' next steps (Leveling.lua L.MerchantLines).
+-- paths' next steps (Leveling.lua L.MerchantLines). The plan's count what
+-- was bought by the purchases' log; the others by the bags, so what a click
+-- just bought is taken off them until it is there (a second click right
+-- after the first).
 function E.VendorList()
 	if not (GetMerchantNumItems and C_MerchantFrame and C_MerchantFrame.GetItemInfo) then return {} end
 	local sold = {}
@@ -177,7 +194,8 @@ function E.VendorList()
 		local id = GetMerchantItemID and GetMerchantItemID(index)
 		local info = C_MerchantFrame.GetItemInfo(index)
 		if id and info and (info.price or 0) > 0 and not info.hasExtendedCost and info.numAvailable ~= 0 then
-			sold[id] = { index = index, price = info.price, stack = math.max(1, info.stackCount or 1) }
+			local left = tonumber(info.numAvailable) or -1
+			sold[id] = { index = index, price = info.price, stack = math.max(1, info.stackCount or 1), left = left > 0 and left or nil }
 		end
 	end
 	local out = {}
@@ -185,22 +203,22 @@ function E.VendorList()
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		local s = l.vendor and sold[l.i]
 		if s and l.need > 0 then
-			out[#out + 1] = { i = l.i, name = l.name, need = l.need, index = s.index, price = s.price, stack = s.stack, line = l }
+			out[#out + 1] = { i = l.i, name = l.name, need = l.need, index = s.index, price = s.price, stack = s.stack, left = s.left, line = l }
 		end
 	end
 	for _, l in ipairs(ns.Leveling and ns.Leveling.MerchantLines and ns.Leveling.MerchantLines() or {}) do
-		local s = sold[l.i]
-		if s then out[#out + 1] = { i = l.i, name = ns.Plain(l.name or ""), need = l.n, index = s.index, price = s.price, stack = s.stack, level = true } end
+		local s, need = sold[l.i], l.n - onItsWay(l.i)
+		if s and need > 0 then out[#out + 1] = { i = l.i, name = ns.Plain(l.name or ""), need = need, index = s.index, price = s.price, stack = s.stack, left = s.left, level = true } end
 	end
 	-- The recipes the player follows (Follow.lua): one line an item, for the
 	-- larger of the two asks.
 	for _, l in ipairs(ns.Follow and ns.Follow.VendorLines() or {}) do
-		local s, same = sold[l.i], nil
+		local s, need, same = sold[l.i], l.n - onItsWay(l.i), nil
 		for _, e in ipairs(out) do if e.i == l.i then same = e end end
 		if same then
-			same.need = math.max(same.need, l.n)
-		elseif s then
-			out[#out + 1] = { i = l.i, name = ns.Plain(l.name or ""), need = l.n, index = s.index, price = s.price, stack = s.stack, follow = true }
+			same.need = math.max(same.need, need)
+		elseif s and need > 0 then
+			out[#out + 1] = { i = l.i, name = ns.Plain(l.name or ""), need = need, index = s.index, price = s.price, stack = s.stack, left = s.left, follow = true }
 		end
 	end
 	return out
@@ -208,19 +226,49 @@ end
 
 E.merchantStatus = ""
 
--- How many units the next click buys of `e`: one batch for items sold in
--- stacks, otherwise up to the merchant's limit per purchase and the gold.
+-- How many units the next click buys of `e`, what they cost and how many a
+-- single purchase takes: the whole line, in whole bundles where the
+-- merchant sells by the bundle (its price is a bundle's), within the gold,
+-- what the merchant has left and the free slots (a purchase fills at most
+-- one: the merchant's own limit is a stack), at most E.CALLS purchases.
+E.CALLS = 6
 local function batch(e)
-	if e.stack > 1 then return e.stack, e.price end
-	local max = (GetMerchantItemMaxStack and GetMerchantItemMaxStack(e.index)) or 20
-	local qty = math.min(e.need, math.max(1, max))
-	local affordable = math.floor((GetMoney() or 0) / math.max(1, e.price))
-	qty = math.min(qty, affordable)
-	return qty, qty * e.price
+	local most = tonumber(GetMerchantItemMaxStack and GetMerchantItemMaxStack(e.index)) or 20
+	local per = math.max(1, math.floor(most / e.stack))
+	local n = math.min(math.ceil(e.need / e.stack), per * math.min(E.CALLS, math.max(1, freeSlots())), math.floor((GetMoney() or 0) / math.max(1, e.price)))
+	if e.left then n = math.min(n, e.left) end
+	return n * e.stack, n * e.price, per * e.stack
 end
 
--- One purchase; returns the ledger entry it made (taken back by the
--- automatic run when the gold did not move).
+-- What came of the clicks E.ARRIVES seconds old: a purchase the merchant
+-- did not make, or made in part, is not a cost. Both the bags and the gold
+-- must say so: goods used at once, or a slow connection, are bought.
+function E.Settle()
+	for id, c in pairs(coming) do
+		if ns.Clock() - c.at >= E.ARRIVES then
+			coming[id] = nil
+			local got = arrived(id, c)
+			if got < c.n and c.entry and (GetMoney() or 0) > c.paid then
+				local log = ns.Queue.Log().log
+				for k = #log, 1, -1 do
+					if log[k] == c.entry then
+						if got > 0 then
+							c.entry.n, c.entry.s = got, math.floor(c.entry.s * got / c.n + 0.5)
+						else
+							table.remove(log, k)
+						end
+						break
+					end
+				end
+				ns.Touch()
+				E.merchantStatus = string.format(ns.T("Ne sono arrivati %d su %d.", "%d of %d arrived."), got, c.n)
+			end
+			if E.RefreshMerchant then E.RefreshMerchant() end
+		end
+	end
+end
+
+-- The next line bought, all of it with the one click the button names.
 function E.BuyNext()
 	local e = E.VendorList()[1]
 	if not e then return false end
@@ -228,16 +276,24 @@ function E.BuyNext()
 		E.merchantStatus = ns.T("Borse piene.", "Bags full.")
 		return false
 	end
-	local qty, cost = batch(e)
+	local qty, cost, per = batch(e)
 	if qty <= 0 or cost > (GetMoney() or 0) then
 		E.merchantStatus = ns.T("Oro insufficiente.", "Not enough gold.")
 		return false
 	end
-	if e.stack > 1 then BuyMerchantItem(e.index) else BuyMerchantItem(e.index, qty) end
+	local had, paid = count(e.i), (GetMoney() or 0) - cost
+	local left = qty
+	while left > 0 do
+		local n = math.min(left, per)
+		BuyMerchantItem(e.index, n)
+		left = left - n
+	end
 	ns.Queue.Record(e.i, qty, cost, true)
 	E.merchantStatus = string.format(ns.T("Comprati %d × %s.", "Bought %d × %s."), qty, e.name)
 	local log = ns.Queue.Log().log
-	return true, log[#log]
+	coming[e.i] = { n = qty, had = had, paid = paid, at = ns.Clock(), entry = log[#log] }
+	if C_Timer and C_Timer.After then C_Timer.After(E.ARRIVES + 0.1, function() ns.Safe(E.Settle) end) end
+	return true
 end
 
 local function refreshMerchant()
