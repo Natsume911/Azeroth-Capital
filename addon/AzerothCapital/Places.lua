@@ -227,17 +227,19 @@ end
 
 -- The nearest of some places to buy at ({ map, x, y }, each usable): on the
 -- map the character stands on by distance, else on the auction house's map
--- it goes to anyway, else the first as they come.
+-- it goes to anyway, else in a zone near this one, else the first as they
+-- come.
 function P.Nearest(list)
 	local map, x, y
 	if ns.PlayerPosition then map, x, y = ns.PlayerPosition() end
 	local house = ns.Session and ns.Session.PlaceFor and ns.Session.PlaceFor("auction")
+	local near = list[2] and ns.World and ns.World.Near and ns.World.Near() or {}
 	local best, least
 	for i, p in ipairs(list) do
 		local away
 		if map and p.map == map then away = ((num(p.x) - num(x)) ^ 2 + (num(p.y) - num(y)) ^ 2) ^ 0.5
 		elseif house and p.map == house.map then away = 1000 + ((num(p.x) - num(house.x)) ^ 2 + (num(p.y) - num(house.y)) ^ 2) ^ 0.5
-		else away = 2000 + i end
+		else away = (near[p.map] and 1500 or 2000) + i end
 		if not best or away < least then best, least = p, away end
 	end
 	return best

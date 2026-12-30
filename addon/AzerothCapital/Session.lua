@@ -374,7 +374,7 @@ function S.Crafts()
 		if C.open and sameProfession(openName, p.name) and openSkill then skill, max = openSkill, openMax or max end
 		local step = C.PathStep and C.PathStep(p.name, skill, max)
 		if step and step.rank then
-			out[#out + 1] = { kind = "rank", name = tostring(step.rank.step.n), prof = p.name, places = step.rank.step.places }
+			out[#out + 1] = { kind = "rank", title = ns.Leveling.RankTitle(step.rank.step), prof = p.name, spot = ns.Leveling.RankPlace(step.slug, step.rank.step) }
 		elseif step and step.known and not step.enchant and step.n > 0 then
 			-- The same recipe already on the list (it pays and it levels):
 			-- one line, as many as the larger of the two asks.
@@ -396,8 +396,8 @@ function S.Crafts()
 			local title = ns.Leveling.LearnTitle(row)
 			local inBags = learn.item and (tonumber(learn.have) or 0) > 0
 			if title then
-				out[#out + 1] = { kind = "learn", title = title, prof = p.name, item = learn.item,
-					place = not inBags and (learn.how == "vendor" and "merchant" or learn.how == "auction" and "auction") or nil }
+				out[#out + 1] = { kind = "learn", title = title, prof = p.name, item = learn.item, spot = ns.Leveling.LearnPlace(row, step.slug),
+					place = not inBags and (learn.how == "vendor" and "merchant" or learn.how == "auction" and "auction" or "trainer") or nil }
 			end
 		end
 	end
@@ -727,9 +727,9 @@ local function tasksNow()
 	-- Craft: the plan's, the reset's, the path's. What is learned costs gold.
 	for _, k in ipairs(S.Crafts()) do
 		if k.kind == "rank" then
-			add({ key = "rank", costs = true, place = "trainer", title = string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), k.name), places = k.places })
+			add({ key = "rank", costs = true, place = "trainer", title = k.title, spot = k.spot })
 		elseif k.kind == "learn" then
-			add({ key = "learn", costs = true, place = k.place, item = k.item, prof = k.prof, title = k.title })
+			add({ key = "learn", costs = true, place = k.place, item = k.item, prof = k.prof, title = k.title, spot = k.spot })
 		else
 			-- «Crea 5 X (da disincantare)»: where the plan's batch goes when it is not the auction house.
 			local what = k.kind == "reset" and ns.T(" per il reset", " for the reset") or (k.kind == "path" and ns.T(" (per salire)", " (to level)") or ns.CraftQueue.OutletText(k))
@@ -1011,11 +1011,15 @@ function S.ButtonFor(t)
 		if name then return { kind = "open", label = string.format(ns.T("Apri %s", "Open %s"), name), prof = name } end
 	end
 	local place
-	if t.key == "rank" then
-		place = ns.Places and ns.Places.ForRank and ns.Places.ForRank(t.places) or t.spot
+	if t.key == "rank" or t.place == "trainer" then
+		-- (Never the nearest trainer met: another profession's, or one who
+		-- does not teach it.)
+		place = t.spot
 	elseif t.place then
-		-- A task that names a merchant of the world catalogue goes to it.
+		-- A task that names a merchant of the world catalogue goes to it; for
+		-- goods no merchant met sells, the catalogue's.
 		place = t.spot or S.PlaceFor(t.place, t.item)
+		if not place and t.place == "merchant" and t.item and ns.Follow and ns.Follow.Merchant then place = ns.Follow.Merchant(t.item) end
 	end
 	if place and (tonumber(place.map) or 0) > 0 then
 		return { kind = "go", label = ns.T("Portami lì", "Take me there"), place = place }

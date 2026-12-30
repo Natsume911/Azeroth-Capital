@@ -9,6 +9,7 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: *Take me to 300*.** One click on a profession's card, over the game's profession window or `/ac follow alchemy`, and the bar on screen takes you there one step at a time: what to buy and where, which rank or recipe to learn and from whom, what to craft and how many, what to sell first when the gold does not pay the next craft. It counts what the bags, the bank and the mailbox hold, stays there until you are at 300 or you stop it, comes back after a fight or a logout, and says why when nothing can go on (*your gold does not pay the next craft (5g is kept aside)*). Buying, posting and crafting stay your click.
 - **Addon: a recipe chosen stays on screen until it is made.** *Buy the materials* in the profession window now follows the recipe to the last craft, whatever you do in between: up to eight at once, bought in one visit. Before, the choice was forgotten at the next login.
 - **A material you can make yourself counts at what it costs you.** A bolt that costs 1g to buy and 60s of cloth to weave now counts 60s, when the same character knows both recipes: in the app, in game, in the plan and on the shopping list, which has the cloth and not the bolts. The recipe's page says how it is made and what you save, and the steps put it first: *Craft 12 Bolt of Mageweave first: it costs you less than buying them*. On 30 December, over 36 auction houses, nearly one recipe in four cost at least 5% less this way for who knows the recipes of its profession, and some shown at a loss earned.
+- **Addon: every recipe to learn says where to go, on the map.** *Show on the map* and *Take me there* now also lead to where a recipe drops (the spot in the open, or the door of the dungeon, by its name) and to the trainers of cooking and first aid: of 182 recipes that drop, 170 have a place, and none had. In the path over the profession window, a click on a rank or a recipe to learn shows the way too.
 
 ### Changed
 - **The path to 300 counts what you already hold of its products.** The auction house takes only so many of what a stretch makes; the ones in your bags, bank, mail and auctions now come off that number, in the app and in game. The path no longer has you make more and more of something nobody buys.
@@ -21,6 +22,8 @@ The addon's section is also its release notes on CurseForge.
 
 ### Fixed
 - **Essences bought to be converted while the ones to convert were in the bags.** When one essence of a tier is far dearer today than usual, the path kept the ones you held for sale and bought more of the same to split. What you hold is now used first, in the app and in game.
+- **Addon: sent to a trainer who does not teach that recipe.** The step now names the nearest one seen teaching that very recipe or rank, instead of the nearest of the profession, and says *from a book* or *with a quest* where no trainer teaches the rank.
+- **Addon: of merchants at the same price, the nearest is named,** and one you never met has its *Take me there* too.
 - **Addon: the crafts your gold pays counted without the bolts and bars already made,** so the path said *2 of 31* where the bags held what makes 13.
 - **Addon: a good only a merchant buys showed an empty price** on the line of what to sell first.
 

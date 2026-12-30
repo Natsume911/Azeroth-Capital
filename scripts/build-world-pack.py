@@ -36,6 +36,7 @@ Tables (the Lua file's shape is documented in its header):
   D  what a farm spot gives   T  trainers   Z  nearby zones
   N  where each herb and vein was seen, by zone
   R  the recipes trainers teach   K  what a rank asks of them
+  G  which trainers teach each recipe
 
 Budget: the file stays under --budget bytes (2,000,000 by default); when
 it is larger, the farm spots with the fewest windows go first, then an
@@ -530,9 +531,39 @@ def merge(builds):
         s["map"] = m
         s["x"], s["y"] = densest(by_map[m]) if m else (0, 0)
         s["kills"] = max(s["windows"], s["deaths"])
+    # A creature with no place on a zone's map: the instance it was killed in.
+    homes = instances(builds)
+    for key, s in sources.items():
+        s["instance"] = homes.get(s["id"], 0) if s["kind"] in ("c", "s") and not s["map"] else 0
     recipes, ranks = lessons(builds)
-    return {"merchants": merchants, "trainers": trainers, "sources": sources,
+    groups, teaches = teachers(builds, recipes, ranks)
+    for npc, t in trainers.items():
+        slug, t["bit"], t["rank"] = teaches.get(npc, ("", 0, 0))
+        t["what"] = t["what"] or slug
+    return {"merchants": merchants, "trainers": trainers, "sources": sources, "groups": groups,
             "nodes": node_zones(builds, object_name, sources), "recipes": recipes, "ranks": ranks}
+
+
+def instances(builds):
+    """{creature: the instance (its map's number) it was seen fighting in the
+    most}: the combat log of the runs, where a place in a dungeon has no
+    zone's map. The numbers of the open lands (those of the places that have
+    one, and the two continents) are no instance."""
+    open_lands = {0, 1}
+    for name, table in (("vendors", "vendors"), ("trainers", "trainers"), ("npcs", "npcs"), ("loot", "sources")):
+        for _, _, v in records(builds, name, table):
+            for p in v.get("positions") or ():
+                if isinstance(p, dict) and isinstance(p.get("uiMap"), int) and isinstance(p.get("instance"), int):
+                    open_lands.add(p["instance"])
+    seen = {}
+    for _, k, v in records(builds, "creatures", "creatures"):
+        log = v.get("combatLog")
+        for p in (log.get("positions") if isinstance(log, dict) else None) or ():
+            m = p.get("map") if isinstance(p, dict) else None
+            if digits(k) and isinstance(m, int) and m > 0 and m not in open_lands:
+                by = seen.setdefault(int(k), {})
+                by[m] = by.get(m, 0) + 1
+    return {k: min(by, key=lambda m: (-by[m], m)) for k, by in seen.items()}
 
 
 # -------------------------------------------- professions: nodes, lessons
@@ -611,6 +642,40 @@ def lessons(builds):
             recipes.setdefault(e["of"], []).append((spell, e["skill"], e["cost"]))
     return ({k: sorted(v, key=lambda r: (r[1], r[0])) for k, v in recipes.items()},
             {k: [v[s] for s in sorted(v)] for k, v in ranks.items()})
+
+
+def teachers(builds, recipes, ranks):
+    """Who teaches what: ({profession: [(mask,)]}, one for each recipe, in the order
+    of `recipes`; {trainer: (profession, bit, rank)}). Trainers of a
+    profession seen with the same recipes share a bit, set in the mask of
+    each of those recipes: neither a trainer's title nor the highest skill
+    of its list says what is in it. `rank`: the skill the highest rank it
+    teaches asks for (0: none seen)."""
+    slug_of = {row[0]: slug for slug, rows in recipes.items() for row in rows}
+    lists, tops = {}, {}
+    for _, k, t in records(builds, "trainers", "trainers"):
+        services = t.get("services")
+        for s in (services.values() if isinstance(services, dict) and digits(k) else ()):
+            spell = s.get("spellId") if isinstance(s, dict) else None
+            if spell in slug_of:
+                lists.setdefault(int(k), set()).add(spell)
+            elif latin(s.get("name") if isinstance(s, dict) else "").startswith(RANKS):
+                slug, skill = SKILLS.get(s.get("skill"), ""), s.get("skillRank")
+                if any(row[0] == skill for row in ranks.get(slug, ())):
+                    by = tops.setdefault(int(k), {})
+                    by[slug] = max(by.get(slug, 0), skill)
+    of, kinds = {}, {}
+    for npc in set(lists) | set(tops):
+        spells = lists.get(npc, ())
+        slugs = sorted({slug_of[x] for x in spells} | set(tops.get(npc, ())))
+        slug = max(slugs, key=lambda q: sum(slug_of[x] == q for x in spells))
+        own = tuple(sorted(x for x in spells if slug_of[x] == slug))
+        of[npc] = (slug, own, tops.get(npc, {}).get(slug, 0))
+        if own:
+            kinds.setdefault(slug, set()).add(own)
+    bits = {slug: {own: 1 << i for i, own in enumerate(sorted(k, key=lambda o: (len(o), o)))} for slug, k in kinds.items()}
+    masks = {slug: [(sum(bit for own, bit in bits[slug].items() if row[0] in own),) for row in recipes[slug]] for slug in bits}
+    return masks, {npc: (slug, bits.get(slug, {}).get(own, 0), rank) for npc, (slug, own, rank) in of.items()}
 
 
 # -------------------------------------------------------------------- pack
@@ -726,6 +791,7 @@ def build_pack(merged, meta):
         "N": merged["nodes"],
         "R": merged["recipes"],
         "K": merged["ranks"],
+        "G": merged["groups"],
     }
 
 
@@ -803,12 +869,15 @@ HEADER = """-- Generated by scripts/build-world-pack.py. Do not edit: run the sc
 --   V[npc] = {{ name, uiMap, x, y, side, build, {{ item, cost, stack, limit, ... }} }}
 --            a merchant; side 1 Alliance, 2 Horde, 0 either; cost in copper at
 --            Neutral/Friendly for `stack` units; limit 0 = unlimited.
---   T[npc] = {{ name, uiMap, x, y, side, what }}   a trainer; what: a profession or a class.
+--   T[npc] = {{ name, uiMap, x, y, side, what, bit, rank }}   a trainer; what: a profession or
+--            a class; bit: its list of recipes (G); rank: the skill the highest rank it
+--            teaches asks for.
 --   W[key] = {{ name, uiMap, x, y, lo, hi, windows, looked, empty, kills, coins, copper,
---            copperWindows, class, gather }}   a loot source: key = kind .. id, kind
---            c creature, s skinning, o object, f fishing (id = uiMap), i container;
+--            copperWindows, class, gather, instance }}   a loot source: key = kind .. id,
+--            kind c creature, s skinning, o object, f fishing (id = uiMap), i container;
 --            looked/empty: solo corpses (deaths - unknown) and those empty;
---            class 0 normal, 1 elite, 2 rare, 3 rare elite or boss; gather 1 herb, 2 vein.
+--            class 0 normal, 1 elite, 2 rare, 3 rare elite or boss; gather 1 herb, 2 vein;
+--            instance: the dungeon's or raid's own map, for a creature with no uiMap.
 --   S[item] = {{ key, drops, windows, qty, quest, ... }}   its best sources, best first.
 --   F[uiMap] = {{ key, x, y, ... }}   farm spots on that map (at least {min_farm} windows).
 --   D[key] = {{ item, drops, qty, ... }}   what a farm spot gives (quest drops left out).
@@ -817,6 +886,8 @@ HEADER = """-- Generated by scripts/build-world-pack.py. Do not edit: run the sc
 --   R[profession] = {{ spell, skill, cost, ... }}   what its trainers teach; cost in
 --            copper at Neutral/Friendly, 0 = not seen.
 --   K[profession] = {{ skill, level, cost, ... }}   its ranks at the trainer, likewise.
+--   G[profession] = {{ mask, ... }}   who teaches each recipe of R, in its order: the
+--            trainers whose bit is in the mask.
 """
 
 
@@ -836,13 +907,13 @@ def render(pack):
     lines.append("},T={")
     for npc in sorted(pack["T"]):
         t = pack["T"][npc]
-        lines.append(f"[{npc}]=" + lua_list([t["name"], t["map"], t["x"], t["y"], t["side"], t["what"]]) + ",")
+        lines.append(f"[{npc}]=" + lua_list([t["name"], t["map"], t["x"], t["y"], t["side"], t["what"], t["bit"], t["rank"]]) + ",")
     lines.append("},W={")
     for key in sorted(pack["W"]):
         s = pack["W"][key]
         lines.append(f"{key}=" + lua_list([s["name"], s["map"], s["x"], s["y"], s["lo"], s["hi"], s["windows"], s["looked"],
                                             s["empty"], s["kills"], s["coins"], s["copper"], s["cwindows"], s["class"],
-                                            s["gather"]]) + ",")
+                                            s["gather"], s["instance"]]) + ",")
     lines.append("},S={")
     for item in sorted(pack["S"]):
         rows = pack["S"][item]
@@ -857,7 +928,7 @@ def render(pack):
     lines.append("},Z={")
     for m in sorted(pack["Z"]):
         lines.append(f"[{m}]=" + lua_list(pack["Z"][m]) + ",")
-    for table in ("N", "R", "K"):
+    for table in ("N", "R", "K", "G"):
         lines.append("}," + table + "={")
         rows = pack.get(table, {})
         for key in sorted(rows):
@@ -886,6 +957,7 @@ def counts(pack):
         "S": len(pack["S"]), "S rows": sum(len(r) for r in pack["S"].values()),
         "F": len(pack["F"]), "F rows": sum(len(r) for r in pack["F"].values()),
         "D": len(pack["D"]), "D rows": sum(len(r) for r in pack["D"].values()), "Z": len(pack["Z"]),
+        "dungeon sources": sum(1 for s in pack["W"].values() if s["instance"]),
         "N": len(pack.get("N", {})), "R rows": sum(len(r) for r in pack.get("R", {}).values()),
     }
 

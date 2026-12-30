@@ -293,9 +293,13 @@ function R.Skill(e, items)
 	return ns.Planner.LearnAt(e.y)
 end
 
--- A trainer who teaches a recipe of that skill, for the character's side
--- (RankGuide.lua: an Expert's trainer up to 225, an Artisan's after).
+-- A trainer who teaches a recipe, for the character's side: the nearest
+-- the world catalogue saw teaching that very one (World.lua W.Trainer),
+-- else one of its skill (RankGuide.lua: an Expert's trainer up to 225, an
+-- Artisan's after).
 local function trainer(e, skill)
+	local spot = ns.World and ns.World.Trainer and ns.World.Trainer(e.slug, { spell = e.id })
+	if spot then return spot end
 	local guide = ns.RankGuide and ns.RankGuide.professions and ns.RankGuide.professions[e.slug]
 	local rank = guide and (num(skill) > 225 and guide.artisan or guide.expert or guide.artisan)
 	if not (rank and rank.how == "trainer" and ns.Places) then return nil end
@@ -327,7 +331,7 @@ function R.Ways(e)
 	for _, id in ipairs(items) do
 		local W, F = ns.World, ns.Favor
 		if bags(id) > 0 then add(2, { how = "held", item = id }) end
-		local m = W and W.Merchants and W.Merchants(id)[1]
+		local m = W and W.Merchant and W.Merchant(id)
 		if m then
 			local zone = type(m.place) == "table" and m.place.z or nil
 			add(3, { how = "merchant", item = id, price = m.unit, place = m.place, text = m.name .. (zone and " (" .. zone .. ")" or ""), left = m.limit })
@@ -346,7 +350,7 @@ function R.Ways(e)
 			add(4, { how = "favor", item = id, favor = cost.favor, text = cost.text, place = place })
 		end
 		local s = W and W.Loaded and W.Loaded() and W.BestSource(id)
-		if s then add(5, { how = "drop", item = id, text = W.SourceText(s.key) or "?", quest = s.quest }) end
+		if s then add(5, { how = "drop", item = id, text = W.SourceText(s.key) or "?", quest = s.quest, place = W.SourcePlace(s.key) }) end
 	end
 	local said = ns.Leveling and ns.Leveling.SourceText and ns.Leveling.SourceText(e.id)
 	if said then add(7, { how = "said", text = said }) end

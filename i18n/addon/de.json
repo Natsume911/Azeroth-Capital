@@ -1231,6 +1231,8 @@
  "Learn %s (up to %d) with a quest": "%s (bis %d) mit einer Quest lernen",
  "Learn %s at the trainer": "%s beim Lehrer lernen",
  "Learn %s at the trainer%s": "%s beim Lehrer lernen%s",
+ "Learn %s from a book": "%s aus einem Buch lernen",
+ "Learn %s with a quest": "%s mit einer Quest lernen",
  "Learn it for your %s path": "Für deinen Weg in %s lernen",
  "Learn it: a %s recipe you do not know yet": "Lern es: ein %s-Rezept, das du noch nicht kennst",
  "Learned from a book sold by a merchant, “%s”: %s.": "Gelernt aus einem Buch, das ein Händler verkauft, „%s“: %s.",

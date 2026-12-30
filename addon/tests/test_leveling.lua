@@ -380,9 +380,12 @@ do
 	skill, cap = 80, 150
 	c.professions = { { name = "Alchimia", rank = 80, max = 150 } }
 	local task = learnTask()
-	check(task and task.title == "Impara Elixir of Lion's Strength dall'istruttore" and task.place == nil and crafts() == 0,
+	check(task and task.title == "Impara Elixir of Lion's Strength dall'istruttore" and task.place == "trainer" and crafts() == 0,
 		"a recipe from the trainer: the task, and no craft of it: " .. tostring(task and task.title))
-	check(ns.Session.ButtonFor(task).kind == "none", "the Next step says it, with no button that would do something else")
+	local way = ns.Session.ButtonFor(task)
+	check(way.kind == "go" and way.place.k == "trainer" and way.place.map > 0, "the Next step's button goes to a trainer of the profession")
+	task.spot = nil
+	check(ns.Session.ButtonFor(task).kind == "none", "never to the nearest trainer met, whatever they teach")
 	skill = 115
 	c.professions[1].rank = 115
 	task = learnTask()

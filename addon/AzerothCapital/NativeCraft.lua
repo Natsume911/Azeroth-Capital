@@ -1380,8 +1380,9 @@ local FOLLOW_W = 130
 local NEXT_LINES = 3
 
 -- A rank step in a few words: «Impara Esperto (fino a 225) dall'istruttore»,
--- from a book, with a quest; and where (the first place the path names).
-function K.RankText(row)
+-- from a book, with a quest; and where (Leveling.lua L.RankPlace, else the
+-- first place the path names).
+function K.RankText(row, slug)
 	local s = type(row) == "table" and row.step or nil
 	if type(s) ~= "table" then return nil end
 	local name, cap = ns.Plain(tostring(s.n or "?")), tonumber(s.b) or 0
@@ -1394,7 +1395,8 @@ function K.RankText(row)
 	else
 		text = string.format(T("Impara %s (fino a %d) dall'istruttore", "Learn %s (up to %d) at the trainer"), name, cap)
 	end
-	local place = type(s.places) == "table" and s.places[1] or nil
+	local spot = ns.Leveling and ns.Leveling.RankPlace and ns.Leveling.RankPlace(slug, s)
+	local place = spot and spot.n and { false, spot.n, spot.z } or type(s.places) == "table" and s.places[1] or nil
 	if type(place) == "table" and type(place[2]) == "string" and place[2] ~= "" then
 		local where = ns.Plain(place[2]) .. ((type(place[3]) == "string" and place[3] ~= "") and (", " .. ns.Plain(place[3])) or "")
 		text = text .. " · " .. where
@@ -1421,7 +1423,7 @@ function K.StretchLine(row, slug, first)
 	if type(row) ~= "table" or not L then return nil end
 	local lead = GOLD .. (first and T("Prossimo", "Next") or T("Poi", "Then")) .. ":|r "
 	if row.kind == "r" then
-		return { kind = "rank", row = row, text = lead .. ((first or row.due) and AMBER or "") .. tostring(K.RankText(row)) .. ((first or row.due) and "|r" or "") }
+		return { kind = "rank", row = row, text = lead .. ((first or row.due) and AMBER or "") .. tostring(K.RankText(row, slug)) .. ((first or row.due) and "|r" or "") }
 	end
 	if row.kind == "t" then
 		local text = string.format(T("%s, una volta sola", "%s, once"), tostring(row.name))
@@ -1534,10 +1536,25 @@ function K.Progress()
 	return out
 end
 
+-- Who teaches what a line says to learn, or sells it, as a place with a
+-- position; nil otherwise.
+local function whereTo(line)
+	local L, P = ns.Leveling, K.progress
+	local slug = P and P.slug
+	local spot
+	if line.kind == "rank" then spot = L.RankPlace(slug, line.row and line.row.step)
+	elseif line.kind == "learn" then spot = L.LearnPlace(line.learn or line.row, slug) end
+	return spot and (tonumber(spot.map) or 0) > 0 and spot or nil
+end
+
 -- A line's click: its recipe picked in the game's list (writing in the
--- game's windows off: said); a rank says where it is learned.
+-- game's windows off: said); a rank says where it is learned. What is to
+-- learn from somebody known: on the map too, or TomTom's arrow
+-- (Places.lua P.Go), without opening the map over the window.
 function K.PickLine(line)
 	if type(line) ~= "table" then return nil end
+	local spot = ns.Places and whereTo(line)
+	if spot then ns.Places.Go(spot) end
 	if line.kind == "rank" then
 		local s = line.row and line.row.step
 		local where = type(s) == "table" and type(s.t) == "table" and s.t[2]
@@ -1572,6 +1589,8 @@ local function lineTooltip(owner)
 	if line == (P and P.next) and L.HorizonLines and P.rows then
 		for _, l in ipairs(L.HorizonLines(P.rows, P.skill, prices())) do GameTooltip:AddLine(l, 0.62, 0.62, 0.62, true) end
 	end
+	local spot = ns.Places and whereTo(line)
+	if spot then GameTooltip:AddLine(ns.Places.Hint(spot), 0.62, 0.62, 0.62, true) end
 	if line.spell then
 		GameTooltip:AddLine(T("Clic: la scegli nell'elenco del gioco.", "Click: picks it in the game's list."), 0.62, 0.62, 0.62, true)
 	end

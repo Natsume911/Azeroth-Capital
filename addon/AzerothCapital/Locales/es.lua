@@ -1236,6 +1236,8 @@ ns.AddCatalogue("es", {
 	["Learn %s (up to %d) with a quest"] = "Aprende %s (hasta %d) con una misión",
 	["Learn %s at the trainer"] = "Aprender %s en el instructor",
 	["Learn %s at the trainer%s"] = "Aprender %s en el instructor%s",
+	["Learn %s from a book"] = "Aprender %s con un libro",
+	["Learn %s with a quest"] = "Aprender %s con una misión",
 	["Learn it for your %s path"] = "Apréndela para tu ruta de %s",
 	["Learn it: a %s recipe you do not know yet"] = "Apréndela: una receta de %s que aún no conoces",
 	["Learned from a book sold by a merchant, “%s”: %s."] = "Se aprende con un libro que vende un vendedor, «%s»: %s.",

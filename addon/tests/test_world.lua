@@ -63,13 +63,14 @@ local function shape(d)
 		if m[2] <= 0 or m[3] < 0 or m[3] > 1000 or m[4] < 0 or m[4] > 1000 or m[5] < 0 or m[5] > 2 then return "V[" .. npc .. "] place or side" end
 	end
 	for npc, t in pairs(d.T) do
-		local ok, why = rows(t, 6, "siiiis", "T[" .. tostring(npc) .. "]")
+		local ok, why = rows(t, 8, "siiiisii", "T[" .. tostring(npc) .. "]")
 		if not ok then return why end
 	end
 	for key, s in pairs(d.W) do
 		if type(key) ~= "string" or not key:match("^[csofi]%d+$") then return "W key " .. tostring(key) end
-		local ok, why = rows(s, 15, "siiiiiiiiiiiiii", "W." .. key)
+		local ok, why = rows(s, 16, "siiiiiiiiiiiiiii", "W." .. key)
 		if not ok then return why end
+		if s[2] > 0 and s[16] > 0 then return "W." .. key .. ": a zone and a dungeon" end
 	end
 	for item, list in pairs(d.S) do
 		local ok, why = rows(list, 5, "siiii", "S[" .. tostring(item) .. "]")
@@ -89,6 +90,19 @@ local function shape(d)
 		local ok, why = rows(list, 3, "iii", "D." .. tostring(key))
 		if not ok then return why end
 	end
+	-- Who teaches each recipe: a mask for each, of bits that trainers have.
+	for slug, masks in pairs(d.G or {}) do
+		local ok, why = rows(masks, 1, "i", "G." .. tostring(slug))
+		if not ok then return why end
+		if #masks * 3 ~= #(d.R and d.R[slug] or {}) then return "G." .. slug .. ": not one for each recipe" end
+		local bits = 0
+		for _, t in pairs(d.T) do
+			if t[6] == slug and t[7] > 0 and math.floor(bits / t[7]) % 2 == 0 then bits = bits + t[7] end
+		end
+		for k, mask in ipairs(masks) do
+			if mask <= 0 or mask > bits then return "G." .. slug .. ": nobody teaches recipe " .. k end
+		end
+	end
 	for map, list in pairs(d.Z) do
 		local ok, why = rows(list, 1, "i", "Z[" .. tostring(map) .. "]")
 		if not ok then return why end
@@ -105,6 +119,16 @@ if arg and arg[1] then
 		os.exit(1)
 	end
 	io.write(arg[1] .. ": the world pack's shape is right\n")
+	-- A dungeon World.lua has no door of: said, and no failure (what drops
+	-- there has no place on the map).
+	local file = assert(io.open("../AzerothCapital/World.lua", "r"))
+	local doors = file:read("*a"):match("W%.DOORS = (%b{})")
+	file:close()
+	local new = {}
+	for _, s in pairs(AzerothCapitalWorldData.W) do
+		if s[16] > 0 and not doors:find("[" .. s[16] .. "] = ", 1, true) then new[s[16]] = (new[s[16]] or 0) + 1 end
+	end
+	for map, n in pairs(new) do io.write(string.format("  a dungeon with no door in World.lua: map %d (%d sources)\n", map, n)) end
 	os.exit(0)
 end
 

@@ -70,6 +70,9 @@ def builds():
             "200": {"name": "데모", "levels": {"10": 3}, "classifications": ["normal"]},
             "100": {"reactions": {"Alliance": [5], "Horde": [1]}},
             "101": {"reactions": {"Alliance": [4], "Horde": [4]}},
+            # Fought in a dungeon, once on the way to it; and in the open only.
+            "202": {"combatLog": {"positions": [{"map": 33}, {"map": 33}, {"map": 1}, {"map": 2991}]}},
+            "203": {"combatLog": {"positions": [{"map": 1}, {"map": 2991}, {"map": 0}]}},
         }},
     }
     new = {
@@ -85,6 +88,11 @@ def builds():
             }},
         }},
         "trainers": {"trainers": {
+            # Teaches one of the two, in the open land of another number; and
+            # a trainer whose title says nothing.
+            "152": {"name": "Demo Hermit", "positions": [pos(2521, 0.30, 0.30, inst=2991)], "services": {
+                "2331": {"spellId": 2331, "name": "Demo Potion", "skill": "Alchemy", "skillRank": 25, "level": 0, "costs": {"5": 100}},
+            }},
             "150": {"name": "Demo Trainer", "positions": [pos(1429, 0.42, 0.66)], "trainerType": 2, "tradeskill": True, "services": {
                 # Its price seen by a player with a discount only in the
                 # older build: the newest regular one counts.
@@ -112,6 +120,7 @@ def builds():
             "npc:201|quest": {"windows": 7, "items": {"28": {"drops": 3, "quantity": 3, "quest": 123}}, "positions": [pos(1436, 0.1, 0.1, 800, 800)]},
             # Another source of item 22 that is no quest drop.
             "npc:202": {"windows": 2, "items": {"22": {"drops": 1, "quantity": 1}}},
+            "npc:203": {"windows": 2, "items": {"29": {"drops": 1, "quantity": 1}}},
         }, "kills": {
             "npc:200|group": {"deaths": 40, "empty": 30, "unknown": 2},
             "npc:200|quest": {"deaths": 6, "empty": 1, "unknown": 1},
@@ -230,6 +239,21 @@ class Pack(unittest.TestCase):
         self.assertEqual(self.pack["R"], {"alchemy": [(3170, 15, 50), (2331, 25, 100)]})
         self.assertEqual(self.pack["K"], {"alchemy": [(50, 10, 500)]})
 
+    def test_teachers(self):
+        # The two that teach both recipes share a bit; the hermit, who
+        # teaches the second alone, has its own. The rank: the skill the
+        # highest one it teaches asks for.
+        t = {npc: (e["what"], e["bit"], e["rank"]) for npc, e in self.pack["T"].items()}
+        self.assertEqual(t, {150: ("alchemy", 2, 50), 151: ("alchemy", 2, 0), 152: ("alchemy", 1, 0)})
+        self.assertEqual(self.pack["G"], {"alchemy": [(2,), (3,)]}, "in the order of the recipes")
+
+    def test_instances(self):
+        # Where a creature with no zone was fought: a dungeon, never an open land.
+        w = self.pack["W"]
+        self.assertEqual((w["c202"]["map"], w["c202"]["instance"]), (0, 33))
+        self.assertEqual((w["c203"]["map"], w["c203"]["instance"]), (0, 0))
+        self.assertEqual((w["c200"]["map"], w["c200"]["instance"]), (1429, 0), "a zone says it already")
+
     def test_farm_needs_ten_windows(self):
         """As many as the app and the addon ask for: a spot is listed by all or by none."""
         b = builds()
@@ -240,7 +264,9 @@ class Pack(unittest.TestCase):
 
     def test_lua(self):
         text = wp.render(self.pack)
-        self.assertIn('},N={\n["Peacebloom"]={1429,606,606,5},\n},R={\n["alchemy"]={3170,15,50,2331,25,100},\n},K={\n["alchemy"]={50,10,500},\n},', text)
+        self.assertIn('},N={\n["Peacebloom"]={1429,606,606,5},\n},R={\n["alchemy"]={3170,15,50,2331,25,100},\n},K={\n["alchemy"]={50,10,500},\n},G={\n["alchemy"]={2,3},\n},', text)
+        self.assertIn('[150]={"Demo Trainer",1429,420,660,', text)
+        self.assertRegex(text, r'\nc202=\{[^}]*,0,33\},', "the dungeon at the end of a source's row")
         self.assertIn(wp.CREDIT_EN, text)
         self.assertIn(wp.CREDIT_IT, text)
         self.assertIn("Changed: selected and merged", text)
@@ -257,7 +283,7 @@ class Budget(unittest.TestCase):
         for k in range(1, n + 1):
             key = f"c{k}"
             w[key] = {"name": "Demo " + "x" * 40, "map": 1, "x": 1, "y": 1, "lo": 1, "hi": 2, "windows": k + 5, "looked": 0,
-                      "empty": 0, "kills": k, "coins": 0, "copper": 0, "cwindows": 0, "class": 0, "gather": 0}
+                      "empty": 0, "kills": k, "coins": 0, "copper": 0, "cwindows": 0, "class": 0, "gather": 0, "instance": 0}
             f[1].append((key, 1, 1))
             d[key] = [(1000 + j, 1, 1) for j in range(10)]
             s[k] = [(1.0, key, 1, k + 5, 1, False), (0.5, "c1", 1, 6, 1, False)]

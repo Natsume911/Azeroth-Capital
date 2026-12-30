@@ -419,7 +419,7 @@ end
 -- the character's, "Name (Zone: zona per i livelli 45–55, sei al 30)" }.
 local function whoIs(id, m)
 	local place = type(ns.db.places) == "table" and ns.db.places["npc:" .. tostring(id)] or nil
-	local best = { name = ns.Plain(tostring(m.name or "?")), zone = type(place) == "table" and type(place.z) == "string" and place.z or nil,
+	local best = { place = place, name = ns.Plain(tostring(m.name or "?")), zone = type(place) == "table" and type(place.z) == "string" and place.z or nil,
 		map = type(place) == "table" and tonumber(place.map) or nil }
 	local lo, hi
 	if best.map and C_Map and C_Map.GetMapLevels then lo, hi = C_Map.GetMapLevels(best.map) end
@@ -437,7 +437,8 @@ end
 -- The merchant the addon saw selling an item for gold, the cheapest a
 -- unit (its visit still holding, of this character's faction, a few at a
 -- time included), else the world catalogue's: { name, zone, price, left (how many it had, nil: no
--- limit), text = "Name (Zone)" (whoIs) }. nil when none is known.
+-- limit), text = "Name (Zone)" (whoIs), place (for ns.Places, nil: not
+-- known) }. nil when none is known.
 function L.MerchantOf(item)
 	item = num(item)
 	if item <= 0 or not ns.db then return nil end
@@ -448,10 +449,10 @@ function L.MerchantOf(item)
 	if not best then
 		-- (None visited: the world catalogue's.)
 		local W = ns.World
-		local m = W and W.Loaded and W.Loaded() and W.Merchants and W.Merchants(item)[1]
+		local m = W and W.Loaded and W.Loaded() and W.Merchant and W.Merchant(item)
 		if not (m and m.holds and num(m.unit) > 0) then return nil end
 		local zone = type(m.place) == "table" and m.place.z or nil
-		return { name = m.name, zone = zone, text = m.name .. (zone and " (" .. zone .. ")" or ""), price = m.unit, left = m.limit }
+		return { place = m.place, name = m.name, zone = zone, text = m.name .. (zone and " (" .. zone .. ")" or ""), price = m.unit, left = m.limit }
 	end
 	local who = whoIs(best.id, best.m)
 	who.price, who.left = best.price, best.left
@@ -801,6 +802,55 @@ function L.LearnTitle(row)
 	if learn.how == "vendor" then return string.format(ns.T("Compra %s da un mercante", "Buy %s from a merchant"), learn.name or recipe) end
 	if learn.how == "auction" then return string.format(ns.T("Compra %s all'asta", "Buy %s at the auction house"), learn.name or recipe) end
 	return string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), recipe)
+end
+
+-- What to do about a rank, by how it is learned: at a trainer, from a book
+-- a merchant sells, with a quest.
+function L.RankTitle(step)
+	local name, how = tostring(step and step.n), step and step.how
+	if how == "book" then return string.format(ns.T("Impara %s da un libro", "Learn %s from a book"), name) end
+	if how == "quest" then return string.format(ns.T("Impara %s con una missione", "Learn %s with a quest"), name) end
+	return string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), name)
+end
+
+-- Where a rank is learned, as a place for ns.Places: at a trainer, the
+-- nearest who teaches it by the world catalogue (World.lua W.Trainer),
+-- else the one the guide names; a book's merchant and a quest's giver are
+-- the guide's (RankGuide.lua).
+function L.RankPlace(slug, step)
+	if type(step) ~= "table" then return nil end
+	local W, P = ns.World, ns.Places
+	local from = num(step.fs)
+	local spot = (step.how == nil or step.how == "trainer") and from > 0 and W and W.Trainer and W.Trainer(slug, { rank = from }) or nil
+	return spot or P and P.ForRank and P.ForRank(step.places) or nil
+end
+
+-- A trainer of a profession to go to: the nearest who teaches `spell` by
+-- the world catalogue; else, of those the guide has for its ranks, the
+-- first this character can go to; else any the catalogue has. Second
+-- value: whether it was seen teaching it.
+function L.TrainerPlace(slug, spell)
+	local W, P = ns.World, ns.Places
+	local spot = spell and W and W.Trainer and W.Trainer(slug, { spell = spell })
+	if spot then return spot, true end
+	local g = ns.RankGuide and type(ns.RankGuide.professions) == "table" and ns.RankGuide.professions[slug]
+	local places = {}
+	for _, key in ipairs({ "journeyman", "expert", "artisan" }) do
+		local rank = type(g) == "table" and g[key]
+		for _, p in ipairs(type(rank) == "table" and rank.how == "trainer" and type(rank.places) == "table" and rank.places or {}) do places[#places + 1] = p end
+	end
+	return P and P.ForRank and P.ForRank(places) or W and W.Trainer and W.Trainer(slug) or nil, false
+end
+
+-- Where to go for the recipe of a row to learn: its trainer, or the
+-- merchant that sells it. nil when it is in the bags or at auction, or
+-- nobody is known. Second value: whether that one is known to teach it or
+-- to sell it.
+function L.LearnPlace(row, slug)
+	local learn = row and row.kind == "c" and row.learn
+	if not learn or learn.how == "auction" or learn.item and num(learn.have) > 0 then return nil end
+	if learn.how == "vendor" then return learn.merchant and learn.merchant.place or nil, true end
+	return L.TrainerPlace(slug, tonumber(row.step.id))
 end
 
 -- The alternatives the path weighed for a step and the recipes it could

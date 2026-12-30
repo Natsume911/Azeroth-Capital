@@ -295,25 +295,6 @@ local function hereMap(maps)
 	return nil
 end
 
--- The nearest trainer of the profession the catalogue has, for this
--- faction: on this map, then in a zone near it, then the character's own
--- capital's (a city holds the most trainers), as a place for ns.Places.
-local function trainerPlace(d, slug, side, here)
-	local near = {}
-	for _, m in ipairs(here and d.Z[here] or {}) do near[m] = true end
-	local inTown = {}
-	for _, e in pairs(d.T) do inTown[num(e[2])] = (inTown[num(e[2])] or 0) + 1 end
-	local best, bestScore, bestID
-	for id, e in pairs(d.T) do
-		local map = num(e[2])
-		if e[6] == slug and map > 0 and (num(e[5]) == 0 or side == 0 or num(e[5]) == side) and (d.Z[map] or inTown[map] >= 20) then
-			local score = (map == here and 4000 or 0) + (near[map] and 2000 or 0) + inTown[map]
-			if not best or score > bestScore or (score == bestScore and id < bestID) then best, bestScore, bestID = e, score, id end
-		end
-	end
-	return best and ns.World.Place(best[1], best[2], best[3], best[4], "trainer") or nil
-end
-
 -- The professions that pay from the first point, by what their first
 -- goods bring at this house (Guard.lua G.Ask), the dearest first: { slug,
 -- item, price (nil: not known), tool (what gathering takes), place (its
@@ -323,11 +304,9 @@ R.FIRST = { { "mining", 2770, 2901 }, { "herbalism", 2447 }, { "skinning", 2318,
 function R.First()
 	local W, out = ns.World, {}
 	local d = W and W.Loaded and W.Loaded() and W.Ensure() or nil
-	local mine = UnitFactionGroup and UnitFactionGroup("player")
-	local side = mine == "Alliance" and 1 or mine == "Horde" and 2 or 0
 	for k, f in ipairs(R.FIRST) do
 		local ask = ns.Guard and ns.Guard.Ask and ns.Guard.Ask(f[2])
-		out[k] = { slug = f[1], item = f[2], tool = f[3], price = tonumber(ask), k = k, place = d and trainerPlace(d, f[1], side, W.Here()) or nil }
+		out[k] = { slug = f[1], item = f[2], tool = f[3], price = tonumber(ask), k = k, place = d and W.Trainer(f[1]) or nil }
 	end
 	table.sort(out, function(a, b)
 		if num(a.price) ~= num(b.price) then return num(a.price) > num(b.price) end
@@ -384,7 +363,7 @@ function R.Route(slug, skill, max)
 		if rank.cap > max and rank.from > 1 then
 			local own = ns.Trainer and ns.Trainer.RankFee and ns.Trainer.RankFee(slug, rank, max) or nil
 			route.rank = { key = rank.key, name = ns.Planner.RankName(rank.key), at = rank.from, cap = rank.cap, cost = own or (fees[rank.from] and fees[rank.from][2]), due = skill >= rank.from,
-				place = trainerPlace(d, slug, side, here) }
+				place = W.Trainer(slug, { rank = rank.from }) or W.Trainer(slug) }
 			break
 		end
 	end

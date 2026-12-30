@@ -493,6 +493,49 @@ local function place(name, map, x, y, kind)
 end
 W.Place = place
 
+-- Where one goes into each dungeon and raid, by its own map's number:
+-- { zone's map, x, y (0–1000), its name in English }. The catalogue says
+-- in which one a creature lives, not where its door is: these are the
+-- points that public maps of the game agree on (two of them within a few
+-- steps, the door in the open where they tell it from the portal inside;
+-- the way into the Barrow Deeps from Winterspring, by one alone).
+W.DOORS = {
+	[33] = { 1421, 446, 678, "Shadowfang Keep" }, [34] = { 1453, 503, 660, "The Stockade" }, [36] = { 1436, 428, 713, "The Deadmines" },
+	[43] = { 1413, 464, 356, "Wailing Caverns" }, [47] = { 1413, 423, 898, "Razorfen Kraul" }, [48] = { 1440, 144, 142, "Blackfathom Deeps" },
+	[70] = { 1418, 442, 122, "Uldaman" }, [90] = { 1426, 240, 400, "Gnomeregan" }, [109] = { 1435, 700, 527, "Sunken Temple" },
+	[129] = { 1413, 509, 929, "Razorfen Downs" }, [189] = { 1420, 848, 312, "Scarlet Monastery" }, [209] = { 1446, 387, 197, "Zul'Farrak" },
+	[229] = { 1428, 331, 251, "Blackrock Spire" }, [230] = { 1427, 274, 725, "Blackrock Depths" }, [249] = { 1445, 523, 761, "Onyxia's Lair" },
+	[289] = { 1422, 695, 733, "Scholomance" }, [329] = { 1423, 265, 104, "Stratholme" }, [349] = { 1443, 291, 627, "Maraudon" },
+	[389] = { 1454, 531, 488, "Ragefire Chasm" }, [409] = { 1428, 262, 247, "Molten Core" }, [429] = { 1444, 649, 294, "Dire Maul" },
+	[2959] = { 1416, 84, 604, "City of Dalaran" }, [2970] = { 1434, 215, 278, "The Drowned City" }, [2974] = { 1447, 389, 333, "Blackmaw Hold" },
+	[2981] = { 2482, 870, 325, "Hyjal Summit" }, [2994] = { 1445, 752, 143, "Alcaz Prison" }, [2998] = { 1437, 478, 563, "Excavation Site" },
+	[2999] = { 1420, 640, 688, "Ruins of Lordaeron" }, [3001] = { 1449, 505, 65, "The Shaper's Terrace" }, [3039] = { 2548, 382, 382, "Krol'dok Stronghold" },
+	[3052] = { 1452, 497, 472, "The Barrow Deeps" }, [3065] = { 1455, 428, 535, "The Hall of Thanes" },
+}
+
+-- A dungeon's or raid's name: the game's own, in its language. A client
+-- that does not take the number answers with the zone the character stands
+-- in: the name in English then. nil for a number nobody knows.
+function W.Dungeon(map)
+	map = num(map)
+	if map <= 0 then return nil end
+	local d = W.DOORS[map]
+	if type(GetRealZoneText) == "function" then
+		local ok, name = pcall(GetRealZoneText, map)
+		if ok and type(name) == "string" and name ~= "" then
+			local inside = type(GetInstanceInfo) == "function" and select(8, GetInstanceInfo()) == map
+			if inside or name ~= GetRealZoneText() then return ns.Plain(name) end
+		end
+	end
+	return d and d[4] or nil
+end
+
+-- The way into it, as a place for ns.Places. nil when its door is not known.
+function W.Door(map)
+	local d = W.DOORS[num(map)]
+	return d and place(W.Dungeon(map), d[1], d[2], d[3], "door") or nil
+end
+
 local function mySide()
 	return UnitFactionGroup and UnitFactionGroup("player") or nil
 end
@@ -557,6 +600,76 @@ function W.Merchants(itemID)
 	return out
 end
 
+-- The merchant to go to for an item, a row of W.Merchants: of those that
+-- ask the lowest price, the nearest (Places.lua P.Nearest), never in the
+-- other faction's land where another will do.
+function W.Merchant(itemID)
+	local list, P = W.Merchants(itemID), ns.Places
+	local first = list[1]
+	if not (list[2] and P and P.Nearest) then return first end
+	local mine, at, of = mySide() or "", {}, {}
+	for _, m in ipairs(list) do
+		if m.holds ~= first.holds or m.unit ~= first.unit then break end
+		if type(m.place) == "table" and num(m.place.map) > 0 and P.Usable(m.place, mine) then
+			at[#at + 1] = m.place
+			of[m.place] = m
+		end
+	end
+	local best = P.Nearest(at)
+	return best and of[best] or first
+end
+
+-- The trainer to go to for a profession, as a place for ns.Places: of the
+-- character's side or either; one who teaches the recipe `want.spell`, or
+-- the rank that asks the skill `want.rank`. The nearest: on this map, then
+-- in a zone near it, then the town with the most trainers. nil when the
+-- catalogue has none (or an older one, that does not say who teaches what).
+function W.Trainer(slug, want)
+	local d = data
+	if not (d and slug) then return nil end
+	want = want or {}
+	local mask
+	if want.spell then
+		index.teach = index.teach or {}
+		local by = index.teach[slug]
+		if not by then
+			by = {}
+			index.teach[slug] = by
+			local recipes, masks = d.R and d.R[slug] or {}, d.G and d.G[slug] or {}
+			for k = 1, #recipes - 2, 3 do by[recipes[k]] = masks[(k + 2) / 3] end
+		end
+		mask = by[want.spell]
+		if not mask then return nil end
+	end
+	local town = index.town
+	if not town then
+		town = {}
+		index.town = town
+		for _, t in pairs(d.T) do town[num(t[2])] = (town[num(t[2])] or 0) + 1 end
+	end
+	local map, x, y
+	if ns.PlayerPosition then map, x, y = ns.PlayerPosition() end
+	local here, near = W.Here(), W.Near()
+	local mine, P = mySide(), ns.Places
+	local best, most, id
+	for npc, t in pairs(d.T) do
+		local m, bit = num(t[2]), num(t[7])
+		if t[6] == slug and m > 0 and usable(t[5], mine) and (not mask or bit > 0 and math.floor(mask / bit) % 2 == 1)
+			and (not want.rank or num(t[8]) >= want.rank) and (not P or P.Usable({ map = m }, mine or "")) then
+			local score = town[m] + (near[m] and 2000 or 0)
+			if m == here then
+				score = 4000
+				if m == map then score = score - ((num(t[3]) / 10 - num(x)) ^ 2 + (num(t[4]) / 10 - num(y)) ^ 2) ^ 0.5 end
+			elseif not (d.Z[m] or town[m] >= 20) then
+				-- (No way there is known: only where nobody else teaches it.)
+				score = score - 1000
+			end
+			if not best or score > most or (score == most and npc < id) then best, most, id = t, score, npc end
+		end
+	end
+	return best and place(best[1], best[2], best[3], best[4], "trainer") or nil
+end
+
 -- The catalogue's merchant nearest to the character on the map it stands
 -- on, of its side or either: any buys what the bags hold. nil without one.
 function W.MerchantHere()
@@ -615,7 +728,8 @@ function W.SourceText(key, here)
 	local s = d and d.W[key]
 	if type(s) ~= "table" then return nil end
 	local kind, id = key:sub(1, 1), tonumber(key:sub(2))
-	local zone = not here and zoneName(s[2]) or nil
+	-- (No zone's map for what lives in a dungeon: the dungeon's name.)
+	local zone = not here and (num(s[2]) > 0 and zoneName(s[2]) or W.Dungeon(s[16])) or nil
 	local name
 	if kind == "f" then
 		name = here and T("Pesca", "Fishing") or (zoneName(s[2]) or ("#" .. tostring(id)))
@@ -643,6 +757,15 @@ function W.SourceText(key, here)
 	return name
 end
 
+-- The way to a source, as a place for ns.Places: where it was seen the
+-- most, or the door of the dungeon it lives in. nil when neither is known.
+function W.SourcePlace(key)
+	local s = data and type(key) == "string" and data.W[key]
+	if type(s) ~= "table" then return nil end
+	if num(s[2]) <= 0 then return W.Door(s[16]) end
+	return place(s[1] ~= "" and s[1] or W.SourceText(key, true), s[2], s[3], s[4], "source")
+end
+
 -- The best place an item drops: { key, drops, windows, qty, quest } or nil.
 function W.BestSource(itemID)
 	local d = data
@@ -657,7 +780,7 @@ end
 function W.ItemLines(itemID)
 	if not W.Ensure() or not itemID then return nil end
 	local lines = {}
-	local m = W.Merchants(itemID)[1]
+	local m = W.Merchant(itemID)
 	if m then
 		local where = m.place and m.place.z
 		local price = ns.Coins(m.cost) .. (m.stack > 1 and string.format(T(" per %d", " for %d"), m.stack) or "")
@@ -1339,6 +1462,13 @@ end
 
 -- The zone the character is in, as the catalogue knows it (nil: none).
 function W.Here() return data and hereMap(data) or nil end
+
+-- The zones near it, as a set (empty without the catalogue).
+function W.Near()
+	local here, out = W.Here(), {}
+	for _, m in ipairs(here and data.Z[here] or {}) do out[m] = true end
+	return out
+end
 
 -- The minutes to zone `m` from where the character stands (W.Travel; nil
 -- without the catalogue).

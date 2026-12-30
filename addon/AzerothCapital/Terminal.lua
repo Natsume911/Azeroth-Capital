@@ -3123,7 +3123,7 @@ function T.ProfessionButton(card)
 	if card.rank then
 		local place = card.rank.place
 		if place and (tonumber(place.map) or 0) > 0 then
-			return { kind = "action", label = ns.T("Portami dall'istruttore", "Take me to the trainer"), run = function() return ns.Places.Go(place) end }
+			return { kind = "action", label = card.rank.by and ns.T("Portami lì", "Take me there") or ns.T("Portami dall'istruttore", "Take me to the trainer"), run = function() return ns.Places.Go(place) end }
 		end
 		return nil
 	end
@@ -3192,7 +3192,8 @@ function T.ProfessionCards()
 				local tip = { string.format("%s %d · %s", card.label, card.skill, string.format(ns.T("fino a %d", "to %d"), tonumber(path.to) or card.target)), L.Status(path, rows, card.skill, card.max, slug) }
 				local first = rows[1]
 				if first and first.kind == "r" and first.due then
-					card.rank = { name = tostring(first.step.n), place = ns.Places and ns.Places.ForRank and ns.Places.ForRank(first.step.places) or nil }
+					-- (`by`: from a book or with a quest, no trainer's.)
+					card.rank = { name = tostring(first.step.n), title = L.RankTitle(first.step), place = L.RankPlace(slug, first.step), by = first.step.how ~= nil and first.step.how ~= "trainer" and first.step.how or nil }
 				end
 				local row = L.NextRow(rows)
 				-- A rank due first: the stretch after it, all the same.
@@ -3293,7 +3294,7 @@ function T.ProfessionLines(card)
 	if card.rank then
 		local place = card.rank.place
 		local where = place and (place.n or place.z) and (" · " .. ns.Plain(tostring(place.n or "")) .. ((place.z and place.z ~= "") and (", " .. ns.Plain(tostring(place.z))) or "")) or ""
-		two = TX.accent .. string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), card.rank.name) .. "|r" .. where
+		two = TX.accent .. (card.rank.title or string.format(ns.T("Impara %s dall'istruttore", "Learn %s at the trainer"), card.rank.name)) .. "|r" .. where
 	elseif card.learn then
 		two = TX.accent .. card.learn .. "|r"
 	elseif card.nextRank and card.nextRank.at then

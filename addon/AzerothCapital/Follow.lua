@@ -610,18 +610,6 @@ local function sellFirst(st)
 	return t
 end
 
--- The trainer of a profession: of those that teach its ranks, one this
--- character can go to.
-local function trainer(slug)
-	local g = ns.RankGuide and type(ns.RankGuide.professions) == "table" and ns.RankGuide.professions[slug]
-	local places = {}
-	for _, key in ipairs({ "journeyman", "expert", "artisan" }) do
-		local rank = type(g) == "table" and g[key]
-		for _, p in ipairs(type(rank) == "table" and rank.how == "trainer" and type(rank.places) == "table" and rank.places or {}) do places[#places + 1] = p end
-	end
-	return ns.Places and ns.Places.ForRank and ns.Places.ForRank(places) or nil
-end
-
 local function stopButton(label, after)
 	return { kind = "action", label = label, run = function()
 		F.Stop()
@@ -639,15 +627,14 @@ local function pathTask(st, tasks)
 	end
 	if st.rank then
 		local step = st.rank.step
-		local place = ns.Places and ns.Places.ForRank and ns.Places.ForRank(step.places)
-		return { key = "rank", follow = true, place = "trainer", places = step.places, spot = not place and trainer(st.slug) or nil,
-			title = string.format(T("Impara %s dall'istruttore", "Learn %s at the trainer"), tostring(step.n)), detail = placeText(place) }
+		local place = L.RankPlace(st.slug, step) or L.TrainerPlace(st.slug)
+		return { key = "rank", follow = true, place = "trainer", spot = place, title = L.RankTitle(step), detail = placeText(place) }
 	end
 	if st.open then
 		return { key = "craft", follow = true, place = "craft", prof = st.name, kind = "follow", title = string.format(T("Apri %s: leggo le ricette che sai", "Open %s: I read the recipes you know"), st.label) }
 	end
 	if st.visit then
-		local spot = trainer(st.slug)
+		local spot = L.TrainerPlace(st.slug)
 		return { key = "learn", follow = true, place = "trainer", prof = st.name, spot = spot, detail = placeText(spot),
 			title = string.format(T("Vai dall'istruttore di %s: leggo cosa insegna", "Go to the %s trainer: I read what they teach"), st.label) }
 	end
@@ -663,9 +650,11 @@ local function pathTask(st, tasks)
 		local held = st.learn.item and num(st.learn.have) > 0
 		local how = not held and (st.learn.how == "vendor" and "merchant" or st.learn.how == "auction" and "auction" or "trainer") or nil
 		if how ~= "auction" then
-			return { key = "learn", follow = true, place = how, item = st.learn.item, prof = st.name, spot = how == "trainer" and trainer(st.slug) or nil, title = L.LearnTitle(st.row),
+			-- (Whom to go to; a merchant's name is in the step's own words.)
+			local spot, sure = L.LearnPlace(st.row, st.slug)
+			return { key = "learn", follow = true, place = how, item = st.learn.item, prof = st.name, spot = spot, title = L.LearnTitle(st.row),
 				button = held and useButton(st.learn.item, T("Usa la ricetta", "Use the recipe"), T("Usa", "Use")) or nil,
-				detail = L.LearnStep and L.LearnStep(st.row, st.slug) or nil }
+				detail = how == "trainer" and sure and placeText(spot) or L.LearnStep and L.LearnStep(st.row, st.slug) or nil }
 		end
 	end
 	local makes = {}
