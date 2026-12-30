@@ -90,6 +90,17 @@ pub struct CraftReagent {
     /// this unit price when known.
     pub vendor: bool,
     pub vendor_price: Option<i64>,
+    /// Made by the crafter first: its recipe, the units a craft of it makes
+    /// and what that craft takes. The shopping list buys those.
+    pub make: Option<CraftMade>,
+}
+
+/// How a planned craft's reagent is made ([`CraftReagent::make`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CraftMade {
+    pub spell_id: u32,
+    pub yields: u32,
+    pub reagents: Vec<CraftReagent>,
 }
 
 /// A bargain to buy and resell.
@@ -334,19 +345,21 @@ const MAX_RECIPE_ITEMS: usize = 3_000;
 
 /// Every item that teaches a recipe of the catalogue, with the recipe's
 /// value on `book`.
-fn recipe_item_lines(db: &capital_store::Store, book: &capital_core::pricing::PriceBook, settings: &crate::Settings) -> Result<Vec<RecipeItemLine>> {
+fn recipe_item_lines(db: &capital_store::Store, book: &capital_core::pricing::PriceBook, settings: &crate::Settings, market: &MarketKey) -> Result<Vec<RecipeItemLine>> {
     let characters = db.characters()?;
     let known: Vec<(String, std::collections::HashSet<u32>)> = characters.iter().map(|c| (c.name.clone(), c.known_recipe_set())).filter(|(_, k)| !k.is_empty()).collect();
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for r in crate::analysis::merged_recipes(db)? {
+    let recipes = crate::analysis::merged_recipes(db)?;
+    let makers = crate::analysis::makers_in(&recipes, settings, &characters, None, market);
+    for r in recipes {
         let mut teachers: Vec<u32> = r.recipe_item_id.into_iter().chain(r.taught_by.iter().copied()).collect();
         teachers.sort_unstable();
         teachers.dedup();
         if teachers.is_empty() {
             continue;
         }
-        let eval = capital_core::crafting::evaluate(book, &r, false, &settings.crafting);
+        let eval = capital_core::crafting::evaluate_with(book, &r, false, &settings.crafting, Some(&makers), None);
         // A few names, each short: the line is repeated for every item that
         // teaches a recipe.
         let known_by: Vec<String> =
@@ -721,8 +734,9 @@ fn uses_field(uses: &[(u32, u64)]) -> String {
     format!(" u = {{ {} }},", parts.join(", "))
 }
 
-/// ` r = { { i = item, n = per craft[, v = true, p = merchant's price] }, … },`
-/// for a planned craft whose reagents are known.
+/// ` r = { { i = item, n = per craft[, v = true, p = merchant's price][,
+/// mk = { s = spell, y = units, r = { … } }] }, … },` for a planned craft
+/// whose reagents are known (`mk`: made first, with that recipe).
 fn reagents_field(reagents: &[CraftReagent]) -> String {
     if reagents.is_empty() {
         return String::new();
@@ -736,6 +750,9 @@ fn reagents_field(reagents: &[CraftReagent]) -> String {
                 if let Some(p) = r.vendor_price.filter(|p| *p > 0) {
                     let _ = write!(t, ", p = {p}");
                 }
+            }
+            if let Some(m) = r.make.as_ref().filter(|m| !m.reagents.is_empty()) {
+                let _ = write!(t, ", mk = {{ s = {}, y = {},{} }}", m.spell_id, m.yields, reagents_field(&m.reagents).trim_end_matches(','));
             }
             t.push_str(" }");
             t
@@ -1547,7 +1564,7 @@ impl Engine {
             let goals = listed.chain(goal_only).collect();
             return Ok(AddonPayload { market: market.id(), excluded: settings.excluded_items.clone(), excluded_at, generated: now, cut_off, saves, basis, language: app_language, said: settings.language.clone(), routes, notices, events, terminal, paid, update, latest, world, goals, ..Default::default() });
         };
-        let recipe_items = recipe_item_lines(&db, &book, &settings).unwrap_or_default();
+        let recipe_items = recipe_item_lines(&db, &book, &settings, market).unwrap_or_default();
         // Sales seen at this house in the last week (own hourly scans of
         // the official feed): below a few hours the figures are the
         // source's regional estimate alone.
@@ -1981,30 +1998,37 @@ fn shop_lines(p: &ProductionPlan) -> Vec<ShopLine> {
 
 /// The plan's crafts, each with what one craft takes: a reagent the plan
 /// buys from a merchant (or that a merchant sells for less than the auction
-/// house asks) is marked, with the merchant's price; a batch to disenchant
-/// says so, and who disenchants it when it is not `crafter`.
+/// house asks) is marked, with the merchant's price; one the plan makes says
+/// with what recipe, and what that takes; a batch to disenchant says so, and who disenchants it when it is not `crafter`.
 fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &capital_core::recipe::Recipe>, book: &capital_core::pricing::PriceBook, crafter: Option<&str>) -> Vec<CraftLine> {
-    let reagents = |spell: u32, crafts: u32| -> Vec<CraftReagent> {
-        let Some(r) = recipes.get(&spell) else { return Vec::new() };
+    let taken = |g: capital_core::recipe::Reagent, crafts: u32| -> CraftReagent {
+        let line = p.shopping.iter().find(|l| l.item_id == g.item_id);
+        let vendor = match line {
+            Some(l) => l.from_vendor,
+            None => book.acquire(g.item_id, u64::from(g.quantity) * u64::from(crafts.max(1))).is_some_and(|a| a.source == capital_core::pricing::PriceSource::Vendor),
+        };
+        let vendor_price = vendor
+            .then(|| book.item(g.item_id).and_then(|i| i.vendor_price()).or_else(|| line.filter(|l| l.quantity > 0).map(|l| (l.cost as f64 / l.quantity as f64).ceil() as i64)))
+            .flatten();
+        CraftReagent { item_id: g.item_id, per_craft: g.quantity, vendor, vendor_price, make: None }
+    };
+    let reagents = |c: &capital_core::planner::PlannedCraft| -> Vec<CraftReagent> {
+        let Some(r) = recipes.get(&c.spell_id) else { return Vec::new() };
         r.normalized_reagents()
             .into_iter()
             .map(|g| {
-                let line = p.shopping.iter().find(|l| l.item_id == g.item_id);
-                let vendor = match line {
-                    Some(l) => l.from_vendor,
-                    None => book.acquire(g.item_id, u64::from(g.quantity) * u64::from(crafts.max(1))).is_some_and(|a| a.source == capital_core::pricing::PriceSource::Vendor),
-                };
-                let vendor_price = vendor
-                    .then(|| book.item(g.item_id).and_then(|i| i.vendor_price()).or_else(|| line.filter(|l| l.quantity > 0).map(|l| (l.cost as f64 / l.quantity as f64).ceil() as i64)))
-                    .flatten();
-                CraftReagent { item_id: g.item_id, per_craft: g.quantity, vendor, vendor_price }
+                let make = c.makes.iter().find(|m| m.item_id == g.item_id).and_then(|m| {
+                    let maker = recipes.get(&m.spell_id)?;
+                    Some(CraftMade { spell_id: m.spell_id, yields: maker.yield_min.max(1), reagents: maker.normalized_reagents().into_iter().map(|x| taken(x, m.crafts)).collect() })
+                });
+                CraftReagent { make, ..taken(g, c.crafts) }
             })
             .collect()
     };
     p.crafts
         .iter()
         .map(|c| CraftLine {
-            reagents: reagents(c.spell_id, c.crafts),
+            reagents: reagents(c),
             spell_id: c.spell_id,
             name: c.name.clone(),
             crafts: c.crafts,
@@ -2196,8 +2220,8 @@ mod tests {
                     units: 1.0,
                     paper: None,
                     reagents: vec![
-                        CraftReagent { item_id: 1, per_craft: 2, vendor: false, vendor_price: None },
-                        CraftReagent { item_id: 3371, per_craft: 1, vendor: true, vendor_price: Some(4) },
+                        CraftReagent { item_id: 1, per_craft: 2, vendor: false, vendor_price: None, make: Some(CraftMade { spell_id: 90, yields: 1, reagents: vec![CraftReagent { item_id: 7, per_craft: 5, vendor: false, vendor_price: None, make: None }] }) },
+                        CraftReagent { item_id: 3371, per_craft: 1, vendor: true, vendor_price: Some(4), make: None },
                     ],
                     sells: Some((1.6123, 319, 198.0)),
                     outlet: Some("disenchant".into()),
@@ -2334,6 +2358,12 @@ mod tests {
         let vial = r.get_index(2).unwrap().as_table().unwrap();
         assert_eq!((herb.get("i").unwrap().as_i64(), herb.get("n").unwrap().as_i64(), herb.get("v")), (Some(1), Some(2), None));
         assert_eq!((vial.get("i").unwrap().as_i64(), vial.get("v").and_then(|v| v.as_bool()), vial.get("p").unwrap().as_i64()), (Some(3371), Some(true), Some(4)));
+        // One it makes itself for less than buying it: the recipe, the units
+        // a craft of it makes and what it takes.
+        let mk = herb.get("mk").unwrap().as_table().unwrap();
+        let raw = mk.get("r").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
+        assert_eq!((mk.get("s").unwrap().as_i64(), mk.get("y").unwrap().as_i64(), raw.get("i").unwrap().as_i64(), raw.get("n").unwrap().as_i64()), (Some(90), Some(1), Some(7), Some(5)));
+        assert!(vial.get("mk").is_none());
         // How long the batch takes to sell: days (rounded up to a tenth),
         // the units on sale ahead, the sales a day.
         let sells = craft.get("sells").unwrap().as_table().unwrap();
@@ -2551,9 +2581,19 @@ mod tests {
                 assert_eq!(l.used_for.iter().map(|(_, n)| n).sum::<u64>(), l.quantity, "{}: the crafts' shares add up to the line", l.name);
                 for (spell, n) in &l.used_for {
                     let k = c.crafts.iter().find(|k| k.spell_id == *spell).unwrap_or_else(|| panic!("{}: for a craft of the plan", l.name));
-                    let r = k.reagents.iter().find(|r| r.item_id == l.item_id).unwrap_or_else(|| panic!("{}: a reagent of {}", l.name, k.name));
-                    assert!(*n <= u64::from(r.per_craft) * u64::from(k.crafts), "{}: no more than {} takes", l.name, k.name);
-                    assert_eq!(r.vendor, l.from_vendor, "{}: bought where the plan buys it", l.name);
+                    // (Its own, and those of the reagents it makes first.)
+                    let taken: Vec<(&CraftReagent, u64)> = k
+                        .reagents
+                        .iter()
+                        .flat_map(|r| {
+                            let made = r.make.iter().flat_map(|m| m.reagents.iter().map(|x| (x, u64::from(x.per_craft) * (u64::from(r.per_craft) * u64::from(k.crafts)).div_ceil(u64::from(m.yields)))));
+                            std::iter::once((r, if r.make.is_some() { 0 } else { u64::from(r.per_craft) * u64::from(k.crafts) })).chain(made)
+                        })
+                        .filter(|(r, _)| r.item_id == l.item_id)
+                        .collect();
+                    assert!(!taken.is_empty(), "{}: a reagent of {}", l.name, k.name);
+                    assert!(*n <= taken.iter().map(|(_, n)| n).sum::<u64>(), "{}: no more than {} takes", l.name, k.name);
+                    assert!(taken.iter().all(|(r, _)| r.vendor == l.from_vendor), "{}: bought where the plan buys it", l.name);
                 }
             }
         }

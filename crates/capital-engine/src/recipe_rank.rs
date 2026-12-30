@@ -60,7 +60,7 @@ use capital_core::recipe::Recipe;
 use capital_core::velocity::day_room;
 use capital_core::{ItemId, Timestamp, DAY};
 
-use crate::analysis::{book_for, coins, known_in_market, offered_recipes, origin_words, queue_words, tr, DisenchantOutlet};
+use crate::analysis::{book_for, coins, known_in_market, makers_in, offered_recipes, origin_words, queue_words, tr, DisenchantOutlet};
 use crate::event_study::{EventMovers, EventStudy, EXPECTED_DOWN, EXPECTED_UP};
 use crate::events::Expect;
 use crate::leveling::profession_slug;
@@ -386,7 +386,8 @@ impl Engine {
         let recipes = offered_recipes(&db, &settings)?;
         let by_spell: HashMap<u32, &Recipe> = recipes.iter().map(|r| (r.spell_id, r)).collect();
         let outlet = DisenchantOutlet::new(&db, &settings, &characters, market, &recipes, character)?;
-        let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, |r| outlet.offer(&book, r));
+        let makers = makers_in(&recipes, &settings, &characters, character, market);
+        let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, Some(&makers), |r| outlet.offer(&book, r));
         // What the characters already have to sell, wherever it is.
         let mut held: BTreeMap<ItemId, u64> = BTreeMap::new();
         for c in &pool {

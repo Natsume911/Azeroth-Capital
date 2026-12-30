@@ -916,6 +916,86 @@ fn events_are_studied_and_the_study_is_kept() {
     assert!(e.event_study(&horde, "demo-raid").unwrap().is_none());
 }
 
+/// A material the character makes for less than it costs counts at what it is
+/// made of, the same on every page, and the plan makes it first: in its words,
+/// on its shopping list and in the file the addon reads.
+#[test]
+fn a_material_made_by_the_crafter_counts_the_same_on_every_page() {
+    use capital_core::recipe::{Reagent, Recipe};
+    let (e, market) = demo();
+    let recipe = |spell_id, name: &str, product_id, reagents: &[(u32, u32)], taught_by: Vec<u32>| Recipe {
+        spell_id,
+        name: name.into(),
+        profession: "alchemy".into(),
+        product_id,
+        yield_min: 1,
+        yield_max: 1,
+        reagents: reagents.iter().map(|&(item_id, quantity)| Reagent { item_id, quantity }).collect(),
+        recipe_item_id: taught_by.first().copied(),
+        taught_by,
+        skill_required: Some(120),
+        cooldown_secs: None,
+        aliases: vec![],
+    };
+    const BAR: u32 = 900_007;
+    const BOLT: u32 = 900_009;
+    const ORE: u32 = 900_006;
+    const VIAL: u32 = 900_003;
+    const MAKES_BAR: u32 = 555_101;
+    const MAKES_BOLT: u32 = 555_102;
+    const SCROLL: u32 = 800_101;
+    e.db()
+        .upsert_recipes("addon", &[recipe(MAKES_BAR, "Ironstone Bar (demo)", BAR, &[(ORE, 1), (VIAL, 1)], vec![]), recipe(MAKES_BOLT, "Bolt of Starsilk (demo)", BOLT, &[(BAR, 2)], vec![SCROLL])], NOW)
+        .unwrap();
+    let mut c = e.db().characters().unwrap().into_iter().find(|c| c.known_recipes.contains(&990_001)).unwrap();
+    let lab = |e: &Engine| e.crafting(&market, None).unwrap().evaluations.into_iter().find(|x| x.spell_id == MAKES_BOLT).unwrap();
+    // Without its maker the bars are bought.
+    c.known_recipes.push(MAKES_BOLT);
+    e.db().upsert_character(&c).unwrap();
+    let bought = lab(&e);
+    assert!(bought.reagents[0].make.is_none());
+    // Knowing it, they cost their ore and vials.
+    c.known_recipes.push(MAKES_BAR);
+    e.db().upsert_character(&c).unwrap();
+    let made = lab(&e);
+    let line = &made.reagents[0];
+    let how = line.make.as_ref().expect("two bars made for less");
+    assert_eq!((how.spell_id, how.crafts, how.buy_cost), (MAKES_BAR, 2, bought.reagents[0].total_cost));
+    assert_eq!(how.reagents.iter().map(|r| (r.item_id, r.quantity)).collect::<Vec<_>>(), vec![(VIAL, 2), (ORE, 2)]);
+    assert!(line.total_cost < how.buy_cost && made.cost < bought.cost && made.profit > bought.profit, "{made:?} against {bought:?}");
+    // The ranking and the recipe's scroll say the same profit.
+    let ranked = e.recipe_ranking(&market, None, NOW).unwrap().recipes.into_iter().find(|r| r.eval.spell_id == MAKES_BOLT).unwrap();
+    assert_eq!((ranked.eval.cost, ranked.eval.profit), (made.cost, made.profit));
+    let payload = e.addon_payload(&market, None, &[], NOW).unwrap();
+    let scroll = payload.recipe_items.iter().find(|l| l.item_id == SCROLL).expect("the scroll");
+    assert_eq!(scroll.profit, Some(made.profit));
+    // The words of the Crafting page.
+    let words = e.reagent_make_words(std::slice::from_ref(&made)).unwrap();
+    let text = &words[&(MAKES_BOLT, BAR)];
+    assert!(text.starts_with("You make it yourself, with 2 Glass Vial (demo), 2 Ironstone Ore (demo): ") && text.contains(" instead of "), "{text}");
+    // The plan: the bars first, their ore on the list and no bar.
+    let plan = e.production_plan(&market, None, None, true).unwrap();
+    let batch = plan.crafts.iter().find(|x| x.spell_id == MAKES_BOLT).unwrap_or_else(|| panic!("{:?}", plan.notes));
+    assert_eq!(batch.makes.len(), 1);
+    let first = &batch.makes[0];
+    assert_eq!((first.spell_id, first.item_id, first.units), (MAKES_BAR, BAR, u64::from(batch.crafts) * 2));
+    assert_eq!(u64::from(first.crafts), first.units);
+    assert!(!plan.shopping.iter().any(|s| s.item_id == BAR), "{:?}", plan.shopping);
+    let ore = plan.shopping.iter().find(|s| s.item_id == ORE).expect("the ore");
+    assert_eq!(ore.quantity, first.units);
+    assert_eq!(ore.used_for, vec![batch.name.clone()], "for the batch, not for the bars");
+    let n = plan.crafts.iter().position(|x| x.spell_id == MAKES_BOLT).unwrap();
+    assert_eq!(e.plan_make_words(&plan).unwrap()[n].as_deref(), Some(format!("Craft {} Ironstone Bar (demo) first: it costs you less than buying them", first.crafts).as_str()));
+    assert!(e.plan_make_words(&plan).unwrap().iter().enumerate().all(|(i, w)| i == n || w.is_none()), "nothing on the others");
+    // Today says it on the batch's line, for the crafts it advises.
+    let today = e.today(&market, None, NOW).unwrap();
+    let l = today.lines.iter().find(|l| l.spell_id == MAKES_BOLT).unwrap_or_else(|| panic!("{:?}", today.lines));
+    assert_eq!(l.essence_note.as_deref(), Some(format!("Craft {} Ironstone Bar (demo) first: it costs you less than buying them", l.quantity * 2).as_str()));
+    // And the file the addon reads tells it how the bars are made.
+    let text = crate::addon_data::render(&payload);
+    assert!(text.contains(&format!("mk = {{ s = {MAKES_BAR}, y = 1, r = {{ ")), "{}", text.lines().find(|l| l.contains(&MAKES_BOLT.to_string())).unwrap_or("missing"));
+}
+
 #[test]
 fn recipe_items_are_valued_before_they_are_bought() {
     use capital_core::recipe::{Reagent, Recipe};
@@ -2098,6 +2178,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
                         buy: int(r, "buy"),
                         sell: int(r, "sell"),
                         held: int(r, "held").unwrap_or(0) as u64,
+                        make: int(r, "make"),
                     })
                     .collect()
             })
@@ -2395,7 +2476,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     for c in &outlets {
         let reagents: Vec<ReagentPrice> = list(c, "r")
             .iter()
-            .map(|r| ReagentPrice { quantity: int(r, "n").unwrap_or(1) as u64, ask: int(r, "ask"), buy: int(r, "buy"), sell: int(r, "sell"), held: int(r, "held").unwrap_or(0) as u64 })
+            .map(|r| ReagentPrice { quantity: int(r, "n").unwrap_or(1) as u64, ask: int(r, "ask"), buy: int(r, "buy"), sell: int(r, "sell"), held: int(r, "held").unwrap_or(0) as u64, make: int(r, "make") })
             .collect();
         let v = capital_core::crafting::craft_value_with(
             &ProductPrice { ask: int(c, "ask"), sold_per_day: num(c, "sold"), cut_bps: int(c, "cut").unwrap() as u32, deposits_lost: int(c, "lost").unwrap_or(0), merchant: int(c, "vendor"), yield_: num(c, "yield").unwrap() },

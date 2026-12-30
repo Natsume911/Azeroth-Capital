@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::crafting::evaluate;
+use capital_core::crafting::{evaluate_with, Makers};
 use capital_core::ledger::EntryKind;
 use capital_core::market::{House, MarketKey};
 use capital_core::money::Copper;
@@ -190,13 +190,14 @@ impl Engine {
         let mut out = Vec::new();
         for c in db.characters()? {
             let known = c.known_recipe_set();
+            let makers = Makers::new(&recipes, [known.clone()]);
             let mut seen: HashSet<u32> = HashSet::new();
             for r in recipes.iter().filter(|r| r.has_cooldown() && r.is_known_by(&known)) {
                 let ready_at = std::iter::once(r.spell_id).chain(r.aliases.iter().copied()).find_map(|id| c.cooldowns.get(&id).copied());
                 seen.extend(std::iter::once(r.spell_id).chain(r.aliases.iter().copied()));
                 let length = cooldown_length(r, &read);
                 // A craft whose materials all have a price, or no profit.
-                let profit = book.as_ref().and_then(|(_, b)| evaluate(b, r, true, &settings.crafting)).filter(|e| e.complete).map(|e| e.profit);
+                let profit = book.as_ref().and_then(|(_, b)| evaluate_with(b, r, true, &settings.crafting, Some(&makers), None)).filter(|e| e.complete).map(|e| e.profit);
                 out.push(CooldownView {
                     character_id: c.id.clone(),
                     character: c.name.clone(),

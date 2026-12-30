@@ -309,6 +309,7 @@ impl Engine {
         let trained = trained_facts(&db, &recipes)?;
         drop(db);
         let texts = self.recipe_sources()?;
+        let makers = crate::analysis::makers_in(&recipes, &settings, &characters, None, market);
         let bands = self.bands(market)?;
         let persistence = bands.persistence_ok().cloned();
         let money = |c: i64| crate::i18n::money(&settings.language, c);
@@ -335,7 +336,7 @@ impl Engine {
                 if learners.is_empty() && later.is_empty() && known_by.is_empty() {
                     continue; // nobody of the account has the profession
                 }
-                let eval = capital_core::crafting::evaluate(&book, r, false, &settings.crafting);
+                let eval = capital_core::crafting::evaluate_with(&book, r, false, &settings.crafting, Some(&makers), None);
                 let profit = eval.as_ref().filter(|e| e.complete).map(|e| e.profit);
                 let sold = eval.as_ref().and_then(|e| e.sold_per_day).or_else(|| book.quote(r.product_id).and_then(|q| q.sold_per_day));
                 let cooldown = r.cooldown_secs.is_some();

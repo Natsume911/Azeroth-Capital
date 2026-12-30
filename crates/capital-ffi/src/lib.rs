@@ -887,10 +887,18 @@ impl AzerothEngine {
 
     pub fn crafting(&self, market: MarketId, character_id: Option<String>) -> Result<CraftingView> {
         let v = self.inner.crafting(&market_key(&market)?, character_id.as_deref())?;
+        // How the reagents the crafter makes are made, in words.
+        let words = self.inner.reagent_make_words(&v.evaluations)?;
+        let mut crafts: Vec<Craft> = v.evaluations.iter().map(Craft::from).collect();
+        for c in &mut crafts {
+            for r in &mut c.reagents {
+                r.make_text = words.get(&(c.spell_id, r.item_id)).cloned();
+            }
+        }
         Ok(CraftingView {
             market: v.market,
             character_name: v.character_name,
-            crafts: v.evaluations.iter().map(Craft::from).collect(),
+            crafts,
             professions: v.professions,
         })
     }
@@ -927,6 +935,10 @@ impl AzerothEngine {
                 c.sell_days = days.is_finite().then_some(days);
                 c.sell_text = Some(text);
             }
+        }
+        // What each batch has made first, in words.
+        for (c, words) in plan.crafts.iter_mut().zip(self.inner.plan_make_words(&p)?) {
+            c.make_text = words;
         }
         for s in &mut plan.shopping {
             s.event_note = notes.get(&s.item_id).cloned();

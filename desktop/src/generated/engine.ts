@@ -466,8 +466,10 @@ export interface ReagentLine {
   quantity: number;
   unit_cost: number | null;
   total_cost: number | null;
-  /** `order_book`, `estimate`, `vendor` or none when unpriced. */
+  /** `order_book`, `estimate`, `vendor` or none when unpriced; `craft` when the crafter makes it for less than it costs. */
   source: string | null;
+  /** How it makes it, in words: "You make it yourself, with 25 Mageweave Cloth: 9g 40s instead of 12g" (the cost is what it is made of). */
+  make_text: string | null;
 }
 
 export interface Craft {
@@ -654,6 +656,8 @@ export interface PlannedCraft {
   outlet: string;
   /** Who disenchants them (a character's name), on that outlet. */
   disenchanter: string | null;
+  /** What to make before them, in words: "Craft 12 Bolt of Mageweave first: it costs you less than buying them" (the shopping list has what those take). */
+  make_text: string | null;
 }
 
 export interface ShoppingLine {

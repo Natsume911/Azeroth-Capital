@@ -223,6 +223,8 @@ function K.Label(spell)
 			if c and v and v.profit and v.profit > 0 then parts[#parts + 1] = K.ProfitText(v) end
 		end
 	else
+		local p = K.Piece(spell)
+		if p then parts[#parts + 1] = GOLD .. string.format(T("prima: crea %d", "first: craft %d"), p.n) .. "|r" end
 		parts[#parts + 1] = K.ProfitText(v)
 	end
 	local missing = C and C.MissingTool and C.MissingTool(spell)
@@ -242,7 +244,17 @@ function K.Want(spell)
 	local left = ns.Follow and ns.Follow.Left(spell)
 	if left and left > 0 then return left end
 	local info = K.Info(spell)
-	return info.plan or info.path
+	local p = not (info.plan or info.path) and K.Piece(spell)
+	return info.plan or info.path or p and p.n or nil
+end
+
+-- A material the plan's crafts, or a recipe followed, have made first
+-- (Sets.lua S.Pieces: { n, of, … }), nil for another recipe.
+function K.Piece(spell)
+	for _, p in ipairs(ns.Sets and ns.Sets.Pieces and ns.Sets.Pieces() or {}) do
+		if p.spell == spell then return p end
+	end
+	return nil
 end
 
 -- «Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione»: one
@@ -264,6 +276,14 @@ function K.Facts(v)
 	if v.profit and v.today then text = text .. string.format(T(" (%s al prezzo di adesso)", " (%s at the price right now)"), ns.Signed(v.today)) end
 	if v.onlyToday then text = text .. ". " .. ns.Guard.OnlyToday(v.usual) end
 	return text
+end
+
+-- What the cost counts as made by the character itself, for less than it
+-- costs to buy; nil when nothing is.
+function K.MakeText(v)
+	local C = ns.CraftQueue
+	local text = v and v.cost and C and C.MakeText and C.MakeText(v)
+	return text and string.format(T("Il costo conta %s creati da te: comprarli costa di più.", "The cost counts %s made by you: buying them costs more."), text) or nil
 end
 
 -- How old an item's price is, in seconds (nil when unknown), as the
@@ -310,7 +330,12 @@ function K.OldestPrice(v)
 	end
 	if v.ask and v.out then take(v.out) end
 	for _, x in ipairs(v.reagents or {}) do
-		if x.i and x.basis ~= "merchant" and not x.vendor and x.unit then take(x.i) end
+		if x.make then
+			-- (What it is made of.)
+			for _, r in ipairs(x.make.r) do if r.unit and not r.vendor then take(r.i) end end
+		elseif x.i and x.basis ~= "merchant" and not x.vendor and x.unit then
+			take(x.i)
+		end
 	end
 	return oldest
 end
@@ -358,6 +383,13 @@ function K.DetailText(spell)
 			or string.format(T("Crea %d%s", "Craft %d%s"), info.plan, outlet)
 		if info.usual then out[#out + 1] = ns.Guard.OnlyToday(info.usual) end
 	end
+	local p = K.Piece(spell)
+	if p then
+		local of = {}
+		for s in pairs(p.of) do of[#of + 1] = ns.Plain((C.Record(s) or {}).name or "#" .. s) end
+		table.sort(of)
+		out[#out + 1] = string.format(T("Creane %d: servono per %s, e ti costano meno che comprarli.", "Craft %d: they go into %s, and cost you less than buying them."), p.n, table.concat(of, ", "))
+	end
 	local tool = toolOf(spell)
 	if tool then
 		out[#out + 1] = K.ToolText(tool, v)
@@ -366,6 +398,7 @@ function K.DetailText(spell)
 		local facts, age = K.Facts(v), K.AgeText(v)
 		if facts and age then facts = facts .. " · " .. age end
 		out[#out + 1] = facts
+		out[#out + 1] = K.MakeText(v)
 	end
 	local missing = C and C.MissingTool and C.MissingTool(spell)
 	if missing then out[#out + 1] = string.format(T("Serve %s: non ce l'hai.", "Needs %s: you do not have it."), C.ToolName(missing)) end
@@ -718,7 +751,9 @@ function K.Overview(r)
 	end
 	for _, g in ipairs(r.reagents or {}) do
 		local have = tonumber(g.have) or 0
-		if g.vendor then
+		if g.make and (g.make.units or 0) > 0 then
+			add(string.format(T("%s: ne hai %d · da creare %d, costa meno che comprarli", "%s: you have %d · %d to craft, cheaper than buying them"), g.name, have, g.make.units))
+		elseif g.vendor then
 			if (g.buy or 0) > 0 then
 				add(string.format(T("%s: ne hai %d · %d dal mercante, %s l'uno", "%s: you have %d · %d from a merchant, %s each"), g.name, have, g.buy, ns.Coins(g.price or 0)))
 			else
@@ -1241,6 +1276,7 @@ function K.TrainerLines(index)
 		out[#out + 1] = K.ToolText(tool, v)
 	elseif v and v.cost then
 		out[#out + 1] = K.Facts(v)
+		out[#out + 1] = K.MakeText(v)
 	end
 	local m = K.Materials(spell)
 	if m then

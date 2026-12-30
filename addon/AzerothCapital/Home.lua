@@ -444,19 +444,48 @@ function H.CooldownDays(spell)
 end
 
 -- The gold still to spend for `n` crafts of a valued recipe (Crafting.lua
--- C.Value): the reagents not held. nil when one has no price. Second value:
--- the same with an essence bought as the other one of its tier.
+-- C.Value): what they take (C.Takes) and is not held. nil when something
+-- has no price. Second value: the same with an essence bought as the other
+-- one of its tier.
 local function toBuy(v, n, held)
 	local plain, other = 0, 0
-	for _, x in ipairs(v.reagents or {}) do
-		local rest = num(x.n) / math.max(1, num(v.crafts)) * n - num(held(x.i))
+	if not v.looks then
+		-- (It makes nothing itself: its reagents, as they are.)
+		for _, x in ipairs(v.reagents or {}) do
+			local rest = num(x.n) / math.max(1, num(v.crafts)) * n - num(held(x.i))
+			if rest > 0 then
+				if not tonumber(x.unit) then return nil end
+				plain = plain + rest * x.unit
+				other = other + (x.convert and num(x.convert.cost) or rest * x.unit)
+			end
+		end
+		return math.floor(plain + 0.5), math.floor(other + 0.5)
+	end
+	local used, whole = {}, true
+	ns.CraftQueue.Takes(v, n, held, function(i, need, x)
+		local have = math.min(need, math.max(0, num(held(i)) - num(used[i])))
+		used[i] = num(used[i]) + have
+		local rest = need - have
 		if rest > 0 then
-			if not tonumber(x.unit) then return nil end
+			if not tonumber(x.unit) then whole = false return end
 			plain = plain + rest * x.unit
 			other = other + (x.convert and num(x.convert.cost) or rest * x.unit)
 		end
-	end
+	end)
+	if not whole then return nil end
 	return math.floor(plain + 0.5), math.floor(other + 0.5)
+end
+
+-- How many of `n` crafts the gold pays the materials of, one at least. (More
+-- crafts never cost less: looked for by halves.)
+local function paid(v, n, held, money)
+	if n <= 1 or (toBuy(v, n, held) or math.huge) <= money then return n end
+	local low, high = 1, n
+	while high - low > 1 do
+		local mid = math.floor((low + high) / 2)
+		if (toBuy(v, mid, held) or math.huge) <= money then low = mid else high = mid end
+	end
+	return low
 end
 
 -- The units of a product the character can count on selling in a day: a
@@ -527,8 +556,11 @@ local function craftKeep()
 	for _, k in ipairs(ns.Session and ns.Session.Crafts and ns.Session.Crafts() or {}) do
 		if k.kind == "profit" then said[k.spell] = math.max(said[k.spell] or 0, num(k.n)) end
 	end
+	local bags = function(id) return num(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, false)) end
 	for _, v in ipairs(T and T.Recipes and T.Recipes(nil, true) or {}) do
 		local can, cost, gain = num(v.craftable), num(v.cost), num(v.profit)
+		-- (With the materials it makes itself made of what the bags hold.)
+		if v.looks and not plan[v.spell] then can = math.max(can, ns.CraftQueue.Allows(v, bags, H.CRAFT_CAP)) end
 		if can > 0 and not plan[v.spell] and (said[v.spell] or v.outlet == "auction" and cost > 0 and gain >= cost * H.KEEP_GAIN and H.Sure(v) and H.Turn(v.spell)) then
 			local slow, running, at = H.Cooldown(v.spell)
 			local have = num(mine(v.out))
@@ -536,15 +568,14 @@ local function craftKeep()
 			if not slow then n = math.max(n, math.floor(((H.DayRoom(v.out) or 0) * H.KEEP_DAYS - have) / math.max(1, num(v.yield)))) end
 			n = math.min(math.max(n, said[v.spell] or 0), can)
 			if n > 0 then
-				for _, x in ipairs(v.reagents or {}) do
-					local units = math.ceil(num(x.n) / math.max(1, num(v.crafts)) * n - 1e-9)
-					local e = out[x.i]
+				ns.CraftQueue.Takes(v, n, bags, function(i, units)
+					local e = out[i]
 					if not e then
 						e = { n = 0, name = ns.Plain(v.name or ""), out = v.out, gain = gain }
-						out[x.i] = e
+						out[i] = e
 					end
-					e.n = e.n + units
-				end
+					e.n = e.n + math.ceil(units - 1e-9)
+				end)
 			end
 		end
 	end
@@ -625,7 +656,7 @@ local function beside(plan)
 		local v = values[spell]
 		if v and left > 0 then
 			money = money - (toBuy(v, left, held) or 0)
-			for _, x in ipairs(v.reagents or {}) do taken[x.i] = (taken[x.i] or 0) + num(x.n) / math.max(1, num(v.crafts)) * left end
+			C.Takes(v, left, held, function(i, units) taken[i] = (taken[i] or 0) + units end)
 		end
 	end
 	return math.max(0, money), function(id) return math.max(0, num(held(id)) - (taken[id] or 0)) end
@@ -684,9 +715,7 @@ function H.ToMake(v, mine)
 	end
 	local b = ns.Memo and ns.Memo("home:beside", work) or work()
 	if b.plan[v.spell] then return b.plan[v.spell] end
-	local n = H.CraftCount(v, mine)
-	while n > 1 and (toBuy(v, n, b.held) or math.huge) > b.money do n = n - 1 end
-	return n
+	return paid(v, (H.CraftCount(v, mine)), b.held, b.money)
 end
 
 -- `plan`: the crafts of the app's plan still to make (H.PlanLeft): listed
@@ -709,16 +738,16 @@ function H.OwnCrafts(out, plan)
 			if one > money then n = 1 end
 			-- (Nor those one of whose reagents runs out and has no price:
 			-- what is held may cover one craft and not the next.)
-			while n > 1 and (toBuy(v, n, held) or math.huge) > money do n = n - 1 end
+			n = paid(v, n, held, money)
 			if n < most then n, sale, day = H.CraftCount(v, mine, n) end
 			local gain = num(v.profit)
 			if n > 1 then
 				-- (What is held goes into the first crafts, the next ones buy.)
 				gain = num(v.revenue) * n
-				for _, x in ipairs(v.reagents or {}) do
-					local need, have = num(x.n) * n, num(held(x.i))
+				C.Takes(v, n, held, function(i, need, x)
+					local have = num(held(i))
 					gain = gain - math.min(have, need) * num(x.heldUnit or x.unit) - math.max(0, need - have) * num(x.unit)
-				end
+				end)
 			end
 			-- A price nobody is known to have paid: gold to check, not to
 			-- count on.
@@ -1439,7 +1468,7 @@ function H.Action(o)
 		return toAuction()
 	elseif o.kind == "craft" or o.kind == "path" then
 		if S and S.at == "craft" and H.Crafting(o.prof) and o.spell then
-			return { kind = "action", label = ns.T("Scegli la ricetta", "Pick the recipe"), short = ns.T("Scegli", "Pick"), run = function() return ns.NativeCraft.Pick(o.spell) end }
+			return { kind = "action", label = ns.T("Scegli la ricetta", "Pick the recipe"), short = ns.T("Scegli", "Pick"), run = function() return ns.NativeCraft.Pick(o.kind == "craft" and ns.CraftQueue.PickFirst(o.spell, o.n) or o.spell) end }
 		end
 		return o.prof and H.OpenButton(o.prof, o.spell) or nil
 	elseif o.kind == "deal" or o.kind == "carry" then

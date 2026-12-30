@@ -668,7 +668,7 @@ impl Engine {
         }
         // Stock for the reset waits for the raid week on purpose: the
         // units on sale today do not bound it.
-        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: capital_core::planner::SupplyRule::Shown, within_share: true, curves, bands: None, risk: applied_risk(&settings), seed: SEED };
+        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: capital_core::planner::SupplyRule::Shown, within_share: true, curves, bands: None, risk: applied_risk(&settings), seed: SEED, makers: None };
         let params = PlannerParams {
             budget: free,
             reserve: 0.0,

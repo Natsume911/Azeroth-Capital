@@ -425,6 +425,9 @@ struct CraftDetail: View {
                             Text(coins: r.totalCost).monospacedDigit()
                         }
                         .font(.acCallout)
+                        if let made = r.makeText {
+                            Text(made).font(.acCaption).foregroundStyle(Color.muted).textSelection(.enabled)
+                        }
                     }
                     Divider()
                     HStack { Text(L("Costo totale", "Total cost")).bold(); Spacer()
@@ -655,8 +658,8 @@ struct PlannerView: View {
     /// A batch of the plan on one row: `12×`, the recipe (a flag when an
     /// event moves it, the event in its tooltip), what cut it short and how
     /// long it takes to sell as tags, what it spends, then the profit's
-    /// median and its range bar on the plan's scale. The band in full
-    /// coins, its odds and the sentence on the units already on sale are
+    /// median and its range bar on the plan's scale; under it what to make
+    /// first. The band in full coins, its odds and the sentence on the units already on sale are
     /// the tooltip.
     private func craftRow(_ c: PlannedCraft, scale: RangeScale) -> some View {
         let toDisenchant: RowTag? = c.outlet == "disenchant" ? RowTag(text: L("da disincantare", "to disenchant"), color: .purposeDeal) : nil
@@ -666,18 +669,24 @@ struct PlannerView: View {
                 ?? L("Disincantato rende in media più che venderlo.", "Disenchanted it gives more than selling it, on average."))
             : nil
         let tip = ([c.name] + Fmt.outcomeTip(c.outcome, fallback: c.expectedProfit) + [c.sellText, who].compactMap { $0 }).joined(separator: "\n")
-        return HStack(spacing: 8) {
-            Text(verbatim: "\(c.crafts)×").monospacedDigit().frame(width: 44, alignment: .trailing)
-            Text(c.name).lineLimit(1).truncationMode(.tail).help(c.name)
-            if let note = c.eventNote {
-                Image(systemName: "flag.2.crossed").font(.acCaption).foregroundStyle(Color.gold).help(note)
-                    .accessibilityLabel(note)
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 8) {
+                Text(verbatim: "\(c.crafts)×").monospacedDigit().frame(width: 44, alignment: .trailing)
+                Text(c.name).lineLimit(1).truncationMode(.tail).help(c.name)
+                if let note = c.eventNote {
+                    Image(systemName: "flag.2.crossed").font(.acCaption).foregroundStyle(Color.gold).help(note)
+                        .accessibilityLabel(note)
+                }
+                RowTags(tags: tags)
+                Spacer(minLength: 8)
+                Text(L("spendi ", "spend ") + Fmt.compactCoins(c.cash)).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
+                    .help(L("spendi ", "spend ") + Fmt.coins(c.cash))
+                OutcomeText(outcome: c.outcome, fallback: c.expectedProfit, loss: true, scale: scale, tip: tip)
             }
-            RowTags(tags: tags)
-            Spacer(minLength: 8)
-            Text(L("spendi ", "spend ") + Fmt.compactCoins(c.cash)).font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
-                .help(L("spendi ", "spend ") + Fmt.coins(c.cash))
-            OutcomeText(outcome: c.outcome, fallback: c.expectedProfit, loss: true, scale: scale, tip: tip)
+            // What to make first, under the recipe's name.
+            if let made = c.makeText {
+                Text(made).font(.acCaption).foregroundStyle(Color.muted).textSelection(.enabled).padding(.leading, 52)
+            }
         }
     }
 

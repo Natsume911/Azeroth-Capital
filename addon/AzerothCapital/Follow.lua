@@ -419,6 +419,8 @@ local function craftState(f)
 	local A = ns.NativeAuction
 	local st = { k = "craft", r = {}, made = 0, total = 0, lines = {}, vendor = {}, need = {}, bank = 0, mail = 0 }
 	local recs = {}
+	local held = ns.Sets.Holdings()
+	local function free(id) return math.max(0, num(held(id)) - num(st.need[id])) end
 	for _, x in ipairs(f.r) do
 		local left = math.max(0, num(x.n) - num(x.made))
 		local sch = record(x.s)
@@ -430,7 +432,11 @@ local function craftState(f)
 		st.r[#st.r + 1] = e
 		if left > 0 then
 			recs[#recs + 1] = { spell = x.s, crafts = left, from = x.from, name = e.name, opts = { ceilings = x.c, vendor = x.v } }
-			for _, g in ipairs(sch and type(sch.r) == "table" and sch.r or {}) do st.need[g[1]] = num(st.need[g[1]]) + math.max(1, num(g[2])) * left end
+			-- (A material it makes itself: those held, and what the others are
+			-- made of. Sets.lua S.Takes.)
+			local takes, first = ns.Sets.Takes(x.s, left, nil, free)
+			for _, t in ipairs(takes) do st.need[t.i] = num(st.need[t.i]) + t.n end
+			e.first = first
 		end
 	end
 	if #recs == 0 then
@@ -548,7 +554,7 @@ local function gather(st, tasks, makes, whole, suffix)
 		return { key = "bank", follow = true, place = "bank", here = true, title = T("Prendi i materiali dalla banca", "Take the materials from the bank") }
 	end
 	for _, e in ipairs(makes) do
-		if at == "craft" and openWindow(e.prof) then return craftTask(e, suffix) end
+		if at == "craft" and openWindow(e.prof) then return craftTask(e, suffix, e.detail) end
 	end
 	local buy = #st.lines > 0 and { key = "buy", follow = true, place = "auction", what = "materials", count = #st.lines, item = st.lines[1].i,
 		title = string.format(T("Compra all'asta %s", "Buy at the auction house: %s"), goods(st.lines)), detail = st.note } or nil
@@ -559,7 +565,7 @@ local function gather(st, tasks, makes, whole, suffix)
 			if t.key == "sell" and not t.costs then return t end
 		end
 	end
-	if whole and makes[1] then return craftTask(makes[1], suffix) end
+	if whole and makes[1] then return craftTask(makes[1], suffix, makes[1].detail) end
 	if num(st.fit) > 0 or #makes > 0 then
 		if num(st.bank) > 0 then return { key = "bank", follow = true, place = "bank", title = T("Prendi i materiali dalla banca", "Take the materials from the bank") } end
 		if buy then return buy end
@@ -581,7 +587,7 @@ local function gather(st, tasks, makes, whole, suffix)
 			detail = string.format(T("ne vengono %d %s: un clic alla volta", "they give %d %s: one click at a time"), e.made, gives),
 			button = useButton(e.i, e.greater and T("Dividi", "Split") or T("Unisci", "Combine")) }
 	end
-	if makes[1] then return craftTask(makes[1], suffix) end
+	if makes[1] then return craftTask(makes[1], suffix, makes[1].detail) end
 	return nil
 end
 
@@ -698,8 +704,22 @@ local function craftsTask(st, tasks)
 	end
 	local makes, whole = {}, true
 	for _, e in ipairs(st.r) do
+		-- What it is made of first, where the character makes that.
+		local pieces, all = false, true
+		for _, p in ipairs(e.first or {}) do
+			local n = math.min(p.n, p.craftable)
+			if n > 0 then
+				pieces = true
+				makes[#makes + 1] = { spell = p.spell, n = n, name = p.name, prof = p.prof, item = p.item, detail = string.format(T("serve per %s", "goes into %s"), e.name) }
+			end
+			if n < p.n then all = false end
+		end
 		if e.ready > 0 then makes[#makes + 1] = { spell = e.spell, n = e.ready, name = e.name, prof = e.prof, item = e.out, enchant = not e.out } end
-		if e.left > e.ready then whole = false end
+		if e.left > e.ready and not (pieces and all) then whole = false end
+	end
+	-- (Something made first and the rest all in the bags: nothing to fetch.)
+	if whole then
+		for id, n in pairs(st.need) do if inBags(id) < n then whole = false end end
 	end
 	return gather(st, tasks, makes, whole)
 end
@@ -833,6 +853,9 @@ function F.CraftHere()
 		return nil
 	end
 	for _, e in ipairs(st.r) do
+		for _, p in ipairs(e.first or {}) do
+			if math.min(p.n, p.craftable) > 0 and openWindow(p.prof) then return p.spell, math.min(p.n, p.craftable) end
+		end
 		if e.ready > 0 and openWindow(e.prof) then return e.spell, e.ready end
 	end
 	return nil

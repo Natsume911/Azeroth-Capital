@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use capital_core::auctions::{PriceQuote, SourceKind};
 use capital_core::character::Location;
-use capital_core::crafting::{evaluate, CraftEvaluation};
+use capital_core::crafting::{evaluate_with, CraftEvaluation};
 use capital_core::forecast::{forecast, mean_reversion_half_life, Forecast, ForecastSpec};
 use capital_core::item::ItemInfo;
 use capital_core::market::MarketKey;
@@ -15,7 +15,7 @@ use capital_core::trading::FlipOpportunity;
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_store::WatchEntry;
 
-use crate::analysis::{book_for, merged_recipes, Alert};
+use crate::analysis::{book_for, makers_in, merged_recipes, Alert};
 use crate::{Engine, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -337,11 +337,12 @@ impl Engine {
         let recipes = merged_recipes(&db)?;
         let characters = db.characters()?;
         let known: std::collections::HashSet<u32> = characters.iter().flat_map(|c| c.known_recipes.iter().copied()).collect();
+        let makers = makers_in(&recipes, &settings, &characters, None, market);
         let crafted_by = match &book {
             Some((_, b)) => recipes
                 .iter()
                 .filter(|r| r.product_id == item_id)
-                .filter_map(|r| evaluate(b, r, r.is_known_by(&known), &settings.crafting))
+                .filter_map(|r| evaluate_with(b, r, r.is_known_by(&known), &settings.crafting, Some(&makers), None))
                 .collect(),
             None => Vec::new(),
         };

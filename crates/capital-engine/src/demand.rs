@@ -12,7 +12,7 @@ use capital_core::market::MarketKey;
 use capital_core::money::Copper;
 use capital_core::{ItemId, Timestamp, DAY};
 
-use crate::analysis::{book_for, known_in_market, merged_recipes};
+use crate::analysis::{book_for, known_in_market, makers_in, merged_recipes};
 use crate::{Engine, Result};
 
 /// One profile every six hours is plenty.
@@ -223,11 +223,13 @@ impl Engine {
 
         // What quests ask players to bring: a unit's profit made here, and
         // where the buyers of the quest's level go.
-        let known = known_in_market(&db.characters()?, market);
+        let characters = db.characters()?;
+        let known = known_in_market(&characters, market);
+        let makers = makers_in(&recipes, &settings, &characters, None, market);
         let paces = crate::refresh::own_paces(&db, market, now)?;
         let mut made: HashMap<ItemId, (Copper, f64)> = HashMap::new();
         for r in recipes.iter().filter(|r| r.is_known_by(&known) && !crate::quests::of(r.product_id, market.house).is_empty()) {
-            let Some(c) = capital_core::crafting::evaluate(&book, r, true, &settings.crafting) else { continue };
+            let Some(c) = capital_core::crafting::evaluate_with(&book, r, true, &settings.crafting, Some(&makers), None) else { continue };
             // (Nor one that pays at today's price only: at the usual one it
             // loses, and the recipes' list says so.)
             if !c.complete || c.profit <= 0 || c.only_today || c.outlet != capital_core::crafting::Outlet::Auction {

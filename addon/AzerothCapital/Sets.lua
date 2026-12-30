@@ -180,19 +180,32 @@ local function merchantPrice(item, r, line)
 	return positive(p) and p or 0
 end
 
--- What one craft of a planned recipe takes: { i, per, vendor, price, max,
--- name, line }. nil for a craft of an older app that names no reagents
+-- A thing to have for a craft: { i, per (units a craft takes), vendor, price,
+-- max, name, line }. `r.v`, `r.p`: the plan's word that a merchant sells it,
+-- and for how much.
+local function leaf(i, per, r, shop)
+	local line = shop[i]
+	if not line then return { i = i, per = per, vendor = r.v, name = S.Name(i), price = r.v and merchantPrice(i, r) or nil } end
+	local vendor = r.v or line.vendor == true
+	local max = not line.vendor and tonumber(line.max) or nil
+	return { i = i, per = per, vendor = vendor, line = line, name = S.Name(i, line), max = max and max > 0 and max or nil,
+		price = vendor and merchantPrice(i, r, line) or nil }
+end
+
+-- What one craft of a planned recipe takes, a leaf each; one the crafter
+-- makes itself first carries how (`make`: { spell, yield, r = { { i, per, v,
+-- p } } }, S.Leaves). nil for a craft of an older app that names no reagents
 -- (no set to keep); an empty list when the set cannot be known.
 local function reagentsOf(k, spell, shop, bound)
 	local list = {}
 	if type(k.r) == "table" and #k.r > 0 then
 		for _, r in ipairs(k.r) do
-			if type(r) == "table" and tonumber(r.i) and num(r.n) > 0 then list[#list + 1] = { i = tonumber(r.i), per = num(r.n), v = r.v == true, p = r.p } end
+			if type(r) == "table" and tonumber(r.i) and num(r.n) > 0 then list[#list + 1] = { i = tonumber(r.i), per = num(r.n), v = r.v == true, p = r.p, mk = r.mk } end
 		end
 	elseif bound then
 		local sch = ns.db and ns.db.schematics and ns.db.schematics[spell]
 		for _, r in ipairs(type(sch) == "table" and type(sch.r) == "table" and sch.r or {}) do
-			if tonumber(r[1]) and num(r[2]) > 0 then list[#list + 1] = { i = tonumber(r[1]), per = num(r[2]) } end
+			if tonumber(r[1]) and num(r[2]) > 0 then list[#list + 1] = { i = tonumber(r[1]), per = num(r[2]), v = false } end
 		end
 	else
 		return nil
@@ -203,16 +216,204 @@ local function reagentsOf(k, spell, shop, bound)
 		if g then
 			g.per = g.per + r.per
 		else
-			local line = shop[r.i]
-			local vendor = r.v or (line and line.vendor == true) or false
-			g = { i = r.i, per = r.per, vendor = vendor, line = line, name = S.Name(r.i, line),
-				max = (line and not line.vendor and positive(tonumber(line.max))) and tonumber(line.max) or nil }
-			if vendor then g.price = merchantPrice(r.i, r, line) end
+			g = leaf(r.i, r.per, r, shop)
+			-- (The app's: { s = the recipe, y = the units it gives, r }.)
+			local m = type(r.mk) == "table" and type(r.mk.r) == "table" and r.mk or nil
+			if m and tonumber(m.s) and num(m.y) > 0 then
+				g.make = { spell = tonumber(m.s), yield = num(m.y), r = {} }
+				for _, x in ipairs(m.r) do
+					if type(x) == "table" and tonumber(x.i) and num(x.n) > 0 then g.make.r[#g.make.r + 1] = { i = tonumber(x.i), per = num(x.n), v = x.v == true, p = x.p } end
+				end
+				if #g.make.r == 0 then g.make = nil end
+			end
 			at[r.i] = g
 			out[#out + 1] = g
 		end
 	end
 	return out
+end
+
+-- What a recipe makes itself, by the one valuation of a craft (Crafting.lua
+-- C.Value: what the figures shown count); the plan's lines say their own.
+local function ownMakes(reagents, spell, crafts)
+	local C = ns.CraftQueue
+	local v = C and C.Value and C.Value(spell, nil, crafts) or nil
+	for _, x in ipairs(v and v.reagents or {}) do
+		for _, g in ipairs(x.make and reagents or {}) do
+			if g.i == x.i then
+				g.make = { spell = x.make.spell, yield = x.make.yield, r = {} }
+				for _, r in ipairs(x.make.r) do g.make.r[#g.make.r + 1] = { i = r.i, per = r.per, v = false } end
+			end
+		end
+	end
+end
+
+-- Everything there is to hold for a batch, one line an item: its reagents
+-- (`b.reagents`) and what those it makes itself are made of (`b.leaves`;
+-- the same table when it makes none). A material of a material the recipe
+-- also takes as it is shares its line.
+local function leavesOf(b, shop)
+	local makes = nil
+	b.leaves = b.reagents
+	for _, g in ipairs(b.reagents) do makes = makes or g.make end
+	if not makes then return b end
+	local at, out = {}, nil
+	for _, g in ipairs(b.reagents) do at[g.i] = g end
+	for _, g in ipairs(b.reagents) do
+		for _, r in ipairs(g.make and g.make.r or {}) do
+			if not out then
+				out = {}
+				for k, x in ipairs(b.reagents) do out[k] = x end
+			end
+			if not at[r.i] then
+				at[r.i] = leaf(r.i, 0, r, shop)
+				out[#out + 1] = at[r.i]
+			end
+			r.leaf = at[r.i]
+		end
+	end
+	b.leaves, b.makes = out or b.reagents, out ~= nil or nil
+	return b
+end
+-- (A batch put together elsewhere, Follow.lua's: its reagents are all.)
+function S.Leaves(b) return b.leaves or b.reagents end
+
+-- The units each thing asks for `n` crafts of a batch, `held(item)` being
+-- what is left of what is held: calls f(leaf, units). A material it makes
+-- itself: the units held as they are, and for the others what making them
+-- takes. Returns what is to be made: { { g, units, crafts, back (units the
+-- last craft makes beyond) } }, or nil.
+local function needsOf(b, n, held, f)
+	local made
+	for _, g in ipairs(b.reagents) do
+		local m, need = g.make, g.per * n
+		if m and not m.off then
+			local h = math.min(held(g.i), need)
+			f(g, h)
+			if need > h then
+				local crafts = math.ceil((need - h) / m.yield)
+				made = made or {}
+				made[#made + 1] = { g = g, units = need - h, crafts = crafts, back = crafts * m.yield - (need - h) }
+				for _, r in ipairs(m.r) do f(r.leaf, crafts * r.per) end
+			end
+		else
+			f(g, need)
+		end
+	end
+	return made
+end
+
+-- Whether a craft of the plan has something made first.
+local function hasMakes(line)
+	for _, r in ipairs(type(line.r) == "table" and line.r or {}) do
+		if type(r) == "table" and type(r.mk) == "table" then return true end
+	end
+	return false
+end
+
+-- What `n` crafts of a recipe take, item by item, a material it makes itself
+-- taken apart: { { i, n } }, in the recipe's order; second value, what is to
+-- be made first: { { spell, item, n (crafts), units, name, prof, craftable
+-- (crafts the bags allow) } }. `line`: the plan's, when it is one of its
+-- crafts (else what C.Value makes itself); `held(item)`: S.Holdings.
+function S.Takes(spell, n, line, held)
+	-- (Nothing of it made first: what it takes, as it is.)
+	if line and not hasMakes(line) then
+		local out, sch = {}, ns.db and ns.db.schematics and ns.db.schematics[spell]
+		if type(line.r) == "table" and #line.r > 0 then
+			for _, r in ipairs(line.r) do
+				if type(r) == "table" and tonumber(r.i) and num(r.n) > 0 then out[#out + 1] = { i = tonumber(r.i), n = num(r.n) * n } end
+			end
+		else
+			for _, r in ipairs(type(sch) == "table" and type(sch.r) == "table" and sch.r or {}) do
+				if tonumber(r[1]) then out[#out + 1] = { i = tonumber(r[1]), n = math.max(1, num(r[2])) * n } end
+			end
+		end
+		return out, {}
+	end
+	local reagents = reagentsOf(line or {}, spell, {}, true) or {}
+	if not line then ownMakes(reagents, spell, n) end
+	local b = leavesOf({ reagents = reagents }, {})
+	local by, out, first = {}, {}, {}
+	local made = needsOf(b, n, held or S.Holdings(), function(g, need) by[g] = (by[g] or 0) + need end)
+	for _, g in ipairs(b.leaves) do
+		if (by[g] or 0) > 0 then out[#out + 1] = { i = g.i, n = by[g] } end
+	end
+	local C = ns.CraftQueue
+	for _, m in ipairs(made or {}) do
+		local sch = C.Record(m.g.make.spell) or {}
+		first[#first + 1] = { spell = m.g.make.spell, item = m.g.i, n = m.crafts, units = m.units, name = ns.Plain(sch.name or m.g.name), prof = sch.prof,
+			craftable = num(C.Craftable(m.g.make.spell)) }
+	end
+	return out, first
+end
+
+-- What is to be made first for the plan's crafts still to make and for the
+-- recipes the player follows (Follow.lua), what is held counted once: { {
+-- spell, item, n, units, name, prof, craftable, of = { [the recipe it is
+-- for] = true } } }, in their order.
+function S.Pieces()
+	local function work()
+		local F, some = ns.Follow, false
+		local kind, f = nil, nil
+		if F and F.Get then kind, f = F.Get() end
+		for _, l in ipairs(ns.AppData() and ns.Lists().crafts or {}) do some = some or hasMakes(l) end
+		if not some and kind ~= "craft" then return {} end
+		local out, by, used, held = {}, {}, {}, S.Holdings()
+		local C = ns.CraftQueue
+		local function left(i) return math.max(0, held(i) - (used[i] or 0)) end
+		local function add(spell, n, line)
+			if n <= 0 then return end
+			local takes, first = S.Takes(spell, n, line, left)
+			for _, t in ipairs(takes) do used[t.i] = (used[t.i] or 0) + t.n end
+			for _, p in ipairs(first) do
+				local e = by[p.spell]
+				if e then
+					e.n, e.units = e.n + p.n, e.units + p.units
+				else
+					e, p.of = p, {}
+					by[p.spell], out[#out + 1] = p, p
+				end
+				e.of[spell] = true
+			end
+		end
+		local seen = {}
+		for _, x in ipairs(kind == "craft" and f.r or {}) do
+			seen[x.s] = true
+			add(x.s, num(x.n) - num(x.made))
+		end
+		for _, l in ipairs(ns.AppData() and ns.Lists().crafts or {}) do
+			if not seen[l.spell] then add(l.spell, num(l.n) - num(C and C.Done and C.Done(l.spell)), l) end
+		end
+		return out
+	end
+	return ns.Memo and ns.Memo("sets:pieces", work) or work()
+end
+
+-- What `b`'s crafts left still lack against what is held (`free`: { [item] =
+-- units left }, shared by the batches in their order): each leaf's `have` and
+-- `missing`, and of a material it makes itself how many are `toMake`.
+local function lacks(b, free, held)
+	if not b.makes then
+		for _, g in ipairs(b.reagents) do
+			local i, need = g.i, g.per * b.left
+			local have = free[i] or held(i)
+			local h = have < need and have or need
+			g.have, g.missing, free[i] = have, need - h, have - h
+		end
+		return
+	end
+	local function left(i)
+		if free[i] == nil then free[i] = held(i) end
+		return free[i]
+	end
+	for _, g in ipairs(b.leaves) do g.have, g.missing, g.toMake = left(g.i), 0, nil end
+	local made = needsOf(b, b.left, left, function(g, need)
+		local h = math.min(left(g.i), need)
+		free[g.i] = free[g.i] - h
+		g.missing = g.missing + need - h
+	end)
+	for _, m in ipairs(made or {}) do m.g.toMake = m.units end
 end
 
 -- The cost of `n` units from what is still on sale within `max` (nil
@@ -269,7 +470,7 @@ local function otherEssence(b, g)
 	local other, greater
 	if D and D.EssencePair then other, greater = D.EssencePair(g.i) end
 	if not other or g.vendor then return nil end
-	for _, x in ipairs(b.reagents) do if x.i == other then return nil end end
+	for _, x in ipairs(S.Leaves(b)) do if x.i == other then return nil end end
 	local max = g.max and (greater and math.floor(g.max / 3) or g.max * 3) or nil
 	return other, max, greater
 end
@@ -294,91 +495,125 @@ local function convert(st, b, g, n, own)
 	return { i = other, n = u, cost = cost, extra = extra, max = max, how = how, direct = own, wanted = n, greater = greater }
 end
 
+-- One craft more of a batch: what it takes, what it costs, what it makes
+-- first; or why there is none (`limit`, `short`).
+local function another(b, st)
+	local step, cost = {}, 0
+	local needs = b.makes and {} or nil
+	local made = needs and needsOf(b, 1, st.held, function(g, n) needs[g] = (needs[g] or 0) + n end) or nil
+	for _, g in ipairs(b.leaves) do
+		local per = needs and (needs[g] or 0) or g.per
+		local h = math.min(st.held(g.i), per)
+		local n, c = per - h, 0
+		-- An essence short: the other one of its tier held, split or
+		-- combined (`oh` taken of it, `back` lesser left over).
+		local other, _, greater = nil, nil, nil
+		if n > 0 then other, _, greater = otherEssence(b, g) end
+		local oh, back = 0, 0
+		if other and st.held(other) > 0 then
+			local held = st.held(other)
+			if greater then
+				local k = math.min(n, math.floor(held / 3))
+				oh, n = k * 3, n - k
+			else
+				local k = math.min(held, math.ceil(n / 3))
+				oh, back, n = k, math.max(0, k * 3 - n), math.max(0, n - k * 3)
+			end
+		end
+		local cv, direct
+		if n > 0 then
+			if g.vendor then
+				c = n * (g.price or 0)
+				g.avail = "merchant"
+			elseif not g.max then
+				-- (A reagent no price says anything of: "price".)
+				return nil, nil, nil, g.noPrice and "price" or "list", g
+			else
+				local levels, how = st.onSale(g)
+				g.avail = how == "search" and "now" or (how == "scan" and "scan" or "unknown")
+				local got
+				c, got = price(levels, n, g.max)
+				direct = got >= n and c or nil
+				cv = convert(st, b, g, n, direct)
+				if cv then
+					c = cv.cost
+				elseif got < n then
+					return nil, nil, nil, "scan", g
+				end
+			end
+		end
+		step[#step + 1] = { g = g, h = h, n = n, c = c, cv = cv, direct = direct, other = other, oh = oh, back = back }
+		cost = cost + c
+	end
+	-- (An essence bought the other way can cost more gold at once than
+	-- as it is, the lesser left over aside: as it is, when only that
+	-- way the gold pays the craft.)
+	for _, t in ipairs(step) do
+		if cost > st.left and t.cv and t.direct then
+			cost, t.c, t.cv = cost - t.c + t.direct, t.direct, nil
+		end
+	end
+	if cost > st.left then return nil, nil, nil, "gold" end
+	return step, cost, made
+end
+
+-- A material the batch makes itself, of something not to be had (`short`):
+-- bought as it is from now on, where it can be. Whether one was.
+local function asIs(b, short)
+	for _, g in ipairs(b.makes and b.reagents or {}) do
+		local m = g.make
+		for _, r in ipairs(m and not m.off and (g.vendor or g.max) and m.r or {}) do
+			if r.leaf == short then
+				m.off = true
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Fits a batch, one craft at a time, while a whole craft is held, on sale
 -- within the ceilings and paid by the gold left (`st`: newPool, shared by
 -- the batches in the plan's order). Sets b.fit, b.cost, b.limit and
--- b.short, and each reagent's held, buy, cost and avail.
+-- b.short, each leaf's held, buy, cost and avail, and of a material it makes
+-- itself the units and the crafts (`make.units`, `make.crafts`).
 local function fit(b, st)
-	for _, g in ipairs(b.reagents) do g.held, g.buy, g.cost, g.cv = 0, 0, 0, nil end
+	for _, g in ipairs(b.leaves) do g.held, g.buy, g.cost, g.cv = 0, 0, 0, nil end
+	for _, g in ipairs(b.makes and b.reagents or {}) do if g.make then g.make.units, g.make.crafts, g.make.off = 0, 0, nil end end
 	while not b.limit and b.fit < b.left do
-		local step, cost = {}, 0
-		for _, g in ipairs(b.reagents) do
-			local h = math.min(st.held(g.i), g.per)
-			local n, c = g.per - h, 0
-			-- An essence short: the other one of its tier held, split or
-			-- combined (`oh` taken of it, `back` lesser left over).
-			local other, _, greater = nil, nil, nil
-			if n > 0 then other, _, greater = otherEssence(b, g) end
-			local oh, back = 0, 0
-			if other and st.held(other) > 0 then
-				local held = st.held(other)
-				if greater then
-					local k = math.min(n, math.floor(held / 3))
-					oh, n = k * 3, n - k
+		local step, cost, made, limit, short = another(b, st)
+		if not step then
+			if limit == "gold" or not asIs(b, short) then b.limit, b.short = limit, short end
+		else
+			for _, t in ipairs(step) do
+				local g = t.g
+				st.pool[g.i] = st.pool[g.i] - t.h
+				if t.oh > 0 then st.pool[t.other] = st.pool[t.other] - t.oh end
+				g.held = g.held + t.h
+				if t.cv then
+					-- Bought as the other one; a lesser left over is held for
+					-- the next craft.
+					local x = g.cv or { i = t.cv.i, n = 0, cost = 0, wanted = 0, direct = 0, extra = 0, max = t.cv.max, greater = t.cv.greater }
+					x.n, x.cost, x.wanted, x.extra = x.n + t.cv.n, x.cost + t.cv.cost, x.wanted + t.cv.wanted, x.extra + t.cv.extra
+					x.direct = (x.direct and t.cv.direct) and (x.direct + t.cv.direct) or nil
+					x.avail = t.cv.how == "search" and "now" or "scan"
+					g.cv = x
+					take(st.onSale(t.cv.i), t.cv.n)
+					st.pool[g.i] = st.pool[g.i] + t.cv.extra
 				else
-					local k = math.min(held, math.ceil(n / 3))
-					oh, back, n = k, math.max(0, k * 3 - n), math.max(0, n - k * 3)
+					g.buy, g.cost = g.buy + t.n, g.cost + t.c
+					if t.n > 0 and not g.vendor then take(st.onSale(g), t.n) end
 				end
+				if t.back > 0 then st.pool[g.i] = st.pool[g.i] + t.back end
 			end
-			local cv, direct
-			if n > 0 then
-				if g.vendor then
-					c = n * (g.price or 0)
-					g.avail = "merchant"
-				elseif not g.max then
-					-- (A reagent no price says anything of: "price".)
-					b.limit, b.short = g.noPrice and "price" or "list", g
-					break
-				else
-					local levels, how = st.onSale(g)
-					g.avail = how == "search" and "now" or (how == "scan" and "scan" or "unknown")
-					local got
-					c, got = price(levels, n, g.max)
-					direct = got >= n and c or nil
-					cv = convert(st, b, g, n, direct)
-					if cv then
-						c = cv.cost
-					elseif got < n then
-						b.limit, b.short = "scan", g
-						break
-					end
-				end
+			-- What the last craft of a material makes beyond is held for the
+			-- next one.
+			for _, m in ipairs(made or {}) do
+				m.g.make.units, m.g.make.crafts = m.g.make.units + m.units, m.g.make.crafts + m.crafts
+				st.pool[m.g.i] = st.pool[m.g.i] + m.back
 			end
-			step[#step + 1] = { g = g, h = h, n = n, c = c, cv = cv, direct = direct, other = other, oh = oh, back = back }
-			cost = cost + c
+			b.fit, b.cost, st.left = b.fit + 1, b.cost + cost, st.left - cost
 		end
-		-- (An essence bought the other way can cost more gold at once than
-		-- as it is, the lesser left over aside: as it is, when only that
-		-- way the gold pays the craft.)
-		for _, t in ipairs(step) do
-			if not b.limit and cost > st.left and t.cv and t.direct then
-				cost, t.c, t.cv = cost - t.c + t.direct, t.direct, nil
-			end
-		end
-		if not b.limit and cost > st.left then b.limit = "gold" end
-		if b.limit then break end
-		for _, t in ipairs(step) do
-			local g = t.g
-			st.pool[g.i] = st.pool[g.i] - t.h
-			if t.oh > 0 then st.pool[t.other] = st.pool[t.other] - t.oh end
-			g.held = g.held + t.h
-			if t.cv then
-				-- Bought as the other one; a lesser left over is held for
-				-- the next craft.
-				local x = g.cv or { i = t.cv.i, n = 0, cost = 0, wanted = 0, direct = 0, extra = 0, max = t.cv.max, greater = t.cv.greater }
-				x.n, x.cost, x.wanted, x.extra = x.n + t.cv.n, x.cost + t.cv.cost, x.wanted + t.cv.wanted, x.extra + t.cv.extra
-				x.direct = (x.direct and t.cv.direct) and (x.direct + t.cv.direct) or nil
-				x.avail = t.cv.how == "search" and "now" or "scan"
-				g.cv = x
-				take(st.onSale(t.cv.i), t.cv.n)
-				st.pool[g.i] = st.pool[g.i] + t.cv.extra
-			else
-				g.buy, g.cost = g.buy + t.n, g.cost + t.c
-				if t.n > 0 and not g.vendor then take(st.onSale(g), t.n) end
-			end
-			if t.back > 0 then st.pool[g.i] = st.pool[g.i] + t.back end
-		end
-		b.fit, b.cost, st.left = b.fit + 1, b.cost + cost, st.left - cost
 	end
 end
 
@@ -426,7 +661,7 @@ function S.Compute(opts)
 		local reagents = spell and reagentsOf(k, spell, shop, bound[spell])
 		if reagents then
 			local left = math.max(0, num(k.n) - (C and C.Done and C.Done(spell) or 0))
-			out.batches[#out.batches + 1] = { spell = spell, name = ns.Plain(k.name or ""), left = left, fit = 0, cost = 0, reagents = reagents }
+			out.batches[#out.batches + 1] = leavesOf({ spell = spell, name = ns.Plain(k.name or ""), left = left, fit = 0, cost = 0, reagents = reagents }, shop)
 		end
 	end
 
@@ -434,12 +669,8 @@ function S.Compute(opts)
 	-- says is still missing).
 	local whole = {}
 	for _, b in ipairs(out.batches) do
-		for _, g in ipairs(b.reagents) do
-			if whole[g.i] == nil then whole[g.i] = held(g.i) end
-			local need = g.per * b.left
-			local h = math.min(whole[g.i], need)
-			whole[g.i] = whole[g.i] - h
-			g.missing = need - h
+		lacks(b, whole, held)
+		for _, g in ipairs(b.leaves) do
 			-- (An essence: the other one of its tier held covers it too.)
 			local other, _, greater = otherEssence(b, g)
 			if other and g.missing > 0 then
@@ -460,7 +691,7 @@ function S.Compute(opts)
 	-- The crafts that fit, one at a time, batch after batch.
 	local st = newPool(out.left, held, opts.scan or houseScan())
 	for _, b in ipairs(out.batches) do
-		for _, g in ipairs(b.reagents) do g.held, g.buy, g.cost = 0, 0, 0 end
+		for _, g in ipairs(b.leaves) do g.held, g.buy, g.cost = 0, 0, 0 end
 		if foreign then
 			b.limit = "foreign"
 		elseif opts.skip and opts.skip[b.spell] then
@@ -483,8 +714,8 @@ function S.Compute(opts)
 	local byItem = {}
 	for _, b in ipairs(out.batches) do
 		local ordered = {}
-		for _, g in ipairs(b.fit > 0 and b.reagents or {}) do if g.avail == "unknown" then ordered[#ordered + 1] = g end end
-		for _, g in ipairs(b.fit > 0 and b.reagents or {}) do if g.avail ~= "unknown" then ordered[#ordered + 1] = g end end
+		for _, g in ipairs(b.fit > 0 and b.leaves or {}) do if g.avail == "unknown" then ordered[#ordered + 1] = g end end
+		for _, g in ipairs(b.fit > 0 and b.leaves or {}) do if g.avail ~= "unknown" then ordered[#ordered + 1] = g end end
 		for _, g in ipairs(ordered) do
 			if g.buy > 0 then
 				local e = byItem[g.i]
@@ -626,7 +857,7 @@ end
 function S.BatchOf(r, item)
 	for _, b in ipairs(r.batches) do
 		if b.left > 0 then
-			for _, g in ipairs(b.reagents) do
+			for _, g in ipairs(S.Leaves(b)) do
 				if g.i == item then return b, g end
 			end
 		end
@@ -681,8 +912,10 @@ local function recipeBatch(rec, lists, app, shop)
 		end
 	end
 	local reagents = reagentsOf(k, spell, shop, false) or {}
+	if not k.spell then ownMakes(reagents, spell, crafts) end
+	local b = leavesOf({ spell = spell, name = name ~= "" and name or ("#" .. spell), left = crafts, fit = 0, cost = 0, reagents = reagents }, shop)
 	local L, ceilings, vendor = ns.Leveling, opts.ceilings or {}, opts.vendor or {}
-	for _, g in ipairs(reagents) do
+	for _, g in ipairs(b.leaves) do
 		if g.line and not g.line.vendor then
 			g.from = "plan"
 		elseif not g.vendor then
@@ -704,7 +937,6 @@ local function recipeBatch(rec, lists, app, shop)
 			if g.vendor then g.price, g.max = merchantPrice(g.i, nil, g.line), nil end
 		end
 	end
-	local b = { spell = spell, name = name ~= "" and name or ("#" .. spell), left = crafts, fit = 0, cost = 0, reagents = reagents }
 	if #reagents == 0 then b.limit = "unknown" end
 	return b
 end
@@ -730,27 +962,19 @@ function S.ForRecipes(recs)
 	-- One ceiling an item: the lowest of the recipes' own.
 	local lowest = {}
 	for _, b in ipairs(batches) do
-		for _, g in ipairs(b.reagents) do
+		for _, g in ipairs(b.leaves) do
 			if g.max and not g.vendor and not (lowest[g.i] and lowest[g.i] <= g.max) then lowest[g.i] = g.max end
 		end
 	end
 	for _, b in ipairs(batches) do
-		for _, g in ipairs(b.reagents) do if g.max and not g.vendor then g.max = lowest[g.i] end end
+		for _, g in ipairs(b.leaves) do if g.max and not g.vendor then g.max = lowest[g.i] end end
 	end
 	local spendable, reserve, money = S.Budget(lists)
 	local held = S.Holdings()
 	local free = {}
-	for _, b in ipairs(batches) do
-		for _, g in ipairs(b.reagents) do
-			local need = g.per * b.left
-			if free[g.i] == nil then free[g.i] = held(g.i) end
-			g.have = free[g.i]
-			g.missing = need - math.min(g.have, need)
-			free[g.i] = math.max(0, g.have - need)
-		end
-	end
+	for _, b in ipairs(batches) do lacks(b, free, held) end
 	local out = { spell = first.spell, name = first.name, crafts = 0, fit = 0, cost = 0, limit = first.limit, short = first.short, batch = first, batches = batches,
-		reagents = first.reagents, lines = {}, merchant = {}, why = {}, spendable = spendable, reserve = reserve, money = money }
+		reagents = S.Leaves(first), lines = {}, merchant = {}, why = {}, spendable = spendable, reserve = reserve, money = money }
 	local pool = newPool(spendable, held, houseScan())
 	local byItem, vendors, lame = {}, {}, nil
 	for _, b in ipairs(batches) do
@@ -760,8 +984,8 @@ function S.ForRecipes(recs)
 		if b.fit == 0 then out.why[#out.why + 1] = S.WhyNot(b) end
 		-- A reagent nothing says is on sale first, as in the plan's lines.
 		local ordered = {}
-		for _, g in ipairs(b.reagents) do if g.avail == "unknown" then ordered[#ordered + 1] = g end end
-		for _, g in ipairs(b.reagents) do if g.avail ~= "unknown" then ordered[#ordered + 1] = g end end
+		for _, g in ipairs(b.leaves) do if g.avail == "unknown" then ordered[#ordered + 1] = g end end
+		for _, g in ipairs(b.leaves) do if g.avail ~= "unknown" then ordered[#ordered + 1] = g end end
 		for _, g in ipairs(ordered) do
 			if g.buy > 0 then
 				local at = g.vendor and vendors or byItem
@@ -811,7 +1035,7 @@ end
 -- that fit, or (`missing`) all the plan's crafts still lack. nil: nothing.
 function S.Rest(b, item, limit, missing)
 	local parts = {}
-	for _, g in ipairs(b.reagents) do
+	for _, g in ipairs(S.Leaves(b)) do
 		local n = missing and g.missing or g.buy
 		if g.i ~= item and (n or 0) > 0 then
 			parts[#parts + 1] = string.format("%d %s", n, g.name) .. (g.vendor and T(" dal mercante", " from a merchant") or "")

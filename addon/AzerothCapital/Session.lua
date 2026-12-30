@@ -298,6 +298,8 @@ local function plannedHere()
 	return nil
 end
 
+local function inBags(id) return (C_Item and C_Item.GetItemCount and tonumber(C_Item.GetItemCount(id, false))) or 0 end
+
 -- The crafts the bags allow now, in the guide's order: the plan's (the
 -- most profitable first), the stock for the reset's, then a path's
 -- stretch, or the recipe it asks to learn first. Each { spell, n, name,
@@ -321,6 +323,13 @@ function S.Crafts()
 		end
 	end
 	table.sort(plan, function(a, b) return a.profit > b.profit end)
+	-- What they have made first (Sets.lua S.Pieces), before them.
+	for _, p in ipairs(#(lists.crafts or {}) > 0 and ns.Sets and ns.Sets.Pieces() or {}) do
+		local ours = false
+		for spell in pairs(p.of) do ours = ours or planned[spell] end
+		local can = ours and math.min(p.n, p.craftable) or 0
+		if can > 0 then out[#out + 1] = { kind = "plan", spell = p.spell, n = can, name = p.name, prof = p.prof, profit = 0, first = true } end
+	end
 	for _, k in ipairs(plan) do out[#out + 1] = k end
 	-- The stock for the reset: what is still to make of it.
 	for _, l in ipairs(reset) do
@@ -339,11 +348,18 @@ function S.Crafts()
 	if #out == 0 and not (ns.Guard.ForeignHouse and ns.Guard.ForeignHouse()) and ns.Terminal and ns.Terminal.Recipes then
 		local Ho = ns.Home
 		for _, v in ipairs(ns.Terminal.Recipes(nil, true)) do
-			if (v.craftable or 0) > 0 and not planned[v.spell] and not (Ho and Ho.Sure and not (Ho.Sure(v) and Ho.Turn(v.spell))) then
-				local n = Ho and Ho.CraftCount and math.min(v.craftable, (Ho.CraftCount(v, Ho.Made()))) or v.craftable
+			-- (With what it makes itself made of what the bags hold.)
+			local can = v.craftable or 0
+			if v.looks and Ho then can = math.max(can, C.Allows(v, inBags, Ho.CRAFT_CAP)) end
+			if can > 0 and not planned[v.spell] and not (Ho and Ho.Sure and not (Ho.Sure(v) and Ho.Turn(v.spell))) then
+				local n = Ho and Ho.CraftCount and math.min(can, (Ho.CraftCount(v, Ho.Made()))) or can
 				if n > 0 then
 					local sch = ns.db.schematics and ns.db.schematics[v.spell]
-					out[#out + 1] = { kind = "profit", spell = v.spell, n = n, name = ns.Plain(v.name or ""), prof = sch and sch.prof }
+					for _, p in ipairs(v.looks and ns.Sets and select(2, ns.Sets.Takes(v.spell, n, nil, inBags)) or {}) do
+						if p.craftable > 0 then out[#out + 1] = { kind = "profit", spell = p.spell, n = math.min(p.n, p.craftable), name = p.name, prof = p.prof, first = true } end
+					end
+					n = math.min(n, v.craftable or 0)
+					if n > 0 then out[#out + 1] = { kind = "profit", spell = v.spell, n = n, name = ns.Plain(v.name or ""), prof = sch and sch.prof } end
 					break
 				end
 			end

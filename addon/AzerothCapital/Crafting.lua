@@ -159,25 +159,50 @@ function C.OutletText(line)
 	return ns.T(" (da disincantare)", " (to disenchant)")
 end
 
--- The plan's crafts that belong to the open profession.
+-- What the plan's crafts have made first (Sets.lua S.Pieces), each before the
+-- first craft of `list` it is for (`list`: { spell, profit, outlet }, in
+-- order; `entry(piece, craft)`: what stands for it, nil for none).
+function C.WithPieces(list, entry)
+	local out, said = {}, {}
+	local pieces = ns.Sets and ns.Sets.Pieces and ns.Sets.Pieces() or {}
+	for _, e in ipairs(list) do
+		for _, p in ipairs(pieces) do
+			if p.of[e.spell] and not said[p.spell] then
+				said[p.spell] = true
+				out[#out + 1] = entry(p, e)
+			end
+		end
+		out[#out + 1] = e
+	end
+	return out
+end
+
+-- The plan's crafts that belong to the open profession, a material they have
+-- made first before them (`first`: the craft it is for).
 function C.Entries()
 	local d = ns.AppData()
 	local prof = currentProfession()
 	local out = {}
 	for _, line in ipairs(d and ns.Lists().crafts or {}) do
 		local s = ns.db.schematics[line.spell]
-		if s and (not prof or not s.prof or s.prof == prof) then
+		if s then
 			local left = math.max(0, (line.n or 0) - C.Done(line.spell))
 			if left > 0 then
 				-- `now`: one craft at the prices known this minute (nil when one is missing).
 				local v = C.Value and C.Value(line.spell)
 				out[#out + 1] = { spell = line.spell, name = ns.Plain(line.name or s.name), n = left, profit = tonumber(line.profit) or 0, craftable = C.Craftable(line.spell) or 0, now = v and v.profit or nil,
-					outlet = line.outlet, by = line.by }
+					outlet = line.outlet, by = line.by, prof = s.prof }
 			end
 		end
 	end
 	table.sort(out, function(a, b) return a.profit > b.profit end)
-	return out
+	local here = {}
+	for _, e in ipairs(C.WithPieces(out, function(p, e)
+		return { spell = p.spell, name = p.name, n = p.n, profit = 0, craftable = p.craftable, prof = p.prof, first = e.spell }
+	end)) do
+		if not prof or not e.prof or e.prof == prof then here[#here + 1] = e end
+	end
+	return here
 end
 
 -- ------------------------------------------------------------- recipes
@@ -353,17 +378,26 @@ C.NetOfCut = netOfCut
 --   o: { ask, sold, cut (basis points), lost, vendor, yield, de,
 --        r = { { n, ask, buy (a merchant sells at), sell (a merchant pays), held, i } } }
 --   (or, for a list of hundreds of recipes valued at once, `count` and
---   `get(k)` → n, ask, buy, sell, held, i: no table a reagent)
+--   `get(k)` → n, ask, buy, sell, held, i, make: no table a reagent)
+-- A reagent the player can make (`make`: what making one costs) counts at
+-- that when it is less than buying one by a C.MAKE part of it at least
+-- (crafting.rs `make_pays`), or when nobody sells it: each unit saved asks
+-- for a craft more.
 -- Returns { auction, merchant, disenchant, revenue, outlet ("auction",
 -- "merchant", "none", "disenchant"), cost, profit, reagents = { { i, n, unit, vendor (bought from a
 -- merchant), held, heldUnit, total, basis ("auction", "merchant",
--- "held") } } }; nil where a price it needs is unknown.
+-- "craft", "held") } } }; nil where a price it needs is unknown.
 local function fromList(list)
 	return function(k)
 		local r = list[k]
-		return r.n or 1, r.ask, r.buy, r.sell, r.held, r.i
+		return r.n or 1, r.ask, r.buy, r.sell, r.held, r.i, r.make
 	end
 end
+C.MAKE = 5 -- percent
+local function makePays(make, buy)
+	return make and make > 0 and (not buy or make * 100 <= buy * (100 - C.MAKE)) or false
+end
+C.MakePays = makePays
 
 local function worth(ask, sold, bps, lost, vendor, y, count, get, out, de)
 	if not (y and y > 0) then y = 1 end
@@ -397,7 +431,7 @@ local function worth(ask, sold, bps, lost, vendor, y, count, get, out, de)
 	end
 	local cost = 0
 	for k = 1, count do
-		local n, rAsk, buy, sell, held, id = get(k)
+		local n, rAsk, buy, sell, held, id, make = get(k)
 		if rAsk and rAsk <= 0 then rAsk = nil end
 		if buy and buy <= 0 then buy = nil end
 		local unit, at
@@ -408,6 +442,7 @@ local function worth(ask, sold, bps, lost, vendor, y, count, get, out, de)
 		elseif buy then
 			unit, at = buy, "merchant"
 		end
+		if makePays(make, unit) then unit, at = make, "craft" end
 		held = held or 0
 		if held < 0 then held = 0 elseif held > n then held = n end
 		local rest = n - held
@@ -446,7 +481,7 @@ function C.Convert(w, price, bps)
 	if not (D and D.BuyHere and w) then return w end
 	for _, x in ipairs(w.reagents or {}) do
 		local rest = (x.n or 0) - (x.held or 0)
-		if x.total and x.unit and not x.vendor and rest > 0 then
+		if x.total and x.unit and not x.vendor and x.basis ~= "craft" and rest > 0 then
 			local b = D.BuyHere(x.i, rest, x.unit, price, bps)
 			if b then
 				local total = (x.heldUnit or 0) * (x.held or 0) + b.worth
@@ -469,13 +504,101 @@ function C.Worth(o)
 	return worth(tonumber(o.ask), tonumber(o.sold), tonumber(o.cut), tonumber(o.lost), tonumber(o.vendor), tonumber(o.yield), count, get, nil, tonumber(o.de))
 end
 
+-- The recipes of this character that make each item, of those that can be
+-- made as many times as it takes, each giving as many units: no cooldown,
+-- no yield left to chance, nothing the player never wants. { [itemID] = {
+-- { spell, s (the record), yield }, … } }.
+local function makers()
+	local by, c, H = {}, ns.Char and ns.Char(), ns.Home
+	for spell in pairs(type(c) == "table" and type(c.recipes) == "table" and c.recipes or {}) do
+		local s = ns.db and ns.db.schematics and ns.db.schematics[spell]
+		local out = type(s) == "table" and type(s.r) == "table" and #s.r > 0 and tonumber(s.out)
+		local least = out and math.max(1, tonumber(s.min) or 1)
+		if out and out > 0 and (tonumber(s.max) or least) <= least and not C.IsTool(out) and not (ns.Never and ns.Never.InRecipe(s))
+			and not (H and H.Cooldown and (H.Cooldown(spell))) then
+			by[out] = by[out] or {}
+			table.insert(by[out], { spell = spell, s = s, yield = least })
+		end
+	end
+	return by
+end
+-- (Kept while the recipes known stay the same, not at each price read: a
+-- minute at most.)
+local own = { at = 0 }
+function C.Makers()
+	local c, wide, now = ns.Char and ns.Char(), ns.WideStamp and ns.WideStamp(), ns.Now()
+	if own.c ~= c or own.wide ~= wide or now < own.at or now - own.at >= 60 then own.c, own.wide, own.at, own.by = c, wide, now, makers() end
+	return own.by
+end
+
+-- What `n` crafts of a valued recipe (C.Value) take, item by item, beside
+-- what `held(item)` says there is: calls f(item, units, reagent). A
+-- material it makes itself (`make`) is its units held and, for the others,
+-- what making them takes.
+function C.Takes(v, n, held, f)
+	for _, x in ipairs(v.reagents or {}) do
+		local need, m = (tonumber(x.n) or 0) / math.max(1, tonumber(v.crafts) or 1) * n, x.make
+		if m then
+			local have = math.min(need, tonumber(held(x.i)) or 0)
+			if have > 0 then f(x.i, have, x) end
+			local crafts = math.ceil((need - have) / m.yield - 1e-9)
+			for _, r in ipairs(crafts > 0 and m.r or {}) do f(r.i, crafts * r.per, r) end
+		else
+			f(x.i, need, x)
+		end
+	end
+end
+
+-- How many crafts of a valued recipe what is held allows, up to `most`,
+-- the materials it makes itself made of what is held too.
+function C.Allows(v, held, most)
+	for n = 1, most do
+		local used, short = {}, #(v.reagents or {}) == 0
+		C.Takes(v, n, held, function(i, need)
+			used[i] = (used[i] or 0) + need
+			if used[i] > (tonumber(held(i)) or 0) + 1e-9 then short = true end
+		end)
+		if short then return n - 1 end
+	end
+	return most
+end
+
+-- A material to make first (Sets.lua S.Takes), in a sentence.
+function C.FirstText(p)
+	return string.format(ns.T("Crea prima %d %s: ti costa meno che comprarlo.", "Craft %d %s first: it costs you less than buying it."), p.n, p.name)
+end
+
+-- What a valued recipe has made first, in a few words: «5 Bolt of
+-- Mageweave»; nil when it makes no material itself.
+function C.MakeText(v)
+	local parts = {}
+	for _, x in ipairs(v and v.reagents or {}) do
+		if x.make then parts[#parts + 1] = string.format("%d %s", x.make.units, itemName(x.i)) end
+	end
+	return #parts > 0 and table.concat(parts, ", ") or nil
+end
+
+-- The recipe to pick for a craft: itself, or what it has made first when the
+-- bags allow that and none of it yet.
+function C.PickFirst(spell, n)
+	if (C.Craftable(spell) or 0) > 0 or not (ns.Sets and ns.Sets.Takes) then return spell end
+	for _, p in ipairs((select(2, ns.Sets.Takes(spell, math.max(1, tonumber(n) or 1))))) do
+		if p.craftable > 0 then return p.spell end
+	end
+	return spell
+end
+
 -- One craft of a recipe at today's prices, by the one valuation above:
 -- what the product fetches at auction (after the house's cut and the
 -- deposits expected to be lost) and from a merchant, the better one, what
 -- the reagents cost (the cheaper of a merchant's price and today's value
 -- at the auction house; those held at what selling them would net) and
 -- the profit. `missing` lists what has no price; the profit is then
--- unknown. `memo`: prices already asked in this pass (a list of recipes
+-- unknown. A reagent the character makes for less than it costs (C.Makers,
+-- one step down) counts at what making it takes, and carries how (`make`:
+-- { spell, name, crafts, yield, units, r = { { i, per, unit, heldUnit,
+-- vendor } } }): the shopping list buys that, the steps make it first.
+-- `memo`: prices already asked in this pass (a list of recipes
 -- shares its reagents), so each item is priced once. `crafts`: as many
 -- crafts at once (1 by default; what is held covers the first ones).
 -- `rec`: the recipe's record, for one the catalogue has not (Recipes.lua).
@@ -523,6 +646,45 @@ function C.Value(spell, memo, crafts, rec)
 		v.net = round(netOfCut(ask, bps) * units) - v.depositLoss
 	end
 	local resale = 0
+	-- What making `n` units of a reagent costs: what its recipe takes, the
+	-- units held first (at what selling them would net, those the craft
+	-- itself takes left to it), the rest at the cheaper of a merchant's
+	-- price and the auction house's. The cheapest of the recipes known.
+	-- (Not on the path to 300, which weighs what it makes by itself.)
+	local own, spoken, made = not memo.noDisenchant and (memo.makers or C.Makers()) or {}, nil, nil
+	memo.makers = own
+	local function making(id, n)
+		local best
+		for _, q in ipairs(own[id] or {}) do
+			local total, r = 0, {}
+			local k = math.ceil(n / q.yield)
+			for _, g in ipairs(q.spell ~= spell and q.s.r or {}) do
+				local i, per = g[1], tonumber(g[2]) or 1
+				if not spoken then
+					spoken, v.looks = {}, {}
+					for _, x in ipairs(s.r) do spoken[x[1]] = (spoken[x[1]] or 0) + (tonumber(x[2]) or 1) * crafts end
+				end
+				local _, value, _, from, vendor = priceOf(i)
+				if from == "pack" and ns.NobodySells(i) then value = nil end
+				local unit = (value and vendor) and math.min(value, vendor) or value or vendor
+				v.looks[#v.looks + 1] = i
+				local need, have = k * per, tonumber(held(i)) or 0
+				have = math.min(need, math.max(0, have - (spoken[i] or 0)))
+				local net = value and netOfCut(value, bps)
+				local sell = have > 0 and sellOf(i) or nil
+				local worth = (net and sell) and math.max(net, sell) or net or sell
+				worth = (worth and unit) and math.min(worth, unit) or worth or unit
+				if i == s.out or i == id or not unit and need > have or have > 0 and not worth then total = nil break end
+				total = total + have * (worth or 0) + (need - have) * (unit or 0)
+				r[#r + 1] = { i = i, per = per, unit = unit, heldUnit = worth, vendor = (vendor and unit == vendor) or nil }
+			end
+			if total and #r > 0 and (not best or total / (k * q.yield) < best.total / (best.crafts * best.yield)) then
+				best = { spell = q.spell, name = ns.Plain(q.s.name or ""), prof = q.s.prof, crafts = k, yield = q.yield, units = n, total = total, r = r }
+			end
+		end
+		if best then best.unit = math.ceil(best.total / (best.crafts * best.yield)) end
+		return best
+	end
 	local function get(k)
 		local r = s.r[k]
 		local id = r[1]
@@ -531,10 +693,18 @@ function C.Value(spell, memo, crafts, rec)
 		-- A starting price for what nobody sells now: it cannot be bought.
 		if from == "pack" and ns.NobodySells(id) then value = nil end
 		local have = tonumber(held(id)) or 0
+		local m = own[id] and have < qty and making(id, qty - have) or nil
+		if m and makePays(m.unit, (value and vendor) and math.min(value, vendor) or value or vendor) then
+			made = made or {}
+			made[k] = m
+			for _, g in ipairs(m.r) do spoken[g.i] = (spoken[g.i] or 0) + m.crafts * g.per end
+		else
+			m = nil
+		end
 		-- What the reagents would bring sold as they are (those bought from
 		-- a merchant bring nothing back).
 		if not vendor and value then resale = resale + netOfCut(value, bps) * qty end
-		return qty, value, vendor, have > 0 and sellOf(id) or nil, have, id
+		return qty, value, vendor, have > 0 and sellOf(id) or nil, have, id, m and m.unit
 	end
 	-- A piece of gear this character can disenchant: a third outlet, for as
 	-- many units as the results' sales allow a day (more would flood them).
@@ -547,6 +717,7 @@ function C.Value(spell, memo, crafts, rec)
 	-- (The answer goes into `v` itself: auction, merchant, disenchant,
 	-- revenue, outlet, cost, profit, reagents.)
 	local w = worth(ask, sold, bps, v.depositLoss, merchant, units, #s.r, get, v, offer and offer.unit)
+	for k, m in pairs(made or {}) do w.reagents[k].make = m end
 	-- An essence: the other one of its tier split or combined, when that
 	-- costs less.
 	C.Convert(w, function(id) return (select(2, priceOf(id))) end, bps)
@@ -632,6 +803,12 @@ local function sameHeld(e, r, held)
 	for k = 1, #r do
 		if e[k] ~= (tonumber(held(r[k][1])) or 0) then return false end
 	end
+	-- (What a material it can make itself is made of.)
+	if e.more then
+		for i, n in pairs(e.more) do
+			if n ~= (tonumber(held(i)) or 0) then return false end
+		end
+	end
 	return #e == #r
 end
 local function keptValue(spell, s, memo)
@@ -643,6 +820,10 @@ local function keptValue(spell, s, memo)
 		if age and age >= KEEP then memo.again = memo.again + 1 end
 		e = { s = s, at = now, v = C.Value(spell, memo, nil, s) or false }
 		for k = 1, #r do e[k] = tonumber(held(r[k][1])) or 0 end
+		for _, i in ipairs(e.v and e.v.looks or {}) do
+			e.more = e.more or {}
+			e.more[i] = tonumber(held(i)) or 0
+		end
 		values.by[spell] = e
 		return e.v or nil
 	end

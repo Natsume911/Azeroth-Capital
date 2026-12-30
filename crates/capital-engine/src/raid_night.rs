@@ -31,14 +31,14 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 
 use capital_core::character::{Character, Location};
-use capital_core::crafting::evaluate;
+use capital_core::crafting::evaluate_with;
 use capital_core::market::MarketKey;
 use capital_core::money::Copper;
 use capital_core::pricing::{PriceBook, PriceSource};
 use capital_core::{ItemId, Timestamp, DAY};
 use capital_savedvars::export::{RaidNight, RAID_NIGHTS};
 
-use crate::analysis::{book_for, coins, known_in_market, offered_recipes, tr};
+use crate::analysis::{book_for, coins, known_in_market, makers_in, offered_recipes, tr};
 use crate::events::value_at;
 use crate::{Engine, Result, Settings};
 use crate::i18n::trf;
@@ -336,6 +336,7 @@ impl Engine {
         let recipes = offered_recipes(&db, &settings)?;
         drop(db);
         let known = known_in_market(&characters, market);
+        let makers = makers_in(&recipes, &settings, &characters, None, market);
         // Who knows a recipe: the character itself first, then the others
         // of this market, then any.
         let crafter = |r: &capital_core::recipe::Recipe| -> Option<String> {
@@ -359,7 +360,7 @@ impl Engine {
                     .iter()
                     .filter(|r| r.product_id == item && r.is_known_by(&known))
                     .filter_map(|r| {
-                        let e = evaluate(b, r, true, &settings.crafting)?;
+                        let e = evaluate_with(b, r, true, &settings.crafting, Some(&makers), None)?;
                         (e.complete && e.expected_yield > 0.0).then(|| (round(e.cost as f64 / e.expected_yield), r))
                     })
                     .min_by_key(|(unit, r)| (*unit, r.spell_id))

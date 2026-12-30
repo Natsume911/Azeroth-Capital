@@ -576,11 +576,14 @@ function E.BankNeeds()
 	if ns.Follow then ns.Follow.BankNeeds(followed) end
 	if not d and next(followed) == nil then return {} end
 	local C = ns.CraftQueue
+	-- (A material the plan has made first: those held of it, and for the
+	-- others what making them takes: Sets.lua S.Takes.)
+	local held = ns.Sets.Holdings()
+	local function free(i) return math.max(0, held(i) - (need[i] or 0)) end
 	for _, line in ipairs(d and ns.Lists().crafts or {}) do
-		local s = ns.db.schematics and ns.db.schematics[line.spell]
 		local left = math.max(0, (tonumber(line.n) or 0) - (C and C.Done and C.Done(line.spell) or 0))
-		for _, r in ipairs(left > 0 and s and s.r or {}) do
-			need[r[1]] = (need[r[1]] or 0) + left * math.max(1, r[2] or 1)
+		if left > 0 and ns.db.schematics and ns.db.schematics[line.spell] then
+			for _, t in ipairs((ns.Sets.Takes(line.spell, left, line, free))) do need[t.i] = (need[t.i] or 0) + t.n end
 		end
 	end
 	for id, n in pairs(followed) do need[id] = math.max(need[id] or 0, n) end

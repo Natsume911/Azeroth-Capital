@@ -485,6 +485,7 @@ function CraftDetail(p: { craft: Craft }) {
               <span class="grow cr-wrap">
                 {r.name}
                 {r.source === "vendor" && <span class="cr-tag">{L("mercante", "vendor")}</span>}
+                {r.make_text && <div class="caption selectable">{r.make_text}</div>}
               </span>
               <Coins copper={r.total_cost} />
             </div>
@@ -627,25 +628,28 @@ function Planner(p: { characterId: string | null }) {
                   <span class="num cr-qty" style={{ width: "44px" }}>
                     {c.crafts}×
                   </span>
-                  <div class="grow cr-craft-name">
-                    <span class="cr-ellipsis" title={c.name}>
-                      {c.name}
-                    </span>
-                    <Chip text={Fmt.purpose("earn").text} color={Fmt.purpose("earn").color} title={Fmt.purpose("earn").title} />
-                    {c.outlet === "disenchant" && (
-                      <Chip
-                        text={L("da disincantare", "to disenchant")}
-                        color="var(--purpose-deal)"
-                        title={
-                          c.disenchanter
-                            ? Lf("Lo disincanta {disenchanter}: rende in media più che venderlo. Polveri, essenze e frammenti si vendono all'asta.", "{disenchanter} disenchants it: on average it gives more than selling it. The dust, essences and shards sell at auction.", { disenchanter: c.disenchanter })
-                            : L("Disincantato rende in media più che venderlo.", "Disenchanted it gives more than selling it, on average.")
-                        }
-                      />
-                    )}
-                    <LimitChip limit={c.limit} />
-                    <SellDaysChip days={c.sell_days} text={c.sell_text} />
-                    {c.event_note && <EventNote text={c.event_note} inline />}
+                  <div class="grow cr-craft">
+                    <div class="cr-craft-name">
+                      <span class="cr-ellipsis" title={c.name}>
+                        {c.name}
+                      </span>
+                      <Chip text={Fmt.purpose("earn").text} color={Fmt.purpose("earn").color} title={Fmt.purpose("earn").title} />
+                      {c.outlet === "disenchant" && (
+                        <Chip
+                          text={L("da disincantare", "to disenchant")}
+                          color="var(--purpose-deal)"
+                          title={
+                            c.disenchanter
+                              ? Lf("Lo disincanta {disenchanter}: rende in media più che venderlo. Polveri, essenze e frammenti si vendono all'asta.", "{disenchanter} disenchants it: on average it gives more than selling it. The dust, essences and shards sell at auction.", { disenchanter: c.disenchanter })
+                              : L("Disincantato rende in media più che venderlo.", "Disenchanted it gives more than selling it, on average.")
+                          }
+                        />
+                      )}
+                      <LimitChip limit={c.limit} />
+                      <SellDaysChip days={c.sell_days} text={c.sell_text} />
+                      {c.event_note && <EventNote text={c.event_note} inline />}
+                    </div>
+                    {c.make_text && <div class="caption cr-make selectable">{c.make_text}</div>}
                   </div>
                   <span class="caption cr-spend">
                     {L("spendi ", "spend ")}

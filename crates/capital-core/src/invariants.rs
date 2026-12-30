@@ -15,11 +15,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use proptest::collection::vec;
 use proptest::option;
 use proptest::prelude::*;
-use proptest::test_runner::RngSeed;
+use proptest::test_runner::{RngSeed, TestCaseError};
 
 use crate::allocate::{allocate, Action, ActionKind, Limits, Risk, Step};
 use crate::auctions::{MarketSnapshot, PriceLevel, PriceQuote, SourceKind};
-use crate::crafting::{evaluate_all, CraftingParams};
+use crate::crafting::{evaluate_all, evaluate_all_with, make_pays, CraftingParams, Makers};
 use crate::disenchant::{self, GREATER_ETERNAL, LESSER_ETERNAL};
 use crate::fees::{AuctionDuration, FeeSchedule};
 use crate::item::{ItemInfo, Quality};
@@ -233,6 +233,33 @@ fn arb_recipes() -> impl Strategy<Value = Vec<Recipe>> {
     })
 }
 
+/// Recipes in a chain: two products that take a piece (6) and other
+/// materials, one of which (3) can be made too, and the recipes of both, of
+/// one to three units a craft.
+fn arb_chain() -> impl Strategy<Value = Vec<Recipe>> {
+    (vec(1u32..6, 8), 1u32..4, 1u32..4, any::<bool>()).prop_map(|(q, y6, y3, essence)| {
+        let recipe = |i: u32, product: ItemId, yields: u32, reagents: Vec<(ItemId, u32)>| Recipe {
+            spell_id: 200 + i,
+            name: format!("Chain {i}"),
+            profession: "alchemy".into(),
+            product_id: product,
+            yield_min: yields,
+            yield_max: yields,
+            reagents: reagents.into_iter().map(|(item_id, quantity)| Reagent { item_id, quantity }).collect(),
+            recipe_item_id: None,
+            taught_by: vec![],
+            skill_required: None,
+            cooldown_secs: None,
+            aliases: Vec::new(),
+        };
+        let mut piece = vec![(1, q[0]), (2, q[1])];
+        if essence {
+            piece.push((LESSER_ETERNAL, 1));
+        }
+        vec![recipe(0, 4, 1, vec![(6, q[2]), (1, q[3])]), recipe(1, 5, 1, vec![(6, q[4]), (3, q[5]), (LESSER_ETERNAL, q[6])]), recipe(2, 6, y6, piece), recipe(3, 3, y3, vec![(1, q[7])])]
+    })
+}
+
 fn arb_stock() -> impl Strategy<Value = BTreeMap<ItemId, u64>> {
     vec((prop::sample::select(all_items()), 0u64..60), 0..6).prop_map(|v| v.into_iter().collect())
 }
@@ -429,18 +456,134 @@ proptest! {
             }
         }
     }
+
+    /// A reagent the crafter makes is counted at no more than buying it,
+    /// less what making it must save; the others as without makers. So a
+    /// craft never costs more for what its crafter can make.
+    #[test]
+    fn a_reagent_is_made_only_for_less(m in arb_market(), recipes in prop_oneof![arb_recipes(), arb_chain()]) {
+        let book = m.book();
+        let known: HashSet<u32> = recipes.iter().map(|r| r.spell_id).collect();
+        let makers = Makers::new(&recipes, [known.clone()]);
+        let bought: HashMap<u32, _> = evaluate_all(&book, &recipes, &known, &CraftingParams::default()).into_iter().map(|e| (e.spell_id, e)).collect();
+        for e in evaluate_all_with(&book, &recipes, &known, &CraftingParams::default(), Some(&makers), |_| None) {
+            let b = &bought[&e.spell_id];
+            for (r, was) in e.reagents.iter().zip(&b.reagents) {
+                let Some(m) = &r.make else {
+                    prop_assert_eq!(r, was);
+                    continue;
+                };
+                let total = r.total_cost.expect("what is made has a cost");
+                prop_assert!(make_pays(total, m.buy_cost), "{}: made for {total}, bought for {:?}", r.name, m.buy_cost);
+                prop_assert!(m.crafts * m.yields >= r.quantity && (m.crafts - 1) * m.yields < r.quantity);
+                let maker = recipes.iter().find(|x| x.spell_id == m.spell_id).unwrap();
+                prop_assert!(m.spell_id != e.spell_id && maker.product_id == r.item_id && !maker.has_cooldown() && maker.yield_min == maker.yield_max);
+                prop_assert!(maker.reagents.iter().all(|g| g.item_id != e.product_id), "never from the product itself");
+                if let Some(t) = was.total_cost.filter(|_| m.buy_cost.is_some()) {
+                    prop_assert!(total <= t, "{}: {total} made, {t} bought", r.name);
+                }
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------ the plan
 
+/// What a plan holds to, with or without the reagents the crafter makes: its
+/// purchases within the gold less the reserve, only recipes the character
+/// knows (unless asked otherwise), never more units than the player's share
+/// of the sales nor than sell behind the units on sale, a cooldown crafted
+/// once, the stock used no more than held, every quantity whole and above
+/// zero, and no unit missing or bought for nothing. How many of its batches
+/// make a reagent first.
+fn plan_holds(
+    m: &Market,
+    recipes: &[Recipe],
+    known: &HashSet<u32>,
+    stock: &BTreeMap<ItemId, u64>,
+    params: &PlannerParams,
+    (quantity, supply, within_share): (QuantityRule, SupplyRule, bool),
+    making: bool,
+) -> Result<usize, TestCaseError> {
+    let book = m.book();
+    let makers = Makers::new(recipes, [known.clone()]);
+    let makers = making.then_some(&makers);
+    let evals = evaluate_all_with(&book, recipes, known, &CraftingParams::default(), makers, |_| None);
+    let ctx = PlanContext { quantity, supply, within_share, makers, ..PlanContext::default() };
+    let p = planner::plan_with(&book, recipes, &evals, stock, params, &ctx);
+
+    let reserve = if params.reserve.is_finite() { params.reserve.clamp(0.0, 0.95) } else { 0.25 };
+    prop_assert!(p.cash_available <= params.budget.max(0), "{} available of {}", p.cash_available, params.budget);
+    prop_assert!(p.cash_available as f64 <= params.budget.max(0) as f64 * (1.0 - reserve) + 1.0, "the reserve is kept");
+    prop_assert!(p.cash_needed >= 0 && p.cash_needed <= p.cash_available, "spends {} of {}", p.cash_needed, p.cash_available);
+    prop_assert_eq!(p.cash_needed, p.shopping.iter().map(|s| s.cost).sum::<Copper>());
+    let by_spell: HashMap<u32, &Recipe> = recipes.iter().map(|r| (r.spell_id, r)).collect();
+    for c in &p.crafts {
+        let r = by_spell[&c.spell_id];
+        if params.known_only {
+            prop_assert!(known.contains(&c.spell_id), "{}: planned, not known", c.name);
+        }
+        prop_assert!(c.crafts >= 1 && c.crafts <= params.max_crafts_per_recipe, "{}: {} crafts", c.name, c.crafts);
+        if r.has_cooldown() {
+            prop_assert!(c.crafts <= 1, "{}: {} crafts on a cooldown", c.name, c.crafts);
+        }
+        prop_assert!(c.cash >= 0);
+        let sold = book.sold_per_day(c.product_id).unwrap_or(0.0);
+        let have = params.own_supply.get(&c.product_id).copied().unwrap_or(0) as f64;
+        let room = crate::velocity::day_room(sold, params.max_market_share, params.own_pace.get(&c.product_id).copied()) * params.horizon_days.max(0.0) - have;
+        if quantity == QuantityRule::Share || within_share {
+            prop_assert!(c.units <= room.max(0.0) + 1e-6, "{}: {} units for a share of {:.2}", c.name, c.units, room);
+        }
+        if supply != SupplyRule::Shown {
+            let t = c.sell_time.expect("a batch sold at auction says when");
+            let wait = params.wait_days.filter(|w| w.is_finite()).unwrap_or(params.horizon_days).max(0.0);
+            let behind = sold * wait - t.ahead as f64 - have;
+            prop_assert!(c.units <= behind.max(0.0) + 1e-6, "{}: {} units behind {} on sale", c.name, c.units, t.ahead);
+        }
+    }
+    for s in &p.shopping {
+        prop_assert!(s.quantity > 0 && s.cost >= 0, "{s:?}");
+        prop_assert_eq!(s.for_crafts.iter().map(|(_, n)| n).sum::<u64>(), s.quantity, "each unit is for a craft");
+        if let (Some(c), Some(d)) = (&s.convert, book.acquire(s.item_id, s.quantity)) {
+            prop_assert!(c.worth < d.total, "{}: {} the other way, {} as it is", s.name, c.worth, d.total);
+        }
+    }
+    for (item, used) in &p.from_stock {
+        prop_assert!(*used <= stock.get(item).copied().unwrap_or(0), "{item}: {used} used from the stock");
+    }
+    // Every unit the crafts take (those that make their reagents first
+    // included) is held, bought or made; and nothing is bought over
+    // that. (Essences change form on the way: not counted here.)
+    let mut left: BTreeMap<ItemId, i64> = BTreeMap::new();
+    let mut spare: BTreeMap<ItemId, i64> = BTreeMap::new();
+    for (item, n) in p.from_stock.iter().copied().chain(p.shopping.iter().map(|s| (s.item_id, s.quantity))) {
+        *left.entry(item).or_default() += n as i64;
+    }
+    for c in &p.crafts {
+        for g in by_spell[&c.spell_id].normalized_reagents() {
+            *left.entry(g.item_id).or_default() -= i64::from(g.quantity) * i64::from(c.crafts);
+        }
+        for k in &c.makes {
+            let r = by_spell[&k.spell_id];
+            prop_assert!(making && known.contains(&k.spell_id) && r.product_id == k.item_id && r.yield_min == r.yield_max && !r.has_cooldown(), "{k:?}");
+            prop_assert!(k.crafts >= 1 && k.units >= 1 && k.units <= u64::from(k.crafts) * u64::from(r.yield_min), "{k:?}");
+            *left.entry(k.item_id).or_default() += i64::from(k.crafts) * i64::from(r.yield_min);
+            *spare.entry(k.item_id).or_default() += i64::from(k.crafts) * i64::from(r.yield_min - 1);
+            for g in r.normalized_reagents() {
+                *left.entry(g.item_id).or_default() -= i64::from(g.quantity) * i64::from(k.crafts);
+            }
+        }
+    }
+    for (item, n) in left.iter().filter(|(i, _)| GOODS.contains(i)) {
+        prop_assert!(*n >= 0 && *n <= spare.get(item).copied().unwrap_or(0), "{item}: {n} left over, {:?} could be", spare.get(item));
+    }
+    Ok(p.crafts.iter().filter(|c| !c.makes.is_empty()).count())
+}
+
 proptest! {
     #![proptest_config(cases(1_000))]
 
-    /// The production plan: its purchases within the gold less the reserve,
-    /// only recipes the character knows (unless asked otherwise), never
-    /// more units than the player's share of the sales nor than sell
-    /// behind the units on sale, a cooldown crafted once, the stock used no
-    /// more than held, every quantity whole and above zero.
+    /// The production plan ([`plan_holds`]) on any recipes.
     #[test]
     fn the_plan_keeps_to_gold_demand_and_known_recipes(
         m in arb_market(),
@@ -449,53 +592,47 @@ proptest! {
         stock in arb_stock(),
         params in arb_params(),
         (quantity, supply, within_share) in arb_rules(),
+        making in any::<bool>(),
     ) {
-        let book = m.book();
         let known: HashSet<u32> = recipes.iter().zip(known_mask.iter().cycle()).filter(|(_, k)| **k).map(|(r, _)| r.spell_id).collect();
-        let evals = evaluate_all(&book, &recipes, &known, &CraftingParams::default());
-        let ctx = PlanContext { quantity, supply, within_share, ..PlanContext::default() };
-        let p = planner::plan_with(&book, &recipes, &evals, &stock, &params, &ctx);
-
-        let reserve = if params.reserve.is_finite() { params.reserve.clamp(0.0, 0.95) } else { 0.25 };
-        prop_assert!(p.cash_available <= params.budget.max(0), "{} available of {}", p.cash_available, params.budget);
-        prop_assert!(p.cash_available as f64 <= params.budget.max(0) as f64 * (1.0 - reserve) + 1.0, "the reserve is kept");
-        prop_assert!(p.cash_needed >= 0 && p.cash_needed <= p.cash_available, "spends {} of {}", p.cash_needed, p.cash_available);
-        prop_assert_eq!(p.cash_needed, p.shopping.iter().map(|s| s.cost).sum::<Copper>());
-        let by_spell: HashMap<u32, &Recipe> = recipes.iter().map(|r| (r.spell_id, r)).collect();
-        for c in &p.crafts {
-            let r = by_spell[&c.spell_id];
-            if params.known_only {
-                prop_assert!(known.contains(&c.spell_id), "{}: planned, not known", c.name);
-            }
-            prop_assert!(c.crafts >= 1 && c.crafts <= params.max_crafts_per_recipe, "{}: {} crafts", c.name, c.crafts);
-            if r.has_cooldown() {
-                prop_assert!(c.crafts <= 1, "{}: {} crafts on a cooldown", c.name, c.crafts);
-            }
-            prop_assert!(c.cash >= 0);
-            let sold = book.sold_per_day(c.product_id).unwrap_or(0.0);
-            let have = params.own_supply.get(&c.product_id).copied().unwrap_or(0) as f64;
-            let room = crate::velocity::day_room(sold, params.max_market_share, params.own_pace.get(&c.product_id).copied()) * params.horizon_days.max(0.0) - have;
-            if quantity == QuantityRule::Share || within_share {
-                prop_assert!(c.units <= room.max(0.0) + 1e-6, "{}: {} units for a share of {:.2}", c.name, c.units, room);
-            }
-            if supply != SupplyRule::Shown {
-                let t = c.sell_time.expect("a batch sold at auction says when");
-                let wait = params.wait_days.filter(|w| w.is_finite()).unwrap_or(params.horizon_days).max(0.0);
-                let behind = sold * wait - t.ahead as f64 - have;
-                prop_assert!(c.units <= behind.max(0.0) + 1e-6, "{}: {} units behind {} on sale", c.name, c.units, t.ahead);
-            }
-        }
-        for s in &p.shopping {
-            prop_assert!(s.quantity > 0 && s.cost >= 0, "{s:?}");
-            prop_assert_eq!(s.for_crafts.iter().map(|(_, n)| n).sum::<u64>(), s.quantity, "each unit is for a craft");
-            if let (Some(c), Some(d)) = (&s.convert, book.acquire(s.item_id, s.quantity)) {
-                prop_assert!(c.worth < d.total, "{}: {} the other way, {} as it is", s.name, c.worth, d.total);
-            }
-        }
-        for (item, used) in &p.from_stock {
-            prop_assert!(*used <= stock.get(item).copied().unwrap_or(0), "{item}: {used} used from the stock");
-        }
+        plan_holds(&m, &recipes, &known, &stock, &params, (quantity, supply, within_share), making)?;
     }
+
+    /// And on recipes that take something their crafter can make, often for
+    /// less than it costs.
+    #[test]
+    fn a_plan_that_makes_its_reagents_keeps_to_the_same(
+        m in arb_market(),
+        recipes in arb_chain(),
+        stock in arb_stock(),
+        budget in 100_000i64..200_000_000,
+        crafts in 1u32..40,
+        (quantity, supply, within_share) in arb_rules(),
+    ) {
+        let known: HashSet<u32> = recipes.iter().map(|r| r.spell_id).collect();
+        // Products that sell, so that there is a plan to look at.
+        let mut m = m;
+        for q in &mut m.quotes {
+            if q.item_id == 4 || q.item_id == 5 {
+                (q.min_buyout, q.market_value, q.median, q.sold_per_day) = (q.min_buyout * 4, q.market_value * 4, q.median * 4, Some(200.0));
+                q.depth.clear();
+            }
+        }
+        let params = PlannerParams { budget, max_crafts_per_recipe: crafts, ..PlannerParams::default() };
+        let made = plan_holds(&m, &recipes, &known, &stock, &params, (quantity, supply, within_share), true)?;
+        MADE.fetch_add(made, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Batches of [`plan_holds`] that made a reagent.
+static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The plans above do make reagents: a check of the check.
+#[test]
+fn the_random_plans_do_make_reagents() {
+    a_plan_that_makes_its_reagents_keeps_to_the_same();
+    let made = MADE.load(std::sync::atomic::Ordering::Relaxed);
+    assert!(made >= 50, "{made} batches made a reagent");
 }
 
 // ------------------------------------------------------------ bargains

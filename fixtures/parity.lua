@@ -258,7 +258,10 @@ Parity = {
 	-- selling one nets (the better of its price after the cut and `sell`,
 	-- never above the cheaper buying price), the rest at the cheaper of its
 	-- auction price (`ask`) and a merchant's (`buy`). `cut` in basis points.
-	-- `basis`: "auction", "merchant" or "held" (every unit held) per reagent.
+	-- `make`: what making one of a reagent costs the crafter: counted when it
+	-- is 5 % under the cheaper buying price at least, or nobody sells it.
+	-- `basis`: "auction", "merchant", "craft" (made) or "held" (every unit
+	-- held) per reagent.
 	craft = {
 		-- The wand: loses at auction, less at a merchant.
 		{ ask = 190, sold = 3, cut = 500, lost = 6, vendor = 205, yield = 1, r = { { n = 1, ask = 60, buy = 41 }, { n = 1, ask = 280 } },
@@ -288,6 +291,18 @@ Parity = {
 		-- Held units never count above buying them back (sold at 90 after the cut, bought from a merchant at 60).
 		{ ask = 800, sold = 9, cut = 500, lost = 0, yield = 2, r = { { n = 2, ask = 95, buy = 60, held = 2 } },
 			auction = 1520, revenue = 1520, outlet = "auction", cost = 120, profit = 1400, basis = { "held" }, held = { 2 } },
+		-- A reagent made for less than it costs, two of the five held (at what making one costs, under the 285 they would net): a loss is a gain.
+		{ ask = 1500, sold = 12, cut = 500, lost = 25, yield = 1, r = { { n = 5, ask = 300, make = 200, held = 2 }, { n = 1, buy = 40 } },
+			auction = 1400, revenue = 1400, outlet = "auction", cost = 1040, profit = 360, basis = { "craft", "merchant" }, held = { 2, 0 } },
+		-- Making it saves 5 % exactly: made; a copper less: bought.
+		{ ask = 3000, sold = 5, cut = 500, lost = 0, yield = 1, r = { { n = 1, ask = 1000, make = 950 }, { n = 1, ask = 1000, make = 951 } },
+			auction = 2850, revenue = 2850, outlet = "auction", cost = 1950, profit = 900, basis = { "craft", "auction" } },
+		-- Against a merchant's price too; and one nobody sells is made.
+		{ ask = 900, sold = 5, cut = 500, lost = 0, yield = 1, r = { { n = 2, ask = 120, buy = 100, make = 96 }, { n = 1, make = 80 } },
+			auction = 855, revenue = 855, outlet = "auction", cost = 280, profit = 575, basis = { "merchant", "craft" } },
+		-- What is held whole is not made.
+		{ ask = 500, sold = 5, cut = 500, lost = 0, yield = 1, r = { { n = 2, ask = 100, make = 50, held = 2 } },
+			auction = 475, revenue = 475, outlet = "auction", cost = 100, profit = 375, basis = { "held" }, held = { 2 } },
 	},
 	-- The profit a craft is shown with (crafting.rs `shown_profit`, Guard.lua
 	-- `G.Shown`): its product at the lower of today's price (`ask`) and the

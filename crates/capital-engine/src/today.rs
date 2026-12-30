@@ -666,11 +666,14 @@ impl Engine {
         // ready is a `cooldown` line of its own (one craft, the plan's);
         // of the ones that share it the plan makes the best, the others wait.
         let plan = self.addon_plan_at(market, character.as_ref().map(|c| c.id.as_str()), now).ok();
+        let mut makes: HashMap<u32, (u32, Vec<capital_core::planner::MakeFirst>)> = HashMap::new();
         let mut slow = Vec::new();
         let mut behind = Vec::new();
-        // Essences bought as the other one of their tier, in words, by craft.
+        // Essences bought as the other one of their tier, in words, by
+        // craft; and what each batch has made first.
         let mut essence_notes: HashMap<u32, String> = HashMap::new();
         if let Some(p) = &plan {
+            makes = p.crafts.iter().filter(|c| !c.makes.is_empty()).map(|c| (c.spell_id, (c.crafts, c.makes.clone()))).collect();
             for (s, words) in p.shopping.iter().zip(self.plan_buy_words(p)?) {
                 let Some(words) = words else { continue };
                 for (spell, _) in &s.for_crafts {
@@ -1126,7 +1129,14 @@ impl Engine {
                 doubt,
                 doubt_text,
                 last_time: last_times.get(&(advice_kind(kind_label).to_string(), act.item_id)).cloned(),
-                essence_note: if act.kind == ActionKind::Sell { sell_notes.get(&act.item_id).cloned() } else { essence_notes.get(&x.spell_id).filter(|_| x.spell_id != 0).cloned() },
+                essence_note: if act.kind == ActionKind::Sell {
+                    sell_notes.get(&act.item_id).cloned()
+                } else {
+                    // What to make first, then what to buy another way.
+                    let first = makes.get(&x.spell_id).and_then(|(whole, m)| crate::analysis::make_words(&settings, m.iter().map(|m| (m.for_part(quantity, *whole), m.item_name.clone()))));
+                    let words: Vec<String> = first.into_iter().chain(essence_notes.get(&x.spell_id).filter(|_| x.spell_id != 0).cloned()).collect();
+                    (!words.is_empty()).then(|| words.join("; "))
+                },
                 advice: advice_words(&settings, kind_label, quantity, l.gold, x.buy_max),
                 buy_max: x.buy_max,
                 roi,

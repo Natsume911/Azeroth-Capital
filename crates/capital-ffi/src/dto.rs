@@ -814,8 +814,12 @@ pub struct ReagentLine {
     pub quantity: u32,
     pub unit_cost: Option<i64>,
     pub total_cost: Option<i64>,
-    /// `order_book`, `estimate`, `vendor` or none when unpriced.
+    /// `order_book`, `estimate`, `vendor` or none when unpriced; `craft`
+    /// when the crafter makes it for less than it costs.
     pub source: Option<String>,
+    /// How it makes it, in words: "You make it yourself, with 25 Mageweave
+    /// Cloth: 9g 40s instead of 12g" (the cost is what it is made of).
+    pub make_text: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -1123,6 +1127,10 @@ pub struct PlannedCraft {
     pub outlet: String,
     /// Who disenchants them (a character's name), on that outlet.
     pub disenchanter: Option<String>,
+    /// What to make before them, in words: "Craft 12 Bolt of Mageweave
+    /// first: it costs you less than buying them" (the shopping list has
+    /// what those take).
+    pub make_text: Option<String>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -1994,7 +2002,8 @@ impl From<&CraftEvaluation> for Craft {
                     quantity: r.quantity,
                     unit_cost: r.unit_cost,
                     total_cost: r.total_cost,
-                    source: r.source.map(price_source),
+                    source: if r.make.is_some() { Some("craft".into()) } else { r.source.map(price_source) },
+                    make_text: None,
                 })
                 .collect(),
             complete: e.complete,
@@ -2055,6 +2064,7 @@ impl From<&ProductionPlan> for Plan {
                     sell_text: None,
                     outlet: c.outlet.as_str().into(),
                     disenchanter: c.disenchanter.clone(),
+                    make_text: None,
                 })
                 .collect(),
             shopping: p

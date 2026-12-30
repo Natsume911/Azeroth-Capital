@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use capital_core::auctions::MarketSnapshot;
 use capital_core::character::{Character, Location};
-use capital_core::crafting::{evaluate_all_with, CraftEvaluation, DisenchantOffer};
+use capital_core::crafting::{evaluate_all_with, CraftEvaluation, DisenchantOffer, Makers};
 use capital_core::disenchant::ObservedBand;
 use capital_core::forecast::{forecast, ForecastSpec};
 use capital_core::ledger::{pnl, EntryKind, LedgerEntry, PnlReport};
@@ -306,9 +306,22 @@ fn pick_character<'a>(characters: &'a [Character], id: Option<&str>, market: &Ma
 /// Recipes known by any character trading in `market` (by every character
 /// when none does).
 pub(crate) fn known_in_market(characters: &[Character], market: &MarketKey) -> HashSet<u32> {
+    crafters_in(characters, market).iter().flat_map(|c| c.known_recipe_set()).collect()
+}
+
+fn crafters_in<'a>(characters: &'a [Character], market: &MarketKey) -> Vec<&'a Character> {
     let traders: Vec<&Character> = characters.iter().filter(|c| c.trades_in(market)).collect();
-    let pool: Vec<&Character> = if traders.is_empty() { characters.iter().collect() } else { traders };
-    pool.iter().flat_map(|c| c.known_recipe_set()).collect()
+    if traders.is_empty() { characters.iter().collect() } else { traders }
+}
+
+/// The reagents a crafter makes for less than it buys them, for `character`
+/// or, without one, for each of those [`known_in_market`] counts: every
+/// page that shows a craft's profit weighs it with them. (Never one that
+/// asks for an item the player never wants offered.)
+pub(crate) fn makers_in(recipes: &[Recipe], settings: &Settings, characters: &[Character], character: Option<&Character>, market: &MarketKey) -> Makers {
+    let pool = character.map_or_else(|| crafters_in(characters, market), |c| vec![c]);
+    let slug = |p: &str| crate::leveling::profession_slug(p).unwrap_or(p).to_string();
+    Makers::named(recipes.iter().filter(|r| settings.may_offer(r.product_id, &r.reagents)), pool.into_iter().map(|c| c.known_recipe_set()), slug)
 }
 
 /// Reference prices from local history: the median over the last two
@@ -635,6 +648,14 @@ pub(crate) fn sell_when(settings: &Settings, days: f64) -> String {
     }
 }
 
+/// What to make before a batch, for less than buying it: "Craft 12 Bolt of
+/// Mageweave first: it costs you less than buying it"; `None` when nothing.
+/// The addon says the same in game (Crafting.lua `C.FirstText`).
+pub fn make_words(settings: &Settings, makes: impl IntoIterator<Item = (u32, String)>) -> Option<String> {
+    let list: Vec<String> = makes.into_iter().filter(|(n, _)| *n > 0).map(|(n, name)| format!("{n} {name}")).collect();
+    (!list.is_empty()).then(|| trf(settings, "Crea prima {list}: ti costa meno che comprarli", "Craft {list} first: it costs you less than buying them", &[("list", &list.join(", "))]))
+}
+
 /// What to do to buy essences by way of the other essence of their tier
 /// (`name`: the one bought, `wanted`: the one needed), in a sentence: "Buy
 /// 2 Greater Eternal Essence to split (right-click): 6 Lesser Eternal
@@ -853,7 +874,8 @@ impl Engine {
         };
         let recipes = recipes(&db, &settings)?;
         let outlet = DisenchantOutlet::new(&db, &settings, &characters, market, &recipes, character)?;
-        let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, |r| outlet.offer(&book, r));
+        let makers = makers_in(&recipes, &settings, &characters, character, market);
+        let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, Some(&makers), |r| outlet.offer(&book, r));
         let mut professions: Vec<String> = evaluations.iter().map(|e| e.profession.clone()).collect();
         professions.sort();
         professions.dedup();
@@ -897,6 +919,34 @@ impl Engine {
             .shopping
             .iter()
             .map(|s| s.convert.as_ref().map(|c| essence_words(&settings, names.get(&c.item_id).map_or("", String::as_str), &s.name, c)))
+            .collect())
+    }
+
+    /// What each batch has made first, in words ([`make_words`]), in the
+    /// plan's order.
+    pub fn plan_make_words(&self, plan: &ProductionPlan) -> Result<Vec<Option<String>>> {
+        let settings = self.settings()?;
+        Ok(plan.crafts.iter().map(|c| make_words(&settings, c.makes.iter().map(|m| (m.crafts, m.item_name.clone())))).collect())
+    }
+
+    /// How the crafter makes each reagent it makes, in words, by recipe and
+    /// reagent: "You make it yourself, with 25 Mageweave Cloth: 9g 40s
+    /// instead of 12g".
+    pub fn reagent_make_words(&self, evaluations: &[CraftEvaluation]) -> Result<HashMap<(u32, u32), String>> {
+        let settings = self.settings()?;
+        let made = || evaluations.iter().flat_map(|e| e.reagents.iter().filter_map(move |r| Some((e, r, r.make.as_ref()?))));
+        let ids: Vec<u32> = made().flat_map(|(_, _, m)| m.reagents.iter().map(|g| g.item_id)).collect();
+        let names = self.item_names(&ids)?;
+        let lang = settings.language.as_str();
+        Ok(made()
+            .map(|(e, r, m)| {
+                let list = m.reagents.iter().map(|g| format!("{} {}", g.quantity, names.get(&g.item_id).map_or("", String::as_str))).collect::<Vec<_>>().join(", ");
+                let text = match (r.total_cost, m.buy_cost) {
+                    (Some(cost), Some(buy)) => trf(&settings, "Lo crei tu, con {list}: {cost} invece di {buy}", "You make it yourself, with {list}: {cost} instead of {buy}", &[("list", &list), ("cost", &crate::i18n::coins(lang, cost)), ("buy", &crate::i18n::coins(lang, buy))]),
+                    _ => trf(&settings, "Lo crei tu, con {list}: nessuno lo vende", "You make it yourself, with {list}: nobody sells it", &[("list", &list)]),
+                };
+                ((e.spell_id, r.item_id), text)
+            })
             .collect())
     }
 
@@ -965,7 +1015,8 @@ impl Engine {
         // Gear the character (or another of the account) can disenchant
         // may go to that outlet when it gives more.
         let outlet = DisenchantOutlet::new(&db, &settings, &characters, market, &recipes, character)?;
-        let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, |r| outlet.offer(&book, r));
+        let makers = Makers::new(&recipes, character.map(|c| c.known_recipe_set()));
+        let evaluations = evaluate_all_with(&book, &recipes, &known, &settings.crafting, Some(&makers), |r| outlet.offer(&book, r));
         // A cooldown craft that is not ready yet at `now` is no plan for now.
         let waiting: HashSet<u32> = character.map(|c| c.cooldowns.iter().filter(|(_, ready)| **ready > now).map(|(id, _)| *id).collect()).unwrap_or_default();
         let evaluations: Vec<CraftEvaluation> = evaluations.into_iter().filter(|e| !waiting.contains(&e.spell_id)).collect();
@@ -987,7 +1038,7 @@ impl Engine {
         let tuning = self.tuning(now)?;
         let (psi, stretch) = tuning.band_tuning();
         let tuned = bands.picks_ok().filter(|_| psi != 0.0 || stretch != 1.0).map(|b| b.tuned(psi, stretch));
-        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: SUPPLY_RULE, within_share: true, curves, bands: bands.picks_ok(), risk, seed: book.taken_at as u64 };
+        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: SUPPLY_RULE, within_share: true, curves, bands: bands.picks_ok(), risk, seed: book.taken_at as u64, makers: Some(&makers) };
         let params = PlannerParams {
             budget: budget.unwrap_or_else(|| character.map(|c| c.money).unwrap_or(0)).max(0),
             reserve: settings.planner_reserve,

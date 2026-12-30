@@ -6,8 +6,10 @@
 //! price after the cut, less the deposits expected to be lost on listings
 //! that expire) and what a merchant pays for it; a craft's profit is that
 //! times the yield, less its reagents, each at the cheaper of its auction
-//! price and a merchant's, or, for the units already held, at what selling
-//! them would net. Every page that shows a craft's profit reads it.
+//! price and a merchant's, at what it is made of when the crafter makes it
+//! for less ([`make_pays`], [`Makers`]), or, for the units already held, at
+//! what selling them would net. Every page that shows a craft's profit
+//! reads it.
 //!
 //! A piece of gear has a third outlet: disenchanting it, for a character
 //! whose Enchanting reaches it ([`craft_value_with`], [`DisenchantOffer`];
@@ -16,11 +18,11 @@
 //! one worth the most, and is never counted in two.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::fees::AuctionDuration;
 use crate::pricing::{PriceBook, PriceSource};
-use crate::recipe::Recipe;
+use crate::recipe::{Reagent, Recipe};
 use crate::money::Copper;
 use crate::ItemId;
 
@@ -84,6 +86,8 @@ pub enum ReagentBasis {
     Auction,
     /// Bought from a merchant.
     Merchant,
+    /// Made by the crafter, for less than buying it ([`make_pays`]).
+    Craft,
     /// Already held: at what selling them would net.
     Held,
 }
@@ -93,6 +97,7 @@ impl ReagentBasis {
         match self {
             ReagentBasis::Auction => "auction",
             ReagentBasis::Merchant => "merchant",
+            ReagentBasis::Craft => "craft",
             ReagentBasis::Held => "held",
         }
     }
@@ -128,20 +133,33 @@ pub struct ReagentPrice {
     pub sell: Option<Copper>,
     /// Units already held (counted first, at what selling them would net).
     pub held: u64,
+    /// What making a unit costs the crafter, when it can.
+    pub make: Option<Copper>,
+}
+
+/// How much less than buying it making a reagent must cost, in percent:
+/// each unit saved asks for a craft more. The addon's `C.MAKE`.
+pub const MAKE_GAIN: Copper = 5;
+
+/// Whether a reagent is made rather than bought: making it costs
+/// [`MAKE_GAIN`] percent less at least, or nobody sells it (`buy` none).
+/// The addon's `C.MakePays`.
+pub fn make_pays(make: Copper, buy: Option<Copper>) -> bool {
+    make > 0 && buy.map_or(true, |b| make.saturating_mul(100) <= b.saturating_mul(100 - MAKE_GAIN))
 }
 
 /// What one reagent costs the craft.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReagentValue {
-    /// The cheaper of the auction's and a merchant's price, for the units
-    /// bought, and where.
+    /// The cheaper of the auction's and a merchant's price, or what making
+    /// one costs, for the units not held, and where they come from.
     pub unit: Option<Copper>,
     pub bought_at: Option<ReagentBasis>,
     /// Units counted as held, and what one nets sold.
     pub held: u64,
     pub held_unit: Option<Copper>,
     pub total: Option<Copper>,
-    /// `Held` when every unit is held, else where the units are bought.
+    /// `Held` when every unit is held, else where the others come from.
     pub basis: Option<ReagentBasis>,
 }
 
@@ -179,7 +197,8 @@ pub fn net_of_cut(gross: Copper, cut_bps: u32) -> Copper {
 /// * each reagent's held units at what selling one would net (the better
 ///   of its auction price after the cut and a merchant's, never more than
 ///   buying it back costs), the rest at the cheaper of its auction price
-///   and a merchant's.
+///   and a merchant's, or at what making them costs when that is less
+///   ([`make_pays`]).
 pub fn craft_value(product: &ProductPrice, reagents: &[ReagentPrice]) -> CraftValue {
     craft_value_with(product, reagents, None)
 }
@@ -224,6 +243,10 @@ pub fn craft_value_with(product: &ProductPrice, reagents: &[ReagentPrice], disen
             (Some(a), _) => (Some(a), Some(ReagentBasis::Auction)),
             (None, Some(b)) => (Some(b), Some(ReagentBasis::Merchant)),
             (None, None) => (None, None),
+        };
+        let (unit, bought_at) = match r.make.filter(|m| make_pays(*m, unit)) {
+            Some(m) => (Some(m), Some(ReagentBasis::Craft)),
+            None => (unit, bought_at),
         };
         let resale = match (ask.map(|a| net_of_cut(a, product.cut_bps)), r.sell.filter(|v| *v > 0)) {
             (Some(a), Some(s)) => Some(a.max(s)),
@@ -324,6 +347,128 @@ pub struct ReagentLine {
     /// the cost above is what that purchase counts for.
     #[serde(default)]
     pub convert: Option<crate::disenchant::EssenceBuy>,
+    /// Made by the crafter first, for less than buying it: the cost above
+    /// is what it is made of.
+    #[serde(default)]
+    pub make: Option<MadeHere>,
+}
+
+/// How a reagent is made by the crafter of the recipe that takes it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MadeHere {
+    pub spell_id: u32,
+    pub name: String,
+    /// Units one craft of it makes, and the crafts one of the recipe asks.
+    pub yields: u32,
+    pub crafts: u32,
+    /// What those crafts take.
+    pub reagents: Vec<Reagent>,
+    /// What buying the reagent would cost instead (`None`: not on sale).
+    pub buy_cost: Option<Copper>,
+}
+
+/// A recipe a reagent is made with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Maker {
+    pub recipe: Recipe,
+    /// What one craft takes, and the units it makes (never left to chance).
+    pub reagents: Vec<Reagent>,
+    pub yields: u32,
+}
+
+/// The recipes the player's characters can make a reagent with (the
+/// addon's `C.Makers`): known, on no cooldown, giving the same units every
+/// time. A reagent is made only by the character that crafts the recipe
+/// taking it; where nobody knows that recipe yet, by one that has its
+/// profession.
+#[derive(Clone, Debug, Default)]
+pub struct Makers {
+    by_product: HashMap<ItemId, Vec<Maker>>,
+    /// What each character knows, and the professions of it.
+    crafters: Vec<(HashSet<u32>, HashSet<String>)>,
+}
+
+impl Makers {
+    /// From the recipes offered (what the player never wants left out of
+    /// them) and what each character knows.
+    pub fn new<'a>(recipes: impl IntoIterator<Item = &'a Recipe> + Clone, crafters: impl IntoIterator<Item = HashSet<u32>>) -> Makers {
+        Makers::named(recipes, crafters, str::to_string)
+    }
+
+    /// [`Makers::new`] where a profession goes by several names (the game
+    /// client's language, the catalogue's): `key` is the same for all of one.
+    pub fn named<'a>(recipes: impl IntoIterator<Item = &'a Recipe> + Clone, crafters: impl IntoIterator<Item = HashSet<u32>>, key: impl Fn(&str) -> String) -> Makers {
+        let mut names: HashMap<&str, String> = HashMap::new();
+        for r in recipes.clone() {
+            names.entry(r.profession.as_str()).or_insert_with(|| key(&r.profession));
+        }
+        let crafters: Vec<(HashSet<u32>, HashSet<String>)> = crafters
+            .into_iter()
+            .filter(|k| !k.is_empty())
+            .map(|k| {
+                let has: HashSet<&String> = recipes.clone().into_iter().filter(|r| r.is_known_by(&k)).map(|r| &names[r.profession.as_str()]).collect();
+                let has = names.iter().filter(|(_, key)| has.contains(key)).map(|(name, _)| name.to_string()).collect();
+                (k, has)
+            })
+            .collect();
+        let mut by_product: HashMap<ItemId, Vec<Maker>> = HashMap::new();
+        for r in recipes.into_iter().filter(|r| !r.has_cooldown() && r.yield_max.max(1) <= r.yield_min.max(1) && crafters.iter().any(|(k, _)| r.is_known_by(k))) {
+            let reagents = r.normalized_reagents();
+            if reagents.is_empty() || reagents.iter().any(|g| g.item_id == r.product_id) {
+                continue;
+            }
+            by_product.entry(r.product_id).or_default().push(Maker { recipe: r.clone(), reagents, yields: r.yield_min.max(1) });
+        }
+        for list in by_product.values_mut() {
+            list.sort_by_key(|m| m.recipe.spell_id);
+        }
+        Makers { by_product, crafters }
+    }
+
+    /// The recipes the crafter of `recipe` can make its reagent `item`
+    /// with (none that asks for the recipe's own product).
+    pub fn of(&self, recipe: &Recipe, item: ItemId) -> Vec<&Maker> {
+        let Some(list) = self.by_product.get(&item) else { return Vec::new() };
+        let known = self.crafters.iter().any(|(k, _)| recipe.is_known_by(k));
+        list.iter()
+            .filter(|m| m.recipe.spell_id != recipe.spell_id && m.reagents.iter().all(|g| g.item_id != recipe.product_id))
+            .filter(|m| self.crafters.iter().any(|(k, has)| m.recipe.is_known_by(k) && if known { recipe.is_known_by(k) } else { has.contains(&recipe.profession) }))
+            .collect()
+    }
+
+    /// The cheapest way to make `quantity` units of `item` for `recipe` with
+    /// everything bought: what they cost, how, and the kind of its prices.
+    fn cheapest(&self, book: &PriceBook, recipe: &Recipe, item: ItemId, quantity: u32) -> Option<(crate::pricing::Acquisition, MadeHere)> {
+        let mut best: Option<(crate::pricing::Acquisition, MadeHere)> = None;
+        for m in self.of(recipe, item) {
+            let crafts = quantity.div_ceil(m.yields);
+            let mut total: Copper = 0;
+            let mut source = PriceSource::Vendor;
+            let mut reagents = Vec::with_capacity(m.reagents.len());
+            let all = m.reagents.iter().all(|g| {
+                let n = g.quantity.saturating_mul(crafts);
+                let Some(a) = book.acquire(g.item_id, u64::from(n)) else { return false };
+                total = total.saturating_add(a.total);
+                source = match (source, a.source) {
+                    (PriceSource::Estimate, _) | (_, PriceSource::Estimate) => PriceSource::Estimate,
+                    (PriceSource::OrderBook, _) | (_, PriceSource::OrderBook) => PriceSource::OrderBook,
+                    _ => PriceSource::Vendor,
+                };
+                reagents.push(Reagent { item_id: g.item_id, quantity: n });
+                true
+            });
+            if !all || total <= 0 {
+                continue;
+            }
+            let units = Copper::from(crafts.saturating_mul(m.yields).max(1));
+            let unit = (total + units - 1) / units;
+            if best.as_ref().map_or(true, |b| unit < b.0.unit) {
+                let made = MadeHere { spell_id: m.recipe.spell_id, name: m.recipe.name.clone(), yields: m.yields, crafts, reagents, buy_cost: None };
+                best = Some((crate::pricing::Acquisition { total: unit.saturating_mul(Copper::from(quantity)), unit, source }, made));
+            }
+        }
+        best
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -460,21 +605,23 @@ pub fn evaluate_all(
     known: &HashSet<u32>,
     params: &CraftingParams,
 ) -> Vec<CraftEvaluation> {
-    evaluate_all_with(book, recipes, known, params, |_| None)
+    evaluate_all_with(book, recipes, known, params, None, |_| None)
 }
 
-/// [`evaluate_all`] with disenchanting offered for the products
-/// `disenchant` says (a piece of gear a character can disenchant).
+/// [`evaluate_all`] with the reagents the characters can make (`makers`),
+/// and disenchanting offered for the products `disenchant` says (a piece
+/// of gear a character can disenchant).
 pub fn evaluate_all_with(
     book: &PriceBook,
     recipes: &[Recipe],
     known: &HashSet<u32>,
     params: &CraftingParams,
+    makers: Option<&Makers>,
     disenchant: impl Fn(&Recipe) -> Option<DisenchantOffer>,
 ) -> Vec<CraftEvaluation> {
     let mut out: Vec<CraftEvaluation> = recipes
         .iter()
-        .filter_map(|r| evaluate_with(book, r, known.contains(&r.spell_id) || r.is_known_by(known), params, disenchant(r).as_ref()))
+        .filter_map(|r| evaluate_with(book, r, known.contains(&r.spell_id) || r.is_known_by(known), params, makers, disenchant(r).as_ref()))
         .collect();
     out.sort_by(|a, b| {
         b.complete
@@ -487,15 +634,16 @@ pub fn evaluate_all_with(
 }
 
 pub fn evaluate(book: &PriceBook, recipe: &Recipe, known: bool, params: &CraftingParams) -> Option<CraftEvaluation> {
-    evaluate_with(book, recipe, known, params, None)
+    evaluate_with(book, recipe, known, params, None, None)
 }
 
-/// [`evaluate`] with disenchanting the product offered (`offer`: what a
+/// [`evaluate`] with the reagents the characters can make for less than
+/// they cost (`makers`), and disenchanting the product offered (`offer`: what a
 /// unit gives disenchanted, the items the results' sales allow a day, who
 /// disenchants it): the third outlet of [`craft_value_with`]. A recipe on
 /// that outlet has its daily potential from the results' cap, not from the
 /// product's sales.
-pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &CraftingParams, offer: Option<&DisenchantOffer>) -> Option<CraftEvaluation> {
+pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &CraftingParams, makers: Option<&Makers>, offer: Option<&DisenchantOffer>) -> Option<CraftEvaluation> {
     let offer = offer.filter(|o| o.unit > 0 && o.cap > 0);
     // A recipe with no materials is one the source read badly: its whole
     // price would pass for profit.
@@ -514,18 +662,28 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
         // Fewer units on sale than one craft needs (owned ones may cover
         // it): priced at the market value, as an estimate, rather than
         // leaving the recipe out.
-        let mut acq = book.acquire(r.item_id, r.quantity as u64).or_else(|| {
+        let direct = book.acquire(r.item_id, r.quantity as u64);
+        let mut buyable = direct.is_some();
+        let mut acq = direct.or_else(|| {
             let q = book.quote(r.item_id).filter(|q| q.market_value > 0)?;
             let total = q.market_value.saturating_mul(r.quantity as Copper);
             Some(crate::pricing::Acquisition { total, unit: q.market_value, source: PriceSource::Estimate })
         });
         // An essence: the other one of its tier split or combined, when
         // that costs less (and is on sale).
-        let convert = acq.as_ref().and_then(|a| crate::disenchant::essence_buy_here(book, r.item_id, r.quantity as u64, Some(a.total)));
+        let mut convert = acq.as_ref().and_then(|a| crate::disenchant::essence_buy_here(book, r.item_id, r.quantity as u64, Some(a.total)));
         if let Some(c) = &convert {
             let source = book.acquire(c.item_id, c.units).map_or(PriceSource::Estimate, |a| a.source);
             acq = Some(crate::pricing::Acquisition { total: c.worth, unit: (c.worth as f64 / f64::from(r.quantity.max(1))).round() as Copper, source });
+            buyable = true;
         }
+        // One the crafter makes for less, or that is not on sale.
+        let buy_cost = acq.as_ref().filter(|_| buyable).map(|a| a.total);
+        let make = makers.and_then(|m| m.cheapest(book, recipe, r.item_id, r.quantity)).filter(|(a, _)| make_pays(a.total, buy_cost)).map(|(a, m)| {
+            acq = Some(a);
+            convert = None;
+            MadeHere { buy_cost, ..m }
+        });
         if acq.is_none() {
             complete = false;
             warnings.push(CraftWarning::MissingReagentPrice(r.item_id));
@@ -544,6 +702,7 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
             total_cost: acq.as_ref().map(|a| a.total),
             source: acq.map(|a| a.source),
             convert,
+            make,
         });
     }
     if reagents.is_empty() {
@@ -582,13 +741,13 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
         &reagents
             .iter()
             .map(|r| {
-                let vendor = r.source == Some(PriceSource::Vendor);
+                let (made, vendor) = (r.make.is_some(), r.source == Some(PriceSource::Vendor));
                 ReagentPrice {
                     quantity: 1,
-                    ask: r.total_cost.filter(|_| !vendor),
-                    buy: r.total_cost.filter(|_| vendor),
-                    sell: None,
-                    held: 0,
+                    ask: r.total_cost.filter(|_| !made && !vendor),
+                    buy: r.total_cost.filter(|_| !made && vendor),
+                    make: r.total_cost.filter(|_| made),
+                    ..Default::default()
                 }
             })
             .collect::<Vec<_>>(),
@@ -902,20 +1061,70 @@ mod tests {
         // The elixir (8s 55c net at auction) disenchanted for 12s a unit,
         // 15 a day as the results' sales allow.
         let offer = DisenchantOffer { unit: 1_200, cap: 15, by: Some("Liraen Ashwood".into()), observed: None, skill: 75 };
-        let e = evaluate_with(&book, &elixir_recipe(), true, &CraftingParams::default(), Some(&offer)).unwrap();
+        let e = evaluate_with(&book, &elixir_recipe(), true, &CraftingParams::default(), None, Some(&offer)).unwrap();
         assert_eq!((e.outlet, e.disenchant_net, e.profit), (Outlet::Disenchant, Some(1_200), 1_200 - 460));
         assert!(e.to_disenchant() && e.plan_revenue() == 1_200 && e.plan_profit() == 740);
         assert_eq!(e.daily_potential, Some(740 * 15), "the results' cap, not the product's sales");
         assert_eq!(e.disenchant.as_ref().and_then(|o| o.by.as_deref()), Some("Liraen Ashwood"));
         // Worth less than the auction's: offered, not the outlet; the plan lists it.
         let low = DisenchantOffer { unit: 500, ..offer.clone() };
-        let e = evaluate_with(&book, &elixir_recipe(), true, &CraftingParams::default(), Some(&low)).unwrap();
+        let e = evaluate_with(&book, &elixir_recipe(), true, &CraftingParams::default(), None, Some(&low)).unwrap();
         assert_eq!((e.outlet, e.disenchant_net), (Outlet::Auction, Some(500)));
         assert!(!e.to_disenchant() && e.plan_profit() == e.auction_profit());
         // Nothing the results' sales allow: no offer at all.
         let none = DisenchantOffer { cap: 0, ..offer };
-        let e = evaluate_with(&book, &elixir_recipe(), true, &CraftingParams::default(), Some(&none)).unwrap();
+        let e = evaluate_with(&book, &elixir_recipe(), true, &CraftingParams::default(), None, Some(&none)).unwrap();
         assert_eq!((e.outlet, e.disenchant_net, e.disenchant), (Outlet::Auction, None, None));
+    }
+
+    /// A bag of four bolts (item 21) and a vial (2); a bolt of five herbs (1).
+    fn bag_and_bolt() -> Vec<Recipe> {
+        let bag = Recipe { spell_id: 31, name: "Demo Bag".into(), reagents: vec![Reagent { item_id: 21, quantity: 4 }, Reagent { item_id: 2, quantity: 1 }], ..elixir_recipe() };
+        let bolt = Recipe { spell_id: 32, name: "Demo Bolt".into(), product_id: 21, reagents: vec![Reagent { item_id: 1, quantity: 5 }], ..elixir_recipe() };
+        vec![bag, bolt]
+    }
+
+    #[test]
+    fn a_reagent_the_crafter_makes_for_less_counts_what_it_is_made_of() {
+        let book_at = |bolt: Option<Copper>| {
+            let base = demo_book();
+            let mut quotes = vec![quote(1, 10, 10, 1_000, Some(300.0)), quote(2, 20, 20, 500, Some(500.0)), quote(3, 900, 950, 180, Some(400.0))];
+            quotes.extend(bolt.map(|b| quote(21, b, b, 100, Some(50.0))));
+            let s = crate::auctions::MarketSnapshot { market: crate::market::MarketKey::new(crate::market::Region::Eu, "normal", crate::market::House::Alliance), source: crate::auctions::SourceKind::Demo, taken_at: 1_000, quotes };
+            PriceBook::new(&s, &[1, 2, 3].iter().filter_map(|i| base.item(*i).cloned()).collect::<Vec<_>>(), crate::fees::FeeSchedule::FACTION)
+        };
+        let recipes = bag_and_bolt();
+        let both: HashSet<u32> = [31, 32].into_iter().collect();
+        let eval = |bolt: Option<Copper>, makers: &Makers| evaluate_with(&book_at(bolt), &recipes[0], true, &CraftingParams::default(), Some(makers), None).unwrap();
+        let makers = Makers::new(&recipes, [both.clone()]);
+        // Five herbs at 10 a bolt, 60 at auction.
+        let e = eval(Some(60), &makers);
+        let m = e.reagents.iter().find(|r| r.item_id == 21).unwrap();
+        assert_eq!((m.unit_cost, m.total_cost, e.cost), (Some(50), Some(200), 220));
+        assert_eq!(m.make, Some(MadeHere { spell_id: 32, name: "Demo Bolt".into(), yields: 1, crafts: 4, reagents: vec![Reagent { item_id: 1, quantity: 20 }], buy_cost: Some(240) }));
+        // 5 % less: made. Less than that: bought. Not on sale: made.
+        assert!(eval(Some(53), &makers).reagents.iter().any(|r| r.make.is_some()));
+        assert!(eval(Some(52), &makers).reagents.iter().all(|r| r.make.is_none()), "4 % is not worth a craft");
+        let none = eval(None, &makers);
+        assert!(none.complete && none.cost == 220);
+        assert!(!evaluate(&book_at(None), &recipes[0], true, &CraftingParams::default()).unwrap().complete, "nobody else can price it");
+        // The same character has to know both; one who does not know the bag
+        // yet has to have its profession.
+        let other = Makers::new(&recipes, [[31].into_iter().collect(), [32].into_iter().collect()]);
+        assert!(eval(Some(60), &other).reagents.iter().all(|r| r.make.is_none()));
+        assert!(eval(Some(60), &Makers::new(&recipes, [[32].into_iter().collect()])).reagents.iter().any(|r| r.make.is_some()));
+        // (Whatever language each source names the profession in.)
+        let mut named = recipes.clone();
+        named[1].profession = "alchimia".into();
+        let one = |p: &str| if p == "alchimia" { "alchemy".to_string() } else { p.to_string() };
+        assert!(Makers::new(&named, [[32].into_iter().collect()]).of(&named[0], 21).is_empty());
+        assert_eq!(Makers::named(&named, [[32].into_iter().collect()], one).of(&named[0], 21).len(), 1);
+        // A cooldown, a yield left to chance: never counted on.
+        for change in [|r: &mut Recipe| r.cooldown_secs = Some(3_600), |r: &mut Recipe| r.yield_max = 2] {
+            let mut list = recipes.clone();
+            change(&mut list[1]);
+            assert!(Makers::new(&list, [both.clone()]).of(&list[0], 21).is_empty());
+        }
     }
 
     #[test]

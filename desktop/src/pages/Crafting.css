@@ -208,6 +208,9 @@
 .cr-craft-line {
   align-items: center;
 }
+.cr-craft {
+  min-width: 0;
+}
 .cr-craft-name {
   display: flex;
   align-items: center;

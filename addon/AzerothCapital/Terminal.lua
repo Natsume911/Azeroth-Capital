@@ -247,18 +247,22 @@ end
 -- that is short, how many are needed and held, how many the bank has, and
 -- whether the plan buys it (with the most to pay) or a merchant sells it.
 -- (`all`: every reagent, those the bags hold in full too; `own`: a craft
--- worked out here, not the plan's.)
+-- worked out here, not the plan's.) Second value: what is to be made first
+-- (Sets.lua S.Takes), a material made by the player taken apart.
 function T.Missing(spell, crafts, names, all, own)
 	local sch = ns.db and ns.db.schematics and ns.db.schematics[spell]
 	local out = {}
-	if not (sch and type(sch.r) == "table") then return out end
+	if not (sch and type(sch.r) == "table") then return out, {} end
 	local count = C_Item and C_Item.GetItemCount
+	local line
+	for _, l in ipairs(not own and ns.Lists().crafts or {}) do if l.spell == spell then line = l end end
+	local takes, first = ns.Sets.Takes(spell, tonumber(crafts) or 1, line)
 	-- What the plan buys now: the complete sets' lines only.
 	local shop = {}
 	local sets = ns.AppData() and ns.Sets and ns.Sets.Current()
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do shop[l.i] = l end
-	for _, r in ipairs(sch.r) do
-		local id, need = r[1], (tonumber(r[2]) or 0) * (tonumber(crafts) or 1)
+	for _, r in ipairs(takes) do
+		local id, need = r.i, r.n
 		local bags = count and count(id, false) or 0
 		if id and need > 0 and (all or need > bags) then
 			local owned = count and count(id, true) or bags
@@ -271,7 +275,7 @@ function T.Missing(spell, crafts, names, all, own)
 				wait = b and b.fit == 0 and ns.Sets.WhyNot(b) or nil }
 		end
 	end
-	return out
+	return out, first
 end
 
 local HOUSES = { alliance = { "Alleanza", "Alliance" }, horde = { "Orda", "Horde" }, neutral = { "Blackwater", "Blackwater" } }
@@ -357,8 +361,9 @@ function T.CraftState(k, names)
 			for id, name in pairs(knownNames()) do names[id] = name end
 			names.read = true
 		end
-		local missing = T.Missing(k.spell, k.n, names, nil, k.own)
-		right = k.ready > 0 and string.format(ns.T("%d pronti", "%d ready"), k.ready)
+		local missing, first = T.Missing(k.spell, k.n, names, nil, k.own)
+		right = #missing == 0 and #first > 0 and TX.gain .. ns.T("materiali pronti", "materials ready") .. "|r"
+			or k.ready > 0 and string.format(ns.T("%d pronti", "%d ready"), k.ready)
 			or TX.muted .. (#missing == 1 and ns.T("manca 1 materiale", "1 material short") or #missing > 0 and string.format(ns.T("mancano %d materiali", "%d materials short"), #missing) or ns.T("mancano materiali", "materials short")) .. "|r"
 		tip = { string.format("%d× %s", k.n, k.name) }
 		for _, m in ipairs(missing) do
@@ -366,7 +371,8 @@ function T.CraftState(k, names)
 				tip[#tip + 1] = T.LacksText(m)
 			end
 		end
-		if #missing == 0 then tip[#tip + 1] = ns.T("Apri la professione una volta: da lì l'addon legge i materiali di questa ricetta.", "Open the profession once: the addon reads this recipe's materials from there.") end
+		for _, p in ipairs(first) do tip[#tip + 1] = ns.CraftQueue.FirstText(p) end
+		if #missing == 0 and #first == 0 then tip[#tip + 1] = ns.T("Apri la professione una volta: da lì l'addon legge i materiali di questa ricetta.", "Open the profession once: the addon reads this recipe's materials from there.") end
 	end
 	tip[#tip + 1] = ns.T("Clic: Da creare e comprare, con i pulsanti che aprono la professione.", "Click: To craft and buy, with the buttons that open the profession.")
 	return right, tip
