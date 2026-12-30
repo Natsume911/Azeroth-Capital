@@ -72,6 +72,21 @@ function ns.T(it, en)
 	return en
 end
 
+-- string.format, with one of a thing said in the singular: the texts with
+-- a count of crafts are written in the plural ("1 crafts" -> "1 craft").
+local ONE = {
+	it = { creazioni = "creazione", giorni = "giorno" },
+	en = { crafts = "craft", days = "day" },
+	de = { Herstellungen = "Herstellung", Tage = "Tag" },
+	fr = { fabrications = "fabrication", jours = "jour" },
+	es = { fabricaciones = "fabricación", creaciones = "creación", ["días"] = "día" },
+}
+function ns.Words(text, ...)
+	local out = string.format(text, ...)
+	for many, one in pairs(ONE[lang] or ONE.en) do out = out:gsub("%f[%d]1 " .. many, "1 " .. one) end
+	return out
+end
+
 -- "it", "en", a catalogue's code, or "xx" (the pseudo-locale).
 function ns.Language()
 	return lang

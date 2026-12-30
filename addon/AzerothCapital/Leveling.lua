@@ -779,7 +779,7 @@ end
 function L.LearnFirst(row, slug)
 	local first = learnClause(row, slug)
 	if not first then return nil end
-	local crafts = row.crafts and string.format(ns.T(", poi %d creazioni fino a %d", ", then %d crafts to %d"), row.crafts, num(row.to)) or ""
+	local crafts = row.crafts and ns.Words(ns.T(", poi %d creazioni fino a %d", ", then %d crafts to %d"), row.crafts, num(row.to)) or ""
 	return ns.T("Per salire: ", "To level: ") .. first .. crafts .. "."
 end
 
@@ -1152,8 +1152,8 @@ function L.HorizonLines(rows, skill, memo)
 		for _, r in ipairs(rows) do if r.kind == "c" then to = math.max(to, num(r.to)) end end
 		-- (The rank's line said what it takes to get there: one cost, once.)
 		local ahead = rank and L.ToNext(rows, skill, memo)
-		out[#out + 1] = ahead and ahead.to >= to and string.format(ns.T("Fino a %d: %d creazioni.", "To %d: %d crafts."), to, crafts)
-			or string.format(ns.T("Fino a %d: %d creazioni · %s.", "To %d: %d crafts · %s."), to, crafts, lacks or net <= 0 and ns.T("si ripaga", "it pays for itself") or string.format(ns.T("circa %s", "about %s"), ns.Coins(math.floor(net + 0.5))))
+		out[#out + 1] = ahead and ahead.to >= to and ns.Words(ns.T("Fino a %d: %d creazioni.", "To %d: %d crafts."), to, crafts)
+			or ns.Words(ns.T("Fino a %d: %d creazioni · %s.", "To %d: %d crafts · %s."), to, crafts, lacks or net <= 0 and ns.T("si ripaga", "it pays for itself") or string.format(ns.T("circa %s", "about %s"), ns.Coins(math.floor(net + 0.5))))
 	end
 	return out
 end
@@ -1728,7 +1728,7 @@ function L.WithinGold(lines, left)
 			if n > 0 then out[#out + 1] = { i = e.i, n = n, max = e.max, name = e.name, cv = L.ConvertPart(e.cv, n), per = e.per, held = e.held } end
 		end
 	end
-	return inOrder(out), out.crafts > 0 and string.format(ns.T("Il tuo oro paga i materiali di %d creazioni su %d: compra questi, il resto dopo.", "Your gold pays the materials of %d of the %d crafts: buy these, the rest later."), out.crafts, lines.crafts) or nil
+	return inOrder(out), out.crafts > 0 and ns.Words(ns.T("Il tuo oro paga i materiali di %d creazioni su %d: compra questi, il resto dopo.", "Your gold pays the materials of %d of the %d crafts: buy these, the rest later."), out.crafts, lines.crafts) or nil
 end
 
 -- How many of a step's crafts what is held makes of what the auction house
@@ -1907,7 +1907,7 @@ function L.Explain(row, _, path, whole)
 		if said then lines[#lines + 1] = string.format(ns.T("Il gioco dice: %s", "The game says: %s"), said) end
 	end
 	if row.kind == "c" and row.current and row.from > num(s.a) then
-		lines[#lines + 1] = string.format(ns.T("Da dove sei (%d): circa %d creazioni fino a %d.", "From where you are (%d): about %d crafts to %d."), row.from, row.crafts or 0, row.to)
+		lines[#lines + 1] = ns.Words(ns.T("Da dove sei (%d): circa %d creazioni fino a %d.", "From where you are (%d): about %d crafts to %d."), row.from, row.crafts or 0, row.to)
 		-- The average from here, and what makes it sure.
 		local sure = row.crafts and L.SureCrafts(s.y, s.g, row.from, row.to, 0.95)
 		if sure and sure > row.crafts then
@@ -1918,7 +1918,7 @@ function L.Explain(row, _, path, whole)
 	if row.kind == "c" then
 		if row.known then
 			local ready = ns.CraftQueue and ns.CraftQueue.Craftable and ns.CraftQueue.Craftable(s.id)
-			if ready then lines[#lines + 1] = string.format(ns.T("Con i materiali nelle borse: %d creazioni.", "With the materials in your bags: %d crafts."), ready) end
+			if ready then lines[#lines + 1] = ns.Words(ns.T("Con i materiali nelle borse: %d creazioni.", "With the materials in your bags: %d crafts."), ready) end
 		end
 		-- An essence it is short of, given by the other one held.
 		if type(whole) == "table" then
@@ -1955,7 +1955,7 @@ function L.Status(path, rows, skill, max, slug)
 	-- The step you stand on needs a recipe you do not know: that comes first.
 	local learning = first.kind == "c" and first.learn and first.current
 	if learning then head = head .. L.LearnText(first.step, first.learn, slug, true) .. " " end
-	local text = head .. string.format(learning and ns.T("Poi fino a %d: %d %s, circa %d creazioni, %s.", "Then to %d: %d %s, about %d crafts, %s.")
+	local text = head .. ns.Words(learning and ns.T("Poi fino a %d: %d %s, circa %d creazioni, %s.", "Then to %d: %d %s, about %d crafts, %s.")
 		or ns.T("Fino a %d: %d %s, circa %d creazioni, %s.", "To %d: %d %s, about %d crafts, %s."), num(path.to), steps,
 		steps == 1 and ns.T("passo", "step") or ns.T("passi", "steps"), crafts, cost)
 	if path.closed then text = text .. " " .. ns.T("Apri la professione una volta: leggo le ricette che conosci e il percorso parte da quelle.", "Open the profession once: I read the recipes you know and the path starts from them.") end

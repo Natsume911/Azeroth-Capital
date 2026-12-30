@@ -1022,7 +1022,7 @@ local function buyTooltip(owner)
 	local source = (r.from == "plan" and T("quelle rimaste nel piano", "those left in the plan"))
 		or (r.from == "path" and T("il tratto del percorso", "the path's stretch"))
 		or T("il numero nel riquadro del gioco", "the number in the game's box")
-	tt:AddLine(string.format(T("%d creazioni: %s", "%d crafts: %s"), r.crafts, source), grey[1], grey[2], grey[3], true)
+	tt:AddLine(ns.Words(T("%d creazioni: %s", "%d crafts: %s"), r.crafts, source), grey[1], grey[2], grey[3], true)
 	for _, l in ipairs(K.Overview(r)) do tt:AddLine(l[1], l[2], l[3], l[4], true) end
 	tt:Show()
 end
@@ -1294,14 +1294,14 @@ function K.TrainerLines(index)
 	local learn = GetTrainerServiceCost and tonumber((GetTrainerServiceCost(index))) or 0
 	local p = K.TrainerPath(index, spell)
 	if p then
-		local head = (p.crafts and p.from and p.to) and string.format(T("Nel tuo percorso: %d creazioni da %d a %d", "On your path: %d crafts from %d to %d"), p.crafts, p.from, p.to)
+		local head = (p.crafts and p.from and p.to) and ns.Words(T("Nel tuo percorso: %d creazioni da %d a %d", "On your path: %d crafts from %d to %d"), p.crafts, p.from, p.to)
 			or T("Nel tuo percorso verso 300", "On your path to 300")
 		if p.cost and p.cost.point then
 			head = head .. " · " .. (p.cost.point > 0 and string.format(T("circa %s a punto", "about %s a point"), ns.Coins(p.cost.point)) or T("si ripaga", "it pays for itself"))
 		end
 		out[#out + 1] = head
 	elseif v and v.profit and v.profit > 0 and learn > 0 and not v.onlyToday then
-		out[#out + 1] = string.format(T("Impararla costa %s: si ripaga in %d creazioni.", "Learning it costs %s: it pays for itself in %d crafts."), ns.Coins(learn), math.ceil(learn / v.profit))
+		out[#out + 1] = ns.Words(T("Impararla costa %s: si ripaga in %d creazioni.", "Learning it costs %s: it pays for itself in %d crafts."), ns.Coins(learn), math.ceil(learn / v.profit))
 	elseif v and v.profit and v.profit <= 0 and not tool then
 		out[#out + 1] = T("Per guadagnare non conviene: ogni creazione perde.", "Not worth it for gold: every craft loses.")
 	end

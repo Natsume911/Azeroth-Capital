@@ -886,7 +886,7 @@ function N.Verdict(itemID, link, o)
 		if a.level == "good" and a.crafts then
 			local f, fc = perCraft(a.profit)
 			return { text = T("Comprala", "Buy it"), color = GREEN, kind = "recipe", figureText = f, figureColor = fc,
-				context = string.format(T("Si ripaga in %d creazioni", "It pays for itself in %d crafts"), a.crafts) }
+				context = ns.Words(T("Si ripaga in %d creazioni", "It pays for itself in %d crafts"), a.crafts) }
 		end
 		if a.profit and a.profit <= 0 then
 			local f, fc = perCraft(a.profit)

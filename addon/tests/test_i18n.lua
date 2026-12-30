@@ -74,6 +74,7 @@ do
 	check(codes == "it,en,de,fr", "the codes /ac lang offers: " .. codes)
 	-- Italian and English stay inline whatever the catalogues.
 	check(ns.SetLanguage("it") == "it" and ns.T("Mercato", "Market") == "Mercato", "/ac lang it: Italian")
+	check(ns.Words("%d creazioni su %d, circa %d giorni", 1, 61, 1) == "1 creazione su 61, circa 1 giorno" and ns.Words("%d creazioni", 11) == "11 creazioni", "one of a thing in the singular")
 	check(ns.SetLanguage("en") == "en" and ns.T("Mercato", "Market") == "Market", "/ac lang en: English")
 	check(ns.SetLanguage("fr") == "de", "a language not in memory: automatic (the client's German)")
 	check(ns.SetLanguage(nil) == "de" and ns.SetLanguage("auto") == "de", "automatic: the client's")
@@ -224,6 +225,11 @@ for _, case in ipairs({
 		local tag = ns.NativeAuction.PurposeTag({ purpose = key })
 		check(tag ~= "" and tag ~= p[1] .. p[3] .. "|r", L .. ": the tag of " .. key .. " is translated: " .. tag)
 	end
+	-- One of a thing is said in the singular, in the catalogue's own words.
+	local many, one = ns.Words(ns.T("", "%d crafts to %d"), 21, 1), ns.Words(ns.T("", "%d crafts to %d"), 1, 300)
+	check(many == string.format(ns.T("", "%d crafts to %d"), 21, 1) and one ~= string.format(ns.T("", "%d crafts to %d"), 1, 300), L .. ": one craft in the singular: " .. one)
+	local days = ns.Words(ns.T("", "pays for itself in %d crafts (about %d days)"), 1, 1)
+	check(days ~= string.format(ns.T("", "pays for itself in %d crafts (about %d days)"), 1, 1) and not days:find("1 " .. (ns.T("", "%d crafts to %d"):match("%%d (%S+)")), 1, true), L .. ": and one day: " .. days)
 	for _, word in ipairs({ "materials", "bargains", "reagents", "letters", "requests", "trades" }) do
 		check(ns.T("", word) ~= word, L .. ": «" .. word .. "» after a number is translated")
 	end

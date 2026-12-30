@@ -602,7 +602,7 @@ local function sellFirst(st)
 	local t = { key = "sell", follow = true, place = merchant and "merchant" or "auction", item = x.i, count = x.n,
 		title = string.format(T("Vendi prima %s", "Sell first %s"), ns.Leveling.SellLineText(x)),
 		detail = st.short and string.format(T("mancano %s per il prossimo passo", "%s short of the next step"), ns.Coins(st.short))
-			or string.format(T("così l'oro paga %d creazioni invece di %d", "so your gold pays %d crafts instead of %d"), num(st.fit) + st.more, num(st.fit)) }
+			or ns.Words(T("così l'oro paga %d creazioni invece di %d", "so your gold pays %d crafts instead of %d"), num(st.fit) + st.more, num(st.fit)) }
 	if merchant then
 		if S and S.at == "merchant" then t.button = { kind = "none" } end
 	elseif S and S.at == "auction" then

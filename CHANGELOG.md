@@ -26,6 +26,7 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: at a merchant one click buys the whole line.** Sixty vials sold five at a time were twelve clicks. What does not reach the bags is not counted as spent.
 
 ### Fixed
+- Addon: "1 crafts" on the way to 300 and beside a recipe is "1 craft", in every language.
 - **Addon: the line on the game's buy page stays in its panel.** The most to pay, the craft and the rest of the set are now under the *Buy* button, on as many lines as they need; long ones ran over the list of auctions.
 - **Essences bought to be converted while the ones to convert were in the bags.** When one essence of a tier is far dearer today than usual, the path kept the ones you held for sale and bought more of the same to split. What you hold is now used first, in the app and in game.
 - **Addon: sent to a trainer who does not teach that recipe.** The step now names the nearest one seen teaching that very recipe or rank, instead of the nearest of the profession, and says *from a book* or *with a quest* where no trainer teaches the rank.

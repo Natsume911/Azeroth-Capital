@@ -1308,7 +1308,7 @@ end
 -- A craft step's sentences, as the app writes them.
 function P.CraftLines(c, env)
 	local lines, points = {}, c.b - c.a
-	lines[#lines + 1] = string.format(T("Da %d a %d: circa %d creazioni (%d %s).", "From %d to %d: about %d crafts (%d %s)."), c.a, c.b, c.x, points,
+	lines[#lines + 1] = ns.Words(T("Da %d a %d: circa %d creazioni (%d %s).", "From %d to %d: about %d crafts (%d %s)."), c.a, c.b, c.x, points,
 		points == 1 and T("punto", "point") or T("punti", "points"))
 	local first, last = colourOf(c.y, c.g, c.a), colourOf(c.y, c.g, c.b - 1)
 	local endChance = math.floor(chance(c.y, c.g, c.b - 1) * 100 + 0.5)

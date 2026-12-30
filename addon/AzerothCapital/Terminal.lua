@@ -684,7 +684,7 @@ function T.PathLines(limit)
 				-- One horizon, the profession window's: the next step (the rank's
 				-- cost and the rest of the path to 300 on hover).
 				if row.kind == "c" and row.crafts then
-					right = string.format(ns.T("%d creazioni fino a %d", "%d crafts to %d"), row.crafts, tonumber(row.to) or skill)
+					right = ns.Words(ns.T("%d creazioni fino a %d", "%d crafts to %d"), row.crafts, tonumber(row.to) or skill)
 				elseif row.kind == "c" and row.to then
 					right = string.format(ns.T("fino a %d", "to %d"), tonumber(row.to) or skill)
 				end

@@ -334,7 +334,7 @@ function R.Advice(itemID)
 		a.verdict = ns.T("Ogni creazione rende; non conosco il prezzo della ricetta.", "Every craft pays; the recipe's price is not known.")
 	else
 		local where = from == "merchant" and ns.T("dal mercante", "at the merchant") or ns.T("al minimo d'asta", "at the lowest auction")
-		local head = string.format(ns.T("A %s %s si ripaga in %d creazioni", "At %s %s it pays for itself in %d crafts"), ns.Money(math.floor(price + 0.5)), where, a.crafts)
+		local head = ns.Words(ns.T("A %s %s si ripaga in %d creazioni", "At %s %s it pays for itself in %d crafts"), ns.Money(math.floor(price + 0.5)), where, a.crafts)
 		if r.cd then
 			a.level = "slow"
 			a.verdict = head .. ns.T(", una per tempo di ricarica.", ", one per cooldown.")
@@ -396,7 +396,7 @@ function R.Print(limit)
 	for _, a in ipairs(best) do
 		print(string.format("  |cff66db80•|r %s — %s %s, +%s %s, %s",
 			a.teaches, ns.T("costa", "costs"), ns.Money(math.floor(a.price + 0.5)), ns.Money(a.profit), ns.T("a creazione", "a craft"),
-			string.format(ns.T("si ripaga in %d creazioni (circa %d giorni)", "pays for itself in %d crafts (about %d days)"), a.crafts, math.max(1, math.ceil(a.days)))))
+			ns.Words(ns.T("si ripaga in %d creazioni (circa %d giorni)", "pays for itself in %d crafts (about %d days)"), a.crafts, math.max(1, math.ceil(a.days)))))
 	end
 	return #best
 end
