@@ -3,7 +3,7 @@
 		AzerothCapital_Next()
 	</Binding>
 	<Binding name="AZEROTHCAPITAL_POST" category="ADDONS">
-		AzerothCapital_Post()
+		if AzerothCapital_Post then AzerothCapital_Post() end
 	</Binding>
 	<Binding name="AZEROTHCAPITAL_TERMINAL" category="ADDONS">
 		AzerothCapital_Terminal()

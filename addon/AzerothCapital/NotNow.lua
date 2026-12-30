@@ -101,7 +101,7 @@ function L.Put(hero)
 	local keys = L.KeysOf(hero)
 	if not keys then return false end
 	for _, k in ipairs(keys) do L.off[k] = true end
-	ns.Meter.Went()
+	if ns.Meter then ns.Meter.Went() end
 	redraw()
 	return true
 end

@@ -369,7 +369,7 @@ local function handler(msg)
 			ns.Print(string.format(ns.T("Stile delle finestre: %s", "Window style: %s"), Th.Label()))
 		end
 	elseif cmd == "follow" or cmd == "segui" then
-		ns.Follow.Command(rest)
+		if not ns.Waits("Follow") then ns.Follow.Command(rest) end
 	elseif cmd == "level" then
 		-- How sure the path's shopping list is to be enough: the average
 		-- number of crafts, or what is enough 95 or 99 times in 100.

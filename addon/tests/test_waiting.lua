@@ -21,13 +21,14 @@ end
 -- The files each version added: who updates from before it waits for them
 -- until the game is restarted. A version that adds files puts them here.
 -- (Run as updated from 0.21 or before; then again, at the end, as from 0.22,
--- from 0.24, from 0.25 and from 0.26.)
+-- from 0.24, from 0.25, from 0.26 and from 0.27.)
 local ADDED = {
 	{ "0.22", { "Artisans.lua", "Network.lua", "ArtisansUI.lua" } },
 	{ "0.23", { "Orders.lua", "OrdersUI.lua" } },
 	{ "0.25", { "Proof.lua", "Why.lua", "Spots.lua", "Export.lua" } },
 	{ "0.26", { "FavorData.lua", "Favor.lua", "FavorUI.lua" } },
 	{ "0.27", { "Browse.lua", "QuestData.lua", "Levels.lua", "Quests.lua", "QuestsUI.lua", "Recipes.lua", "RecipesUI.lua" } },
+	{ "0.28", { "Follow.lua", "Meter.lua", "Alts.lua", "PostKey.lua" } },
 }
 local FROM = arg and arg[1] or "0.21"
 local NEW = {}
@@ -73,6 +74,21 @@ for _, g in ipairs(T.GROUPS) do
 	end
 end
 clean("the pages")
+-- The one action on top of Today, asked for as the page and the bar do,
+-- and put off with its ×.
+for _, what in ipairs({ "Hero", "Rows", "Overview", "Opportunities" }) do
+	local f = ns.Home[what]
+	if type(f) == "function" then
+		local good, e = pcall(f)
+		check(good, "Today's " .. what .. ": " .. tostring(e))
+	end
+end
+check(type(ns.Home.Hero) == "function", "Today has its one action")
+do
+	local good, e = pcall(function() ns.NotNow.Put(ns.Home.Hero()) end)
+	check(good, "put off: " .. tostring(e))
+end
+clean("Today's one action")
 local ok, err = pcall(T.ShowItem or function() end, 2447)
 check(ok, "an item's page: " .. tostring(err))
 for _, key in ipairs(FROM ~= "0.21" and {} or { "crafters", "network" }) do
@@ -123,7 +139,7 @@ elseif FROM == "0.21" then
 	ns.Command("crafters")
 	check(table.concat(mock.printed, "\n"):find("riapri il gioco", 1, true) ~= nil, "so does /ac crafters")
 	check(ns.db.settings.network == nil, "and turns nothing on")
-	for _, from in ipairs({ "0.22", "0.24", "0.25", "0.26" }) do
+	for _, from in ipairs({ "0.22", "0.24", "0.25", "0.26", "0.27" }) do
 		local again = os.execute("lua5.1 test_waiting.lua " .. from)
 		check(again == 0 or again == true, "the same, updated from " .. from)
 	end

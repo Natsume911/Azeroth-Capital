@@ -1902,11 +1902,11 @@ H.Hero = ns.Steadily(function()
 		return hero
 	end
 	if b.kind == "reload" then return guide() end
-	local live = ns.Meter.Hero(n)
+	local live = ns.Meter and ns.Meter.Hero(n)
 	if live then return live end
 	-- What the player follows (Follow.lua) stays the one action until it is
 	-- finished: only the farming under way goes before it.
-	if task and task.follow then
+	if task and task.follow and ns.Follow then
 		local hero = guide("follow")
 		local far = ns.Follow.BarText()
 		hero.where = task.detail
