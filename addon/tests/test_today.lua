@@ -125,6 +125,8 @@ do
 	mock.userWaypoint = nil
 	a.run()
 	check(mock.userWaypoint and mock.userWaypoint.map == 1429, "the way there: the game's pin on the spot")
+	check(ns.Meter.Shown() and H.Hero().source == "trip", "and it stays on screen until it is farmed (test_meter.lua)")
+	ns.Meter.Stop()
 	-- The chips.
 	local function kinds(list)
 		local out = {}
@@ -308,6 +310,10 @@ do
 	check(f.button:IsShown() and f.button:GetText() == "Portami lì" and not f.open:IsShown(), "its button")
 	f.button:Click()
 	check(ran == 1, "pressed: the one action's first step")
+	-- (A farm spot: the meter has the bar's place now. Its × gives it back.)
+	check(ns.Meter.Shown() and not f:IsShown(), "set off to a farm: the meter in the bar's place")
+	ns.Meter.frame.stop:Click()
+	check(not ns.Meter.Shown() and f:IsShown(), "its ×: the bar back")
 	check(rawget(f, "OnUpdate") == nil, "no work every frame")
 	-- Combat: hidden just before, back after.
 	mock.fire("PLAYER_REGEN_DISABLED")
@@ -359,29 +365,32 @@ do
 	ns.Places.Go, S.Next, H.Opportunities = go, next, opps
 	ns.Touch()
 
-	-- Setting off to a farm spot offers it, once a session, in the feed: its
-	-- click turns the bar on. No window opens for it.
-	local windows = #mock.frames
+	-- Setting off to a farm spot puts it on screen, with the bar off, and
+	-- nothing in the news (Meter.lua: test_meter.lua).
+	local M = ns.Meter
 	ns.Places.Go = function() return true end
-	local farm = { kind = "farm", what = "Farma Demo Wolf", spot = { map = 1429, x = 40, y = 60 } }
-	H.Action(farm).run()
-	local offer = ns.News.Items(1)[1]
-	check(offer and offer.action == "bar" and has(offer.text, "oro all'ora") and #mock.frames == windows, "a farm row clicked: the bar offered in the feed: " .. tostring(offer and offer.text))
 	local news = #ns.News.Items()
+	local farm = { kind = "farm", farm = "c990701", what = "Farma Demo Wolf", spot = { map = 1429, x = 40, y = 60 } }
 	H.Action(farm).run()
-	check(#ns.News.Items() == news, "once a session")
-	check(ns.News.Open(offer) and U.On() and f:IsShown(), "its click: the bar on")
+	check(M.Shown() and has(M.frame.title:GetText(), "Farma Demo Wolf") and not f:IsShown() and #ns.News.Items() == news, "a farm row clicked: on screen until it is farmed, no news for it")
+	M.Stop()
+	check(not M.Shown(), "let go: gone")
+	U.SetOn(true)
 
-	-- While the player farms the bar is its meter: where, the gold, the gold
-	-- an hour, whether it beats the best elsewhere.
+	-- While the player farms the meter takes the bar's place: where, the
+	-- gold, the gold an hour, whether it beats the best elsewhere.
+	local bar = f
+	check(bar:IsShown() and not M.Shown(), "the bar on, nothing farmed: the bar")
 	local F = ns.Farming
 	local now = F.Now
 	local live = { zone = "Westfall", minutes = 12, gold = 12000, hour = 60000, best = 45000, kills = 30 }
 	F.Now = function() return live end
-	U.Refresh()
+	U.Update()
+	f = M.frame
+	check(f and f:IsShown() and not bar:IsShown(), "farming: the meter, in the bar's place")
 	check(f.title:GetText() == "Stai farmando: Westfall" and has(f.sub:GetText(), "1g 20s") and has(f.sub:GetText(), "~12 min") and has(f.sub:GetText(), "6g/ora")
 		and has(f.sub:GetText(), "più del tuo meglio altrove (4g 50s/ora)"), "farming: " .. tostring(f.title:GetText()) .. " | " .. tostring(f.sub:GetText()))
-	check(not f.button:IsShown() and not f.open:IsShown() and rawget(f, "OnUpdate") == nil, "no button, no work every frame")
+	check(not f.button:IsShown() and not f.stop:IsShown() and rawget(f, "OnUpdate") == nil, "no button, no work every frame")
 	-- The farming over, a zone crossed: Today, the bar and the minimap say
 	-- the same step.
 	do
@@ -390,7 +399,8 @@ do
 		local p = T.panes.today
 		local function same()
 			local title = tostring((H.Hero() or {}).title)
-			return has(p.guideTitle:GetText(), title) and has(f.title:GetText(), title), tostring(p.guideTitle:GetText()) .. " / " .. tostring(f.title:GetText()) .. " / " .. title
+			local on = M.Shown() and M.frame or bar
+			return has(p.guideTitle:GetText(), title) and on:IsShown() and has(on.title:GetText(), title), tostring(p.guideTitle:GetText()) .. " / " .. tostring(on.title:GetText()) .. " / " .. title
 		end
 		check(has(p.guideTitle:GetText(), "Westfall"), "Today says it too: " .. tostring(p.guideTitle:GetText()))
 		local cur, close = F.cur, F.Close
@@ -411,32 +421,24 @@ do
 		end
 		F.Now = function() return live end
 		T.frame:Hide()
-		U.Refresh()
+		U.Update()
+		check(M.Shown() and not bar:IsShown(), "farming again: the meter again")
 	end
 	-- What is looted moves it, once a burst.
-	local drawn, refresh, after = 0, U.Refresh, C_Timer.After
+	local after = C_Timer.After
 	local waits = {}
-	U.Refresh = function() drawn = drawn + 1 refresh() end
 	C_Timer.After = function(delay, fn) waits[#waits + 1] = { delay, fn } end
 	live.gold, live.hour = 13000, 40000
 	for _ = 1, 20 do mock.fire("CHAT_MSG_LOOT", "") mock.fire("CHAT_MSG_MONEY", "") end
-	check(drawn == 0 and #waits == 1 and waits[1][1] >= 3, "twenty drops: one draw, a few seconds later: " .. #waits)
+	check(has(f.sub:GetText(), "1g 20s") and #waits == 1 and waits[1][1] >= 3, "twenty drops: one draw, a few seconds later: " .. #waits)
 	waits[1][2]()
-	-- (What it rests on is worked out in the frames after, a piece a frame.)
-	local frames = 0
-	while waits[frames + 2] do
-		frames = frames + 1
-		check(waits[frames + 1][1] == 0 and (drawn == 0), "in the very next frame, nothing drawn yet: " .. frames)
-		waits[frames + 1][2]()
-	end
-	check(frames >= 3, "over a few frames: " .. frames)
-	check(drawn == 1 and has(f.sub:GetText(), "1g 30s") and has(f.sub:GetText(), "meno del tuo meglio altrove"), "and it says so when another spot is better: " .. tostring(f.sub:GetText()))
+	check(#waits == 1 and has(f.sub:GetText(), "1g 30s") and has(f.sub:GetText(), "meno del tuo meglio altrove"), "and it says so when another spot is better: " .. tostring(f.sub:GetText()))
 	live.best = nil
-	refresh()
+	M.Update()
 	check(not has(f.sub:GetText(), "altrove") and has(H.Hero().detail, "nessun altro posto misurato"), "no other spot measured: nothing compared")
-	C_Timer.After, U.Refresh, F.Now = after, refresh, now
-	U.Refresh()
-	check(f.title:GetText() ~= "Stai farmando: Westfall", "the session over: the one action again")
+	C_Timer.After, F.Now = after, now
+	M.Update()
+	check(not f:IsShown() and bar:IsShown() and bar.title:GetText() ~= "Stai farmando: Westfall", "the session over: the bar again, with the one action")
 	ns.Places.Go = go
 	U.SetOn(false)
 end

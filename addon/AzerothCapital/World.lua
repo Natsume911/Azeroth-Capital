@@ -1797,7 +1797,7 @@ function W.Go(n)
 		ns.Print(T("Prima scrivi /ac farm: poi /ac farm 1 ti porta al primo posto.", "Type /ac farm first: then /ac farm 1 takes you to the first spot."))
 		return nil
 	end
-	return ns.Places and ns.Places.Go(spot.place) or nil
+	return ns.Home.GoFarm(spot.place, ns.Home.FarmWords(spot.key, W.ZoneName(spot.map)), spot.key)
 end
 
 -- /ac farm, or /ac farm <n> for the way to the n-th spot.

@@ -323,6 +323,8 @@ function P.Go(p)
 		end
 		return nil
 	end
+	-- (Asked for something else, a farm not reached yet is put aside.)
+	if ns.Meter then ns.Meter.Went(p) end
 	local title = ns.Plain(p.n or (KIND_NAMES[p.k] and ns.T(KIND_NAMES[p.k][1], KIND_NAMES[p.k][2])) or "Azeroth Capital")
 	if TomTom and TomTom.AddWaypoint then
 		if tomtomUID and TomTom.RemoveWaypoint then pcall(TomTom.RemoveWaypoint, TomTom, tomtomUID) end
@@ -391,6 +393,13 @@ function P.Command(query)
 		return nil
 	end
 	return P.Go(found[1])
+end
+
+-- The way to the merchant nearest to the character.
+function P.Seller()
+	local spot = ns.Home and ns.Home.Merchant()
+	if spot then return P.Go(spot) end
+	return P.Command(ns.T("mercante", "merchant"))
 end
 
 -- The places noted on one map, for the world map's pins.

@@ -368,6 +368,10 @@ do
 	local said = table.concat(mock.printed, "\n")
 	check(has(said, "Farma 30 min: Demo ") and has(said, G.Card().steps[1].text), "the key says the goal's first step: " .. said)
 	check(R.steps == before + 1, "and takes it (the way there): a step on the addon's advice")
+	local M = ns.Meter
+	check(M.Shown() and has(M.frame.title:GetText(), "Farma 30 min: Demo ") and has(M.frame.goal:GetText(), "Obiettivo:") and M.frame.stop:IsShown(),
+		"the farm set off to stays on screen, in the goal's own words: " .. tostring(M.frame and M.frame.title:GetText()))
+	M.Stop()
 end
 
 -- The bar: the one action is the goal's step, and the goal's thin line.

@@ -180,6 +180,7 @@ local function anyMerchant()
 	if met and map and tonumber(met.map) == map then return met end
 	return W and W.MerchantHere and W.MerchantHere() or met
 end
+H.Merchant = anyMerchant
 
 -- The way to a place of a kind: "here" with its window open, "near" when
 -- one is known on this map (or the given spot is on it), "far" otherwise.
@@ -1099,6 +1100,17 @@ local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 ra
 -- each and said in words, with the minutes to get there. Without the world
 -- catalogue loaded (H.WantWorld), no farm row.
 H.FARM_TRUST = { here = 1, yours = 0.8, typical = 0.5 }
+
+-- What to do at a farm spot, in words: «Farma Mosshide Gnoll», «Raccogli
+-- Peacebloom», «Pesca a Westfall».
+function H.FarmWords(key, zone)
+	local W, kind = ns.World, tostring(key):sub(1, 1)
+	local label = W and W.SourceText and W.SourceText(key, true) or "?"
+	if kind == "f" then return string.format(ns.T("Pesca a %s", "Fish in %s"), zone or label) end
+	if kind == "o" then return string.format(ns.T("Raccogli %s", "Gather %s"), label) end
+	return string.format(ns.T("Farma %s", "Farm %s"), label)
+end
+
 local function farms(out, extra)
 	local W = ns.World
 	if not (W and W.Loaded and W.Loaded() and W.FarmSpots) then return end
@@ -1109,16 +1121,8 @@ local function farms(out, extra)
 		local hour = tonumber(spot.hour) or (W.SpotHour and W.SpotHour(own, spot.v)) or nil
 		local basis = tonumber(spot.hour) and spot.basis or nil
 		local place = spot.place
-		local label = W.SourceText(spot.key, true) or "?"
 		local zone = spot.zone or (W.ZoneName and W.ZoneName(spot.map))
-		local what
-		if kind == "f" then
-			what = string.format(ns.T("Pesca a %s", "Fish in %s"), zone or label)
-		elseif kind == "o" then
-			what = string.format(ns.T("Raccogli %s", "Gather %s"), label)
-		else
-			what = string.format(ns.T("Farma %s", "Farm %s"), label)
-		end
+		local what = H.FarmWords(spot.key, zone)
 		local each = EACH[kind] or EACH.c
 		local worth = string.format(ns.T("circa %s %s", "about %s %s"), ns.Coins(spot.v.per_kill), ns.T(each[1], each[2]))
 		-- (For the player's own results, Learn.lua: a herb, a vein or a
@@ -1127,7 +1131,7 @@ local function farms(out, extra)
 			kind = "farm", strategy = kind == "c" and "farm" or "gather", key = "farm:" .. spot.key, spot = place, farm = spot.key,
 			perKill = spot.v.per_kill, sessions = own and (basis == nil or basis == "here") and own.k or nil,
 			what = what, where = zone and string.format("%s %.1f, %.1f", zone, num(spot.x) / 10, num(spot.y) / 10) or "",
-			click = function() if place then H.GoFarm(place) end end,
+			click = function() if place then H.GoFarm(place, what, spot.key) end end,
 		}
 		if hour and hour > 0 then
 			if own and own.pace and (basis == nil or basis == "here") then
@@ -1433,17 +1437,11 @@ local function toAuction()
 	return { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(place) end }
 end
 
--- The way to a farm spot. The next-step bar can show the gold made and
--- the gold an hour while farming there: offered once a session, in the
--- feed (its click turns the bar on), while the player has it off.
-function H.GoFarm(place)
-	local U = ns.Hud
-	if U and U.Wanted and not U.Wanted() and not H.barOffered and ns.Notify then
-		H.barOffered = true
-		ns.Notify("farm", ns.T("Mentre farmi, la barra del prossimo passo può mostrare l'oro fatto e l'oro all'ora: clicca qui per accenderla.",
-			"While you farm, the next-step bar can show the gold made and the gold an hour: click here to turn it on."), { key = "farmbar", action = "bar", urgent = true,
-			short = ns.T("La barra del prossimo passo può mostrare l'oro all'ora: vedi le novità", "The next-step bar can show your gold an hour: see the news") })
-	end
+-- The way to a farm spot (`what`: the row's words; `key`: the spot's, as
+-- «c1234»). It stays on screen from here to the end of the farming
+-- (Meter.lua).
+function H.GoFarm(place, what, key)
+	if ns.Meter then ns.Meter.Start(place, what, key) end
 	return ns.Places and ns.Places.Go(place)
 end
 
@@ -1497,7 +1495,7 @@ function H.Action(o)
 		return go(o.spot)
 	elseif o.kind == "farm" then
 		local b = go(o.spot)
-		if b then b.run = function() return H.GoFarm(o.spot) end end
+		if b then b.run = function() return H.GoFarm(o.spot, o.what, o.farm) end end
 		return b
 	elseif o.kind == "service" then
 		local Sv = ns.Services
@@ -1717,6 +1715,21 @@ function H.FarmHero(n)
 	end
 	hero.detail = hero.compare or ns.T("nessun altro posto misurato: ancora niente con cui confrontare", "no other spot measured yet: nothing to compare with")
 	hero.tip = { hero.title, string.format(ns.T("%s, circa %s", "%s, about %s"), hero.figures, H.RateText(hour)), hero.detail }
+	-- The bags about to end: said before anything else, with what the greys
+	-- in them bring and the way to a merchant.
+	local free = F.Room()
+	if free then
+		local greys = F.Greys()
+		hero.room = free
+		hero.detail = F.RoomText(free) .. (greys > 0 and (" · " .. string.format(ns.T("%s di oggetti grigi", "%s of grey items"), ns.Coins(greys))) or "")
+		hero.note = Th().warn .. hero.detail .. "|r"
+		hero.tip[#hero.tip + 1] = hero.detail
+		local spot = anyMerchant()
+		if spot and num(spot.map) > 0 then
+			hero.button = { kind = "action", label = ns.T("Portami da un mercante", "Take me to a merchant"), short = ns.T("Al mercante", "To a merchant"), run = function() return ns.Places.Go(spot) end }
+			hero.tip[#hero.tip + 1] = ns.Places.Describe(spot)
+		end
+	end
 	return hero
 end
 
@@ -1803,7 +1816,8 @@ end
 
 -- The one action now, for every place that says it:
 --   0. new data from the app to load;
---   1. the farming under way (H.FarmHero);
+--   1. the farming under way (H.FarmHero), or the farm the player has just
+--      set off to (Meter.lua M.Hero);
 --   2. what waits at the mailbox, gold already made;
 --   3. with prices over a day old and an auction house of the character's
 --      market on this map, to open it (Session.lua S.PricesFirst): a few
@@ -1888,7 +1902,7 @@ H.Hero = ns.Steadily(function()
 		return hero
 	end
 	if b.kind == "reload" then return guide() end
-	local live = H.FarmHero(n)
+	local live = ns.Meter.Hero(n)
 	if live then return live end
 	-- What the player follows (Follow.lua) stays the one action until it is
 	-- finished: only the farming under way goes before it.
@@ -2048,7 +2062,9 @@ function H.Press(hero)
 		local ok, did = pcall(b.run)
 		if not ok then ns.RecordError(did) end
 		local done = ok and did ~= false and did ~= nil
-		if done and ns.Recap then ns.Recap.Acted(hero.o or hero) end
+		-- (Shown the way again to where one farms already, or to a merchant
+		-- with the bags full: no new step.)
+		if done and ns.Recap and hero.source ~= "trip" and hero.source ~= "farming" then ns.Recap.Acted(hero.o or hero) end
 		return done
 	end
 	return false

@@ -91,6 +91,7 @@ Raid.lua
 Home.lua
 Terminal.lua
 Hud.lua
+Meter.lua
 Recap.lua
 Goal.lua
 Want.lua

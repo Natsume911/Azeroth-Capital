@@ -59,7 +59,10 @@ N.ACTIONS = {
 	-- The network's window, on the order that waits (Orders.lua).
 	orders = function() return ns.Orders and ns.Orders.Show() end,
 	options = function() return ns.Options and ns.Options.Open() ~= "none" end,
-	-- The next-step bar turned on (Hud.lua).
+	-- The way to the merchant nearest to the player.
+	seller = function() return ns.Places and ns.Places.Seller() ~= nil end,
+	-- The next-step bar turned on (Hud.lua): offered by the news of the
+	-- versions before 0.28, which the list may still hold.
 	bar = function() return ns.Hud and ns.Hud.SetOn(true) end,
 	-- The free app's link, to copy (the game cannot open it).
 	app = function() return ns.CopyAppLink() end,
@@ -260,6 +263,7 @@ function N.ActionText(action)
 		network = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },
 		orders = { "Clic: apre l'ordine.", "Click: opens the order." },
 		options = { "Clic: le opzioni.", "Click: the options." },
+		seller = { "Clic: ti porto dal mercante più vicino.", "Click: takes you to the nearest merchant." },
 		bar = { "Clic: accende la barra del prossimo passo.", "Click: turns the next-step bar on." },
 		app = { "Clic: il link dell'app da copiare.", "Click: the app's link to copy." },
 	}

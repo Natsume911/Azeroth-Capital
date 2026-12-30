@@ -57,6 +57,8 @@ end
 local function save(f, key)
 	local all = positions()
 	if not all then return end
+	local e = W.all[key]
+	key = e and e.at or key
 	local point, _, relative, x, y = f:GetPoint(1)
 	if type(point) == "string" then all[key] = { point, relative or point, tonumber(x) or 0, tonumber(y) or 0 } end
 end
@@ -68,7 +70,7 @@ function W.Place(key)
 	if not e then return end
 	local f = e.frame
 	local all = positions()
-	local pos = all and all[key]
+	local pos = all and all[e.at or key]
 	f:ClearAllPoints()
 	if type(pos) == "table" and type(pos[1]) == "string" then
 		f:SetPoint(pos[1], UIParent, type(pos[2]) == "string" and pos[2] or pos[1], tonumber(pos[3]) or 0, tonumber(pos[4]) or 0)
@@ -88,9 +90,10 @@ end
 -- Registers a panel: `key` names it (and its saved position), `station`
 -- the game window it belongs to (nil: none, it only moves), `default`
 -- places it when the player has not (it gets the panel and the game's
--- window, or nil when that is not on screen).
-function W.Attach(f, key, station, default)
-	W.all[key] = { frame = f, station = station, default = default or function(frame) frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end }
+-- window, or nil when that is not on screen); `at`: the key of the panel
+-- whose place it shares.
+function W.Attach(f, key, station, default, at)
+	W.all[key] = { frame = f, station = station, at = at, default = default or function(frame) frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end }
 	f:SetMovable(true)
 	f:EnableMouse(true)
 	if f.SetClampedToScreen then f:SetClampedToScreen(true) end
@@ -234,11 +237,11 @@ end
 W.NAMED = {
 	"AzerothCapitalTerminal", "AzerothCapitalEnchanting", "AzerothCapitalEnchantingMenu", "AzerothCapitalEnchantingFee",
 	"AzerothCapitalSelftestWindow", "AzerothCapitalCopyBox", "AzerothCapitalEnchantingAlert",
-	"AzerothCapitalResults", "AzerothCapitalStepBar", "AzerothCapitalNetwork",
+	"AzerothCapitalResults", "AzerothCapitalStepBar", "AzerothCapitalFarmMeter", "AzerothCapitalNetwork",
 }
 -- Opened again by the key: the windows that do not belong to a game window
--- (and the next-step bar).
-local AGAIN = { AzerothCapitalTerminal = true, AzerothCapitalEnchanting = true, AzerothCapitalStepBar = true, AzerothCapitalNetwork = true }
+-- (and the next-step bar, or the farming's meter in its place).
+local AGAIN = { AzerothCapitalTerminal = true, AzerothCapitalEnchanting = true, AzerothCapitalStepBar = true, AzerothCapitalFarmMeter = true, AzerothCapitalNetwork = true }
 local closedLast
 
 local function shownFrames()
@@ -276,10 +279,11 @@ function W.CloseAll()
 	for _, name in ipairs(again) do
 		if name == "AzerothCapitalTerminal" and ns.Terminal and ns.Terminal.Show then
 			ns.Terminal.Show()
-		elseif name == "AzerothCapitalStepBar" and ns.Hud and ns.Hud.Update then
-			-- By its own rules (never inside an instance).
+		elseif (name == "AzerothCapitalStepBar" or name == "AzerothCapitalFarmMeter") and ns.Hud and ns.Hud.Both then
+			-- By their own rules (never inside an instance), whichever of the
+			-- two is due now.
 			ns.Hud.away = nil
-			ns.Hud.Update()
+			ns.Hud.Both()
 		else
 			local f = _G[name]
 			if type(f) == "table" and f.Show then f:Show() end

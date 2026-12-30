@@ -444,10 +444,31 @@ if wants("pathbar") then
 	window:Hide()
 	ProfessionsFrame, K.bar, C_TradeSkillUI.GetBaseProfessionInfo, ns.Char().professions = was, wasBar, info, listed
 end
+-- The farming's meter (Meter.lua): the way to the spot, the farming, the
+-- bags about to end.
 if wants("barfarm") then
-	ns.Hud.SetOn(true)
-	ns.Hud.Update()
-	open("barfarm", ns.Hud.frame, 30)
+	local M, F = ns.Meter, ns.Farming
+	local now, room, greys = F.Now, F.Room, F.Greys
+	ns.Hud.SetOn(false)
+	F.cur = nil
+	ns.Touch()
+	M.Start({ map = 1436, x = 50.2, y = 61.4, n = "Harvest Golem", z = "Westfall" }, ns.T("Farma Harvest Golem (liv. 11–12)", "Farm Harvest Golem (lvl 11–12)"), "c36")
+	M.Update()
+	shot("barfarmgo", M.frame, 30)
+	F.Now = function() return { zone = "Westfall", minutes = 12, gold = 12000, hour = 60000, best = 45000, kills = 30 } end
+	ns.Touch()
+	M.Update()
+	shot("barfarm", M.frame, 30)
+	F.Room, F.Greys = function() return 2 end, function() return 1400 end
+	local near = ns.Session.PlaceFor
+	ns.Session.PlaceFor = function(kind) return kind == "merchant" and { map = 1436, x = 57, y = 53, n = "William MacGregor", k = "merchant" } or near(kind) end
+	local at = ns.PlayerPosition
+	ns.PlayerPosition = function() return 1436, 50, 60 end
+	M.Update()
+	shot("barfarmbags", M.frame, 30)
+	ns.PlayerPosition, ns.Session.PlaceFor = at, near
+	F.Now, F.Room, F.Greys = now, room, greys
+	M.Stop()
 end
 if wants("recap") then
 	ns.Recap.Allowed = function() return true end

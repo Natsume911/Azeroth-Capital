@@ -1559,6 +1559,12 @@ function T.KindIcon(o)
 	end
 	return KIND_ICONS[o.kind] or KIND_ICONS.default
 end
+-- The one action's (Home.lua H.Hero): its row's, its item's, the farm's.
+function T.HeroIcon(hero)
+	hero = hero or {}
+	local farm = hero.source == "trip" or hero.source == "farming"
+	return T.KindIcon(hero.o or { item = hero.item, kind = farm and "farm" or nil, farm = hero.farm })
+end
 
 -- Sentences on hover, the first as the title; `hint`: what a click does, in
 -- grey under them.
@@ -2419,7 +2425,7 @@ function T.FillHero(p, hero)
 		l[1]:SetPoint("TOPLEFT", p.hero, "TOPLEFT", HERO_X, y)
 		y = y - l[2]
 	end
-	p.hero.icon:SetTexture(T.KindIcon(hero.o or { item = hero.item }))
+	p.hero.icon:SetTexture(T.HeroIcon(hero))
 	p.hero.icon:Show()
 	local b = hero.button or { kind = "none" }
 	p.guideButton.key = (b.kind == "guide" and b.key) or false

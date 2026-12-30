@@ -163,6 +163,23 @@ measure("the bags moved: its frames", 10, function() settle(2) end, function() m
 measure("the gold moved: its frames", 10, function() settle(2) end, function(k) mock.player.money = 500000 + k mock.fire("PLAYER_MONEY") return settle(1) end)
 measure("the day's list", 10, moved, function() ns.Session.Today() end)
 measure("the HUD drawn", 10, moved, function() ns.Hud.Refresh() end)
+-- Farming, the bags almost full, in a fight: all the meter does there.
+do
+	local F, M, calm = ns.Farming, ns.Meter, InCombatLockdown
+	local src = {}
+	for k = 1, 20 do src["c" .. (900 + k)] = { n = 10, c = 500, i = { [item(k)] = 5, [item(k + 30)] = 3, [item(k + 60)] = 1 } } end
+	F.cur = { m = 1429, at = now - 1800, e = mock.now, s = 1800, n = 200, c = 10000, x = 0, r = 0, src = src }
+	local room = F.Room
+	F.Room = function() return 2 end
+	M.Start({ map = 1429, x = 41, y = 66, n = "Demo", z = "Elwynn Forest" }, "Demo", "c901")
+	settle(1)
+	InCombatLockdown = function() return true end
+	measure("the farming's meter, in a fight", 20, function() F.cur.e = mock.now moved() end, function() M.Update() end)
+	InCombatLockdown = calm
+	F.Room, F.cur = room, nil
+	M.Stop()
+	settle(1)
+end
 measure("recipes that pay", 5, moved, function() ns.CraftQueue.Recipes("Alchemy") end)
 local T = ns.Terminal
 measure("terminal opened", 5, function() if T.frame then T.frame:Hide() end moved() end, function() T.Show() end)

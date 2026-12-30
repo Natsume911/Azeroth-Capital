@@ -453,5 +453,7 @@ end
 -- The way to the first leg's best spot.
 function R.Go(route)
 	local leg = route and route.legs[1]
-	return leg and leg.place and ns.Places.Go(leg.place) or nil
+	if not (leg and leg.place) then return nil end
+	local what = R.WhatText(leg, route.slug, 2)
+	return ns.Home.GoFarm(leg.place, what and string.format(route.slug == "skinning" and T("Farma %s", "Farm %s") or T("Raccogli %s", "Gather %s"), what))
 end

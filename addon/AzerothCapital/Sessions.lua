@@ -616,7 +616,49 @@ function F.Tick()
 	-- The step was the farming itself: Today and the bar say the next one.
 	if ns.Terminal and ns.Terminal.RefreshToday then ns.Safe(ns.Terminal.RefreshToday) end
 	if ns.Hud and ns.Hud.Soon then ns.Safe(ns.Hud.Soon) end
+	if ns.Meter and ns.Meter.Shown() then ns.Safe(ns.Meter.Soon) end
 	return rec
+end
+
+-- The free slots of the general bags when they are about to end (F.ROOM or
+-- fewer), else nil.
+F.ROOM = 3
+function F.Room()
+	local free = ns.Vendor and ns.Vendor.FreeSlots and ns.Vendor.FreeSlots()
+	return free and free <= F.ROOM and free or nil
+end
+
+-- What a merchant pays for the grey items in the bags. (Read as they are,
+-- in a fight too: nothing here weighs the rest of what they hold.)
+function F.Greys()
+	local C, G, sum = C_Container, ns.Guard, 0
+	if not (C and C.GetContainerNumSlots and C.GetContainerItemInfo and G and G.VendorPrice) then return 0 end
+	for bag = 0, 4 do
+		for slot = 1, num(C.GetContainerNumSlots(bag)) do
+			local info = C.GetContainerItemInfo(bag, slot)
+			if type(info) == "table" and info.itemID and G.Poor(info.itemID) then sum = sum + num(G.VendorPrice(info.itemID)) * num(info.stackCount or 1) end
+		end
+	end
+	return sum
+end
+
+-- That, in words.
+function F.RoomText(free)
+	if free <= 0 then return T("Borse piene: quello che cade resta a terra", "Bags full: what drops stays on the ground") end
+	if free == 1 then return T("Borse quasi piene: 1 posto", "Bags almost full: 1 slot") end
+	return string.format(T("Borse quasi piene: %d posti", "Bags almost full: %d slots"), free)
+end
+
+-- Said once a session, to who farms with nothing on screen that says it
+-- (the meter does, Meter.lua).
+function F.OnBags()
+	local cur = F.cur
+	if not cur or cur.told or ns.db.settings.farmLine == false or activeOf(cur) < F.MIN_LINE then return nil end
+	local free = F.Room()
+	if not free or ns.Meter and ns.Meter.Shown() then return nil end
+	cur.told = true
+	return ns.Notify("farm", F.RoomText(free) .. ". " .. T("Un mercante compra tutto quello che non vendi all'asta.", "A merchant buys whatever you do not sell at auction."),
+		{ key = "bags", action = "seller", urgent = true, short = F.RoomText(free) })
 end
 
 -- The line at the end of a session: «Sessione a Elwynn Forest: 38 min,
@@ -955,6 +997,7 @@ ns.On("PLAYER_MONEY", function() F.OnMoney() end)
 ns.On("PARTY_KILL", function(_, attacker, target) F.OnKill(attacker, target) end)
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID) F.OnCast(unit, spellID) end)
 ns.On("PLAYER_XP_UPDATE", function() F.OnXP() end)
+ns.On("BAG_UPDATE_DELAYED", function() if F.cur then F.OnBags() end end)
 ns.On("PLAYER_FLAGS_CHANGED", function(_, unit) F.OnFlags(unit) end)
 ns.On("MERCHANT_SHOW", function() F.OnMerchant() end)
 for _, event in ipairs({ "MERCHANT_UPDATE", "UPDATE_INVENTORY_DURABILITY", "MERCHANT_CLOSED" }) do

@@ -74,6 +74,8 @@ function L.KeysOf(hero)
 		return #keys > 0 and keys or nil
 	end
 	if hero.source == "opportunity" then return hero.o and hero.o.key and { same(hero.o.key) } or nil end
+	-- (The farm the player set off to, not begun yet: it is let go too.)
+	if hero.source == "trip" then return hero.farm and { "farm:" .. hero.farm } or nil end
 	if hero.source ~= "guide" then return nil end
 	local key = taskKey(hero.next and hero.next.task)
 	return key and { key } or nil
@@ -99,6 +101,7 @@ function L.Put(hero)
 	local keys = L.KeysOf(hero)
 	if not keys then return false end
 	for _, k in ipairs(keys) do L.off[k] = true end
+	ns.Meter.Went()
 	redraw()
 	return true
 end

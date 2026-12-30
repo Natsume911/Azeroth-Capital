@@ -82,11 +82,12 @@ local function pathNow() return F.Get() == "path" end
 
 local function changed()
 	ns.Touch()
+	if ns.Meter then ns.Meter.Went() end
 	local U = ns.Hud
 	if U and U.Update then
 		-- (A bar closed by hand comes back for what was just started.)
 		U.away = nil
-		if ns.Debounce then ns.Debounce("hud", 0.1, U.Update) else ns.Safe(U.Update) end
+		if ns.Debounce then ns.Debounce("hud", 0.1, U.Both) else ns.Safe(U.Both) end
 	end
 	-- The auction house's strip, when it was on what was followed.
 	local A = ns.NativeAuction
