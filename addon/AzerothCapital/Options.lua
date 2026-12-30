@@ -119,6 +119,13 @@ O.ITEMS = {
 				ns.db.settings.minimap = on and true or false
 			end
 		end },
+	-- The key that posts (PostKey.lua): off until the player turns it on.
+	{ key = "postKey", label = { "Un tasto per mettere in vendita", "A key to post" },
+		line = { "La barra spaziatrice, dove metti in vendita.", "The space bar, in the sell window." },
+		help = { "Con la finestra di vendita del gioco aperta, la barra spaziatrice preme il suo pulsante: una pressione, una messa in vendita, poi entra il prossimo oggetto. Se il prezzo è dubbio ti chiede di premere di nuovo; se è sbagliato non vende. Altrove la barra resta il salto. Per un altro tasto: Opzioni del gioco › Tasti rapidi › AddOn. Spento di base.",
+			"With the game's sell window open, the space bar presses its button: one press, one post, then the next item goes in. If the price is in doubt it asks you to press again; if it is wrong it does not post. Elsewhere the space bar still jumps. For another key: the game's Options › Keybindings › AddOns. Off by default." },
+		state = function() return settings().postKey == true end,
+		set = function(on) if not ns.Waits("PostKey") then ns.PostKey.Set(on) end end },
 	{ key = "autoMail", label = { "Ritira la posta delle aste", "Collect the auction mail" },
 		line = { "Oro, acquisti e aste tornate, alla cassetta.", "Gold, purchases and returned auctions." },
 		help = { "Alla cassetta: oro, acquisti e aste tornate, da sola. Le lettere dei giocatori restano.", "At the mailbox: gold, purchases and returned auctions, by itself. Players' letters stay." },
@@ -241,7 +248,7 @@ O.ITEMS = {
 -- The first page in its order ("lang" is the language's row), then
 -- Advanced, two columns read row by row.
 O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "hud", "classic", "newsLine", "lang" }
-O.ADVANCED = { "auctionatorBuy", "minimap", "autoMail", "autoBank", "pins", "nodes", "sound", "saleLine",
+O.ADVANCED = { "auctionatorBuy", "minimap", "postKey", "autoMail", "autoBank", "pins", "nodes", "sound", "saleLine",
 	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "recap", "rivals", "crafters", "network", "versionCheck", "writeBoxes" }
 
 -- The language is a choice of three, not a switch.
@@ -640,7 +647,7 @@ function fill(f)
 	local title = Th.Text(f, "name")
 	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
 	title:SetText("Azeroth Capital")
-	local sub = text(f, "muted", function() return ns.T("Ogni acquisto, vendita e annullamento resta un tuo clic: qui scegli cosa fa l'addon da solo.", "Every purchase, post and cancel stays your click: here you choose what the addon does by itself.") end)
+	local sub = text(f, "muted", function() return ns.T("Compri, vendi e annulli sempre tu: qui scegli cosa fa l'addon da solo.", "Buying, posting and cancelling are always yours: here you choose what the addon does by itself.") end)
 	sub:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -40)
 	sub:SetWidth(588)
 	f.section = text(f, "label", function()

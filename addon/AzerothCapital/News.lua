@@ -59,6 +59,12 @@ N.ACTIONS = {
 	-- The network's window, on the order that waits (Orders.lua).
 	orders = function() return ns.Orders and ns.Orders.Show() end,
 	options = function() return ns.Options and ns.Options.Open() ~= "none" end,
+	-- The same, on the page with the key that posts (PostKey.lua).
+	postkey = function()
+		if not ns.Options then return false end
+		ns.Options.ShowPage("advanced")
+		return ns.Options.Open() ~= "none"
+	end,
 	-- The way to the merchant nearest to the player.
 	seller = function() return ns.Places and ns.Places.Seller() ~= nil end,
 	-- The next-step bar turned on (Hud.lua): offered by the news of the

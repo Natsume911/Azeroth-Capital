@@ -110,6 +110,21 @@ function CreateFrame(_, name, parent)
 	return f
 end
 
+-- The keys: the player's own bindings (M.bindings[command] = key) and the
+-- overrides an addon sets, out of combat only.
+M.bindings, M.overrides = {}, {}
+function GetBindingKey(command) return M.bindings[command] end
+function GetBindingText(key) return key == "SPACE" and "Space Bar" or key end
+function SetOverrideBinding(owner, _, key, command)
+	assert(type(owner) == "table" and not InCombatLockdown(), "SetOverrideBinding in combat")
+	M.overrides[key] = command
+end
+function ClearOverrideBindings(owner)
+	assert(type(owner) == "table" and not InCombatLockdown(), "ClearOverrideBindings in combat")
+	M.overrides = {}
+end
+function StaticPopup_Visible(which) return M.popup == which and which or nil end
+
 Minimap = M.widget()
 M.reloads = 0
 function ReloadUI() M.reloads = M.reloads + 1 end
@@ -826,6 +841,34 @@ function M.installBlizzardFrames()
 		function f:GetDuration() return self.Duration.index end
 		function f:GetDepositAmount() return 15 * self.qty end
 		function f:UpdatePostState() self.updates = self.updates + 1 end
+		-- The game's Post button: it posts what the window shows (inside
+		-- whatever pressed it: its own Click is no click of the player's)
+		-- and empties the window, unless the client asks first
+		-- (M.postAsks: AUCTION_HOUSE_POST_WARNING, the post kept).
+		local b = M.widget()
+		f.PostButton, b.tooltip = b, false
+		function b:IsEnabled() return not rawget(self, "off") and rawget(f, "location") ~= nil and (f.PriceInput.amount or 0) > 0 end
+		function b:Click()
+			if not self:IsEnabled() then return end
+			local unit = f.PriceInput.amount
+			if commodity then C_AuctionHouse.PostCommodity(f.location, f.Duration.index, f.qty, unit)
+			else C_AuctionHouse.PostItem(f.location, f.Duration.index, f.qty, nil, unit) end
+			if M.postAsks then
+				f.pendingPost, M.popup = true, "AUCTION_HOUSE_POST_WARNING"
+				M.fire("AUCTION_HOUSE_POST_WARNING")
+			else
+				f:SetItem(nil)
+			end
+		end
+		f.scripts = {}
+		function f:HookScript(name, fn) self.scripts[name] = fn end
+		function f:IsVisible() return self.shown and ah:IsShown() and true or false end
+		-- (In or out of view, as the game's display mode puts it.)
+		function f:View(on)
+			self.shown = on
+			local fn = self.scripts[on and "OnShow" or "OnHide"]
+			if fn then fn(self) end
+		end
 		function f:SetItem(location)
 			self.location = location
 			if location then

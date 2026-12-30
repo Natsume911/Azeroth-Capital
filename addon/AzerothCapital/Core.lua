@@ -638,7 +638,8 @@ ns.PLAYER_ONLY = PLAYER_ONLY
 -- It fails closed: what was running stops and stays off until the player
 -- turns it back on (Options › Advanced): an errand at work (Errands.lua
 -- E.OnBlocked), and, with the auction house or a profession open, the
--- writing into the game's own windows (ns.WriteBoxes).
+-- writing into the game's own windows (ns.WriteBoxes); a press of the key
+-- that posts (PostKey.lua) puts off that key alone.
 function ns.Blocked(addon, fn, what)
 	if addon ~= ns.name then return false end
 	local where, open = {}, {}
@@ -653,7 +654,10 @@ function ns.Blocked(addon, fn, what)
 	end
 	local put = ns.Orders and ns.Orders.OnBlocked and ns.Orders.OnBlocked(fn, open)
 	local s = ns.db and ns.db.settings
-	if s and (open.auction or open.profession) and s.writeBoxes ~= false then
+	local key = open.auction and ns.PostKey and ns.PostKey.OnBlocked()
+	if key then
+		off[#off + 1] = key
+	elseif s and (open.auction or open.profession) and s.writeBoxes ~= false then
 		s.writeBoxes = false
 		off[#off + 1] = ns.T("la scrittura nelle finestre del gioco", "writing in the game's windows")
 	end

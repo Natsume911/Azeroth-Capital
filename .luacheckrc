@@ -28,6 +28,7 @@ globals = {
 	"AzerothCapitalWorldPace",
 	"SLASH_AZEROTHCAPITAL1", "SLASH_AZEROTHCAPITAL2",
 	"BINDING_HEADER_AZEROTHCAPITAL", "BINDING_NAME_AZEROTHCAPITAL_NEXT", "BINDING_NAME_AZEROTHCAPITAL_TERMINAL", "BINDING_NAME_AZEROTHCAPITAL_CLOSE",
+	"BINDING_NAME_AZEROTHCAPITAL_POST", "AzerothCapital_Post",
 	"AzerothCapital_Next", "AzerothCapital_Terminal", "AzerothCapital_CloseAll",
 	-- The game's table of slash commands: the addon adds its own.
 	SlashCmdList = { fields = { AZEROTHCAPITAL = { read_only = false } } },
@@ -52,6 +53,7 @@ read_globals = {
 	"ERR_TRADE_COMPLETE", "Enum", "EventRegistry", "GameFontHighlightSmall", "GameFontNormal",
 	"GameFontNormalSmall", "GameTooltip", "GetAddOnCPUUsage", "GetAddOnInfo", "GetAddOnMemoryUsage",
 	"GetAddOnMetadata", "GetBuildInfo", "GetCVar", "GetCVarBool", "GetChannelList", "GetChannelName", "JoinTemporaryChannel", "LeaveChannelByName",
+	"SetOverrideBinding", "ClearOverrideBindings", "GetBindingKey", "GetBindingText", "StaticPopup_Visible",
 	"ClickTradeButton", "CursorHasItem", "ClearCursor", "InitiateTrade", "FriendsFrame_ShowDropdown", "SetItemRef", "DEFAULT_CHAT_FRAME",
 	"C_FriendList", "StaticPopup_Hide", "ChatFrame_AddMessageEventFilter", "ERR_CHAT_PLAYER_NOT_FOUND_S", "ERR_FRIEND_ONLINE_SS", "GetCoinTextureString", "RETRIEVING_ITEM_INFO", "ITEM_SPELL_KNOWN",
 	"GetCritChance", "GetCurrentRegionName", "GetCursorInfo", "GetCursorPosition", "GetGameMessageInfo",

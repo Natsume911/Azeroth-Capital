@@ -1013,6 +1013,23 @@ local function multisell()
 	return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() and true or false
 end
 
+-- For the key that posts (PostKey.lua): the game's sell windows, whether
+-- it is still posting several, and the window in view with the item it
+-- holds (nil: empty).
+A.SellFrames, A.Multisell = sellFrames, multisell
+function A.SellView()
+	for _, f in ipairs(sellFrames()) do
+		-- (Shown under a closed window is not in view.)
+		local on = call(f, "IsVisible")
+		if on == nil then on = call(f, "IsShown") end
+		if on then
+			local location = call(f, "GetItem")
+			return f, location and C_Item.GetItemID(location) or nil
+		end
+	end
+	return nil
+end
+
 -- Units of each item sent to post that the game has not confirmed yet
 -- (Auctions.lua A.Sending): the record of your auctions has them once it
 -- does.
@@ -1103,6 +1120,7 @@ function A.WritePrice(frame, s, itemID, withDuration, plan)
 	end
 	call(frame, "UpdatePostState")
 	written[frame] = { item = itemID, price = s.price }
+	if ns.PostKey then ns.PostKey.PriceWritten(frame) end
 	local G = ns.Guard
 	local adapter = G and G.AdapterFor and G.AdapterFor(frame)
 	if adapter then
@@ -1118,6 +1136,7 @@ end
 function A.OnSellItem(frame, location)
 	local G = ns.Guard
 	written[frame], setAt[frame] = nil, ns.Now()
+	if ns.PostKey then ns.PostKey.ItemIn(frame, location) end
 	A.ShowKeep(frame, nil)
 	local adapter = G and G.AdapterFor and G.AdapterFor(frame)
 	if adapter then adapter.written = nil end
@@ -1312,6 +1331,7 @@ end
 -- The window's own search came back: the price follows it, unless the
 -- player typed another one.
 function A.OnSellResults(itemID)
+	if ns.PostKey then ns.PostKey.Answered(itemID) end
 	local G = ns.Guard
 	if not (G and G.Enabled()) then return end
 	for _, frame in ipairs(sellFrames()) do
@@ -2271,6 +2291,7 @@ end
 local function afterCreated()
 	local p = A.lastPost
 	if p and not A.PlanQuantity(p.i) then A.posted[p.i] = true end
+	if ns.PostKey then ns.PostKey.Confirmed() end
 	A.AfterPost()
 end
 
@@ -2391,6 +2412,7 @@ function A.Attach()
 		end
 		return true
 	end)
+	if ns.PostKey then ns.PostKey.Attach() end
 end
 
 local function attachBags()

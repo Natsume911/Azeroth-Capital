@@ -64,6 +64,7 @@ Follow.lua
 Updates.lua
 Native.lua
 NativeAuction.lua
+PostKey.lua
 Cancel.lua
 Rivals.lua
 NativeCraft.lua

@@ -977,102 +977,107 @@ AzerothCapitalDB = {
 				["x"] = "spento: manca AuctionHouseFrame.AuctionsFrame",
 			},
 			[26] = {
+				["n"] = "Nel gioco: Asta: tasto che mette in vendita",
+				["ok"] = false,
+				["x"] = "spento: manca AuctionHouseFrame.CommoditiesSellFrame",
+			},
+			[27] = {
 				["n"] = "Nel gioco: Professione: profitto nell'elenco delle ricette",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[27] = {
+			[28] = {
 				["n"] = "Nel gioco: Professione: quantità del piano nel riquadro",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[28] = {
+			[29] = {
 				["n"] = "Nel gioco: Professione: una riga nei dettagli",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[29] = {
+			[30] = {
 				["n"] = "Nel gioco: Professione: la barra del percorso verso 300",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[30] = {
+			[31] = {
 				["n"] = "Nel gioco: Professione: Compra i materiali",
 				["ok"] = false,
 				["x"] = "spento: manca ProfessionsFrame.CraftingPage",
 			},
-			[31] = {
+			[32] = {
 				["n"] = "Nel gioco: Istruttore: costo e profitto di ogni ricetta",
 				["ok"] = true,
 				["x"] = "in attesa: si aggancia quando apri un istruttore",
 			},
-			[32] = {
+			[33] = {
 				["n"] = "Nel gioco: Istruttore: materiali e resa nel tooltip",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[33] = {
+			[34] = {
 				["n"] = "Nel gioco: Disincanto: i tuoi risultati",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[34] = {
+			[35] = {
 				["n"] = "Nel gioco: Asta: comprarlo per disincantare",
 				["ok"] = false,
 				["x"] = "spento: manca AuctionHouseUtil",
 			},
-			[35] = {
+			[36] = {
 				["n"] = "Nel gioco: Mercante: guadagno all'asta sulla merce",
 				["ok"] = false,
 				["x"] = "spento: manca MerchantFrame",
 			},
-			[36] = {
+			[37] = {
 				["n"] = "Nel gioco: Mercante: una riga nel tooltip della merce",
 				["ok"] = false,
 				["x"] = "spento: manca GameTooltip",
 			},
-			[37] = {
+			[38] = {
 				["n"] = "Nel gioco: Tooltip delle creature: quanto vale un'uccisione",
 				["ok"] = true,
 				["x"] = "agganciato",
 			},
-			[38] = {
+			[39] = {
 				["n"] = "Catalogo del mondo (Efficient Games)",
 				["ok"] = false,
 				["x"] = "spento: manca C_AddOns.LoadAddOn",
 			},
-			[39] = {
+			[40] = {
 				["n"] = "Sessioni di farming: il tuo ritmo",
 				["ok"] = true,
 				["x"] = "registra da sé: nessuna sessione ancora (uccidi, raccogli o pesca nel mondo aperto)",
 			},
-			[40] = {
+			[41] = {
 				["n"] = "Richieste di incantamento: la chat",
 				["ok"] = true,
 				["x"] = "pronto: legge la chat per chi ha Incantamento",
 			},
-			[41] = {
+			[42] = {
 				["n"] = "Scambio: servizi di incantamento",
 				["ok"] = true,
 				["x"] = "0 servizi registrati",
 			},
-			[42] = {
+			[43] = {
 				["n"] = "Rubrica degli artigiani: la chat",
 				["ok"] = true,
 				["x"] = "0 artigiani negli ultimi 30 giorni; questa sessione 0 offerte e 0 richieste per te",
 			},
-			[43] = {
+			[44] = {
 				["n"] = "Rete degli artigiani",
 				["ok"] = true,
 				["x"] = "spenta",
 			},
-			[44] = {
+			[45] = {
 				["n"] = "Talenti",
 				["ok"] = true,
 				["x"] = "classic",
 			},
 		},
-		["total"] = 44,
+		["total"] = 45,
 		["v"] = "0.7.0",
 	},
 	["settings"] = {
