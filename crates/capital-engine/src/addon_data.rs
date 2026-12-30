@@ -100,6 +100,8 @@ pub struct CraftReagent {
 pub struct CraftMade {
     pub spell_id: u32,
     pub yields: u32,
+    /// Crafts of it the plan makes for this batch (0: those held are enough).
+    pub crafts: u32,
     pub reagents: Vec<CraftReagent>,
 }
 
@@ -736,7 +738,7 @@ fn uses_field(uses: &[(u32, u64)]) -> String {
 }
 
 /// ` r = { { i = item, n = per craft[, v = true, p = merchant's price][,
-/// mk = { s = spell, y = units, r = { … } }] }, … },` for a planned craft
+/// mk = { s = spell, y = units, n = crafts, r = { … } }] }, … },` for a planned craft
 /// whose reagents are known (`mk`: made first, with that recipe).
 fn reagents_field(reagents: &[CraftReagent]) -> String {
     if reagents.is_empty() {
@@ -753,7 +755,7 @@ fn reagents_field(reagents: &[CraftReagent]) -> String {
                 }
             }
             if let Some(m) = r.make.as_ref().filter(|m| !m.reagents.is_empty()) {
-                let _ = write!(t, ", mk = {{ s = {}, y = {},{} }}", m.spell_id, m.yields, reagents_field(&m.reagents).trim_end_matches(','));
+                let _ = write!(t, ", mk = {{ s = {}, y = {}, n = {},{} }}", m.spell_id, m.yields, m.crafts, reagents_field(&m.reagents).trim_end_matches(','));
             }
             t.push_str(" }");
             t
@@ -2018,9 +2020,16 @@ fn craft_lines(p: &ProductionPlan, recipes: &std::collections::HashMap<u32, &cap
         r.normalized_reagents()
             .into_iter()
             .map(|g| {
-                let make = c.makes.iter().find(|m| m.item_id == g.item_id).and_then(|m| {
+                // (A batch the units held are enough for: made as for the
+                // others, should those go to them first.)
+                let own = c.makes.iter().find(|m| m.item_id == g.item_id);
+                let others = || p.crafts.iter().flat_map(|o| &o.makes).find(|m| m.item_id == g.item_id && m.spell_id != c.spell_id);
+                let make = own.or_else(others).and_then(|m| {
                     let maker = recipes.get(&m.spell_id)?;
-                    Some(CraftMade { spell_id: m.spell_id, yields: maker.yield_min.max(1), reagents: maker.normalized_reagents().into_iter().map(|x| taken(x, m.crafts)).collect() })
+                    if maker.reagents.iter().any(|x| x.item_id == c.product_id) {
+                        return None;
+                    }
+                    Some(CraftMade { spell_id: m.spell_id, yields: maker.yield_min.max(1), crafts: own.map_or(0, |m| m.crafts), reagents: maker.normalized_reagents().into_iter().map(|x| taken(x, m.crafts)).collect() })
                 });
                 CraftReagent { make, ..taken(g, c.crafts) }
             })
@@ -2221,7 +2230,7 @@ mod tests {
                     units: 1.0,
                     paper: None,
                     reagents: vec![
-                        CraftReagent { item_id: 1, per_craft: 2, vendor: false, vendor_price: None, make: Some(CraftMade { spell_id: 90, yields: 1, reagents: vec![CraftReagent { item_id: 7, per_craft: 5, vendor: false, vendor_price: None, make: None }] }) },
+                        CraftReagent { item_id: 1, per_craft: 2, vendor: false, vendor_price: None, make: Some(CraftMade { spell_id: 90, yields: 1, crafts: 4, reagents: vec![CraftReagent { item_id: 7, per_craft: 5, vendor: false, vendor_price: None, make: None }] }) },
                         CraftReagent { item_id: 3371, per_craft: 1, vendor: true, vendor_price: Some(4), make: None },
                     ],
                     sells: Some((1.6123, 319, 198.0)),
@@ -2364,6 +2373,7 @@ mod tests {
         let mk = herb.get("mk").unwrap().as_table().unwrap();
         let raw = mk.get("r").unwrap().as_table().unwrap().get_index(1).unwrap().as_table().unwrap();
         assert_eq!((mk.get("s").unwrap().as_i64(), mk.get("y").unwrap().as_i64(), raw.get("i").unwrap().as_i64(), raw.get("n").unwrap().as_i64()), (Some(90), Some(1), Some(7), Some(5)));
+        assert_eq!(mk.get("n").unwrap().as_i64(), Some(4), "and the crafts of it the plan makes for the batch");
         assert!(vial.get("mk").is_none());
         // How long the batch takes to sell: days (rounded up to a tenth),
         // the units on sale ahead, the sales a day.

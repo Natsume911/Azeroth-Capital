@@ -100,6 +100,14 @@ function I.ToAuction(itemID, fallback)
 		if ok and info then
 			I.waiting = nil
 			local min = ns.GetPrice and ns.GetPrice(itemID)
+			-- From one item's page to another's: the game asks for an item's
+			-- auctions only as its page comes on screen, and one that is
+			-- there already would stay empty, its quantity at 1. Through the
+			-- list, then, in the same instant.
+			local D, view = AuctionHouseFrameDisplayMode, viewOf(ah)
+			if type(D) == "table" and view and (view == D.CommoditiesBuy or view == D.ItemBuy) and type(ah.SetDisplayMode) == "function" then
+				pcall(ah.SetDisplayMode, ah, D.Buy)
+			end
 			if pcall(ah.SelectBrowseResult, ah, { itemKey = key, minPrice = tonumber(min) or 0 }) then return "page" end
 		elseif ok then
 			-- Asked for: the page opens when the client has it.

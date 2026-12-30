@@ -733,7 +733,8 @@ local function tasksNow()
 	if #inBank > 0 or (S.at == "bank" and E and E.bankRunning) then
 		local n = 0
 		for _, e in ipairs(inBank) do n = n + e.n end
-		add({ key = "bank", place = "bank", title = string.format(ns.T("Prendi %s dalla banca", "Take %s from the bank"), count(math.max(n, 1), "oggetto", "oggetti", "item", "items")) })
+		local hand = S.at == "bank" and E.ByHand(inBank) or nil
+		add({ key = "bank", place = "bank", button = hand and { kind = "none" } or nil, title = hand or string.format(ns.T("Prendi %s dalla banca", "Take %s from the bank"), count(math.max(n, 1), "oggetto", "oggetti", "item", "items")) })
 	end
 
 	if waiting then add({ key = "mailgo", late = true, place = "mail", title = waiting }) end
@@ -1004,6 +1005,8 @@ function S.ButtonFor(t)
 	-- the player's.
 	if (t.key == "resale" or (t.key == "plan" and t.kind == "resale")) and S.at == "merchant" then return { kind = "none" } end
 	local E, C = ns.Errands, ns.CraftQueue
+	-- (Nor the way to the merchant of a recipe whose window is open.)
+	if t.key == "learn" and S.at == "merchant" and E.Here(t.item) then return { kind = "none" } end
 	if t.here then
 		if t.place == "craft" then
 			return { kind = "action", at = "craft", label = string.format(ns.T("Crea %d", "Craft %d"), t.n or 0), enabled = not C.pending, spell = t.spell, n = t.n, craft = t.kind }

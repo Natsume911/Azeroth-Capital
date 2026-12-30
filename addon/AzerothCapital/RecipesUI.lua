@@ -280,7 +280,7 @@ local function rows(e, f, ways)
 		local costs = unit and unit * n
 		if convert and num(r.held) == 0 then costs = r.convert.worth end
 		-- One the character makes for less than it costs: what it takes, under.
-		local m = r and r.make
+		local m = r and r.make and r.make.units > 0 and r.make or nil
 		if m then table.insert(tip, 2, ns.T("Lo crei tu: ti costa meno che comprarlo.", "You make it yourself: it costs you less than buying it.")) end
 		out[#out + 1] = { B.Need(have, n, name(id)), costs and coins(costs) or dim("?"), id, tip, toItem(id) }
 		for _, g in ipairs(m and m.r or {}) do

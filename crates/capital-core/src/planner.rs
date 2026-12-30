@@ -412,8 +412,8 @@ pub struct MakeFirst {
     pub name: String,
     pub item_id: ItemId,
     pub item_name: String,
-    /// Crafts to make, and the units of them the batch takes (beyond those
-    /// held).
+    /// Crafts to make, and the units of them the batch's crafts take as they
+    /// make them (one left over, taken by the next craft, is not among them).
     pub crafts: u32,
     pub units: u64,
     /// Units one craft of the batch takes, and one craft of this makes.
@@ -423,9 +423,11 @@ pub struct MakeFirst {
 
 impl MakeFirst {
     /// The crafts to make for `crafts` of the batch's `whole`, the units
-    /// held used first.
+    /// held used first (the others are all made: a craft's leftover goes to
+    /// the next of the batch).
     pub fn for_part(&self, crafts: u64, whole: u32) -> u32 {
-        let held = (u64::from(self.per_craft) * u64::from(whole)).saturating_sub(self.units);
+        let made = u64::from(self.crafts) * u64::from(self.yields.max(1));
+        let held = (u64::from(self.per_craft) * u64::from(whole)).saturating_sub(made);
         let units = (u64::from(self.per_craft) * crafts).saturating_sub(held);
         (units.div_ceil(u64::from(self.yields.max(1))) as u32).min(self.crafts)
     }
@@ -727,14 +729,23 @@ fn plan_once(
         de: bool,
         /// The player's own pace gives it its room, not the share.
         paced: bool,
-        /// The reagents it could make and their recipe (none: bought), as
-        /// its first craft that ran short settled it: a batch gets each of
-        /// them one way, so that what is bought makes whole crafts. And the
-        /// crafts and units made so far.
-        how: BTreeMap<ItemId, Option<u32>>,
+        /// The reagents made for it: their recipe, the crafts and the units
+        /// so far.
         makes: BTreeMap<ItemId, (u32, u32, u64)>,
+        /// What another unit of a reagent costs to make, where making pays:
+        /// one held is never worth more to the craft.
+        again: BTreeMap<ItemId, Copper>,
     }
 
+    let again_of = |recipe: &Recipe| -> BTreeMap<ItemId, Copper> {
+        let Some(makers) = ctx.makers else { return BTreeMap::new() };
+        let pays = |g: crate::recipe::Reagent| {
+            let (a, _) = makers.cheapest(book, recipe, g.item_id, g.quantity)?;
+            let buy = buy_cost(book, g.item_id, u64::from(g.quantity)).map(|b| b.1);
+            make_pays(a.total, buy).then_some((g.item_id, a.unit))
+        };
+        recipe.normalized_reagents().into_iter().filter_map(pays).collect()
+    };
     let mut candidates: Vec<Candidate> = Vec::new();
     for e in evaluations {
         // The plan lists its products at auction: what they net there counts,
@@ -788,8 +799,8 @@ fn plan_once(
                 impact_cap: cap,
                 de: true,
                 paced: false,
-                how: BTreeMap::new(),
                 makes: BTreeMap::new(),
+                again: again_of(recipe),
             });
             continue;
         }
@@ -891,8 +902,8 @@ fn plan_once(
             impact_cap,
             de: false,
             paced,
-            how: BTreeMap::new(),
             makes: BTreeMap::new(),
+            again: again_of(recipe),
         });
     }
 
@@ -905,12 +916,17 @@ fn plan_once(
     // Units bought for each candidate: what each purchase is for.
     let mut bought_for: BTreeMap<ItemId, BTreeMap<usize, u64>> = BTreeMap::new();
     let mut cash_left = cash_available;
+    // The reagents that could be made and their recipe (none: bought), as
+    // the first craft that ran short settled it: the whole plan gets each of
+    // them one way, so that what is bought makes whole crafts, and the units
+    // bought for a batch are not used by one that makes them.
+    let mut hows: BTreeMap<ItemId, Option<u32>> = BTreeMap::new();
     // Essences bought as they are (never by way of the other one of their
     // tier) since a craft fitted the gold only so.
     let mut as_is: std::collections::BTreeSet<ItemId> = std::collections::BTreeSet::new();
 
     // Marginal cost of the next craft of a candidate, given current state.
-    let marginal = |c: &Candidate, stock: &BTreeMap<ItemId, u64>, bought: &BTreeMap<ItemId, u64>, as_is: &std::collections::BTreeSet<ItemId>, cash_left: Copper| -> Option<(Copper, Copper, Vec<Use>)> {
+    let marginal = |c: &Candidate, stock: &BTreeMap<ItemId, u64>, bought: &BTreeMap<ItemId, u64>, as_is: &std::collections::BTreeSet<ItemId>, hows: &BTreeMap<ItemId, Option<u32>>, cash_left: Copper| -> Option<(Copper, Copper, Vec<Use>)> {
         let mut cash: Copper = 0;
         let mut opportunity: Copper = 0;
         let mut usage = Vec::new();
@@ -918,6 +934,9 @@ fn plan_once(
         // are would take instead: (their use, gold, opportunity) each way.
         let mut plain: Vec<(usize, Copper, Copper, Copper, Copper)> = Vec::new();
         let reagents = c.recipe.normalized_reagents();
+        // What a unit held is worth to the craft: what selling it nets or
+        // buying it costs, and never more than making another.
+        let worth = |item: ItemId| -> Option<Copper> { book.craft_material_value(item).map(|v| c.again.get(&item).map_or(v, |a| v.min(*a))) };
         // Those short the crafter can make come last: they get what the
         // recipe itself leaves.
         let mut short: Vec<(ItemId, u64, Vec<&Maker>)> = Vec::new();
@@ -935,8 +954,7 @@ fn plan_once(
             let mut to_buy = need - from_stock;
             let mut back = 0;
             if from_stock > 0 {
-                let v = book.craft_material_value(r.item_id)?;
-                opportunity = opportunity.saturating_add(v.saturating_mul(from_stock as Copper));
+                opportunity = opportunity.saturating_add(worth(r.item_id)?.saturating_mul(from_stock as Copper));
             }
             // An essence short: the other one of its tier held, split or
             // combined (not when the recipe takes that one too).
@@ -1000,7 +1018,7 @@ fn plan_once(
             let left = |usage: &[Use], item: ItemId| stock.get(&item).copied().unwrap_or(0).saturating_sub(spoken(usage, item).0);
             let from_stock = need.min(left(&usage, item));
             if from_stock > 0 {
-                opportunity = opportunity.saturating_add(book.craft_material_value(item)?.saturating_mul(from_stock as Copper));
+                opportunity = opportunity.saturating_add(worth(item)?.saturating_mul(from_stock as Copper));
             }
             let rest = need - from_stock;
             if rest == 0 {
@@ -1030,14 +1048,15 @@ fn plan_once(
                 let unit = (gold + other) as f64 / units as f64;
                 let over = units - rest;
                 if over > 0 {
-                    let kept = unit.min(book.craft_material_value(item).unwrap_or(0) as f64);
+                    let kept = unit.min(worth(item).unwrap_or(0) as f64);
                     other -= (kept * over as f64).floor() as Copper;
                 }
                 raws.push(Use { item, from_stock, to_buy: 0, back: over, as_is: false, how: How::Made { spell: m.recipe.spell_id, crafts: crafts as u32, units: rest } });
                 Some(((unit * rest as f64).ceil() as Copper, gold, other, raws))
             };
             let buy = buying(&usage, item, rest);
-            let made = match c.how.get(&item) {
+            let how = hows.get(&item).filter(|h| h.map_or(true, |s| makers.iter().any(|m| m.recipe.spell_id == s)));
+            let made = match how {
                 Some(None) => None,
                 Some(Some(spell)) => Some(makers.iter().find(|m| m.recipe.spell_id == *spell).and_then(|m| making(m))?),
                 None => makers.iter().filter_map(|m| making(m)).min_by_key(|m| m.0).filter(|m| make_pays(m.0, buy.map(|b| b.0 + b.1))),
@@ -1088,7 +1107,7 @@ fn plan_once(
             .into_iter()
             .map(|i| {
                 let c = &candidates[i];
-                let a_day = marginal(c, &stock, &bought, &as_is, cash_left).filter(|m| m.0 <= cash_left).map(|(cash, opportunity, _)| {
+                let a_day = marginal(c, &stock, &bought, &as_is, &hows, cash_left).filter(|m| m.0 <= cash_left).map(|(cash, opportunity, _)| {
                     let secs = c.recipe.cooldown().unwrap_or(0);
                     (c.eval.plan_revenue() - cash - opportunity) as f64 / f64::from(secs).max(crate::DAY as f64)
                 });
@@ -1110,7 +1129,7 @@ fn plan_once(
         for (order, turn) in &mut turns {
             while *turn + 1 < order.len()
                 && candidates[order[*turn].0].done == 0
-                && marginal(&candidates[order[*turn].0], &stock, &bought, &as_is, cash_left).map_or(true, |m| m.0 > cash_left)
+                && marginal(&candidates[order[*turn].0], &stock, &bought, &as_is, &hows, cash_left).map_or(true, |m| m.0 > cash_left)
             {
                 candidates[order[*turn].0].cap = 0;
                 *turn += 1;
@@ -1123,7 +1142,7 @@ fn plan_once(
             if c.done >= c.cap {
                 continue;
             }
-            let Some((cash, opportunity, usage)) = marginal(c, &stock, &bought, &as_is, cash_left) else { continue };
+            let Some((cash, opportunity, usage)) = marginal(c, &stock, &bought, &as_is, &hows, cash_left) else { continue };
             if cash > cash_left {
                 continue;
             }
@@ -1200,10 +1219,10 @@ fn plan_once(
             match how {
                 How::Plain => {}
                 How::Bought => {
-                    candidates[idx].how.insert(item, None);
+                    hows.insert(item, None);
                 }
                 How::Made { spell, crafts, units } => {
-                    candidates[idx].how.insert(item, Some(spell));
+                    hows.insert(item, Some(spell));
                     let m = candidates[idx].makes.entry(item).or_insert((spell, 0, 0));
                     (m.1, m.2) = (m.1 + crafts, m.2 + units);
                 }
@@ -1273,7 +1292,7 @@ fn plan_once(
                 QuantityLimit::Share
             }
         } else {
-            match marginal(c, &stock, &bought, &as_is, cash_left) {
+            match marginal(c, &stock, &bought, &as_is, &hows, cash_left) {
                 None => QuantityLimit::Materials,
                 Some((cash, _, _)) if cash > cash_left => QuantityLimit::Cash,
                 _ if liquidity && !c.de => QuantityLimit::Liquidity,
@@ -1499,6 +1518,48 @@ mod tests {
         // counted once.
         let p = run(&house(10, 1_000, 100), &bag_and_bolt(3), &[], 3);
         assert_eq!((p.crafts[0].makes[0].crafts, line(&p, 1).map(|l| l.0), p.from_stock.len()), (4, Some(60), 0));
+        let part = |n: u64| p.crafts[0].makes[0].for_part(n, 3);
+        assert_eq!((part(1), part(2), part(3)), (2, 3, 4), "none was held: a part of the batch is made for too");
+        // Bolts held (or left over) count at what making them again costs
+        // (50), not at what they would sell for (57).
+        let one = run(&house(10, 1_000, 100), &recipes, &[], 1).crafts[0].expected_profit;
+        for held in [2, 4] {
+            let p = run(&house(10, 1_000, 100), &recipes, &[(21, held)], 1);
+            assert_eq!(p.crafts[0].expected_profit, one, "{held} bolts held");
+        }
+        // A bag that pays only with bolts made: three a craft, the leftover
+        // does not stop the batch.
+        let s = MarketSnapshot {
+            market: MarketKey::new(Region::Eu, "normal", House::Alliance),
+            source: SourceKind::Demo,
+            taken_at: 1_000,
+            quotes: vec![quote(1, 10, 10, 5_000, Some(300.0)), quote(2, 20, 20, 5_000, Some(500.0)), quote(3, 260, 260, 180, Some(400.0)), quote(21, 90, 90, 100, Some(50.0))],
+        };
+        let thin = PriceBook::new(&s, &[], FeeSchedule::FACTION);
+        for (yields, held) in [(1, 0), (3, 0), (1, 12), (3, 5)] {
+            let p = run(&thin, &bag_and_bolt(yields), &[(21, held)], 3);
+            assert_eq!((p.crafts.len(), p.crafts.first().map(|c| c.crafts)), (1, Some(3)), "{yields} a craft, {held} held");
+        }
+        // Two bags of the same bolts: made for one, made for the other too,
+        // and the plan stops where the herbs do (bolts bought for the second
+        // would be used by the first).
+        let mut two = bag_and_bolt(1);
+        two.push(Recipe { spell_id: 33, name: "Demo Purse".into(), product_id: 4, ..two[0].clone() });
+        let s = MarketSnapshot {
+            market: MarketKey::new(Region::Eu, "normal", House::Alliance),
+            source: SourceKind::Demo,
+            taken_at: 1_000,
+            quotes: vec![quote(1, 10, 10, 65, Some(300.0)), quote(2, 20, 20, 5_000, Some(500.0)), quote(3, 900, 950, 180, Some(400.0)), quote(4, 850, 900, 180, Some(400.0)), quote(21, 60, 60, 100, Some(50.0))],
+        };
+        let book = PriceBook::new(&s, &[], FeeSchedule::FACTION);
+        let known: std::collections::HashSet<u32> = [31, 32, 33].into_iter().collect();
+        let makers = Makers::new(&two, [known.clone()]);
+        let evals: Vec<CraftEvaluation> =
+            crate::crafting::evaluate_all_with(&book, &two, &known, &CraftingParams::default(), Some(&makers), |_| None).into_iter().filter(|e| e.spell_id != 32).collect();
+        let params = PlannerParams { budget: 1_000_000, max_crafts_per_recipe: 2, min_batch_profit: 0, ..Default::default() };
+        let p = plan_with(&book, &two, &evals, &BTreeMap::new(), &params, &PlanContext { makers: Some(&makers), ..Default::default() });
+        assert_eq!(p.crafts.iter().map(|c| (c.spell_id, c.crafts, c.makes[0].crafts)).collect::<Vec<_>>(), vec![(31, 2, 8), (33, 1, 4)]);
+        assert_eq!((line(&p, 1).map(|l| l.0), line(&p, 21)), (Some(60), None));
         // Without makers, as ever.
         let evals = evaluate_all(&house(10, 1_000, 100), &recipes, &[31, 32].into_iter().collect(), &CraftingParams::default());
         assert!(evals.iter().all(|e| e.reagents.iter().all(|r| r.make.is_none())));

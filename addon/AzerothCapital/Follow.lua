@@ -63,19 +63,41 @@ local function recipes(s)
 	return type(s) == "table" and type(s.craft) == "table" and type(s.craft.r) == "table" and s.craft.r or {}
 end
 
+local function inBags(id) return (C_Item and C_Item.GetItemCount and num(C_Item.GetItemCount(id, false))) or 0 end
+local function inBank(id) return math.max(0, ((C_Item and C_Item.GetItemCount and num(C_Item.GetItemCount(id, true))) or 0) - inBags(id)) end
+
+local function record(spell)
+	local C, A = ns.CraftQueue, ns.Artisans
+	local r = C and C.Record and C.Record(spell) or A and A.Record and A.Record(spell)
+	if type(r) ~= "table" then
+		r = ns.db and type(ns.db.schematics) == "table" and ns.db.schematics[spell]
+	end
+	return type(r) == "table" and r or nil
+end
+
+-- The profession of the character with this key: its record.
+local function profession(slug)
+	local c = ns.Char and ns.Char()
+	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
+		if ns.ProfessionSlug(p.name) == slug then return p end
+	end
+	return nil
+end
+
 function F.Get()
 	local s = store()
 	if not s then return nil end
 	if #recipes(s) > 0 then return "craft", s.craft end
-	if type(s.path) == "table" and type(s.path.p) == "string" then return "path", s.path end
+	if F.IsPath() then return "path", s.path end
 	return nil
 end
 
 -- Whether a profession is followed (that one), its recipes waiting or not.
+-- (One the character no longer has is not.)
 function F.IsPath(slug)
 	local s = store()
 	local p = s and type(s.path) == "table" and s.path.p or nil
-	return p ~= nil and (slug == nil or p == slug)
+	return type(p) == "string" and (slug == nil or p == slug) and profession(p) ~= nil
 end
 -- Whether the profession is what is followed now (no recipe before it).
 local function pathNow() return F.Get() == "path" end
@@ -97,15 +119,6 @@ local function changed()
 	end
 	local K = ns.NativeCraft
 	if K and K.RefreshBar then ns.Safe(K.RefreshBar) end
-end
-
--- The profession of the character with this key: its record.
-local function profession(slug)
-	local c = ns.Char and ns.Char()
-	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
-		if ns.ProfessionSlug(p.name) == slug then return p end
-	end
-	return nil
 end
 
 -- Follows a profession to 300. Whether it does (nil: the character has no
@@ -148,13 +161,24 @@ function F.Craft(r)
 	if not s then s = {} c.follow = s end
 	local list = recipes(s)
 	local opts = type(r.opts) == "table" and r.opts or {}
-	local e = { s = tonumber(r.spell), n = math.floor(num(r.crafts)), made = 0, from = r.from, t = ns.Plain(r.name or ""), c = opts.ceilings, v = opts.vendor, at = ns.Now() }
+	-- (`h`: what the bags held of its product before: that is the player's own,
+	-- and is not what there is to post at the end.)
+	local out = num((record(r.spell) or {}).out)
+	local e = { s = tonumber(r.spell), n = math.floor(num(r.crafts)), made = 0, from = r.from, t = ns.Plain(r.name or ""), c = opts.ceilings, v = opts.vendor, at = ns.Now(), h = out > 0 and inBags(out) or nil }
 	for k, x in ipairs(list) do
-		if x.s == e.s then list[k] = e changed() return true end
+		if x.s == e.s then
+			e.h = x.h
+			list[k] = e
+			changed()
+			return true
+		end
 	end
 	-- (Those already made and sold make room.)
 	if #list > 0 and (F.State() or {}).done then list = {} end
-	if #list >= F.RECIPES then return nil end
+	if #list >= F.RECIPES then
+		ns.Flash(string.format(T("Seguo già %d ricette: questa non sta nella barra sullo schermo.", "%d recipes are followed already: this one is not on the bar on screen."), #list))
+		return nil
+	end
 	list[#list + 1] = e
 	s.craft = { r = list, at = type(s.craft) == "table" and s.craft.at or ns.Now() }
 	changed()
@@ -208,17 +232,6 @@ end
 
 -- --------------------------------------------------------------- the counts
 
-local function inBags(id) return (C_Item and C_Item.GetItemCount and num(C_Item.GetItemCount(id, false))) or 0 end
-local function inBank(id) return math.max(0, ((C_Item and C_Item.GetItemCount and num(C_Item.GetItemCount(id, true))) or 0) - inBags(id)) end
-
-local function record(spell)
-	local C, A = ns.CraftQueue, ns.Artisans
-	local r = C and C.Record and C.Record(spell) or A and A.Record and A.Record(spell)
-	if type(r) ~= "table" then
-		r = ns.db and type(ns.db.schematics) == "table" and ns.db.schematics[spell]
-	end
-	return type(r) == "table" and r or nil
-end
 local function knows(spell)
 	local c = ns.Char and ns.Char()
 	return type(c) == "table" and type(c.recipes) == "table" and c.recipes[spell] ~= nil
@@ -322,8 +335,11 @@ local function pathState(p)
 	st.skill, st.max, st.name = num(own.rank), num(own.max), own.name
 	local step, path, skill, max, name = F.PathStep()
 	if path then st.skill, st.max, st.name, st.target = skill, max, name, tonumber(path.target) or 300 end
+	local purse = GetMoney and num(GetMoney()) or 0
 	if step and step.rank then
 		st.rank = step.rank
+		local fee = num((step.rank.step or {}).fee) - purse
+		if fee > 0 then st.lesson, st.short, st.sell = true, fee, L.SellFirst(path, {}, fee) end
 		return st
 	end
 	if not path or path.closed then
@@ -363,13 +379,16 @@ local function pathState(p)
 	-- sold to go on is sold for all of it, not for one craft at a time.
 	local gap = math.max(0, num(buys.asks) - math.max(0, budget()))
 	local cap = L.PathCapital(p.p)
+	-- (`lesson`: the recipe itself is what the gold does not pay.)
+	local l = st.learn
+	local lesson = l and l.how ~= "auction" and num(l.have) == 0 and num(l.cost) - purse or 0
+	st.lesson = lesson > 0
 	if cap and cap.short then
-		st.short, st.capital = cap.missing, cap.text
-	elseif st.ready == 0 and num(st.fit) == 0 then
-		-- (The recipe itself is what the gold does not pay.)
-		local l = st.learn
-		local missing = buys.missing or l and l.how ~= "auction" and num(l.have) == 0 and num(l.cost) - (GetMoney and num(GetMoney()) or 0) or 0
-		if missing > 0 then st.short = missing end
+		st.short, st.capital = math.max(cap.missing, lesson), cap.text
+	elseif st.lesson then
+		st.short = lesson
+	elseif st.ready == 0 and num(st.fit) == 0 and num(buys.missing) > 0 then
+		st.short = buys.missing
 	end
 	if st.short then
 		-- Anything held that covers it; else what the profession made, which
@@ -420,8 +439,7 @@ local function craftState(f)
 	local A = ns.NativeAuction
 	local st = { k = "craft", r = {}, made = 0, total = 0, lines = {}, vendor = {}, need = {}, bank = 0, mail = 0 }
 	local recs = {}
-	local held = ns.Sets.Holdings()
-	local function free(id) return math.max(0, num(held(id)) - num(st.need[id])) end
+	local todo = {}
 	for _, x in ipairs(f.r) do
 		local left = math.max(0, num(x.n) - num(x.made))
 		local sch = record(x.s)
@@ -429,23 +447,22 @@ local function craftState(f)
 		st.made, st.total = st.made + num(x.n) - left, st.total + num(x.n)
 		local e = { spell = x.s, name = x.t ~= "" and x.t or sch and ns.Plain(sch.name or "") or ("#" .. x.s), left = left, made = num(x.made), n = num(x.n), from = x.from,
 			ready = (left > 0 and not waits) and math.min(left, craftable(x.s)) or 0, prof = sch and sch.prof, out = sch and num(sch.out) > 0 and num(sch.out) or nil,
-			known = knows(x.s), again = waits and again or nil, yield = sch and yieldOf(sch) or 1 }
+			known = knows(x.s), again = waits and again or nil, yield = sch and yieldOf(sch) or 1, had = num(x.h) }
 		st.r[#st.r + 1] = e
 		if left > 0 then
 			recs[#recs + 1] = { spell = x.s, crafts = left, from = x.from, name = e.name, opts = { ceilings = x.c, vendor = x.v } }
-			-- (A material it makes itself: those held, and what the others are
-			-- made of. Sets.lua S.Takes.)
-			local takes, first = ns.Sets.Takes(x.s, left, nil, free)
-			for _, t in ipairs(takes) do st.need[t.i] = num(st.need[t.i]) + t.n end
-			e.first = first
+			todo[#todo + 1] = { spell = x.s, n = left, e = e }
 		end
 	end
+	-- (A material it makes itself: those held, and what the others are made
+	-- of. Sets.lua S.TakesAll.)
+	for k, r in ipairs(ns.Sets.TakesAll(todo, nil, st.need)) do todo[k].e.first = r.first end
 	if #recs == 0 then
 		-- All made: what they made, to post, where the auction house is what
 		-- pays for it.
 		local C = ns.CraftQueue
 		for _, e in ipairs(st.r) do
-			local n = e.out and e.from ~= "path" and math.min(inBags(e.out), math.ceil(e.made * e.yield)) or 0
+			local n = e.out and e.from ~= "path" and math.min(inBags(e.out) - e.had, math.ceil(e.made * e.yield)) or 0
 			local v = n > 0 and C and C.Value and C.Value(e.spell)
 			if n > 0 and not (A and A.Kept and A.Kept(e.out)) and (not v or v.outlet == nil or v.outlet == "auction") and not st.sell then
 				st.sell = { i = e.out, n = n, name = e.name }
@@ -552,7 +569,8 @@ local function gather(st, tasks, makes, whole, suffix)
 	elseif at == "merchant" and E and #E.VendorList() > 0 then
 		return { key = "merchant", follow = true, place = "merchant", here = true, title = string.format(T("Compra %s da un mercante", "Buy %s from a merchant"), goods(E.VendorList())) }
 	elseif at == "bank" and E and (E.bankRunning or #E.InBank() > 0) then
-		return { key = "bank", follow = true, place = "bank", here = true, title = T("Prendi i materiali dalla banca", "Take the materials from the bank") }
+		local hand = E.ByHand(E.InBank())
+		return { key = "bank", follow = true, place = "bank", here = true, title = hand or T("Prendi i materiali dalla banca", "Take the materials from the bank"), button = hand and { kind = "none" } or nil }
 	end
 	for _, e in ipairs(makes) do
 		if at == "craft" and openWindow(e.prof) then return craftTask(e, suffix, e.detail) end
@@ -599,7 +617,8 @@ local function sellFirst(st)
 	if not x then return nil end
 	local merchant = num(x.merchant) > num(x.auction)
 	local S = ns.Session
-	local t = { key = "sell", follow = true, place = merchant and "merchant" or "auction", item = x.i, count = x.n,
+	-- (Any merchant buys it: the nearest met, not one who sells it.)
+	local t = { key = "sell", follow = true, place = merchant and "merchant" or "auction", item = x.i, count = x.n, spot = merchant and S and S.PlaceFor and S.PlaceFor("merchant") or nil,
 		title = string.format(T("Vendi prima %s", "Sell first %s"), ns.Leveling.SellLineText(x)),
 		detail = st.short and string.format(T("mancano %s per il prossimo passo", "%s short of the next step"), ns.Coins(st.short))
 			or ns.Words(T("così l'oro paga %d creazioni invece di %d", "so your gold pays %d crafts instead of %d"), num(st.fit) + st.more, num(st.fit)) }
@@ -626,10 +645,15 @@ local function pathTask(st, tasks)
 		return { key = "followed", follow = true, title = string.format(T("Sei arrivato: %s %d", "You are there: %s %d"), st.label, st.skill),
 			detail = st.skill > st.from and string.format(T("Eri partito da %d", "You started at %d"), st.from) or nil, button = stopButton(T("Fatto", "Done")) }
 	end
+	-- A lesson the gold does not pay yet: what there is to sell comes first,
+	-- and with nothing to sell the step says what is missing.
+	local first = st.lesson and sellFirst(st)
+	if first then return first end
+	local missing = st.lesson and string.format(T("mancano %s per il prossimo passo", "%s short of the next step"), ns.Coins(st.short)) or nil
 	if st.rank then
 		local step = st.rank.step
 		local place = L.RankPlace(st.slug, step) or L.TrainerPlace(st.slug)
-		return { key = "rank", follow = true, place = "trainer", spot = place, title = L.RankTitle(step), detail = placeText(place) }
+		return { key = "rank", follow = true, place = "trainer", spot = place, title = L.RankTitle(step), detail = missing or placeText(place) }
 	end
 	if st.open then
 		return { key = "craft", follow = true, place = "craft", prof = st.name, kind = "follow", title = string.format(T("Apri %s: leggo le ricette che sai", "Open %s: I read the recipes you know"), st.label) }
@@ -655,7 +679,7 @@ local function pathTask(st, tasks)
 			local spot, sure = L.LearnPlace(st.row, st.slug)
 			return { key = "learn", follow = true, place = how, item = st.learn.item, prof = st.name, spot = spot, title = L.LearnTitle(st.row),
 				button = held and useButton(st.learn.item, T("Usa la ricetta", "Use the recipe"), T("Usa", "Use")) or nil,
-				detail = how == "trainer" and sure and placeText(spot) or L.LearnStep and L.LearnStep(st.row, st.slug) or nil }
+				detail = missing or how == "trainer" and sure and placeText(spot) or L.LearnStep and L.LearnStep(st.row, st.slug) or nil }
 		end
 	end
 	local makes = {}
@@ -861,7 +885,8 @@ function F.Left(spell)
 end
 
 -- /ac follow [profession | stop]: the profession named, else the open one,
--- else the first with a path; "stop" ends it. Prints what it did.
+-- else what is followed already (its step), else the first with a path;
+-- "stop" ends it. Prints what it did.
 function F.Command(arg)
 	arg = type(arg) == "string" and arg:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
 	if arg == "stop" or arg == "off" then
@@ -872,6 +897,12 @@ function F.Command(arg)
 	if arg == "" then
 		local open = ns.OpenProfession and ns.OpenProfession()
 		slug = open and ns.ProfessionSlug(open.professionName)
+		if F.Get() and (F.IsPath(slug) or not F.CanPath(slug)) then
+			local t, far = F.Task(), F.BarText()
+			changed()
+			ns.Print(table.concat({ t and t.title or far or "", t and t.detail or nil }, " · "))
+			return
+		end
 		if not F.CanPath(slug) then
 			slug = nil
 			local c = ns.Char and ns.Char()
@@ -896,14 +927,26 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spell)
 	local s = store()
 	for _, x in ipairs(recipes(s)) do
 		if x.s == spell then
-			x.made = num(x.made) + 1
+			x.made, x.at = num(x.made) + 1, ns.Now()
 			ns.HeldMoved()
+			-- (The auction house's strip buys for the crafts left.)
+			local A = ns.NativeAuction
+			if A and A.recipe and A.recipe.followed then A.recipe = F.Rec() end
 		end
 	end
 end)
 
--- What nobody touched for a week is let go; a profession no longer the
--- character's too.
+-- A profession the character left is let go: `held`, the keys of those it
+-- has, once the game named them all (Capture.lua).
+function F.Keep(held)
+	local s, c = store()
+	if not (s and type(s.path) == "table" and type(held) == "table") or held[s.path.p] then return end
+	s.path = nil
+	if not s.craft then c.follow = nil end
+	changed()
+end
+
+-- What nobody touched for a week is let go.
 ns.On("PLAYER_LOGIN", function()
 	local s, c = store()
 	if not s then return end

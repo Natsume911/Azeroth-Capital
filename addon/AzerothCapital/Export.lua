@@ -130,7 +130,7 @@ local function materials(list)
 	local out = {}
 	for _, x in ipairs(list) do
 		local made = {}
-		for _, r in ipairs(x.make and x.make.r or {}) do made[#made + 1] = format("%d %s", x.make.crafts * r.per, itemName(r.i)) end
+		for _, r in ipairs(x.make and x.make.crafts > 0 and x.make.r or {}) do made[#made + 1] = format("%d %s", x.make.crafts * r.per, itemName(r.i)) end
 		out[#out + 1] = format("%d %s (%s%s%s%s)", num(x.n), itemName(x.i), coins(x.unit), x.vendor and " at a merchant" or "", x.convert and ", by way of the other essence" or "",
 			#made > 0 and " made yourself: " .. table.concat(made, " and ") or "")
 	end

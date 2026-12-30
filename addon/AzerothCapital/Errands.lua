@@ -166,10 +166,11 @@ end
 
 -- ------------------------------------------------------------- merchant
 
--- What a click bought: { [item] = { n, had (units in the bags before), at,
--- paid (the gold left once all of it is paid), entry (its line of the
--- purchases' log) } }, until the bags show it or
--- E.ARRIVES seconds pass (E.Settle).
+-- What the clicks bought: { [item] = { n, had (units in the bags before),
+-- at (the last click), paid (the gold left once all of it is paid), entries
+-- (their lines of the purchases' log) } }, until the bags show it or
+-- E.ARRIVES seconds pass (E.Settle). A click made before the last one's
+-- goods are in the bags adds to them.
 local coming = {}
 E.ARRIVES = 3
 local function count(id) return tonumber(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id)) or 0 end
@@ -224,6 +225,14 @@ function E.VendorList()
 	return out
 end
 
+-- Whether the merchant whose window is open sells an item.
+function E.Here(item)
+	for index = 1, (item and GetMerchantItemID and GetMerchantNumItems and GetMerchantNumItems() or 0) do
+		if GetMerchantItemID(index) == item then return true end
+	end
+	return false
+end
+
 E.merchantStatus = ""
 
 -- How many units the next click buys of `e`, what they cost and how many a
@@ -248,16 +257,20 @@ function E.Settle()
 		if ns.Clock() - c.at >= E.ARRIVES then
 			coming[id] = nil
 			local got = arrived(id, c)
-			if got < c.n and c.entry and (GetMoney() or 0) > c.paid then
+			if got < c.n and #c.entries > 0 and (GetMoney() or 0) > c.paid then
 				local log = ns.Queue.Log().log
-				for k = #log, 1, -1 do
-					if log[k] == c.entry then
-						if got > 0 then
-							c.entry.n, c.entry.s = got, math.floor(c.entry.s * got / c.n + 0.5)
-						else
-							table.remove(log, k)
+				local short = c.n - got
+				for j = #c.entries, 1, -1 do
+					local e = c.entries[j]
+					local lost = math.min(short, e.n)
+					short = short - lost
+					if lost > 0 and lost < e.n then
+						e.s = math.floor(e.s * (e.n - lost) / e.n + 0.5)
+						e.n = e.n - lost
+					elseif lost > 0 then
+						for k = #log, 1, -1 do
+							if log[k] == e then table.remove(log, k) break end
 						end
-						break
 					end
 				end
 				ns.Touch()
@@ -281,6 +294,7 @@ function E.BuyNext()
 		E.merchantStatus = ns.T("Oro insufficiente.", "Not enough gold.")
 		return false
 	end
+	E.Settle()
 	local had, paid = count(e.i), (GetMoney() or 0) - cost
 	local left = qty
 	while left > 0 do
@@ -291,7 +305,14 @@ function E.BuyNext()
 	ns.Queue.Record(e.i, qty, cost, true)
 	E.merchantStatus = string.format(ns.T("Comprati %d × %s.", "Bought %d × %s."), qty, e.name)
 	local log = ns.Queue.Log().log
-	coming[e.i] = { n = qty, had = had, paid = paid, at = ns.Clock(), entry = log[#log] }
+	local c = coming[e.i]
+	if c then
+		c.n, c.paid, c.at = c.n + qty, math.min(c.paid - cost, paid), ns.Clock()
+	else
+		c = { n = qty, had = had, paid = paid, at = ns.Clock(), entries = {} }
+		coming[e.i] = c
+	end
+	c.entries[#c.entries + 1] = log[#log]
 	if C_Timer and C_Timer.After then C_Timer.After(E.ARRIVES + 0.1, function() ns.Safe(E.Settle) end) end
 	return true
 end
@@ -577,15 +598,15 @@ function E.BankNeeds()
 	if not d and next(followed) == nil then return {} end
 	local C = ns.CraftQueue
 	-- (A material the plan has made first: those held of it, and for the
-	-- others what making them takes: Sets.lua S.Takes.)
-	local held = ns.Sets.Holdings()
-	local function free(i) return math.max(0, held(i) - (need[i] or 0)) end
+	-- others what making them takes: Sets.lua S.TakesAll.)
+	local plan = {}
 	for _, line in ipairs(d and ns.Lists().crafts or {}) do
 		local left = math.max(0, (tonumber(line.n) or 0) - (C and C.Done and C.Done(line.spell) or 0))
 		if left > 0 and ns.db.schematics and ns.db.schematics[line.spell] then
-			for _, t in ipairs((ns.Sets.Takes(line.spell, left, line, free))) do need[t.i] = (need[t.i] or 0) + t.n end
+			plan[#plan + 1] = { spell = line.spell, n = left, line = line }
 		end
 	end
+	ns.Sets.TakesAll(plan, nil, need)
 	for id, n in pairs(followed) do need[id] = math.max(need[id] or 0, n) end
 	local Q = ns.Queue
 	local posted, today = {}, {}
@@ -614,6 +635,19 @@ function E.BankNeeds()
 	end
 	table.sort(out, function(a, b) return a.i < b.i end)
 	return out
+end
+
+-- What is in the bank and only the player can take (`list`: E.InBank's):
+-- an item that does something when used is never touched by the errand. The
+-- step's words, with nothing else left to take; else nil.
+function E.ByHand(list)
+	if E.bankRunning or #list == 0 then return nil end
+	local parts = {}
+	for _, e in ipairs(list) do
+		if not E.Usable(e.i) then return nil end
+		if #parts < 2 then parts[#parts + 1] = string.format("%d %s", e.n, ns.Plain(ns.Items and ns.Items.Name(e.i) or ("#" .. e.i))) end
+	end
+	return string.format(ns.T("Prendi dalla banca col clic destro: %s", "Right-click in the bank to take: %s"), table.concat(parts, ", "))
 end
 
 -- Of those, what the bank holds (by the game's count of bags and bank).

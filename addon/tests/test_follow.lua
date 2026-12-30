@@ -392,6 +392,158 @@ do
 	check(U.frame:IsShown(), "and comes back")
 end
 
+-- --------------------------- what a second reading of it all found (0.28)
+do
+	F.Stop() F.Stop()
+	gold, S.startMoney = 50000, 50000
+	ns.Char().recipes = { [2330] = { prof = "Alchemy" }, [3170] = { prof = "Alchemy" } }
+	learned[3170] = true
+
+	-- Potions of the player's own in the bags: only those made are to post.
+	bags = { [2447] = 5, [765] = 5, [3371] = 5, [118] = 30 }
+	F.Craft({ spell = 2330, crafts = 5, name = "Minor Healing Potion" })
+	for i = 1, 5 do mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "own" .. i, 2330) end
+	bags = { [2447] = 0, [765] = 0, [3371] = 0, [118] = 35 }
+	local h = hero()
+	check(h.kind == "sell" and F.State().sell and F.State().sell.n == 5, "30 of one's own and 5 made: 5 to post: " .. tostring(h.title))
+	bags[118] = 30
+	h = hero()
+	check(has(h.title, "Fatto: 5 × Minor Healing Potion"), "those posted: done, and the player's own stay: " .. tostring(h.title))
+	F.Stop()
+
+	-- A recipe half made yesterday is not a recipe nobody touched.
+	F.Craft({ spell = 2330, crafts = 100, name = "Minor Healing Potion" })
+	mock.now = mock.now + (F.DAYS - 1) * 86400
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "late", 2330)
+	mock.now = mock.now + 2 * 86400
+	mock.fire("PLAYER_LOGIN")
+	check(F.Left(2330) == 99, "counted from its last craft: " .. tostring(F.Left(2330)))
+	F.Stop()
+	-- (The login read the professions of the simulated game; days went by.)
+	ns.Char().professions = { prof }
+	AzerothCapitalAppData.generated = mock.now - 600
+	AzerothCapitalAppData.chars[guid].leveling.alchemy.at = mock.now - 3600
+
+	-- One recipe too many: said.
+	local flash, told = ns.Flash, nil
+	ns.Flash = function(text) told = text end
+	for i = 1, F.RECIPES + 1 do F.Craft({ spell = 100000 + i, crafts = 1, name = "R" .. i }) end
+	check(has(told, "Seguo già " .. F.RECIPES .. " ricette"), "the ninth: " .. tostring(told))
+	ns.Flash = flash
+	F.Stop()
+
+	-- Crafting with the auction house open: the strip buys for those left.
+	bags = { [2447] = 5, [765] = 5, [3371] = 5 }
+	F.Craft({ spell = 2330, crafts = 10, name = "Minor Healing Potion", opts = { ceilings = { [PEACEBLOOM] = 110, [SILVERLEAF] = 66 }, vendor = { [VIAL] = 20 } } })
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(A.recipe and A.recipe.followed and A.recipe.crafts == 10, "the strip on the recipe: " .. tostring(A.recipe and A.recipe.crafts))
+	bags = { [2447] = 0, [765] = 0, [3371] = 0 }
+	for i = 1, 5 do mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "ah" .. i, 2330) end
+	check(A.recipe and A.recipe.crafts == 5, "five made: five left to buy for, " .. tostring(A.recipe and A.recipe.crafts))
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	F.Stop()
+
+	-- What only a right click takes from the bank: said, with no button that
+	-- would do nothing.
+	local usable = C_Item.GetItemSpell
+	C_Item.GetItemSpell = function(id) if id == PEACEBLOOM or id == SILVERLEAF then return "Combine", 1 end end
+	bags = { [2447] = 0, [765] = 0, [3371] = 5 }
+	bank = { [2447] = 5, [765] = 5 }
+	F.Craft({ spell = 2330, crafts = 5, name = "Minor Healing Potion" })
+	mock.fire("BANKFRAME_OPENED")
+	h = hero()
+	check(h.source == "follow" and has(h.title, "col clic destro") and has(h.title, "5 Peacebloom") and (h.button or {}).kind == "none", "by hand: " .. tostring(h.title) .. " " .. tostring((h.button or {}).kind))
+	C_Item.GetItemSpell = function(id) if id == PEACEBLOOM then return "Combine", 1 end end
+	h = hero()
+	check(h.title == "Prendi i materiali dalla banca" and (h.button or {}).kind == "guide", "with something the errand takes: its button first: " .. tostring(h.title))
+	mock.fire("BANKFRAME_CLOSED")
+	C_Item.GetItemSpell = usable
+	bank = {}
+	F.Stop()
+
+	-- Herbs held for more crafts than the gold pays vials for: those crafts.
+	F.Path("alchemy")
+	bags = { [2447] = 15, [765] = 15, [3371] = 0 }
+	gold, S.startMoney = 200, 200
+	h = hero()
+	local st = F.State()
+	local vials = 0
+	for _, e in ipairs(st.vendor) do vials = vials + e.n end
+	check(vials > 0 and vials < 15 and vials * 20 <= 200 and st.fit == vials, "2s for vials at 20c each: " .. tostring(vials) .. " of 15, " .. tostring(st.fit) .. " crafts")
+	bags[3371], gold = vials, 0
+	h = hero()
+	check(h.source == "follow" and has(h.title, "Crea " .. vials .. " Minor Healing Potion"), "bought: craft those, no more vials the gold does not pay: " .. tostring(h.title))
+
+	-- What the player keeps is never what to sell first.
+	local prices = AzerothCapitalAppData.prices
+	AzerothCapitalAppData.prices = { [PEACEBLOOM] = { 100, 100, 500 }, [SILVERLEAF] = { 60, 60, 500 }, [ROOT] = { 7, 7, 500 }, [118] = { 900, 900, 50 }, [2454] = { 1500, 1500, 50 } }
+	ns.Touch()
+	bags = { [2447] = 0, [765] = 0, [3371] = 0, [118] = 20 }
+	h = hero()
+	check(has(h.title, "Vendi prima 20 Minor Healing Potion"), "no gold, potions held: " .. tostring(h.title))
+	local kept = A.Kept
+	A.Kept = function(id) return id == 118 end
+	h = hero()
+	check(not has(h.title, "Minor Healing Potion"), "kept: not offered: " .. tostring(h.title))
+	A.Kept = kept
+
+	-- Any merchant buys what is sold to one: the way there.
+	local info = mock.itemInfo[118]
+	mock.itemInfo[118] = { "Minor Healing Potion", 1, 5, 1, 5, 800, 0, 1, 0 }
+	mock.cachedItems[118] = true
+	AzerothCapitalAppData.prices[118] = nil
+	ns.Touch()
+	h = hero()
+	check(has(h.title, "dal mercante") and h.button.kind == "guide" and has(h.button.label, "Portami"), "sold to a merchant: which way: " .. tostring(h.title) .. " " .. tostring(h.button.kind))
+	mock.itemInfo[118] = info
+	AzerothCapitalAppData.prices[118] = { 900, 900, 50 }
+	ns.Touch()
+
+	-- A lesson the gold does not pay: what there is to sell before the trip.
+	skill, cap, prof.rank, prof.max = 75, 75, 75, 75
+	local steps = AzerothCapitalAppData.chars[guid].leveling.alchemy.steps
+	steps[2].fee = 500
+	bags[118] = 60
+	h = hero()
+	check(has(h.title, "Vendi prima 60 Minor Healing Potion"), "a rank for 5s, no gold: sell first: " .. tostring(h.title))
+	bags[118] = 0
+	h = hero()
+	check(has(h.title, "Impara Lavorante dall'istruttore") and has(F.BarText(), "mancano 5s"), "nothing to sell: the step, and what is missing: " .. tostring(F.BarText()))
+	gold, S.startMoney, steps[2].fee = 50000, 50000, nil
+	AzerothCapitalAppData.prices = prices
+	ns.Touch()
+	skill, cap, prof.rank, prof.max = 62, 75, 62, 75
+
+	-- A merchant's recipe, his window open: no way there any more.
+	local task = { key = "learn", follow = true, place = "merchant", item = 6211, spot = { map = 1429, x = 40, y = 60 } }
+	check(S.ButtonFor(task).kind == "go", "away from him: the way")
+	mock.merchant = { { itemID = 6211, name = "Recipe: Elixir of Lion's Strength", price = 500, stackCount = 1, numAvailable = -1 } }
+	mock.fire("MERCHANT_SHOW")
+	check(S.ButtonFor(task).kind == "none", "at his: none")
+	mock.merchant = {}
+	check(S.ButtonFor(task).kind == "go", "at another's: still the way")
+	mock.fire("MERCHANT_CLOSED")
+
+	-- «Non la salgo» on the profession followed: no bar for it.
+	check(F.IsPath("alchemy"), "still followed")
+	L.SetOff("alchemy", true)
+	check(F.Get() == nil and not U.Wanted(), "left out: no longer followed")
+	-- /ac follow with something followed says the step; it changes nothing.
+	ns.Char().professions = { { name = "Tailoring", rank = 40, max = 75 }, prof }
+	F.Path("alchemy")
+	bump()
+	mock.said = nil
+	F.Command("")
+	check(F.IsPath("alchemy") and has(mock.said, "Peacebloom"), "/ac follow alone: the step: " .. tostring(mock.said))
+	-- A profession the character left.
+	ns.Char().professions = { { name = "Tailoring", rank = 40, max = 75 } }
+	bump()
+	check(F.Get() == nil and F.State() == nil and not U.Wanted(), "unlearned: nothing followed")
+	F.Keep({ tailoring = true })
+	check(ns.Char().follow == nil, "and forgotten once the game named them all")
+	ns.Char().professions = { prof }
+end
+
 if #(ns.db.errors or {}) > 0 then
 	for _, e in ipairs(ns.db.errors) do io.stderr:write("ERROR KEPT: " .. tostring(type(e) == "table" and (e.m or e.msg or e.text or e[1]) or e) .. "\n") end
 	failures = failures + 1

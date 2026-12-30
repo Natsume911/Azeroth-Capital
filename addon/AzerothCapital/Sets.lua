@@ -248,6 +248,38 @@ local function ownMakes(reagents, spell, crafts)
 	end
 end
 
+-- One way for each material over crafts bought for together (`list`: { {
+-- spell, reagents } }): what one of them makes itself the others make too,
+-- else what is bought for one would be used by another and asked for again.
+-- (Not a recipe whose own product goes into it.)
+local function oneWay(list)
+	local how
+	for _, b in ipairs(#list > 1 and list or {}) do
+		for _, g in ipairs(b.reagents) do
+			if g.make and not (how and how[g.i]) then
+				how = how or {}
+				how[g.i] = g.make
+			end
+		end
+	end
+	if not how then return end
+	local C = ns.CraftQueue
+	for _, b in ipairs(list) do
+		local rec = C.Record(b.spell) or {}
+		for _, g in ipairs(b.reagents) do
+			local m = how[g.i]
+			if m and not g.make and m.spell ~= b.spell then
+				local r = {}
+				for k, x in ipairs(m.r) do
+					if x.i == tonumber(rec.out) then r = nil break end
+					r[k] = { i = x.i, per = x.per, v = x.v, p = x.p }
+				end
+				if r then g.make = { spell = m.spell, yield = m.yield, r = r } end
+			end
+		end
+	end
+end
+
 -- Everything there is to hold for a batch, one line an item: its reagents
 -- (`b.reagents`) and what those it makes itself are made of (`b.leaves`;
 -- the same table when it makes none). A material of a material the recipe
@@ -314,28 +346,11 @@ end
 -- What `n` crafts of a recipe take, item by item, a material it makes itself
 -- taken apart: { { i, n } }, in the recipe's order; second value, what is to
 -- be made first: { { spell, item, n (crafts), units, name, prof, craftable
--- (crafts the bags allow) } }. `line`: the plan's, when it is one of its
--- crafts (else what C.Value makes itself); `held(item)`: S.Holdings.
-function S.Takes(spell, n, line, held)
-	-- (Nothing of it made first: what it takes, as it is.)
-	if line and not hasMakes(line) then
-		local out, sch = {}, ns.db and ns.db.schematics and ns.db.schematics[spell]
-		if type(line.r) == "table" and #line.r > 0 then
-			for _, r in ipairs(line.r) do
-				if type(r) == "table" and tonumber(r.i) and num(r.n) > 0 then out[#out + 1] = { i = tonumber(r.i), n = num(r.n) * n } end
-			end
-		else
-			for _, r in ipairs(type(sch) == "table" and type(sch.r) == "table" and sch.r or {}) do
-				if tonumber(r[1]) then out[#out + 1] = { i = tonumber(r[1]), n = math.max(1, num(r[2])) * n } end
-			end
-		end
-		return out, {}
-	end
-	local reagents = reagentsOf(line or {}, spell, {}, true) or {}
-	if not line then ownMakes(reagents, spell, n) end
-	local b = leavesOf({ reagents = reagents }, {})
+-- (crafts the bags allow) } }. `held(item)`: S.Holdings.
+local function takes(b, n, held)
+	b = leavesOf(b, {})
 	local by, out, first = {}, {}, {}
-	local made = needsOf(b, n, held or S.Holdings(), function(g, need) by[g] = (by[g] or 0) + need end)
+	local made = needsOf(b, n, held, function(g, need) by[g] = (by[g] or 0) + need end)
 	for _, g in ipairs(b.leaves) do
 		if (by[g] or 0) > 0 then out[#out + 1] = { i = g.i, n = by[g] } end
 	end
@@ -346,6 +361,59 @@ function S.Takes(spell, n, line, held)
 			craftable = num(C.Craftable(m.g.make.spell)) }
 	end
 	return out, first
+end
+
+-- What a craft of the plan that makes nothing first takes: as it is.
+local function plain(c)
+	local out, sch = {}, ns.db and ns.db.schematics and ns.db.schematics[c.spell]
+	if type(c.line.r) == "table" and #c.line.r > 0 then
+		for _, r in ipairs(c.line.r) do
+			if type(r) == "table" and tonumber(r.i) and num(r.n) > 0 then out[#out + 1] = { i = tonumber(r.i), n = num(r.n) * c.n } end
+		end
+	else
+		for _, r in ipairs(type(sch) == "table" and type(sch.r) == "table" and sch.r or {}) do
+			if tonumber(r[1]) then out[#out + 1] = { i = tonumber(r[1]), n = math.max(1, num(r[2])) * c.n } end
+		end
+	end
+	return out
+end
+
+-- The same of several crafts bought for together (`list`: { { spell, n, line
+-- } }), in their order: { { takes, first } }. `line`: the plan's, when it is
+-- one of its crafts (else what C.Value makes itself). What is held counts
+-- once: `used` ({ [item] = units }) is what crafts before these take of it.
+function S.TakesAll(list, held, used)
+	used = used or {}
+	local batches, out, makes = {}, {}, false
+	for _, c in ipairs(list) do makes = makes or not c.line or hasMakes(c.line) end
+	if not makes then
+		for k, c in ipairs(list) do
+			out[k] = { takes = plain(c), first = {} }
+			for _, t in ipairs(out[k].takes) do used[t.i] = (used[t.i] or 0) + t.n end
+		end
+		return out
+	end
+	held = held or S.Holdings()
+	for k, c in ipairs(list) do
+		-- (A line that names no reagents: the recipe as its window had it.)
+		local line = c.line and { r = c.line.r } or {}
+		batches[k] = { spell = c.spell, reagents = reagentsOf(line, c.spell, {}, true) or {} }
+		if not c.line then ownMakes(batches[k].reagents, c.spell, c.n) end
+	end
+	oneWay(batches)
+	local function left(i) return math.max(0, num(held(i)) - (used[i] or 0)) end
+	for k, c in ipairs(list) do
+		local need, first = takes(batches[k], c.n, left)
+		for _, t in ipairs(need) do used[t.i] = (used[t.i] or 0) + t.n end
+		out[k] = { takes = need, first = first }
+	end
+	return out
+end
+
+-- What one recipe takes alone, and what it has made first.
+function S.Takes(spell, n, line, held)
+	local r = S.TakesAll({ { spell = spell, n = n, line = line } }, held)[1]
+	return r.takes, r.first
 end
 
 -- What is to be made first for the plan's crafts still to make and for the
@@ -361,30 +429,33 @@ function S.Pieces()
 		if not some and kind ~= "craft" then return {} end
 		local out, by, used, held = {}, {}, {}, S.Holdings()
 		local C = ns.CraftQueue
-		local function left(i) return math.max(0, held(i) - (used[i] or 0)) end
-		local function add(spell, n, line)
-			if n <= 0 then return end
-			local takes, first = S.Takes(spell, n, line, left)
-			for _, t in ipairs(takes) do used[t.i] = (used[t.i] or 0) + t.n end
-			for _, p in ipairs(first) do
-				local e = by[p.spell]
-				if e then
-					e.n, e.units = e.n + p.n, e.units + p.units
-				else
-					e, p.of = p, {}
-					by[p.spell], out[#out + 1] = p, p
+		local function add(list)
+			for k, r in ipairs(S.TakesAll(list, held, used)) do
+				for _, p in ipairs(r.first) do
+					local e = by[p.spell]
+					if e then
+						e.n, e.units = e.n + p.n, e.units + p.units
+					else
+						e, p.of = p, {}
+						by[p.spell], out[#out + 1] = p, p
+					end
+					e.of[list[k].spell] = true
 				end
-				e.of[spell] = true
 			end
 		end
-		local seen = {}
+		-- (Those followed, then the plan's: each lot is bought for by itself.)
+		local seen, own, plan = {}, {}, {}
 		for _, x in ipairs(kind == "craft" and f.r or {}) do
 			seen[x.s] = true
-			add(x.s, num(x.n) - num(x.made))
+			local n = num(x.n) - num(x.made)
+			if n > 0 then own[#own + 1] = { spell = x.s, n = n } end
 		end
 		for _, l in ipairs(ns.AppData() and ns.Lists().crafts or {}) do
-			if not seen[l.spell] then add(l.spell, num(l.n) - num(C and C.Done and C.Done(l.spell)), l) end
+			local n = not seen[l.spell] and num(l.n) - num(C and C.Done and C.Done(l.spell)) or 0
+			if n > 0 then plan[#plan + 1] = { spell = l.spell, n = n, line = l } end
 		end
+		add(own)
+		add(plan)
 		return out
 	end
 	return ns.Memo and ns.Memo("sets:pieces", work) or work()
@@ -661,9 +732,11 @@ function S.Compute(opts)
 		local reagents = spell and reagentsOf(k, spell, shop, bound[spell])
 		if reagents then
 			local left = math.max(0, num(k.n) - (C and C.Done and C.Done(spell) or 0))
-			out.batches[#out.batches + 1] = leavesOf({ spell = spell, name = ns.Plain(k.name or ""), left = left, fit = 0, cost = 0, reagents = reagents }, shop)
+			out.batches[#out.batches + 1] = { spell = spell, name = ns.Plain(k.name or ""), left = left, fit = 0, cost = 0, reagents = reagents }
 		end
 	end
+	oneWay(out.batches)
+	for _, b in ipairs(out.batches) do leavesOf(b, shop) end
 
 	-- The whole batch against what is held (what a held reagent's tooltip
 	-- says is still missing).
@@ -887,8 +960,8 @@ function S.ForRecipe(spell, crafts, opts)
 	return S.ForRecipes({ { spell = spell, crafts = crafts, opts = opts } })
 end
 
--- A recipe asked for by the player as a batch to fit: its reagents, each
--- with its ceiling and where that comes from. nil when they are not known.
+-- A recipe asked for by the player as a batch to fit: its reagents. nil when
+-- they are not known.
 local function recipeBatch(rec, lists, app, shop)
 	local opts = type(rec.opts) == "table" and rec.opts or {}
 	local spell, crafts = tonumber(rec.spell), math.floor(num(rec.crafts))
@@ -913,8 +986,14 @@ local function recipeBatch(rec, lists, app, shop)
 	end
 	local reagents = reagentsOf(k, spell, shop, false) or {}
 	if not k.spell then ownMakes(reagents, spell, crafts) end
-	local b = leavesOf({ spell = spell, name = name ~= "" and name or ("#" .. spell), left = crafts, fit = 0, cost = 0, reagents = reagents }, shop)
-	local L, ceilings, vendor = ns.Leveling, opts.ceilings or {}, opts.vendor or {}
+	return { spell = spell, name = name ~= "" and name or ("#" .. spell), left = crafts, fit = 0, cost = 0, reagents = reagents, opts = opts }
+end
+
+-- Its materials, those of what it makes itself among them, each with its
+-- ceiling.
+local function priceBatch(b, shop)
+	leavesOf(b, shop)
+	local L, ceilings, vendor = ns.Leveling, b.opts.ceilings or {}, b.opts.vendor or {}
 	for _, g in ipairs(b.leaves) do
 		if g.line and not g.line.vendor then
 			g.from = "plan"
@@ -937,8 +1016,7 @@ local function recipeBatch(rec, lists, app, shop)
 			if g.vendor then g.price, g.max = merchantPrice(g.i, nil, g.line), nil end
 		end
 	end
-	if #reagents == 0 then b.limit = "unknown" end
-	return b
+	if #b.reagents == 0 then b.limit = "unknown" end
 end
 
 -- Several recipes bought in one go (the shopping list of the profession
@@ -959,6 +1037,8 @@ function S.ForRecipes(recs)
 	for _, rec in ipairs(recs) do batches[#batches + 1] = recipeBatch(rec, lists, app, shop) end
 	local first = batches[1]
 	if not first then return nil end
+	oneWay(batches)
+	for _, b in ipairs(batches) do priceBatch(b, shop) end
 	-- One ceiling an item: the lowest of the recipes' own.
 	local lowest = {}
 	for _, b in ipairs(batches) do

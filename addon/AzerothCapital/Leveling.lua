@@ -266,8 +266,10 @@ function L.SetOff(slug, on)
 	for _, p in ipairs(type(c.professions) == "table" and c.professions or {}) do
 		if ns.ProfessionSlug(p.name) == slug then p.off = on and true or nil end
 	end
-	-- (Its materials leave the list over the auction house's search.)
+	-- (Its materials leave the list over the auction house's search, and its
+	-- steps the bar on screen.)
 	if on and L.Sent() == slug then L.ClearBuy() end
+	if on and ns.Follow and ns.Follow.IsPath(slug) then ns.Follow.Toggle(slug) end
 	ns.Touch()
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
 	if ns.Hud and ns.Hud.Refresh then ns.Safe(ns.Hud.Refresh) end
@@ -1012,7 +1014,8 @@ end
 -- What the character can sell to pay a purchase short by `gap`: what the
 -- bags hold that sells (Terminal.lua T.LocalStock), what the path made and
 -- what the profession makes; never a tool, a material or recipe the
--- professions still need (Native.lua N.Needs), nor what was bought to
+-- professions still need (Native.lua N.Needs), nor what the player keeps
+-- (/ac keep) or bought to
 -- disenchant. Each at what it fetches at auction and from a merchant (the
 -- better one counts); the most first, as many as cover the gap, three at
 -- most. { lines = { { i, name, n, auction, merchant, best } }, total,
@@ -1024,12 +1027,13 @@ function L.SellFirst(path, memo, gap, own)
 	local N = ns.Native
 	local needed = N and N.Needed and N.Needed() or {}
 	local bought = ns.Disenchant and ns.Disenchant.Held and ns.Disenchant.Held() or {}
+	local A = ns.NativeAuction
 	local items, seen = {}, {}
 	local function add(id)
 		id = num(id)
 		if id > 0 and not seen[id] then
 			seen[id] = true
-			if not C.IsTool(id) and not bought[id] and not (N and N.Needs and N.Needs(id, needed)) then
+			if not C.IsTool(id) and not bought[id] and not (A and A.Kept and A.Kept(id)) and not (N and N.Needs and N.Needs(id, needed)) then
 				items[#items + 1] = id
 			end
 		end
@@ -1771,9 +1775,9 @@ function L.StepBuys(s, gold)
 	out.lines, out.crafts = paid, num(paid.crafts)
 	-- With the goods of some crafts in the bags already, a few more units
 	-- the last coins pay are not one more round of shopping: these crafts
-	-- first.
+	-- first, when the gold pays what a merchant sells for them.
 	local held = out.crafts < wanted and heldCrafts(lines) or 0
-	if held > 0 and out.crafts - held < math.max(1, held * L.TOP_UP) then
+	if held > 0 and out.crafts >= held and out.crafts - held < math.max(1, held * L.TOP_UP) then
 		out.lines, out.crafts, out.note = {}, held, nil
 	end
 	for _, e in ipairs(lines.vendor or {}) do

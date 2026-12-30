@@ -753,7 +753,18 @@ function M.installBlizzardFrames()
 	ah.browsed = {}
 	function ah.SearchBar.StartSearch() ah.browsed[#ah.browsed + 1] = ah.searchText end
 	function ah:SetSearchText(text) self.searchText = text return true end
-	function ah:SetDisplayMode(mode) self.displayMode = mode end
+	-- As the game: the view it is on already is left as it is; another
+	-- one shows its page, and only a page that comes on screen asks for its
+	-- item's auctions (`ah.asked`).
+	ah.asked = {}
+	function ah:SetDisplayMode(mode)
+		if self.displayMode == mode then return end
+		self.displayMode = mode
+		local buy, single = self.CommoditiesBuyFrame, self.ItemBuyFrame
+		buy.shown, single.shown = mode == "CommoditiesBuy", mode == "ItemBuy"
+		if buy.shown then self.asked[#self.asked + 1] = buy.itemID end
+		if single.shown then self.asked[#self.asked + 1] = single.itemKey.itemID end
+	end
 	function ah:GetDisplayMode() return self.displayMode end
 
 	local buy = M.widget()
@@ -807,13 +818,15 @@ function M.installBlizzardFrames()
 		local id = result.itemKey.itemID
 		self.selected = id
 		if M.commodities[id] then
-			buy.itemID, buy.shown, single.shown = id, true, false
+			buy.itemID = id
 			display:SetQuantitySelected(1)
-			self.displayMode = "CommoditiesBuy"
+			self:SetDisplayMode("CommoditiesBuy")
 		else
+			-- (What is drawn a moment later in the game is drawn at once here:
+			-- the page counts as shown already.)
 			buy.shown, single.shown = false, true
 			single:SetItemKey(result.itemKey)
-			self.displayMode = "ItemBuy"
+			self:SetDisplayMode("ItemBuy")
 		end
 	end
 

@@ -548,6 +548,13 @@ fn plan_holds(
             prop_assert!(c.worth < d.total, "{}: {} the other way, {} as it is", s.name, c.worth, d.total);
         }
     }
+    // A reagent is made or bought, one way for every batch that could make it.
+    for k in p.crafts.iter().flat_map(|c| &c.makes) {
+        for (spell, n) in p.shopping.iter().filter(|s| s.item_id == k.item_id).flat_map(|s| &s.for_crafts) {
+            let ways = makers.map_or(0, |m| m.of(by_spell[spell], k.item_id).iter().filter(|m| m.recipe.spell_id == k.spell_id).count());
+            prop_assert!(ways == 0, "{}: made for one batch, {n} bought for {spell}", k.item_name);
+        }
+    }
     for (item, used) in &p.from_stock {
         prop_assert!(*used <= stock.get(item).copied().unwrap_or(0), "{item}: {used} used from the stock");
     }

@@ -233,5 +233,83 @@ do
 	me.crafts, me.shopping, me.plan = {}, {}, nil
 end
 
+-- -------------------------------- what a second reading of it found (0.28)
+do
+	-- Bolts held are worth what making them again costs, never what they sell
+	-- for: crafting them as told does not turn the bag into a loss.
+	local none = C.Value(R_BAG)
+	for _, held in ipairs({ 1, 3, 4, 9 }) do
+		bags[BOLT] = held
+		bump()
+		local v = C.Value(R_BAG)
+		check(v.cost == none.cost and v.profit == none.profit, held .. " bolts held: the same bag, " .. tostring(v.cost) .. " and " .. tostring(none.cost))
+	end
+	local x = reagent(C.Value(R_BAG), BOLT)
+	check(x.basis == "held" and x.make and x.make.units == 0 and x.make.crafts == 0 and C.MakeText(C.Value(R_BAG)) == nil, "all held: none to make, none said")
+	bags = {}
+	bump()
+
+	-- Two recipes of the same bolts, one of them in the app's plan with bolts
+	-- to buy: one way for both, and what is bought is not asked for again.
+	local ROBE, R_ROBE = 10003, 12050
+	names[ROBE], prices[ROBE] = "Black Mageweave Robe", { 9000, 9000, 50 }
+	schematics[R_ROBE] = { name = "Black Mageweave Robe", prof = "Tailoring", out = ROBE, min = 1, max = 1, r = { { BOLT, 4 } } }
+	ns.Char().recipes[R_ROBE] = { prof = "Tailoring" }
+	local me = AzerothCapitalAppData.chars[guid]
+	me.plan = { gold = 1000000, profit = 5000 }
+	me.crafts = { { spell = R_ROBE, n = 5, profit = 5000, name = "Black Mageweave Robe", r = { { i = BOLT, n = 4 } } } }
+	me.shopping = { { i = BOLT, n = 20, max = 1100, u = { { s = R_ROBE, n = 20 } } } }
+	AzerothCapitalAppData.generated = mock.now
+	bump()
+	local both = { { spell = R_BAG, crafts = 5 }, { spell = R_ROBE, crafts = 5 } }
+	local r = S.ForRecipes(both)
+	check(r.fit == 10 and line(r.lines, CLOTH) and line(r.lines, CLOTH).need == 200 and not line(r.lines, BOLT), "forty bolts, all of cloth: " .. tostring(line(r.lines, CLOTH) and line(r.lines, CLOTH).need))
+	bags[CLOTH], bags[THREAD] = 200, 10
+	bump()
+	r = S.ForRecipes(both)
+	check(#r.lines == 0 and r.fit == 10, "bought: nothing more")
+	F.Craft({ spell = R_BAG, name = "Mageweave Bag", crafts = 5 })
+	F.Craft({ spell = R_ROBE, name = "Black Mageweave Robe", crafts = 5 })
+	bump()
+	local pieces = S.Pieces()
+	check(F.State().need[CLOTH] == 200 and not F.State().need[BOLT] and pieces[1] and pieces[1].n == 40 and pieces[1].of[R_BAG] and pieces[1].of[R_ROBE], "followed too: forty bolts first, " .. tostring(pieces[1] and pieces[1].n))
+	F.Stop()
+	bags = {}
+
+	-- The app's plan with four bolts held: the second batch says nothing of
+	-- making, and the bolts held went to the first.
+	me.crafts = {
+		{ spell = R_ROBE, name = "Black Mageweave Robe", n = 5, profit = 30000, r = { { i = BOLT, n = 4, mk = { s = R_BOLT, y = 1, n = 20, r = { { i = CLOTH, n = 5 } } } } } },
+		{ spell = R_BAG, name = "Mageweave Bag", n = 1, profit = 4000, r = { { i = BOLT, n = 4 }, { i = THREAD, n = 2, v = true, p = THREAD_PRICE } } },
+	}
+	me.shopping = { { i = CLOTH, n = 100, max = 180, u = { { s = R_ROBE, n = 100 } } }, { i = THREAD, n = 2, max = THREAD_PRICE, vendor = true, u = { { s = R_BAG, n = 2 } } } }
+	bags[BOLT] = 4
+	bump()
+	r = S.Current()
+	check(r.batches[1].fit == 5 and r.batches[2].fit == 1 and line(r.lines, CLOTH).need == 100, "both fit, with the cloth of the list: " .. r.batches[2].fit .. ", " .. tostring(line(r.lines, CLOTH) and line(r.lines, CLOTH).need))
+
+	-- Bolts for the bags and bolts to sell: those made for the bags are not
+	-- the batch to sell.
+	me.crafts = {
+		{ spell = R_BOLT, name = "Bolt of Mageweave", n = 10, profit = 4500, r = { { i = CLOTH, n = 5 } } },
+		{ spell = R_BAG, name = "Mageweave Bag", n = 2, profit = 14000, r = { { i = BOLT, n = 4, mk = { s = R_BOLT, y = 1, n = 8, r = { { i = CLOTH, n = 5 } } } }, { i = THREAD, n = 2, v = true, p = THREAD_PRICE } } },
+	}
+	me.shopping = { { i = CLOTH, n = 90, max = 180, u = { { s = R_BOLT, n = 50 }, { s = R_BAG, n = 40 } } } }
+	local gen = AzerothCapitalAppData.generated
+	for i = 1, 8 do mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "bolt" .. i, R_BOLT) end
+	bags = { [BOLT] = 8, [CLOTH] = 50, [THREAD] = 4 }
+	bump()
+	AzerothCapitalAppData.generated = gen
+	check(C.Done(R_BOLT) == 0 and S.Current().batches[1].left == 10, "eight made for the bags: ten still to make to sell, " .. tostring(S.Current().batches[1].left))
+	for i = 1, 3 do mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "more" .. i, R_BOLT) end
+	bump()
+	check(C.Done(R_BOLT) == 3 and S.Current().batches[1].left == 7, "three more: of those to sell")
+	me.crafts, me.shopping, me.plan = {}, {}, nil
+	bags = {}
+
+	-- One, and more than one.
+	check(has(C.FirstText({ n = 1, units = 1, name = "Bolt" }), "comprarlo") and has(C.FirstText({ n = 4, units = 4, name = "Bolt" }), "comprarli"), "one costs less than buying it, four than buying them")
+end
+
 io.write(string.format("make tests: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

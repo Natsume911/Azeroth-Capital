@@ -100,6 +100,7 @@ do
 	check(page.shown and page.itemID == first and box.value == lines[1].need, "the player opens the first")
 	buy(first, lines[1].need)
 	check(page.itemID == second and box.value == lines[2].need, "bought: the second's page opens by itself, its quantity written: " .. tostring(page.itemID) .. " " .. tostring(box.value))
+	check(ah.asked[#ah.asked] == second, "and the game is asked for its auctions: a page left on screen asks for nothing: " .. tostring(ah.asked[#ah.asked]))
 	-- The key pressed out of habit right then is the one that opened.
 	check(A.Next("buy") == "search" and page.itemID == second, "a press right after stays on it")
 	-- Part of it: the rest goes back in the box, the page stays.
@@ -108,7 +109,7 @@ do
 	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", second)
 	check(page.itemID == second, "with more within the ceiling on sale, the page stays")
 	buy(second, lines[2].need - 5)
-	check(page.itemID == third, "then the third")
+	check(page.itemID == third and ah.asked[#ah.asked] == third and page.shown, "then the third")
 	check(#said == 0, "nothing said on the way: " .. tostring(last()))
 	buy(third, lines[3].need)
 	check(#A.Lines() == 0 and last() == "Everything on the list is bought.", "the last one: it says so: " .. tostring(last()))

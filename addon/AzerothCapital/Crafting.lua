@@ -41,7 +41,15 @@ function C.Done(spell)
 			n = n + (tonumber(e.n) or 0)
 		end
 	end
-	return n
+	-- Those the plan makes first for other batches are not of the recipe's
+	-- own batch (bolts for the bags, and bolts to sell).
+	for _, line in ipairs(n > 0 and d and ns.Lists().crafts or {}) do
+		for _, r in ipairs(type(line.r) == "table" and line.r or {}) do
+			local m = type(r) == "table" and type(r.mk) == "table" and r.mk or nil
+			if m and tonumber(m.s) == spell then n = n - math.max(0, tonumber(m.n) or 0) end
+		end
+	end
+	return math.max(0, n)
 end
 
 local function record(spell)
@@ -565,7 +573,9 @@ end
 
 -- A material to make first (Sets.lua S.Takes), in a sentence.
 function C.FirstText(p)
-	return string.format(ns.T("Crea prima %d %s: ti costa meno che comprarlo.", "Craft %d %s first: it costs you less than buying it."), p.n, p.name)
+	local one = p.n == 1 and (tonumber(p.units) or 1) <= 1
+	return string.format(one and ns.T("Crea prima %d %s: ti costa meno che comprarlo.", "Craft %d %s first: it costs you less than buying it.")
+		or ns.T("Crea prima %d %s: ti costa meno che comprarli.", "Craft %d %s first: it costs you less than buying them."), p.n, p.name)
 end
 
 -- What a valued recipe has made first, in a few words: «5 Bolt of
@@ -573,7 +583,7 @@ end
 function C.MakeText(v)
 	local parts = {}
 	for _, x in ipairs(v and v.reagents or {}) do
-		if x.make then parts[#parts + 1] = string.format("%d %s", x.make.units, itemName(x.i)) end
+		if x.make and x.make.units > 0 then parts[#parts + 1] = string.format("%d %s", x.make.units, itemName(x.i)) end
 	end
 	return #parts > 0 and table.concat(parts, ", ") or nil
 end
@@ -693,7 +703,10 @@ function C.Value(spell, memo, crafts, rec)
 		-- A starting price for what nobody sells now: it cannot be bought.
 		if from == "pack" and ns.NobodySells(id) then value = nil end
 		local have = tonumber(held(id)) or 0
-		local m = own[id] and have < qty and making(id, qty - have) or nil
+		-- (All held: none to make, but one more would cost what making it
+		-- does, and those held are worth no more than that.)
+		local m = own[id] and making(id, have < qty and qty - have or qty) or nil
+		if m and have >= qty then m.units, m.crafts = 0, 0 end
 		if m and makePays(m.unit, (value and vendor) and math.min(value, vendor) or value or vendor) then
 			made = made or {}
 			made[k] = m

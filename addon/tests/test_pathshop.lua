@@ -275,6 +275,28 @@ do
 	check(#mock.bought == 1 and mock.bought[1][2] == 10, "two left at the merchant: two bundles")
 	mock.now = mock.now + E.ARRIVES + 1
 	E.Settle()
+	-- Clicks faster than the goods: each adds to those on their way, and no
+	-- more is bought than the line takes.
+	mock.merchant[1].numAvailable = -1
+	C_Container.GetContainerNumFreeSlots = function(bag) return bag == 0 and 1 or 0 end
+	hold({ [MAGE] = 50, [SILVER] = 50 })
+	mock.bought = {}
+	logged = #ns.Queue.Log().log
+	gold = mock.player.money
+	local clicks = 0
+	while E.BuyNext() and clicks < 20 do clicks = clicks + 1 end
+	units = 0
+	for _, b in ipairs(mock.bought) do units = units + b[2] end
+	check(clicks == math.ceil(n / 20) and units == bundles * 5, "one stack a click, the bags still behind: " .. units .. " of " .. n .. " in " .. clicks)
+	-- Of them only 25 came: the log's lines say so, the last ones first.
+	hold({ [MAGE] = 50, [SILVER] = 50, [VIAL] = 25 })
+	mock.player.money = gold - 100
+	mock.now = mock.now + E.ARRIVES + 1
+	E.Settle()
+	local came, paid = 0, 0
+	for k = logged + 1, #ns.Queue.Log().log do came, paid = came + ns.Queue.Log().log[k].n, paid + ns.Queue.Log().log[k].s end
+	check(came == 25 and paid == 100, "what did not come is no cost: " .. came .. " for " .. paid)
+	C_Container.GetContainerNumFreeSlots = slots
 	hold({ [MAGE] = 50, [SILVER] = 50, [VIAL] = 60 })
 	check(merchantTask() == nil and #E.VendorList() == 0, "bought: neither the task nor the errand")
 	mock.fire("MERCHANT_CLOSED")

@@ -461,7 +461,7 @@ impl Makers {
 
     /// The cheapest way to make `quantity` units of `item` for `recipe` with
     /// everything bought: what they cost, how, and the kind of its prices.
-    fn cheapest(&self, book: &PriceBook, recipe: &Recipe, item: ItemId, quantity: u32) -> Option<(crate::pricing::Acquisition, MadeHere)> {
+    pub(crate) fn cheapest(&self, book: &PriceBook, recipe: &Recipe, item: ItemId, quantity: u32) -> Option<(crate::pricing::Acquisition, MadeHere)> {
         let mut best: Option<(crate::pricing::Acquisition, MadeHere)> = None;
         for m in self.of(recipe, item) {
             let crafts = quantity.div_ceil(m.yields);
@@ -703,8 +703,10 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
             acq = Some(crate::pricing::Acquisition { total: c.worth, unit: (c.worth as f64 / f64::from(r.quantity.max(1))).round() as Copper, source });
             buyable = true;
         }
-        // One the crafter makes for less, or that is not on sale.
-        let buy_cost = acq.as_ref().filter(|_| buyable).map(|a| a.total);
+        // One the crafter makes for less, or that nobody sells (a few on
+        // sale, less than a craft takes, are compared at the estimate).
+        let some = book.quote(r.item_id).is_some_and(|q| q.quantity > 0);
+        let buy_cost = acq.as_ref().filter(|_| buyable || some).map(|a| a.total);
         let make = makers.and_then(|m| m.cheapest(book, recipe, r.item_id, r.quantity)).filter(|(a, _)| make_pays(a.total, buy_cost)).map(|(a, m)| {
             acq = Some(a);
             convert = None;
@@ -1139,6 +1141,18 @@ mod tests {
         assert!(eval(Some(52), &makers).reagents.iter().all(|r| r.make.is_none()), "4 % is not worth a craft");
         let none = eval(None, &makers);
         assert!(none.complete && none.cost == 220);
+        // A few on sale, less than a bag takes: compared at their price.
+        let few = |bolt: Copper| {
+            let s = crate::auctions::MarketSnapshot {
+                market: crate::market::MarketKey::new(crate::market::Region::Eu, "normal", crate::market::House::Alliance),
+                source: crate::auctions::SourceKind::Demo,
+                taken_at: 1_000,
+                quotes: vec![quote(1, 10, 10, 1_000, Some(300.0)), quote(2, 20, 20, 500, Some(500.0)), quote(3, 900, 950, 180, Some(400.0)), quote(21, bolt, bolt, 3, Some(50.0))],
+            };
+            evaluate_with(&PriceBook::new(&s, &[], crate::fees::FeeSchedule::FACTION), &recipes[0], true, &CraftingParams::default(), Some(&makers), None).unwrap()
+        };
+        assert!(few(60).cost == 220 && few(60).reagents.iter().any(|r| r.make.is_some()));
+        assert!(few(40).cost == 180 && few(40).reagents.iter().all(|r| r.make.is_none()), "three bolts at 40: no reason to make them at 50");
         assert!(!evaluate(&book_at(None), &recipes[0], true, &CraftingParams::default()).unwrap().complete, "nobody else can price it");
         // The same character has to know both; one who does not know the bag
         // yet has to have its profession.

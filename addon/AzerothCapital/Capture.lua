@@ -195,6 +195,7 @@ function ns.CaptureProfessionLevels()
 		if not slug then held = nil break end
 		held[slug] = true
 	end
+	if held and ns.Follow then ns.Follow.Keep(held) end
 	if held and type(c.recipes) == "table" then
 		local schematics = type(ns.db.schematics) == "table" and ns.db.schematics or {}
 		local effects = type(ns.db.effects) == "table" and ns.db.effects or {}

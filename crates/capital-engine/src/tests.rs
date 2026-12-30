@@ -993,7 +993,7 @@ fn a_material_made_by_the_crafter_counts_the_same_on_every_page() {
     assert_eq!(l.essence_note.as_deref(), Some(format!("Craft {} Ironstone Bar (demo) first: it costs you less than buying them", l.quantity * 2).as_str()));
     // And the file the addon reads tells it how the bars are made.
     let text = crate::addon_data::render(&payload);
-    assert!(text.contains(&format!("mk = {{ s = {MAKES_BAR}, y = 1, r = {{ ")), "{}", text.lines().find(|l| l.contains(&MAKES_BOLT.to_string())).unwrap_or("missing"));
+    assert!(text.contains(&format!("mk = {{ s = {MAKES_BAR}, y = 1, n = {}, r = {{ ", first.crafts)), "{}", text.lines().find(|l| l.contains(&MAKES_BOLT.to_string())).unwrap_or("missing"));
 }
 
 #[test]
@@ -4788,7 +4788,7 @@ fn todays_plan_names_the_resale_and_the_disenchant() {
 /// A SavedVariables file of the addon holding only `body` (the fictional
 /// demo account's), as the client writes it.
 fn addon_save(body: &str) -> String {
-    format!("AzerothCapitalDB = {{ schema = 2, addon = \"0.27.0\", client = {{ interface = 16001, locale = \"enUS\", region = \"eu\" }},\n  {body}\n}}\n")
+    format!("AzerothCapitalDB = {{ schema = 2, addon = \"0.28.0\", client = {{ interface = 16001, locale = \"enUS\", region = \"eu\" }},\n  {body}\n}}\n")
 }
 
 /// Whether today's plan (its lines and those left out) has a line of
