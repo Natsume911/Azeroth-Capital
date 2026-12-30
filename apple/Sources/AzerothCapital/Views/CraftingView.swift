@@ -437,7 +437,10 @@ struct CraftDetail: View {
                 Panel(title: L("Conti di una creazione", "Craft economics")) {
                     row(L("Prezzo di vendita unitario", "Unit sale price"), Fmt.coins(craft.saleUnit))
                     if let usual = craft.usualUnit {
-                        row(craft.onlyToday ? L("Di solito si vende a", "It usually sells at") : L("Di solito si vende a (contato qui)", "It usually sells at (counted here)"), Fmt.coins(usual))
+                        row(L("Di solito si vende a", "It usually sells at"), Fmt.coins(usual))
+                    }
+                    if let counted = craft.countedUnit {
+                        row(L("Contato qui, a metà tra i due", "Counted here, halfway between the two"), Fmt.coins(counted))
                     }
                     row(L("Deposito perso atteso", "Expected deposit loss"), Fmt.coins(craft.expectedDepositLoss))
                         .help(Fmt.glossary("deposito"))

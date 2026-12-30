@@ -149,7 +149,7 @@ local function notes(v, doubt, usually, running, enough, first)
 	if v.outlet == "disenchant" then say("worth more disenchanted") end
 	if v.outlet == "none" then say("nobody buys it at this house") end
 	if v.onlyToday then say("pays only at today's price, it usually sells at %s", coins(v.usual))
-	elseif v.usual then say("counted at its usual price, %s", coins(v.usual)) end
+	elseif v.counted then say("counted at %s, halfway to its usual price (%s)", coins(v.counted), coins(v.usual)) end
 	if doubt == "dear" then say("price to check, it usually sold at %s", coins(usually))
 	elseif doubt then say("price to check, nobody is known to have bought it") end
 	if v.sellReagents then say("its materials sell for more as they are") end
@@ -173,7 +173,7 @@ local function itemRows(list)
 			if H and H.Cooldown then slow, running = H.Cooldown(e.spell) end
 			local turn, first = true, nil
 			if H and H.Turn then turn, first = H.Turn(e.spell) end
-			if v.profit and v.outlet == "auction" and H and H.Doubt then doubt, usually = H.Doubt(v.out, v.profit, num(v.cost), v.usual or v.ask, v.sold) end
+			if v.profit and v.outlet == "auction" and H and H.Doubt then doubt, usually = H.Doubt(v.out, v.profit, num(v.cost), v.counted or v.usual or v.ask, v.sold) end
 			local pays = v.profit and v.profit > 0 and not v.onlyToday and not doubt
 			if pays and v.outlet == "merchant" and not slow then make = "any"
 			elseif pays and turn and H and H.ToMake then make = H.ToMake(v, mine) end

@@ -839,9 +839,12 @@ pub struct Craft {
     /// the profit counts it.
     pub revenue_net: i64,
     /// What the product usually sells for, when that is under today's
-    /// price: what the profit counts (`only_today`: the craft pays at
-    /// today's price only, and the profit is today's).
+    /// price (`only_today`: the craft pays at today's price only, and the
+    /// profit is today's).
     pub usual_unit: Option<i64>,
+    /// The price the profit counts the product at, halfway between the
+    /// two; none when it is today's.
+    pub counted_unit: Option<i64>,
     pub only_today: bool,
     /// What a merchant pays for one craft's output.
     pub merchant_net: Option<i64>,
@@ -2012,6 +2015,7 @@ impl From<&CraftEvaluation> for Craft {
             expected_deposit_loss: e.expected_deposit_loss,
             revenue_net: e.shown_takings(),
             usual_unit: e.usual_unit,
+            counted_unit: e.counted_unit,
             only_today: e.only_today,
             merchant_net: e.merchant_net,
             outlet: e.outlet.as_str().to_string(),

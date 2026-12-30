@@ -639,7 +639,7 @@ end
 function H.Sure(v)
 	if num(v.profit) <= 0 then return false end
 	local doubt, usually
-	if v.outlet == "auction" then doubt, usually = H.Doubt(v.out, v.profit, num(v.cost), v.usual or v.ask, v.sold) end
+	if v.outlet == "auction" then doubt, usually = H.Doubt(v.out, v.profit, num(v.cost), v.counted or v.usual or v.ask, v.sold) end
 	return not v.onlyToday and not doubt, doubt, usually
 end
 
@@ -753,7 +753,7 @@ function H.OwnCrafts(out, plan)
 			-- A price nobody is known to have paid: gold to check, not to
 			-- count on.
 			local doubt, usually
-			if v.outlet == "auction" then doubt, usually = H.Doubt(v.out, gain, num(v.cost) * n, v.usual or v.ask, day) end
+			if v.outlet == "auction" then doubt, usually = H.Doubt(v.out, gain, num(v.cost) * n, v.counted or v.usual or v.ask, day) end
 			local e = { v = v, n = n, sale = sale, day = day, worth = gain * (sale or H.UNKNOWN_SALE), doubt = doubt, usually = usually }
 			if one > money then
 				e.asks, e.later = one, roundUp(one)

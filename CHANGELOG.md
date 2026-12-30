@@ -15,6 +15,7 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: bags almost full, and the way to a merchant.** From three free slots the meter says so, with what the grey items bring and a button to the nearest merchant; with no meter on screen, a line in the news once a session.
 
 ### Changed
+- **A craft's profit is closer to what comes.** When its product is dearer today than usual, the profit now counts it halfway between the two prices, in the app and in game: before, it counted the usual one and said too little. Checked on 36 houses: over the next three days those products asked what halfway says, 6% less than today's price and 7% more than the usual one. Crafts that pay halfway are no longer marked *today only*: 71% of them did pay.
 - **The path to 300 counts what you already hold of its products.** The auction house takes only so many of what a stretch makes; the ones in your bags, bank, mail and auctions now come off that number, in the app and in game. The path no longer has you make more and more of something nobody buys.
 - **Addon: one round of shopping instead of five.** With the materials of some crafts already in the bags, the path no longer sends you back to the auction house for the last coins' worth.
 - **Addon: the path knows the recipes merchants sell anywhere in the world,** not only at the merchants you visited, and names the merchant; a material it makes with a recipe you have not learned says so.

@@ -1215,24 +1215,31 @@ function G.HoldText(hold, written)
 end
 
 -- ------------------------------------------------- a craft's profit, shown
--- What a craft's profit is shown as: the product at the lower of today's
--- price and the usual one (`usual`), since a price over the usual one has
--- often come down by the time the units sell. `w`: the craft valued at
--- today's price (Crafting.lua C.Worth of `o`), whose revenue, profit and
--- margin become those; `w.usual` is then the usual price counted and
--- `w.today` today's profit. Only the figure and the order read it: a craft
--- that pays at today's price alone keeps today's profit, with
--- `w.onlyToday`. The engine's `shown_profit` (crafting.rs), the same cases
--- in fixtures/parity.lua (`craft_shown`).
+-- The price a product is counted at when today's is over its usual one:
+-- halfway, where it is found on the next one to three days (measured on 36
+-- houses: `counted_unit` in the engine's crafting.rs tells the figures).
+function G.Halfway(today, usual)
+	return usual > 0 and usual < today and usual + math.floor((today - usual) / 2) or today
+end
+
+-- What a craft's profit is shown as: the product halfway between today's
+-- price and the usual one (`usual`) when that is lower. `w`: the craft
+-- valued at today's price (Crafting.lua C.Worth of `o`), whose revenue,
+-- profit and margin become those; `w.usual` is then the usual price,
+-- `w.counted` the one counted and `w.today` today's profit. Only the figure
+-- and the order read it: a craft that would not pay halfway keeps today's
+-- profit, with `w.onlyToday`. The engine's `shown_profit` (crafting.rs), the
+-- same cases in fixtures/parity.lua (`craft_shown`).
 function G.Shown(w, o, usual)
 	usual = tonumber(usual)
 	local ask = tonumber(o.ask)
 	if not (w and w.profit and usual and usual > 0 and ask and usual < ask) then return w end
-	local low = ns.CraftQueue.Worth({ ask = usual, sold = o.sold, cut = o.cut, lost = o.lost, vendor = o.vendor, yield = o.yield, de = o.de, r = {} }).revenue
+	local counted = G.Halfway(ask, usual)
+	local low = ns.CraftQueue.Worth({ ask = counted, sold = o.sold, cut = o.cut, lost = o.lost, vendor = o.vendor, yield = o.yield, de = o.de, r = {} }).revenue
 	if not low or low >= w.revenue then return w end
 	local profit = w.profit - (w.revenue - low)
 	if profit > 0 then
-		w.today, w.usual, w.revenue, w.profit = w.profit, usual, low, profit
+		w.today, w.usual, w.counted, w.revenue, w.profit = w.profit, usual, counted, low, profit
 		if w.margin then w.margin = profit / w.cost end
 	elseif w.profit > 0 then
 		w.usual, w.onlyToday = usual, true

@@ -203,11 +203,11 @@ do
 	c.professions = { { name = "Tailoring", rank = 300, max = 300 } }
 	c.recipes = { [8465] = true }
 	local usual = ns.Guard.LevelPrice
-	ns.Guard.LevelPrice = function(id) if id == ROBE then return 14000 end return usual(id) end
+	ns.Guard.LevelPrice = function(id) if id == ROBE then return 4000 end return usual(id) end
 	mock.itemInfo[ROBE] = { "Bait Robe", 2, 20, 0, 20, 14500, 7, 0, 0 }
 	scan({ [ROBE] = { 24000, 900, 200, 24000 }, [SILK] = { 1200, 4000, 100, 1200 } })
 	local v = C.Value(8465)
-	check(v.today and v.revenue == v.merchant, "at the usual price a merchant pays more than the auction house")
+	check(v.today and v.revenue == v.merchant, "halfway to the usual price a merchant pays more than the auction house")
 	eq(plain(ns.RecipesUI.Sells(v)), "You make it for 1g 20s and a merchant pays 1g 45s: +25s each.", "and the page says whose price the gain counts")
 	ns.Guard.LevelPrice = usual
 end

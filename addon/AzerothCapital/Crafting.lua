@@ -729,8 +729,8 @@ function C.Value(spell, memo, crafts, rec)
 		v.margin = (w.cost and w.cost > 0) and w.profit / w.cost or nil
 		-- Selling the reagents as they are would bring more than the product.
 		v.sellReagents = resale > w.revenue
-		-- The figure shown counts the product at its usual price when that is
-		-- lower (Guard.lua G.Shown); the path to 300 stays at today's, as the
+		-- The figure shown counts the product halfway to its usual price when
+		-- that is lower (Guard.lua G.Shown); the path to 300 stays at today's, as the
 		-- app's does.
 		if not memo.noDisenchant then
 			G.Shown(w, { ask = ask, sold = sold, cut = bps, lost = v.depositLoss, vendor = merchant, yield = units, de = offer and offer.unit }, ask and G.LevelPrice(s.out))
@@ -863,7 +863,7 @@ local function recipesOf(prof)
 			local v = keptValue(spell, s, memo)
 			if v then
 				out[#out + 1] = v
-				-- (What pays at today's price only after what pays at the usual one too.)
+				-- (What pays at today's price only after what pays halfway to the usual one too.)
 				after[v] = v.onlyToday and 1 or (v.profit or 0) <= 0 and 2 or 0
 			end
 		end

@@ -2207,7 +2207,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
             assert_eq!(v.reagents.iter().map(|r| r.held as i64).collect::<Vec<_>>(), held, "held of {c:?}");
         }
     }
-    // The profit shown: the product at the lower of today's price and the usual.
+    // The profit shown: the product halfway to its usual price when lower.
     let shown_cases = cases("craft_shown");
     assert!(shown_cases.len() >= 9);
     for c in &shown_cases {
@@ -2218,7 +2218,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let shown = capital_core::crafting::shown_profit(&product, int(c, "de"), int(c, "usual"), &v);
         assert_eq!(shown.map(|s| s.profit), int(c, "profit"), "shown profit of {c:?}");
         assert_eq!(shown.is_some_and(|s| s.only_today), c.get("only").and_then(|v| v.as_bool()).unwrap_or(false), "only today of {c:?}");
-        assert_eq!(shown.is_some_and(|s| s.usual), int(c, "profit") != int(c, "today"), "the usual price counted in {c:?}");
+        assert_eq!(shown.is_some_and(|s| s.usual), int(c, "profit") != int(c, "today"), "the halfway price counted in {c:?}");
     }
     // Disenchanting: the rules, the one valuation, the essences.
     use capital_core::disenchant::{conversion, disenchant_value, essence_buy, essence_each, essence_held, essence_value, purchase, required_skill, result_unit, yields, Conversion, EssenceBuy, Gear, Yield, YieldPrice};
@@ -3432,7 +3432,7 @@ fn quest_crafts() -> (Engine, MarketKey, u32) {
     };
     for d in (0..10).rev() {
         let at = NOW - d * capital_core::DAY;
-        let quotes = vec![quote(12_810, 19_000, 120.0), quote(12_360, 250_000, 1_100.0), quote(risen, if d == 0 { 12_000 } else { 7_000 }, 200.0), quote(990_801, 7_500, 300.0), quote(990_802, 155_000, 300.0)];
+        let quotes = vec![quote(12_810, 19_000, 120.0), quote(12_360, 250_000, 1_100.0), quote(risen, if d == 0 { 12_000 } else { 6_000 }, 200.0), quote(990_801, 7_500, 300.0), quote(990_802, 155_000, 300.0)];
         e.db().insert_snapshot(&MarketSnapshot { market: m.clone(), source: SourceKind::Umbral, taken_at: at, quotes }, at).unwrap();
     }
     let recipe = |spell_id: u32, name: &str, product_id: u32, with: u32| Recipe {
@@ -3468,7 +3468,7 @@ fn goods_quests_ask_for_earn_what_can_be_made_of_them_in_a_day() {
     // One bar every two days earns less than a dozen pieces of leather a
     // day, however many bars the house sells.
     assert!(at(12_810) < at(12_360), "{:?}", goods.iter().map(|g| (&g.name, g.craft_profit)).collect::<Vec<_>>());
-    // At its usual price it loses: no gain is promised.
+    // Halfway to its usual price it loses: no gain is promised.
     assert_eq!(goods[at(risen)].craft_profit, None);
 }
 

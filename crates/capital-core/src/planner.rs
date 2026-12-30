@@ -347,8 +347,9 @@ pub struct PlannedCraft {
     /// Cash spent on reagents for these crafts.
     pub cash: Copper,
     /// Expected profit including price impact and opportunity cost of owned
-    /// reagents, with the product at the lower of today's price and its
-    /// usual one ([`crate::crafting::shown_profit`]): the figure shown.
+    /// reagents, with the product halfway between today's price and its
+    /// usual one when that is lower ([`crate::crafting::shown_profit`]): the
+    /// figure shown.
     pub expected_profit: Copper,
     /// The same at today's price: what decided the batch.
     #[serde(default)]
@@ -357,6 +358,10 @@ pub struct PlannedCraft {
     /// batch pays at today's price only.
     #[serde(default)]
     pub usual_unit: Option<Copper>,
+    /// The price `expected_profit` counts the product at, when it is not
+    /// today's.
+    #[serde(default)]
+    pub counted_unit: Option<Copper>,
     /// It pays at today's price only (`expected_profit` is then today's).
     #[serde(default)]
     pub only_today: bool,
@@ -1289,14 +1294,17 @@ fn plan_once(
         .map(|(idx, c)| {
             let units = c.eval.expected_yield * f64::from(c.done);
             // A product dearer today than usual: the batch was weighed at
-            // today's price, its figure counts the usual one (never less
-            // than a merchant pays), with the same fall as it grows.
+            // today's price, its figure counts it halfway to the usual one
+            // (never less than a merchant pays), with the same fall as it
+            // grows.
             let counted = book.craft_sale_price(c.eval.product_id).unwrap_or(c.eval.sale_unit);
             let usual = book.level_price(c.eval.product_id).filter(|u| !c.de && *u < counted);
-            let over = usual.map_or(0.0, |u| (book.fees.net_of_cut(counted) as f64 - (book.fees.net_of_cut(u) as f64).max(c.vendor)).max(0.0) * units);
+            let over = |unit: Copper| (book.fees.net_of_cut(counted) as f64 - (book.fees.net_of_cut(unit) as f64).max(c.vendor)).max(0.0) * units;
+            let halfway = usual.map(|u| crate::crafting::counted_unit(counted, u));
             let fall = if liquidity { 1.0 } else { 1.0 - params.impact_at_cap.clamp(0.0, 0.9) * f64::from(c.done) / 2.0 / f64::from(c.impact_cap.max(1)) };
-            let shown = crate::crafting::shown_of(c.profit, usual.map(|_| c.profit - (over * fall).round() as Copper));
-            let less = if shown.usual { over } else { 0.0 };
+            let at = |unit: Copper| c.profit - (over(unit) * fall).round() as Copper;
+            let shown = crate::crafting::shown_of(c.profit, halfway.map(at));
+            let less = halfway.filter(|_| shown.usual).map_or(0.0, over);
             let outcome = match (bands, &draws) {
                 // An average of the rules: a point, in the plan's sum as such.
                 (Some(_), Some(_)) if c.de => {
@@ -1338,6 +1346,7 @@ fn plan_once(
                 expected_profit: shown.profit,
                 today_profit: c.profit,
                 usual_unit: usual.filter(|_| shown.usual || shown.only_today),
+                counted_unit: halfway.filter(|_| shown.usual),
                 only_today: shown.only_today,
                 units,
                 outcome: Some(outcome),
@@ -1663,7 +1672,7 @@ mod tests {
     }
 
     #[test]
-    fn a_batch_is_decided_at_todays_price_and_shown_at_the_usual_one() {
+    fn a_batch_is_decided_at_todays_price_and_shown_halfway_to_the_usual_one() {
         let recipes = vec![elixir_recipe()];
         let known: HashSet<u32> = [11].into_iter().collect();
         let at = |usual: Option<Copper>| {
@@ -1675,14 +1684,14 @@ mod tests {
             plan(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget: 10_000, ..Default::default() }).crafts.remove(0)
         };
         let plain = at(None);
-        assert_eq!((plain.expected_profit, plain.usual_unit, plain.only_today), (plain.today_profit, None, false));
+        assert_eq!((plain.expected_profit, plain.usual_unit, plain.counted_unit, plain.only_today), (plain.today_profit, None, None, false));
         // Usually 7s, 8s 99c today: the same batch, a smaller figure.
         let dear = at(Some(700));
-        assert_eq!((dear.crafts, dear.today_profit, dear.usual_unit), (plain.crafts, plain.today_profit, Some(700)));
+        assert_eq!((dear.crafts, dear.today_profit, dear.usual_unit, dear.counted_unit), (plain.crafts, plain.today_profit, Some(700), Some(799)));
         assert!(dear.expected_profit > 0 && dear.expected_profit < dear.today_profit, "{dear:?}");
         assert_eq!(dear.outcome.as_ref().map(|o| o.mean), Some(dear.expected_profit));
-        // It would lose at the usual price: kept, and it says so.
-        let only = at(Some(500));
+        // It would lose halfway to the usual price: kept, and it says so.
+        let only = at(Some(400));
         assert!(only.only_today && only.crafts > 0 && only.expected_profit == only.today_profit, "{only:?}");
     }
 

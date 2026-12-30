@@ -316,8 +316,8 @@ impl Engine {
                 // The more of it put on sale, the lower it sells: on average
                 // half the drop at the cap.
                 let impact = IMPACT_AT_CAP * (crafts as f64 / cap as f64) * 0.5;
-                // (At the lower of today's price and the usual one: a craft
-                // that pays at today's price only is the plan's to say.)
+                // (The product halfway to its usual price when that is lower:
+                // a craft that pays at today's only is the plan's to say.)
                 if e.only_today {
                     continue;
                 }

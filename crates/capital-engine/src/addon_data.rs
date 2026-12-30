@@ -306,8 +306,9 @@ pub struct CraftLine {
 }
 
 /// An item that teaches a recipe, valued before it is bought: what one
-/// craft of the recipe earns (its product at the lower of today's price
-/// and the usual one) and how fast the product sells. The addon shows it on the item's tooltip.
+/// craft of the recipe earns (its product halfway to its usual price when
+/// that is lower) and how fast the product sells. The addon shows it on the
+/// item's tooltip.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecipeItemLine {
     /// The item that teaches (recipe, pattern, plans, formula…).

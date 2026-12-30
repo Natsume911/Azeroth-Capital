@@ -164,15 +164,15 @@ end
 
 -- ----------------------------------------------------------- what is chosen
 
--- What a unit costs to make, the price its gain counts and the gain: the
--- usual price when today's is higher (Guard.lua G.Shown), and it says so;
--- a merchant's, or what disenchanting brings, when that is where the gain
--- comes from (at the usual price too).
+-- What a unit costs to make, the price its gain counts and the gain:
+-- halfway to the usual price when today's is higher (Guard.lua G.Shown), and
+-- it says so; a merchant's, or what disenchanting brings, when that is where
+-- the gain comes from (at that price too).
 local function sells(v)
 	local y = math.max(1, num(v.yield))
 	local cost, each, got = coins(num(v.cost) / y), v.profit / y, coins(num(v.revenue) / y)
-	local usual, outlet = v.today and v.usual, v.outlet
-	if usual then outlet = v.revenue == v.merchant and "merchant" or v.revenue == v.disenchant and "disenchant" or outlet end
+	local counted, outlet = v.counted, v.outlet
+	if counted then outlet = v.revenue == v.merchant and "merchant" or v.revenue == v.disenchant and "disenchant" or outlet end
 	if outlet == "merchant" then
 		return string.format(ns.T("La crei con %s e un mercante la paga %s: %s l'una.", "You make it for %s and a merchant pays %s: %s each."), cost, got, signed(each))
 	elseif outlet == "disenchant" then
@@ -180,8 +180,8 @@ local function sells(v)
 	elseif each <= 0 then
 		return string.format(ns.T("La crei con %s e si vende a %s: ci perdi %s l'una.", "You make it for %s and it sells at %s: you lose %s each."), cost, coins(num(v.ask)), coins(-each))
 	end
-	return string.format(usual and ns.T("La crei con %s e di solito la vendi a %s: %s l'una.", "You make it for %s and usually sell it at %s: %s each.")
-		or ns.T("La crei con %s e la vendi a %s: %s l'una.", "You make it for %s and sell it at %s: %s each."), cost, coins(num(usual or v.ask)), signed(each))
+	return string.format(counted and ns.T("La crei con %s e la venderai a circa %s, tra il prezzo di oggi e il solito: %s l'una.", "You make it for %s and will sell it at about %s, between today's price and the usual one: %s each.")
+		or ns.T("La crei con %s e la vendi a %s: %s l'una.", "You make it for %s and sell it at %s: %s each."), cost, coins(num(counted or v.ask)), signed(each))
 end
 
 -- What one costs and earns.

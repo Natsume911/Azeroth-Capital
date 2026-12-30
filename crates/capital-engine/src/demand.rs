@@ -230,8 +230,8 @@ impl Engine {
         let mut made: HashMap<ItemId, (Copper, f64)> = HashMap::new();
         for r in recipes.iter().filter(|r| r.is_known_by(&known) && !crate::quests::of(r.product_id, market.house).is_empty()) {
             let Some(c) = capital_core::crafting::evaluate_with(&book, r, true, &settings.crafting, Some(&makers), None) else { continue };
-            // (Nor one that pays at today's price only: at the usual one it
-            // loses, and the recipes' list says so.)
+            // (Nor one that pays at today's price only: halfway to the usual
+            // one it loses, and the recipes' list says so.)
             if !c.complete || c.profit <= 0 || c.only_today || c.outlet != capital_core::crafting::Outlet::Auction {
                 continue;
             }

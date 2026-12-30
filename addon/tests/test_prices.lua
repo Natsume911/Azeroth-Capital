@@ -463,22 +463,22 @@ do
 		onSale(id, { { id == REAGENT and 100 or 1000, 400 }, { id == REAGENT and 110 or 1010, 300 } })
 	end
 	week(DEAR, { 700, 700, 700, 700 }) -- (usually less: 700)
-	week(ONLY, { 100, 100, 100, 100 }) -- (its reagent costs 100)
+	week(ONLY, { 84, 84, 84, 84 }) -- (its reagent costs 100)
 	local function recipe(out, name) return { out = out, name = name, min = 1, max = 1, r = { { REAGENT, 1 } } } end
 	AzerothCapitalDB.schematics = { [1] = recipe(DEAR, "Dear today"), [2] = recipe(STEADY, "Steady"), [3] = recipe(ONLY, "Only today") }
 	c.recipes = { [1] = true, [2] = true, [3] = true }
 	ns.Touch()
 	mock.now = mock.now + 2
 	local v = C.Value(1)
-	check(v.profit == 565 and v.today == 850 and v.usual == 700 and v.revenue == 665, "a product dearer today than usual: the profit counts the usual price: " .. tostring(v.profit))
-	check(has(K.Facts(v), "di solito ne ricavi 6s 65c") and has(K.Facts(v), "+5s 65c a creazione (+8s 50c al prezzo di adesso)"), "and its line says both: " .. tostring(K.Facts(v)))
-	check(has(ns.RecipesUI.Sells(v), "di solito la vendi a 7s: +5s 65c l'una"), "All recipes and Quests and goods name the price the gain counts: " .. tostring(ns.RecipesUI.Sells(v)))
+	check(v.profit == 708 and v.today == 850 and v.usual == 700 and v.counted == 850 and v.revenue == 808, "a product dearer today than usual: the profit counts it halfway to the usual price: " .. tostring(v.profit))
+	check(has(K.Facts(v), "ne ricaverai circa 8s 8c") and has(K.Facts(v), "+7s 8c a creazione (+8s 50c al prezzo di adesso)"), "and its line says both: " .. tostring(K.Facts(v)))
+	check(has(ns.RecipesUI.Sells(v), "la venderai a circa 8s 50c, tra il prezzo di oggi e il solito: +7s 8c l'una"), "All recipes and Quests and goods name the price the gain counts: " .. tostring(ns.RecipesUI.Sells(v)))
 	v = C.Value(2)
 	check(v.profit == 850 and v.today == nil and v.usual == nil, "no usual price: today's: " .. tostring(v.profit))
 	v = C.Value(3)
 	-- (Its asked price is held to half as much again as the usual one.)
-	check(v.profit == 43 and v.today == nil and v.onlyToday and v.usual == 100, "it pays at today's price only: today's profit, and it says so: " .. tostring(v.profit))
-	check(has(K.Facts(v), "Rende solo al prezzo di oggi: di solito si vende a 1s.") and has(K.ProfitText(v), "(solo oggi)"), "the recipe's line and row say it: " .. tostring(K.Facts(v)))
+	check(v.profit == 20 and v.today == nil and v.onlyToday and v.usual == 84, "it pays at today's price only: today's profit, and it says so: " .. tostring(v.profit))
+	check(has(K.Facts(v), "Rende solo al prezzo di oggi: di solito si vende a 84c.") and has(K.ProfitText(v), "(solo oggi)"), "the recipe's line and row say it: " .. tostring(K.Facts(v)))
 	local order = {}
 	for k, r in ipairs(T.Recipes()) do order[k] = r.spell end
 	check(table.concat(order, " ") == "2 1 3", "the list by what comes, never leaving one out: " .. table.concat(order, " "))
@@ -487,7 +487,7 @@ do
 	local SMALL = 3388
 	mock.itemInfo[SMALL] = { "Small and steady", 1, 5, 0, 20, 0, 0, 1, 0 }
 	mock.cachedItems[SMALL], mock.commodities[SMALL] = true, true
-	onSale(SMALL, { { 130, 400 }, { 131, 300 } })
+	onSale(SMALL, { { 115, 400 }, { 116, 300 } })
 	AzerothCapitalDB.schematics[4], c.recipes[4] = recipe(SMALL, "Small and steady"), true
 	AzerothCapitalDB.schematics[1], AzerothCapitalDB.schematics[2] = nil, nil
 	mock.player.money = 100000000

@@ -1092,8 +1092,8 @@ impl Engine {
         let cases = self.learned_cases(p.character_id.as_deref(), now)?;
         let mut moved = false;
         for (c, paper) in p.crafts.iter_mut().zip(paper) {
-            // At the price its profit counts (the usual one when lower).
-            let unit = c.usual_unit.filter(|_| !c.only_today).or_else(|| book.sell_price(c.product_id)).unwrap_or(0);
+            // At the price its profit counts.
+            let unit = c.counted_unit.or_else(|| book.sell_price(c.product_id)).unwrap_or(0);
             let revenue = (c.units * unit as f64).round() as capital_core::money::Copper;
             let Some(r) = crate::learn::plan_price_rate(&tuning.personal_price, &cases, c.product_id, c.expected_profit, revenue, now, lang) else { continue };
             let (Some(f), Some(o)) = (r.personal.price.and_then(|m| m.value), c.outcome.clone()) else { continue };

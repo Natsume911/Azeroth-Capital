@@ -305,18 +305,22 @@ Parity = {
 			auction = 475, revenue = 475, outlet = "auction", cost = 100, profit = 375, basis = { "held" }, held = { 2 } },
 	},
 	-- The profit a craft is shown with (crafting.rs `shown_profit`, Guard.lua
-	-- `G.Shown`): its product at the lower of today's price (`ask`) and the
-	-- usual one (`usual`); `today`, the profit at today's price, is kept with
-	-- `only` when the craft pays at that price alone.
+	-- `G.Shown`): its product halfway between today's price (`ask`) and the
+	-- usual one (`usual`) when that is lower; `today`, the profit at today's
+	-- price, is kept with `only` when the craft pays at that price alone.
 	craft_shown = {
-		-- Dearer today than usual: the usual price is counted.
-		{ ask = 1000, usual = 800, sold = 10, cut = 500, lost = 10, yield = 2, r = { { n = 1, ask = 500 } }, today = 1390, profit = 1010 },
+		-- Dearer today than usual: halfway is counted (900 a unit; of the 201
+		-- between two prices, 100).
+		{ ask = 1000, usual = 800, sold = 10, cut = 500, lost = 10, yield = 2, r = { { n = 1, ask = 500 } }, today = 1390, profit = 1200 },
+		{ ask = 1000, usual = 799, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 500 } }, today = 450, profit = 355 },
 		-- Cheaper today than usual, or no usual price: today's.
 		{ ask = 800, usual = 1000, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 500 } }, today = 260, profit = 260 },
 		{ ask = 800, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 500 } }, today = 260, profit = 260 },
-		-- It pays at today's price only; and when the usual one pays nothing.
-		{ ask = 1000, usual = 500, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 600 } }, today = 350, profit = 350, only = true },
-		{ ask = 1000, usual = 500, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 475 } }, today = 475, profit = 475, only = true },
+		-- It pays halfway though not at the usual price: counted there.
+		{ ask = 1000, usual = 500, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 600 } }, today = 350, profit = 113 },
+		-- It pays at today's price only; and when halfway pays nothing.
+		{ ask = 1000, usual = 500, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 800 } }, today = 150, profit = 150, only = true },
+		{ ask = 1000, usual = 500, sold = 10, cut = 500, yield = 1, r = { { n = 1, ask = 713 } }, today = 237, profit = 237, only = true },
 		-- Never less than a merchant pays.
 		{ ask = 1000, usual = 300, sold = 10, cut = 500, vendor = 700, yield = 1, r = { { n = 1, ask = 600 } }, today = 350, profit = 100 },
 		-- A loss at either price: today's.
