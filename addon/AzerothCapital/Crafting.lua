@@ -762,7 +762,7 @@ function C.PathStep(professionName, skill, max)
 	if not (L and professionName and skill) then return nil end
 	local path, slug = L.Path(professionName)
 	if not path then return nil end
-	local rows = L.Rows(path, skill, max or 0)
+	local rows = L.Rows(path, skill, max or 0, slug)
 	for _, r in ipairs(rows) do
 		if r.kind == "r" and r.due then return { rank = r, slug = slug, prof = professionName } end
 		-- (Never opened: which recipes the character knows is not read yet.)
@@ -777,7 +777,7 @@ function C.PathStep(professionName, skill, max)
 			local ready = r.known and (C.Craftable(r.step.id) or 0) or 0
 			local n = r.crafts and math.min(r.crafts, ready) or ready
 			return { spell = r.step.id, name = L.Name(r.step), crafts = r.crafts, ready = ready, n = n, known = r.known,
-				enchant = (tonumber(r.step.p) or 0) == 0, learn = r.learn, slug = slug, prof = professionName, row = r, path = path, rows = rows, skill = skill }
+				enchant = (tonumber(r.step.p) or 0) == 0, learn = r.learn, part = r.part, slug = slug, prof = professionName, row = r, path = path, rows = rows, skill = skill }
 		end
 	end
 	return nil

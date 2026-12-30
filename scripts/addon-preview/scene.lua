@@ -398,6 +398,52 @@ if wants("bar") then
 	open("bar", ns.Hud.frame, 30)
 	ns.Hud.SetOn(false)
 end
+-- The app's path of a profession: its first stretch, a little already in
+-- the bags.
+local ALCHEMY = {
+	name = "Alchemy", from = 60, to = 75, target = 300, steps = { { k = "c", id = 2330, n = "Minor Healing Potion", a = 60, b = 75, y = 55, g = 95, x = 22, c = 2200, r = 0, v = 400, l = "known", p = 118,
+		m = { { 2447, 22, 3, 19, 0, 1900, "auction", 0, "Peacebloom" }, { 765, 22, 10, 12, 0, 700, "auction", 0, "Silverleaf" }, { 3371, 22, 0, 22, 0, 440, "vendor", 0, "Empty Vial" } }, t = {} } },
+	buy = { { 2447, 22, 0, 2200, false, "Peacebloom" }, { 765, 22, 0, 1300, false, "Silverleaf" }, { 3371, 22, 0, 440, true, "Empty Vial" } },
+}
+-- A profession followed to 300 (Follow.lua): its step on the bar, with the
+-- option that shows it off; and the bar over the game's window.
+if wants("barfollow") then
+	local c = ns.Char()
+	local was = c.professions
+	c.professions = { { name = "Alchemy", rank = 62, max = 75 } }
+	AzerothCapitalAppData.chars = { [mock.player.guid] = { shopping = {}, posts = {}, crafts = {}, leveling = { alchemy = ALCHEMY } } }
+	ns.Follow.Path("alchemy")
+	ns.Hud.Update()
+	open("barfollow", ns.Hud.frame, 30)
+	ns.Follow.Stop()
+	c.professions = was
+end
+-- The path bar over the game's profession window, with the button that
+-- follows it: before and after the click.
+if wants("pathbar") then
+	local K, L = ns.NativeCraft, ns.Leveling
+	local window = CreateFrame("Frame", nil, UIParent)
+	window:SetSize(792, 540)
+	window:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+	window.CraftingPage = CreateFrame("Frame", nil, window)
+	window.CraftingPage:SetAllPoints(window)
+	local was, wasBar, info, listed = ProfessionsFrame, K.bar, C_TradeSkillUI.GetBaseProfessionInfo, ns.Char().professions
+	ProfessionsFrame, K.bar = window, nil
+	C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Alchemy", skillLevel = 62, maxSkillLevel = 75 } end
+	ns.Char().professions = { { name = "Alchemy", rank = 62, max = 75 } }
+	AzerothCapitalAppData.chars = { [mock.player.guid] = { shopping = {}, posts = {}, crafts = {}, leveling = { alchemy = ALCHEMY } } }
+	if K.BuildBar() then
+		for _, on in ipairs({ false, true }) do
+			if on then ns.Follow.Path("alchemy") end
+			K.RefreshBar()
+			K.bar:Show()
+			shot(on and "pathbarfollow" or "pathbar", K.bar, 30)
+		end
+		ns.Follow.Stop()
+	end
+	window:Hide()
+	ProfessionsFrame, K.bar, C_TradeSkillUI.GetBaseProfessionInfo, ns.Char().professions = was, wasBar, info, listed
+end
 if wants("barfarm") then
 	ns.Hud.SetOn(true)
 	ns.Hud.Update()

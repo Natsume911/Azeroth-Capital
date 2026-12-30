@@ -722,10 +722,21 @@ pub struct EssenceHeld {
 /// greater, a greater three lesser. None when they are worth clearly more
 /// sold (`sells`, what one of them nets) than what they would replace
 /// costs (`costs` a unit needed, `left` what a lesser left over by a split
-/// nets), over a tenth more; a price not known holds nothing back. The
-/// shared cases are `fixtures/parity.lua`'s `essence_held`, the addon's
-/// Disenchant.lua `D.EssenceHeld`.
-pub fn essence_held(n: u64, greater: bool, held: u64, sells: Option<Copper>, costs: Option<Copper>, left: Option<Copper>) -> Option<EssenceHeld> {
+/// nets), over a tenth more; a price not known holds nothing back. `buys`:
+/// whether the need would be bought by way of this same other essence; the
+/// ones held are then used first, whatever they fetch, for another one
+/// costs more than one sold brings. The shared cases are
+/// `fixtures/parity.lua`'s `essence_held`, the addon's Disenchant.lua
+/// `D.EssenceHeld`.
+pub fn essence_held(
+    n: u64,
+    greater: bool,
+    held: u64,
+    sells: Option<Copper>,
+    costs: Option<Copper>,
+    left: Option<Copper>,
+    buys: impl FnOnce() -> bool,
+) -> Option<EssenceHeld> {
     let units = if greater { n.min(held / 3) * 3 } else { held.min(n.div_ceil(3)) };
     if units == 0 {
         return None;
@@ -734,7 +745,7 @@ pub fn essence_held(n: u64, greater: bool, held: u64, sells: Option<Copper>, cos
     let covers = made.min(n);
     if let (Some(sells), Some(costs)) = (sells, costs) {
         let replaces = costs as i128 * covers as i128 + left.unwrap_or(0) as i128 * (made - covers) as i128;
-        if sells as i128 * units as i128 * 10 > replaces * HELD_WORTH_SELLING_TENTHS as i128 {
+        if sells as i128 * units as i128 * 10 > replaces * HELD_WORTH_SELLING_TENTHS as i128 && !buys() {
             return None;
         }
     }
@@ -742,12 +753,18 @@ pub fn essence_held(n: u64, greater: bool, held: u64, sells: Option<Copper>, cos
 }
 
 /// [`essence_held`] at this house's prices for `n` units of `item`, with
-/// `held` spare units of the other essence of its tier (the second value).
-/// `None` for an item that is no essence.
-pub fn essence_held_here(book: &PriceBook, item: ItemId, n: u64, held: impl Fn(ItemId) -> u64) -> Option<(EssenceHeld, ItemId)> {
+/// `held` spare units of the other essence of its tier (the second value);
+/// `buys` as [`essence_held`]'s. `None` for an item that is no essence.
+pub fn essence_held_here(
+    book: &PriceBook,
+    item: ItemId,
+    n: u64,
+    held: impl Fn(ItemId) -> u64,
+    buys: impl FnOnce() -> bool,
+) -> Option<(EssenceHeld, ItemId)> {
     let (other, greater) = essence_pair(item)?;
     let costs = book.quote(item).map(|q| q.market_value).filter(|v| *v > 0);
-    essence_held(n, greater, held(other), raw_unit_here(book, other), costs, raw_unit_here(book, item)).map(|h| (h, other))
+    essence_held(n, greater, held(other), raw_unit_here(book, other), costs, raw_unit_here(book, item), buys).map(|h| (h, other))
 }
 
 /// Buying `n` units of `item` at this house by way of the other essence

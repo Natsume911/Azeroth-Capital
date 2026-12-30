@@ -132,6 +132,8 @@ local recipeSets, recipeKept = {}, 0
 function A.RecipeSet(rec)
 	local S = ns.Sets
 	if not (type(rec) == "table" and S and S.ForRecipe) then return nil end
+	-- (A profession followed: its step, Follow.lua.)
+	if rec.follow then return ns.Follow and ns.Follow.PathSet() end
 	local opts = type(rec.opts) == "table" and rec.opts or {}
 	local function keyOf(x, o) return string.format("%s:%s:%s:%s:%s", tostring(x.spell), tostring(x.crafts), tostring(x.from), tostring(o.ceilings), tostring(o.vendor)) end
 	local key = keyOf(rec, opts)
@@ -572,13 +574,14 @@ A.RefreshChips = ns.Steadily(function()
 	local x = width(bar.label, bar.label:GetText()) + 8
 	local shownChips = 0
 	-- The recipe remembered at the profession window, first.
-	local K = ns.NativeCraft
-	local mem = not rec and K and K.Remembered and K.Remembered() or nil
+	local K, F = ns.NativeCraft, ns.Follow
+	local mem = not rec and (F and F.Rec() or K and K.Remembered and K.Remembered()) or nil
 	local memSet = mem and A.RecipeSet(mem) or nil
 	if memSet and memSet.fit > 0 and #memSet.lines > 0 then
 		local b = special(bar, "remembered")
 		actions[b] = function() A.OpenRecipe(mem) end
 		tips[b] = recipeTip(memSet, memSet.many and string.format(T("La tua lista della spesa: %s, i materiali tutti insieme", "Your shopping list: %s, the materials all together"), ns.Sets.What(memSet))
+			or mem.follow and string.format(T("Per %s: il prossimo passo della professione che stai portando a 300", "For %s: the next step of the profession you are taking to 300"), ns.Sets.What(memSet))
 			or string.format(T("Per %s: la ricetta che hai guardato nella finestra della professione", "For %s: the recipe you looked at in the profession window"), ns.Sets.What(memSet)))
 		x = place(bar, b, GOLD .. string.format(T("Per %s", "For %s"), ns.Sets.What(memSet)) .. "|r", x)
 		shownChips = shownChips + 1
@@ -708,7 +711,7 @@ A.RefreshChips = ns.Steadily(function()
 	if rec then
 		-- One recipe: why its set does not close (or closes for fewer
 		-- crafts), else what is bought from a merchant.
-		why = sets and ((sets.fit == 0 and sets.why[1]) or (ns.Sets and ns.Sets.FitText(sets.batch))) or nil
+		why = sets and ((sets.fit == 0 and sets.why[1]) or sets.note or (ns.Sets and ns.Sets.FitText(sets.batch))) or nil
 		if not why and sets and #sets.merchant > 0 then
 			local parts = {}
 			for _, e in ipairs(sets.merchant) do parts[#parts + 1] = string.format("%d %s", e.need, e.name) end
@@ -1982,6 +1985,13 @@ local function buyStep(lines)
 	if #lines == 0 then return nil end
 	local Au = ns.Auctionator
 	if not A.recipe and Au and Au.CanShop() then
+		-- What is followed first (Follow.lua), its own search once a visit.
+		local rec = not A.followed and ns.Follow and ns.Follow.Rec()
+		if rec then
+			A.followed = true
+			local did = A.OpenRecipe(rec)
+			if did then return did end
+		end
 		if A.shopped then return nil end
 		A.ShopToday(lines)
 		return "auctionator"
@@ -2082,6 +2092,9 @@ function A.Next(want)
 		if d.QuantityInput:GetQuantity() ~= before then return "quantity" end
 	end
 	local lines, sets = A.Lines()
+	-- The goods just made of a recipe followed: put in the sell window.
+	local made = want == "sell" and ns.Follow and ns.Follow.ToSell()
+	if made and sellItem() ~= made and A.PutToSell(made) then return "sell" end
 	local first, second = function() return buyStep(lines) end, sellStep
 	if side == "sell" or want == "sell" then first, second = sellStep, function() return buyStep(lines) end end
 	local did = first() or second()
@@ -2313,11 +2326,21 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	A.lastChip, A.written, A.writtenItem = nil, nil, nil
 	-- A new visit: the whole list, and the key's search in Auctionator's
 	-- Shopping tab still to do; nothing posted yet.
-	A.recipe, A.shopped = nil, nil
+	A.recipe, A.shopped, A.followed = nil, nil, nil
 	A.posted, A.lastPost, A.served, A.lastSaid = {}, nil, nil, nil
 	-- The path's next step joins the buy list (Leveling.lua), so the strip
 	-- has its shopping too.
 	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end
+	-- What the player follows (Follow.lua): the strip on its materials alone,
+	-- «Tutta la lista» one click away.
+	local Au = ns.Auctionator
+	if ns.Follow and not (Au and Au.CanShop()) then
+		A.recipe = ns.Follow.Rec()
+		-- (One recipe remembered for here and followed: it is on the strip.)
+		local K = ns.NativeCraft
+		local mem = A.recipe and not A.recipe.follow and K and K.Remembered and K.Remembered()
+		if mem and not mem.recipes and ns.Follow.Left(mem.spell) then K.ForgetRemembered() end
+	end
 	A.RefreshChips()
 	later(A.PaintBags, 0.3)
 	-- The self-test the app reads says how this visit attached.
@@ -2328,7 +2351,7 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	end
 end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
-	A.checking, A.recipe, A.shopped = nil, nil, nil
+	A.checking, A.recipe, A.shopped, A.followed = nil, nil, nil, nil
 	A.PaintBags()
 end)
 ns.On("BAG_UPDATE_DELAYED", function()

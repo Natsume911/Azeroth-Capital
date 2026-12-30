@@ -652,7 +652,7 @@ function T.PathLines(limit)
 		local path, slug = L.Path(p.name)
 		if path and #out < (limit or 3) then
 			local skill, max = tonumber(p.rank) or 0, tonumber(p.max) or 0
-			local rows = L.Rows(path, skill, max)
+			local rows = L.Rows(path, skill, max, slug)
 			local first = rows[1]
 			local left, right = string.format("%s %d", tostring(p.name), skill), ""
 			local tip = { string.format(ns.T("%s da %d a %d", "%s from %d to %d"), tostring(p.name), skill, tonumber(path.to) or skill), L.Status(path, rows, skill, max, slug) }
@@ -2334,7 +2334,7 @@ local function fillStepButton(p, steps)
 	p.guideButton.key, p.guideButton.step = false, false
 	if b and b.kind == "open" then
 		p.guideButton:Hide()
-		p.guideOpen:SetAttribute("spell", b.prof)
+		ns.Home.Arm(p.guideOpen, b)
 		p.guideOpen.spell = false
 		p.guideOpen:SetText(b.label)
 		p.guideOpen:Show()
@@ -2423,7 +2423,7 @@ function T.FillHero(p, hero)
 	placeButtons(p, false)
 	if b.kind == "open" then
 		p.guideButton:Hide()
-		p.guideOpen:SetAttribute("spell", b.prof)
+		ns.Home.Arm(p.guideOpen, b)
 		p.guideOpen.spell = b.spell or false
 		p.guideOpen.o = hero.o or hero
 		p.guideOpen:SetText(b.label)
@@ -3360,7 +3360,7 @@ local function professionCard(parent)
 	-- «Non la salgo» / «Torna a salirla», in small under the button.
 	b.off = CreateFrame("Button", nil, b)
 	b.off:SetSize(PROF.buttonW, 14)
-	b.off:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -10, 4)
+	b.off:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -10, 3)
 	b.off.text = text(b.off, "muted", PROF.buttonW, "CENTER")
 	b.off.text:SetPoint("CENTER", b.off, "CENTER", 0, 0)
 	b.off:SetScript("OnClick", function(self)
@@ -3369,6 +3369,25 @@ local function professionCard(parent)
 	end)
 	b.off:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
 	b.off:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	-- «Portami a 300» (Follow.lua), over the button; once it is followed,
+	-- «Smetti di seguire» in small.
+	local function toggle(self) if self.slug then ns.Safe(ns.Follow.Toggle, self.slug) end end
+	b.take = Th.Button(CreateFrame("Button", nil, b, "UIPanelButtonTemplate"), "primary")
+	b.take:SetSize(PROF.buttonW, 20)
+	b.take:SetPoint("TOPRIGHT", b, "TOPRIGHT", -10, -5)
+	b.take:SetScript("OnClick", toggle)
+	b.take:SetScript("OnEnter", function(self) if self.slug then showLines(self, ns.Follow.Tip(self.slug)) end end)
+	b.take:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	b.take:Hide()
+	b.follow = CreateFrame("Button", nil, b)
+	b.follow:SetSize(PROF.buttonW, 14)
+	b.follow:SetPoint("TOPRIGHT", b, "TOPRIGHT", -10, -4)
+	b.follow.text = text(b.follow, "muted", PROF.buttonW, "CENTER")
+	b.follow.text:SetPoint("CENTER", b.follow, "CENTER", 0, 0)
+	b.follow:SetScript("OnClick", toggle)
+	b.follow:SetScript("OnEnter", function(self) if self.slug then showLines(self, ns.Follow.Tip(self.slug)) end end)
+	b.follow:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	b.follow:Hide()
 	b:SetScript("OnEnter", function(self) showLines(self, self.tip) end)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	b:Hide()
@@ -3463,9 +3482,30 @@ local function fillProfessions(p)
 			else
 				b.off:Hide()
 			end
+			local F = ns.Follow
+			b.follow.slug = F and card.slug and F.IsPath(card.slug) and card.slug or false
+			b.take.slug = F and card.slug and not b.follow.slug and not card.off and not card.there and F.CanPath(card.slug) and card.slug or false
+			if b.follow.slug then
+				b.follow.text:SetText(TX.accent .. F.Label(card.slug) .. "|r")
+				b.follow:Show()
+			else
+				b.follow:Hide()
+			end
+			if b.take.slug then
+				b.take:SetText(F.Label(card.slug))
+				b.take:Show()
+			else
+				b.take:Hide()
+			end
 			local a = card.button
 			b.go.action = a
 			if not combat then
+				-- (Under the gold one, when there is one.)
+				for _, x in ipairs({ b.go, b.open }) do
+					x:ClearAllPoints()
+					x:SetHeight(b.take.slug and 20 or 22)
+					if b.take.slug then x:SetPoint("TOPRIGHT", b, "TOPRIGHT", -10, -27) else x:SetPoint("RIGHT", b, "RIGHT", -10, 0) end
+				end
 				if a and a.kind == "open" then
 					b.go:Hide()
 					b.open:SetAttribute("spell", a.prof)

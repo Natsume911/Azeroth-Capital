@@ -95,6 +95,17 @@ local MERCHANT_GOODS = {
 
 local function num(v) return tonumber(v) or 0 end
 local function T(it, en) return ns.T(it, en) end
+
+-- What a merchant asks for an item: as seen at one, else about four times
+-- what a merchant pays for it, for the goods above. Second value: true for
+-- that estimate. Nil, true: the game has not sent the item's facts yet.
+function P.MerchantPrice(item)
+	local seen = ns.VendorBuyPrice and ns.VendorBuyPrice(item)
+	if seen then return seen end
+	if not MERCHANT_GOODS[item] then return nil end
+	local sell = ns.Guard and ns.Guard.VendorPrice(item)
+	return sell and sell * 4 or nil, true
+end
 local function money(c) return ns.Money(math.floor(num(c) + 0.5)) end
 
 -- The skill from which a recipe you do not know is counted on, and whether
@@ -281,6 +292,24 @@ local function recipeItems()
 	return itemIndex, itemsPending
 end
 
+-- The item that teaches a recipe as a merchant of the world catalogue sells
+-- it, one never visited too: { item, price, vendor = true }; nil when none
+-- does, and until the names of those items have come (`env.pending`: the
+-- path is worked out again then).
+function P.SoldRecipe(slug, r, env)
+	local W, B = ns.World, ns.AllRecipes
+	if not (worldLoaded() and W.Merchants and B and B.Gather and B.Teachers) then return nil end
+	B.Gather(function() ns.Moved() end)
+	local items, waiting = B.Teachers({ slug = slug, id = r.id, name = r.name, out = r.out > 0 and r.out or nil })
+	if waiting then env.pending = true end
+	local best
+	for _, id in ipairs(items) do
+		local m = W.Merchants(id)[1]
+		if m and m.holds and num(m.unit) > 0 and (not best or m.unit < best.price) then best = { item = id, price = m.unit, vendor = true } end
+	end
+	return best
+end
+
 -- The skill an item asks to be used, from its tooltip ("Requires Cooking
 -- (175)"): nil when the game does not say.
 local function requiredSkill(itemID)
@@ -370,6 +399,7 @@ function P.Env(slug)
 		local index, pending = recipeItems()
 		if pending then env.pending = true end
 		local e = index[slug .. ":" .. r.name:lower()] or index[":" .. r.name:lower()]
+		if not (e and e.vendor) then e = P.SoldRecipe(slug, r, env) or e end
 		if not e then return nil end
 		if e.skill == nil then e.skill = requiredSkill(e.item) or false end
 		return { item = e.item, price = e.price, vendor = e.vendor, skill = e.skill or nil }
@@ -380,13 +410,8 @@ function P.Env(slug)
 		local b = books[item]
 		if b ~= nil then return b or nil end
 		b = {}
-		local seen = ns.VendorBuyPrice and ns.VendorBuyPrice(item)
-		if seen then
-			b.vendor = seen
-		elseif MERCHANT_GOODS[item] then
-			local sell = G and G.VendorPrice(item)
-			if sell then b.vendor, b.about = sell * 4, true else wait(item) end
-		end
+		local asks, about = P.MerchantPrice(item)
+		if asks then b.vendor, b.about = asks, about elseif about then wait(item) end
 		-- The scan's price levels, when the scan is of this house and newer
 		-- than the app's data.
 		local p = env.source == "scan" and ns.Scan.Price(item) and scan.items[item]
@@ -437,6 +462,12 @@ function P.Env(slug)
 		return ask and not sold and math.floor(ask * (1 - G.Cut())) or nil
 	end
 	env.have = P.Have()
+	-- Those and the ones on sale at this house.
+	local listed
+	function env.mine(item)
+		listed = listed or ns.Auctions and ns.Auctions.OnSale and ns.Auctions.OnSale() or {}
+		return env.have(item) + num(listed[item])
+	end
 	function env.name(item)
 		local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(item)
 		if not name and C_Item and C_Item.GetItemInfo then name = C_Item.GetItemInfo(item) end
@@ -557,6 +588,44 @@ local function expectedCrafts(y, g, from, to)
 	return n
 end
 
+-- Where a recipe still to learn is learned, as a path's step has it: `l`
+-- "trainer" (from skill `avail`, for `cost`), or "vendor" or "auction" for
+-- the item that teaches it (`li`, `fixed` its price); nil when nothing the
+-- addon knows says.
+local function sourceOf(env, r)
+	local skill, cost, world = env.trainer(r)
+	if skill then
+		local at = P.LearnAt(r.y, nil, skill)
+		return { avail = at, l = "trainer", ls = at, fixed = num(cost), cost = cost, world = world or nil }
+	end
+	local it = env.recipeItem(r)
+	if not it then return nil end
+	-- Without the skill the item asks, the recipe is counted from where it
+	-- turns yellow: never earlier than it can be.
+	local at, about = P.LearnAt(r.y, it.skill, nil)
+	return { avail = at, l = it.vendor and "vendor" or "auction", ls = it.skill or 0, li = it.item, fixed = it.price, about = about, where = it.where }
+end
+
+-- The recipe of a profession that makes an item, while the character knows
+-- none that does: the first that can be learned, as a path's step names it
+-- ({ id, n, p, y, g, l, ls, li, r }); nil when one is known, and when none
+-- says where it is learned. (A path makes some of its materials on the
+-- way, a bolt or a cured hide: that recipe comes first too.)
+function P.ToMake(slug, item)
+	return ns.Memo("make:" .. slug .. ":" .. item, function()
+		local env = P.Env(slug)
+		local best, src
+		for _, r in ipairs(P.Recipes(slug)) do
+			if r.out == item and not COOLDOWN[r.id] then
+				if env.known(r.id) then return nil end
+				local s = sourceOf(env, r)
+				if s and (not src or s.avail < src.avail) then best, src = r, s end
+			end
+		end
+		return best and { k = "c", id = best.id, n = best.name, p = best.out, y = best.y, g = best.g, l = src.l, ls = src.ls, li = src.li, r = num(src.fixed) } or nil
+	end)
+end
+
 -- ------------------------------------------------------------ the path
 
 -- input: slug, name, skill, cap, level, recipes (P.Recipes), target.
@@ -601,21 +670,10 @@ function P.Plan(input, env)
 		if r.known or env.known(r.id) then
 			sources[r.id] = { avail = 0, l = "known", fixed = 0 }
 		else
-			local skill, cost, world = env.trainer(r)
-			if skill then
-				local at = P.LearnAt(r.y, nil, skill)
-				sources[r.id] = { avail = at, l = "trainer", ls = at, fixed = num(cost), cost = cost, world = world or nil }
-			else
-				local it = env.recipeItem(r)
-				if it then
-					-- Without the skill the item asks, the recipe is counted
-					-- from where it turns yellow: never earlier than it can be.
-					local at, about = P.LearnAt(r.y, it.skill, nil)
-					sources[r.id] = { avail = at, l = it.vendor and "vendor" or "auction", ls = it.skill or 0, li = it.item, fixed = it.price, about = about, where = it.where }
-				elseif r.g > from then
-					unknown = unknown + 1
-					unusable[#unusable + 1] = { r = r, why = "unknown", at = r.y }
-				end
+			sources[r.id] = sourceOf(env, r)
+			if not sources[r.id] and r.g > from then
+				unknown = unknown + 1
+				unusable[#unusable + 1] = { r = r, why = "unknown", at = r.y }
 			end
 		end
 	end
@@ -659,12 +717,17 @@ function P.Plan(input, env)
 		return nil
 	end
 	-- What a unit of a product brings at a merchant and at the house, and
-	-- how many the house takes.
+	-- how many the house takes: less those the character has to sell already
+	-- (held, or on sale), which take their place. A path worked out again
+	-- with the bags full of a product counts on no more of it than before.
+	local mine = env.mine or env.have
 	local function outlets(item)
 		if item <= 0 then return 0, 0, 0 end
 		local vendor = math.max(0, num(env.vendorSell(item)))
 		local net, takes = env.resale(item)
 		if not net or net <= vendor then return vendor, 0, 0 end
+		takes = math.max(0, takes - math.max(0, math.floor(num(mine(item)))))
+		if takes == 0 then return vendor, 0, 0 end
 		return vendor, net, takes
 	end
 
@@ -941,7 +1004,10 @@ function P.Plan(input, env)
 				for _, m in ipairs(c.m) do if m[1] == other then spare = spare - m[2] end end
 			end
 			local own, left = env.book(item), env.spare and env.spare(item)
-			local _, _, covers = D.EssenceHeld(e.n, greater, spare, env.spare and env.spare(other), own and own.price, left)
+			local _, _, covers = D.EssenceHeld(e.n, greater, spare, env.spare and env.spare(other), own and own.price, left, function()
+				local total, _, short = directTotal(env, item, e.n)
+				return P.Convert(env, item, e.n, total, short) ~= nil
+			end)
 			local given, at = covers or 0, 0
 			for _, c in ipairs(covers and steps or {}) do
 				for _, m in ipairs(c.m) do
@@ -1038,11 +1104,14 @@ function P.Plan(input, env)
 		end
 	end
 
-	-- Why the path ends where it does, and what would take it further.
+	-- Why the path ends where it does, and what would take it further
+	-- (`visit`: the trainer's list, never read).
+	local read = env.trainerRead() or (env.lessons and env.lessons())
+	path.visit = not read or nil
 	if input.closed and #steps == 0 then
 		path.stop = T("Apri la professione una volta: leggo le sue ricette e calcolo il percorso.", "Open the profession once: I read its recipes and work out the path.")
 	elseif reached < goal and stop == "" then
-		path.stop = string.format((env.trainerRead() or (env.lessons and env.lessons())) and T("Da %d nessuna ricetta che conosco dà punti.", "From %d no recipe I know of gives points.")
+		path.stop = string.format(read and T("Da %d nessuna ricetta che conosco dà punti.", "From %d no recipe I know of gives points.")
 			or T("Da %d nessuna ricetta che conosco dà punti: apri il tuo istruttore, leggo cosa insegna.", "From %d no recipe I know of gives points: open your trainer, I read what they teach."), reached)
 	end
 	path.notes = P.Notes(path, env)
@@ -1067,9 +1136,9 @@ function P.RankStop(rank, level, reach)
 		P.RankName(rank.key), rank.level, level, reach)
 end
 
--- Why a path of the app stops at `reach`, from what the addon knows: a rank
--- the character's level does not open yet, else no recipe it knows of.
-function P.StopText(slug, reach)
+-- The rank a path stops before at `reach`, for the character's level does
+-- not open it yet: { key, cap, level }, and that level; nil without one.
+function P.StopRank(slug, reach)
 	local guide = ns.RankGuide or {}
 	local how = guide.professions and guide.professions[slug] or {}
 	local level = UnitLevel and tonumber((UnitLevel("player"))) or 0
@@ -1079,10 +1148,18 @@ function P.StopText(slug, reach)
 		if r.cap > reach and level > 0 then
 			local rank = { key = r.key, cap = r.cap, level = (o and o.level) or r.level, from = (o and o.from) or r.from }
 			rank.level = env.rankLevel(rank) or rank.level
-			if level < rank.level then return P.RankStop(rank, level, reach) end
+			if level < rank.level then return rank, level end
 			break
 		end
 	end
+	return nil
+end
+
+-- Why a path of the app stops at `reach`, from what the addon knows: a rank
+-- the character's level does not open yet, else no recipe it knows of.
+function P.StopText(slug, reach)
+	local rank, level = P.StopRank(slug, reach)
+	if rank then return P.RankStop(rank, level, reach) end
 	return string.format(T("Da %d nessuna ricetta che conosco dà punti.", "From %d no recipe I know of gives points."), reach)
 end
 

@@ -372,10 +372,12 @@ function S.Crafts()
 			else
 				out[#out + 1] = { kind = "path", spell = step.spell, n = step.n, name = step.name, prof = p.name }
 			end
-		elseif step and not step.known and step.learn and ns.Leveling and ns.Leveling.LearnTitle then
-			-- The path's next recipe is still to learn: that comes first.
-			local learn = step.learn
-			local title = ns.Leveling.LearnTitle(step.row)
+		elseif step and (step.part or not step.known and step.learn) and ns.Leveling and ns.Leveling.LearnTitle then
+			-- The path's next recipe is still to learn, or that of a
+			-- material it makes on the way: that comes first.
+			local row = not step.known and step.learn and step.row or step.part
+			local learn = row.learn
+			local title = ns.Leveling.LearnTitle(row)
 			local inBags = learn.item and (tonumber(learn.have) or 0) > 0
 			if title then
 				out[#out + 1] = { kind = "learn", title = title, prof = p.name, item = learn.item,
@@ -878,6 +880,9 @@ S.Card = ns.Steadily(function()
 		end
 	end
 	if not current and tasks[1] and tasks[1].key == "sync" then current = tasks[1] end
+	-- What the player started and is not finished (Follow.lua): its step,
+	-- wherever they stand.
+	if not current and ns.Follow then current = ns.Follow.Task(tasks) end
 	-- Where you stand: that place's step, done there.
 	if not current and S.at == "craft" then
 		local k = craftHere()
@@ -991,7 +996,7 @@ function S.ButtonFor(t)
 	end
 	local place
 	if t.key == "rank" then
-		place = ns.Places and ns.Places.ForRank and ns.Places.ForRank(t.places)
+		place = ns.Places and ns.Places.ForRank and ns.Places.ForRank(t.places) or t.spot
 	elseif t.place then
 		-- A task that names a merchant of the world catalogue goes to it.
 		place = t.spot or S.PlaceFor(t.place, t.item)
@@ -1100,6 +1105,8 @@ function ns.NextAction(direct)
 			local _, idx = plannedHere()
 			if idx then C.selected = idx end
 			did = C.CraftSelected()
+		elseif b.craft == "follow" then
+			did = C.CraftSpell(b.spell, b.n)
 		else
 			local k = craftHere()
 			did = k and C.CraftSpell(k.spell, k.n)

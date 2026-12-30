@@ -273,6 +273,11 @@ pub struct LevelingInput<'a> {
     pub trainer_reach: Option<u32>,
     /// Units the character already has, by item.
     pub stock: &'a HashMap<ItemId, u64>,
+    /// Units the character has to sell already, by item: those held
+    /// anywhere and those on sale. They take their place among the units
+    /// the house takes of a product, so that a path worked out again with
+    /// the bags full of it counts on no more than before.
+    pub own_supply: &'a HashMap<ItemId, u64>,
     /// What one unit costs at a merchant the addon saw selling it for gold,
     /// limited supply included (a recipe a merchant sells a few of): with
     /// the house's price, the cheaper is counted for an item that teaches
@@ -687,6 +692,8 @@ struct Pricer<'a> {
     makers: HashMap<ItemId, Vec<&'a SkillRecipe>>,
     /// First skill at which each recipe can be used (missing: never).
     avail: HashMap<u32, u32>,
+    /// [`LevelingInput::own_supply`].
+    own_supply: &'a HashMap<ItemId, u64>,
 }
 
 impl<'a> Pricer<'a> {
@@ -801,7 +808,8 @@ impl<'a> Pricer<'a> {
 
     /// What one unit of a product brings at a merchant and at the auction
     /// house (net of the cut and of the deposits expected to be lost on
-    /// listings that expire), and how many units the house takes.
+    /// listings that expire), and how many units the house takes, less
+    /// those the character has to sell already.
     fn outlets(&self, item: ItemId) -> (Copper, Copper, u64) {
         if item == 0 {
             return (0, 0, 0);
@@ -817,6 +825,10 @@ impl<'a> Pricer<'a> {
             return (vendor, 0, 0);
         }
         let cap = (sold * self.params.share * self.params.sale_days).floor().max(1.0) as u64;
+        let cap = cap.saturating_sub(self.own_supply.get(&item).copied().unwrap_or(0));
+        if cap == 0 {
+            return (vendor, 0, 0);
+        }
         (vendor, net, cap)
     }
 }
@@ -929,7 +941,7 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
     for r in recipes.iter().filter(|r| r.product_id > 0) {
         makers.entry(r.product_id).or_default().push(r);
     }
-    let pricer = Pricer { book, params, makers, avail: sources.iter().map(|(id, s)| (*id, s.0)).collect() };
+    let pricer = Pricer { book, params, makers, avail: sources.iter().map(|(id, s)| (*id, s.0)).collect(), own_supply: input.own_supply };
 
     let span = (goal - from) as usize;
     let mut options: Vec<Candidate> = Vec::new();
@@ -1376,7 +1388,8 @@ fn from_held(pricer: &Pricer, stock: &HashMap<ItemId, u64>, over: &HashMap<ItemI
     for (&item, entry) in bought.iter_mut().filter(|(_, e)| e.0 > 0 && !e.3) {
         let need = entry.0 + over.get(&item).copied().unwrap_or(0);
         let spare = |id: ItemId| stock.get(&id).copied().unwrap_or(0).saturating_sub(used.get(&id).copied().unwrap_or(0));
-        let Some((h, from)) = crate::disenchant::essence_held_here(pricer.book, item, need, spare) else { continue };
+        let buys = || pricer.convert(item, need, pricer.direct_total(item, need)).is_some();
+        let Some((h, from)) = crate::disenchant::essence_held_here(pricer.book, item, need, spare, buys) else { continue };
         out.push(HeldEssence { item_id: item, from, units: h.units, made: h.made, covers: h.covers });
         let mut left = h.covers.min(entry.0);
         *entry = (0, 0, 0, false);
@@ -1613,7 +1626,7 @@ mod tests {
         }
         fn run(&self, book: &PriceBook, target: u32) -> LevelingPlan {
             let none = HashSet::new();
-            let input = LevelingInput { profession: "tailoring", skill: self.skill, cap: self.cap, level: self.level, recipes: &self.recipes, known: &self.known, known_recipes: &none, ranks: &self.ranks, trainer: &self.trainer, trainer_reach: self.trainer_reach, stock: &self.stock, merchants: &self.merchants };
+            let input = LevelingInput { profession: "tailoring", skill: self.skill, cap: self.cap, level: self.level, recipes: &self.recipes, known: &self.known, known_recipes: &none, ranks: &self.ranks, trainer: &self.trainer, trainer_reach: self.trainer_reach, stock: &self.stock, own_supply: &self.stock, merchants: &self.merchants };
             plan(book, &input, &LevelingParams { target, craft_effort: self.effort, step_effort: 0.0, min_sold_per_day: 0.5, ..Default::default() })
         }
     }

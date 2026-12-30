@@ -482,7 +482,9 @@ Parity = {
 	-- greater, a greater three lesser: `units` converted, what they `made`
 	-- and how many of those the need `covers`. None when they net clearly
 	-- more sold (`sells` each, over a tenth more) than the units they
-	-- replace cost (`costs` each) with a lesser left over (`left` each).
+	-- replace cost (`costs` each) with a lesser left over (`left` each),
+	-- unless the need would be bought by way of them (`buys`): the ones
+	-- held are used before another is bought.
 	essence_held = {
 		{ n = 6, greater = false, held = 5, sells = 34200, costs = 15000, left = 14250, units = 2, made = 6, covers = 6 },
 		{ n = 6, greater = false, held = 1, sells = 34200, costs = 15000, left = 14250, units = 1, made = 3, covers = 3 },
@@ -496,6 +498,8 @@ Parity = {
 		{ n = 1, greater = false, held = 1, sells = 34200, costs = 15000, left = 14250, units = 1, made = 3, covers = 1 },
 		{ n = 1, greater = false, held = 1, sells = 34200, costs = 15000 }, -- the two left over fetch nothing
 		{ n = 3, greater = false, held = 1, costs = 15000, units = 1, made = 3, covers = 3 }, -- what they net is not known
+		{ n = 61, greater = false, held = 21, sells = 1140, costs = 90, left = 855, units = 21, made = 63, covers = 61, buys = true }, -- bought to be split: split
+		{ n = 61, greater = false, held = 21, sells = 1140, costs = 90, left = 0 },
 	},
 	-- What a unit comes to bought by way of the other essence (disenchant.rs
 	-- `essence_each`, Disenchant.lua `D.EssenceEach`), as the shopping
@@ -806,13 +810,15 @@ Parity = {
 	-- tests), Anomaly.lua `A.Dearest` (`A.RESET_RATIO`; read by
 	-- addon/tests/test_planner.lua).
 	dearest = { ratio = 3, { usual = 102, most = 306 }, { usual = 1, most = 3 }, { usual = 33333, most = 99999 } },
-	-- The path to 300 on recipes all known, products sold to a merchant only
+	-- The path to 300 on recipes all known
 	-- (leveling.rs `plan`, read by crates/capital-engine/src/leveling.rs
 	-- tests; Planner.lua `P.Plan`, read by addon/tests/test_planner.lua).
 	-- `items`: what the house lists (`levels` the cheapest prices and their
 	-- units, `listed` all of them, `price` the market value), what a
 	-- merchant asks (`vendor`) and pays (`sells`), the units held (`have`),
 	-- its usual price (`usual`; none: not known).
+	-- `sold`: its sales a day; a tenth of a week's is what the house takes
+	-- of a product, less the units held (`have`), at the price less 5 %.
 	-- `steps`: recipe, from, to, crafts, materials, sold back; `buy`: item,
 	-- units, those not on sale now, gold.
 	path = {
@@ -842,6 +848,10 @@ Parity = {
 		{ skill = 1, recipes = { { id = 1, out = 201, y = 21, g = 21, r = { { 101, 1 } } } }, items = { [101] = { price = 400, listed = 50, usual = 100 }, [201] = {} }, steps = { "1 1 21 20 2000 0" }, buy = { "101 20 20 2000" }, to = 21, cost = 2000, back = 0 },
 		-- a merchant has them, where the house has some only at a dear price
 		{ skill = 1, recipes = { { id = 1, out = 201, y = 21, g = 21, r = { { 101, 1 } } } }, items = { [101] = { levels = { { 10, 5 }, { 900, 90 } }, listed = 95, price = 10, usual = 12, vendor = 15 }, [201] = {} }, steps = { "1 1 21 20 300 0" }, buy = { "101 20 0 300" }, to = 21, cost = 300, back = 0 },
+		-- the house takes 7 of the product; 3 held already: 4; 40 held: none
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 41, g = 41, r = { { 101, 1 } } } }, items = { [101] = { levels = { { 10, 900 } }, listed = 900, price = 10 }, [201] = { levels = { { 200, 30 } }, listed = 30, price = 200, sold = 10 } }, steps = { "1 1 41 40 400 1330" }, buy = { "101 40 0 400" }, to = 41, cost = 400, back = 1330 },
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 41, g = 41, r = { { 101, 1 } } } }, items = { [101] = { levels = { { 10, 900 } }, listed = 900, price = 10 }, [201] = { levels = { { 200, 30 } }, listed = 30, price = 200, sold = 10, have = 3 } }, steps = { "1 1 41 40 400 760" }, buy = { "101 40 0 400" }, to = 41, cost = 400, back = 760 },
+		{ skill = 1, recipes = { { id = 1, out = 201, y = 41, g = 41, r = { { 101, 1 } } } }, items = { [101] = { levels = { { 10, 900 } }, listed = 900, price = 10 }, [201] = { levels = { { 200, 30 } }, listed = 30, price = 200, sold = 10, have = 40 } }, steps = { "1 1 41 40 400 0" }, buy = { "101 40 0 400" }, to = 41, cost = 400, back = 0 },
 	},
 	-- The capital rule while levelling (leveling.rs `capital` and
 	-- `reserve_of`, read by crates/capital-engine/src/goal.rs tests;

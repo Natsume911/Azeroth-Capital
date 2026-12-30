@@ -404,10 +404,14 @@ end
 -- how many of those are needed; nil when they are worth clearly more sold
 -- (`sells`, what one of them nets) than what they would replace costs
 -- (`costs` a unit needed, `left` what a lesser left over by a split nets),
--- over a tenth more; a price not known holds nothing back. The engine's
--- disenchant.rs `essence_held` (fixtures/parity.lua's `essence_held`).
+-- over a tenth more; a price not known holds nothing back. `buys` (a
+-- function): whether the need would be bought by way of this same other
+-- essence; the ones held are then used first, whatever they fetch, for
+-- another one costs more than one sold brings (and none of those bought
+-- would ever be used). The engine's disenchant.rs `essence_held`
+-- (fixtures/parity.lua's `essence_held`).
 D.HELD_WORTH_SELLING = 11 -- (tenths)
-function D.EssenceHeld(n, greater, held, sells, costs, left)
+function D.EssenceHeld(n, greater, held, sells, costs, left, buys)
 	n, held = math.floor(tonumber(n) or 0), math.floor(tonumber(held) or 0)
 	if n <= 0 or held <= 0 then return nil end
 	local units = greater and math.min(n, math.floor(held / 3)) * 3 or math.min(held, math.ceil(n / 3))
@@ -415,7 +419,7 @@ function D.EssenceHeld(n, greater, held, sells, costs, left)
 	local made = greater and units / 3 or units * 3
 	local covers = math.min(made, n)
 	sells, costs = tonumber(sells), tonumber(costs)
-	if sells and costs and sells * units * 10 > (costs * covers + (tonumber(left) or 0) * (made - covers)) * D.HELD_WORTH_SELLING then return nil end
+	if sells and costs and sells * units * 10 > (costs * covers + (tonumber(left) or 0) * (made - covers)) * D.HELD_WORTH_SELLING and not (buys and buys()) then return nil end
 	return units, made, covers
 end
 

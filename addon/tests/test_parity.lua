@@ -250,7 +250,7 @@ for i, c in ipairs(Parity.essence_buy or {}) do
 end
 check(#(Parity.essence_buy or {}) >= 10, "essence purchase cases")
 for i, c in ipairs(Parity.essence_held or {}) do
-	local units, made, covers = De.EssenceHeld(c.n, c.greater, c.held, c.sells, c.costs, c.left)
+	local units, made, covers = De.EssenceHeld(c.n, c.greater, c.held, c.sells, c.costs, c.left, function() return c.buys == true end)
 	check(units == c.units and made == c.made and covers == c.covers,
 		string.format("essences held %d: %s %s %s, not %s %s %s", i, tostring(units), tostring(made), tostring(covers), tostring(c.units), tostring(c.made), tostring(c.covers)))
 end

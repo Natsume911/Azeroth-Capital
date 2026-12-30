@@ -1,7 +1,9 @@
 -- Azeroth Capital — the next-step bar («Prossimo passo sullo schermo» /
 -- «Next step on screen»): opt-in (off until the player turns it on: the
 -- options page, /ac hud, or its offer in the news when the player sets off
--- to a farm spot). A small bar that keeps on screen the one action of Today
+-- to a farm spot), and shown all the same while something is followed
+-- (Follow.lua: a profession to 300, a recipe to its sale), started by the
+-- player's click and stopped by the bar's own ×. A small bar that keeps on screen the one action of Today
 -- (Home.lua H.Hero) in one line, with its one button, and the gold the
 -- session has made:
 --
@@ -21,6 +23,9 @@
 -- target along the bottom edge, the gold now of the target and the odds by
 -- the deadline («Obiettivo: 12g di 100g · 35% entro domenica»). What it
 -- shows is what is kept: the bar never works the odds out (G.Shown).
+--
+-- With something followed that line is its own: what it is and how far
+-- («Alchimia 62/300 · fino a 75: 13 creazioni»), the × beside it.
 --
 -- Its button does what Today's does: the guide's own step where the
 -- player stands (Session.lua S.Press, the Next step key's action at the
@@ -52,10 +57,16 @@ function U.On()
 	return (ns.db and ns.db.settings and ns.db.settings.stepBar == true) or false
 end
 
--- Whether it may show now: on, not closed by the key, out of combat,
+-- Whether there is something to show it for: turned on, or something is
+-- followed.
+function U.Wanted()
+	return U.On() or (ns.Follow ~= nil and ns.Follow.Get() ~= nil)
+end
+
+-- Whether it may show now: wanted, not closed by the key, out of combat,
 -- outside instances.
 function U.Allowed()
-	if not U.On() or U.away then return false end
+	if not U.Wanted() or U.away then return false end
 	if ns.InCombat() then return false end
 	if IsInInstance then
 		local ok, inside = pcall(IsInInstance)
@@ -97,6 +108,8 @@ function U.Lines(hero)
 		parts[#parts + 1] = hero.compare
 		return title, table.concat(parts, "  ·  ")
 	end
+	-- (Where a followed step is done: who, and in which zone.)
+	if hero and hero.source == "follow" and hero.where then parts[1] = hero.where end
 	local S = ns.Session
 	local brief = #parts > 0 and table.concat(parts, "  ·  ") or nil
 	local gold = S and S.SessionGold and S.SessionGold()
@@ -110,8 +123,12 @@ function U.Lines(hero)
 end
 
 -- The goal's line: its words and how far it is (0 to 1); nil without a
--- goal.
+-- goal. What is followed has it first (third value: true).
 function U.GoalLine()
+	if ns.Follow then
+		local text, share = ns.Follow.BarText()
+		if text then return text, share, true end
+	end
 	local G = ns.Goal
 	if not (G and G.BarText) then return nil end
 	return G.BarText()
@@ -166,6 +183,24 @@ local function build()
 	f.goal:SetWidth(U.W - 44 - 14)
 	f.goal:SetPoint("TOPLEFT", f, "TOPLEFT", 42, -40)
 	f.goal:Hide()
+	-- The × that stops what is followed, at the end of its line.
+	f.stop = CreateFrame("Button", nil, f)
+	f.stop:SetSize(16, 14)
+	f.stop:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -7, 7)
+	f.stop.text = Th.Text(f.stop, "muted")
+	f.stop.text:SetPoint("CENTER", f.stop, "CENTER", 0, 0)
+	f.stop.text:SetText("×")
+	f.stop:SetScript("OnClick", function() if ns.Follow then ns.Safe(ns.Follow.Stop) end end)
+	f.stop:SetScript("OnEnter", function(self)
+		if not (GameTooltip and ns.Follow) then return end
+		local c = Th.C.accent
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine(ns.T("Smetti di seguire", "Stop following"), c[1], c[2], c[3])
+		GameTooltip:AddLine((ns.Follow.BarText()) or "", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	f.stop:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	f.stop:Hide()
 	f.goalBack = f:CreateTexture(nil, "BORDER")
 	Th.Tint(f.goalBack, "barBack")
 	f.goalBack:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 4, 3)
@@ -285,7 +320,9 @@ U.Refresh = ns.Steadily(function()
 	local T = ns.Terminal
 	local icon = T and T.KindIcon and T.KindIcon((hero and hero.o) or { item = hero and hero.item })
 	if icon then f.icon:SetTexture(icon) f.icon:Show() else f.icon:Hide() end
-	local goal, progress = U.GoalLine()
+	local goal, progress, followed = U.GoalLine()
+	if followed then f.stop:Show() else f.stop:Hide() end
+	f.goal:SetWidth(U.W - 44 - 14 - (followed and 18 or 0))
 	if goal then
 		f.goal:SetText(goal)
 		f.goalBar:SetValue(progress or 0)
@@ -301,7 +338,7 @@ U.Refresh = ns.Steadily(function()
 		fit(f, wide, goal, sub, brief)
 		if b.kind == "open" then
 			f.button:Hide()
-			f.open:SetAttribute("spell", b.prof)
+			ns.Home.Arm(f.open, b)
 			f.open.spell = b.spell or false
 			f.open:SetText(U.Label(b))
 			f.open:Show()
@@ -365,7 +402,7 @@ for _, event in ipairs({ "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "LOOT_CLOSED" }) do 
 -- After the login's work, put off to the frames after it.
 ns.On("PLAYER_LOGIN", function()
 	U.away = nil
-	if not U.On() then return end
+	if not U.Wanted() then return end
 	if ns.Later then ns.Later("hud", function() U.Update() end) else ns.Safe(U.Update) end
 end)
 -- Combat: hidden just before the lockdown; back after it.
@@ -374,14 +411,14 @@ ns.On("PLAYER_REGEN_DISABLED", function()
 end)
 -- (Before the login's job has built it, nothing: the first showing is
 -- that job's.)
-ns.On("PLAYER_REGEN_ENABLED", function() if U.On() and U.frame then ns.Safe(U.Update, true) end end)
+ns.On("PLAYER_REGEN_ENABLED", function() if U.Wanted() and U.frame then ns.Safe(U.Update, true) end end)
 -- An instance entered or left.
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do
-	ns.On(event, function() if U.On() and U.frame then ns.Safe(U.Update, true) end end)
+	ns.On(event, function() if U.Wanted() and U.frame then ns.Safe(U.Update, true) end end)
 end
 -- What moves the one action: the same events as the terminal's.
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED",
-	"MAIL_SHOW", "MAIL_CLOSED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
+	"MAIL_SHOW", "MAIL_CLOSED", "NEW_RECIPE_LEARNED", "SKILL_LINES_CHANGED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE", "TRADE_SKILL_ITEM_CRAFTED_RESULT" }) do
 	ns.On(event, soon)
 end
 if ns.News and ns.News.OnChange then ns.News.OnChange(soon) end

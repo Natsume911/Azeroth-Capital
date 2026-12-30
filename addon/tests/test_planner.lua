@@ -468,7 +468,11 @@ local function shared(c)
 		return { levels = b.levels, listed = b.listed, price = b.price, vendor = b.vendor, usual = b.usual }
 	end
 	function env.vendorSell(item) return c.items[item] and c.items[item].sells end
-	function env.resale() return nil end
+	function env.resale(item)
+		local b = c.items[item]
+		if not (b and b.sold) then return nil end
+		return math.floor(b.price * 0.95), math.max(1, math.floor(b.sold * 0.7))
+	end
 	function env.have(item) return c.items[item] and c.items[item].have or 0 end
 	function env.name(item) return "Item " .. item end
 	function env.trainerRead() return true end
@@ -486,7 +490,7 @@ for i, c in ipairs(Parity.path) do
 	check(table.concat(buys, ", ") == table.concat(c.buy, ", "), "shared path " .. i .. " buys: " .. table.concat(buys, ", "))
 	check(p.to == c.to and p.cost == c.cost and p.back == c.back, string.format("shared path %d: to %d, %d, %d back", i, p.to, p.cost, p.back))
 end
-check(#Parity.path >= 13, "shared paths")
+check(#Parity.path >= 16, "shared paths")
 check(ns.Anomaly.RESET_RATIO == Parity.dearest.ratio, "three times the usual price")
 for _, c in ipairs(Parity.dearest) do check(ns.Anomaly.Dearest(c.usual) == c.most, "the most to pay at a usual price of " .. c.usual .. ": " .. tostring(ns.Anomaly.Dearest(c.usual))) end
 check(ns.Anomaly.Dearest(nil) == nil and ns.Anomaly.Dearest(0) == nil, "no usual price, no most")
@@ -558,6 +562,47 @@ do
 	check(P.SourceText("|cffff0000|r") == nil and P.SourceText(nil) == nil, "nothing said, nothing kept")
 	T.GetRecipeSourceText, T.GetAllRecipeIDs, T.GetRecipeInfo = nil, ids, info
 	AzerothCapitalDB.sources = saved
+end
+
+-- What the character already has of a product (held, or on sale at the
+-- house) is what the house takes first: the path does not count selling
+-- it again. A merchant's price stays one when the goods are in the bags.
+do
+	local A, have = ns.Auctions, P.Have
+	P.Have = function() return function(id) return id == 990021 and 4 or 0 end end
+	local onSale = A.OnSale
+	A.OnSale = function() return { [990021] = 3 } end
+	ns.Touch()
+	local env = P.Env("alchemy")
+	check(env.mine(990021) == 7 and env.have(990021) == 4 and env.mine(990022) == 0, "held and on sale: " .. tostring(env.mine(990021)))
+	P.Have, A.OnSale = have, onSale
+	local merchants = db.merchants
+	db.merchants = { [77] = { name = "Supplier", at = mock.now, faction = "Alliance", items = { { i = 990023, p = 40, n = 4 } } } }
+	ns.Touch()
+	check(P.MerchantPrice(990023) == 10 and L.FromMerchant(990023) == true, "a merchant's good: " .. tostring(P.MerchantPrice(990023)))
+	check(P.MerchantPrice(990024) == nil and L.FromMerchant(990024) == false, "and one no merchant sells")
+	db.merchants = merchants
+	ns.Touch()
+end
+
+-- With no merchant visited, the world catalogue says who sells a good and
+-- the item that teaches a recipe.
+do
+	local W, merchants = ns.World, db.merchants
+	db.merchants = {}
+	local kept = { W.Loaded, W.Merchants }
+	W.Loaded = function() return true end
+	W.Merchants = function(id)
+		if id ~= 990031 then return {} end
+		return { { npc = 5, name = "Far Trader", cost = 900, stack = 1, unit = 900, holds = true, place = { map = 1429, x = 1, y = 1, z = "Elwynn Forest", f = "Alliance" } } }
+	end
+	ns.Touch()
+	local m = L.MerchantOf(990031)
+	check(m and m.name == "Far Trader" and m.price == 900 and m.zone == "Elwynn Forest", "the catalogue's merchant: " .. tostring(m and m.text))
+	check(L.MerchantOf(990032) == nil, "none known, none said")
+	W.Loaded, W.Merchants = kept[1], kept[2]
+	db.merchants = merchants
+	ns.Touch()
 end
 
 io.write(string.format("planner: %d passed, %d failed\n", passed, failures))

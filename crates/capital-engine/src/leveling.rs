@@ -417,6 +417,8 @@ struct Subject {
     known: HashSet<u32>,
     known_recipes: HashSet<u32>,
     stock: HashMap<u32, u64>,
+    /// What it has to sell already: held anywhere or on sale.
+    own_supply: HashMap<u32, u64>,
 }
 
 fn rank_name(settings: &Settings, key: &str) -> String {
@@ -571,6 +573,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         trainer: &trainer,
         trainer_reach,
         stock: &who.stock,
+        own_supply: &who.own_supply,
         merchants: &merchants,
     };
     let plan = core::plan(book, &input, &params);
@@ -1273,6 +1276,7 @@ fn subject(c: &Character, profession: &str) -> Subject {
         known: c.known_recipes.iter().copied().collect(),
         known_recipes: c.profile_recipes.iter().copied().collect(),
         stock: c.stock(&[Location::Bags, Location::Bank]).into_iter().collect(),
+        own_supply: c.stock(&[Location::Bags, Location::Bank, Location::Mail, Location::Auctions]).into_iter().collect(),
     }
 }
 
@@ -1308,6 +1312,7 @@ pub fn path_for_anyone(settings: &Settings, book: &PriceBook, market: &MarketKey
         known: HashSet::new(),
         known_recipes: HashSet::new(),
         stock: HashMap::new(),
+        own_supply: HashMap::new(),
     };
     let teaching: HashSet<u32> = recipes.iter().flat_map(|r| r.taught_by.iter().copied()).collect();
     let sellers: HashMap<u32, Seller> = merchants
@@ -1350,10 +1355,11 @@ impl Engine {
                     known: HashSet::new(),
                     known_recipes: HashSet::new(),
                     stock: HashMap::new(),
+                    own_supply: HashMap::new(),
                 }
             }
             (None, Some(c)) => subject(c, slug),
-            (None, None) => Subject { character_id: String::new(), name: String::new(), faction: String::new(), skill: 0, cap: 0, level: 60, known: HashSet::new(), known_recipes: HashSet::new(), stock: HashMap::new() },
+            (None, None) => Subject { character_id: String::new(), name: String::new(), faction: String::new(), skill: 0, cap: 0, level: 60, known: HashSet::new(), known_recipes: HashSet::new(), stock: HashMap::new(), own_supply: HashMap::new() },
         };
         // How far the trainers' windows this very character opened go: a
         // window lists what a character does not know yet, so another
@@ -1535,6 +1541,7 @@ mod tests {
             known: HashSet::from([990_700]),
             known_recipes: HashSet::new(),
             stock: stock.iter().copied().collect(),
+            own_supply: HashMap::new(),
         };
         let path = |stock: &[(u32, u64)]| build(&Settings::default(), &book, &m, std::slice::from_ref(&rod), &[], None, "enchanting", &who(stock), &HashMap::new());
         let (bare, held) = (path(&[]), path(&[(GREATER_ETERNAL, 2)]));
@@ -1700,7 +1707,7 @@ mod tests {
             assert_eq!(Some(capital_core::pricing::dearest(int(c, "usual").unwrap())), int(c, "most"), "{c:?}");
         }
         let cases = list(file.get("Parity").and_then(|v| v.as_table()).unwrap(), "path");
-        assert!(cases.len() >= 13);
+        assert!(cases.len() >= 16);
         for (n, c) in cases.iter().enumerate() {
             let (mut quotes, mut items, mut stock, mut usual) = (Vec::new(), Vec::new(), HashMap::new(), HashMap::new());
             for (k, v) in &c.get("items").and_then(|v| v.as_table()).unwrap().entries {
@@ -1727,7 +1734,7 @@ mod tests {
                         median: price,
                         quantity: int(t, "listed").unwrap_or(0) as u64,
                         auctions: depth.len() as u32,
-                        sold_per_day: None,
+                        sold_per_day: int(t, "sold").map(|n| n as f64),
                         change_24h: None,
                         sale_rate: None,
                         avg_sale: None,
@@ -1768,6 +1775,7 @@ mod tests {
                 trainer: &HashMap::new(),
                 trainer_reach: None,
                 stock: &stock,
+                own_supply: &stock,
                 merchants: &HashMap::new(),
             };
             let plan = core::plan(&book, &input, &LevelingParams::default());

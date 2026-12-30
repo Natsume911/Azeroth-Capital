@@ -1409,7 +1409,7 @@ end
 -- feed (its click turns the bar on), while the player has it off.
 function H.GoFarm(place)
 	local U = ns.Hud
-	if U and U.On and not U.On() and not H.barOffered and ns.Notify then
+	if U and U.Wanted and not U.Wanted() and not H.barOffered and ns.Notify then
 		H.barOffered = true
 		ns.Notify("farm", ns.T("Mentre farmi, la barra del prossimo passo può mostrare l'oro fatto e l'oro all'ora: clicca qui per accenderla.",
 			"While you farm, the next-step bar can show the gold made and the gold an hour: click here to turn it on."), { key = "farmbar", action = "bar", urgent = true,
@@ -1798,8 +1798,8 @@ end
 -- What the player put off with a right click (NotNow.lua) is passed over,
 -- but for 0 to 2; with nothing else left, that is said, with the way back.
 -- A step that costs gold never comes before one that earns.
--- { source = "goal" | "guide" | "opportunity" | "farming" | "young" |
--- "prices" | "done", title, short (the title in the bar's fewer words),
+-- { source = "goal" | "guide" | "follow" | "opportunity" | "farming" |
+-- "young" | "prices" | "done", title, short (the title in the bar's fewer words),
 -- figures, detail, item, kind, gold, minutes, rate, tip, o, next, first (a
 -- welcome's step, with `count`), button = { kind = "guide" (the guide's
 -- own: `key` at the auction house) | "action" | "open" | "none", label,
@@ -1850,7 +1850,7 @@ H.Hero = ns.Steadily(function()
 				ns.Signed(hero.rate), ns.Signed(hero.gold), H.MinutesText(minutes)) }
 		end
 		if b.kind == "open" then
-			hero.button = { kind = "open", label = b.label, short = b.short, prof = b.prof, spell = task and task.spell }
+			hero.button = { kind = "open", label = b.label, short = b.short, prof = b.prof, item = b.item, spell = task and task.spell }
 		elseif b.kind == "none" or not b.kind then
 			hero.button = { kind = "none" }
 		else
@@ -1861,6 +1861,15 @@ H.Hero = ns.Steadily(function()
 	if b.kind == "reload" then return guide() end
 	local live = H.FarmHero(n)
 	if live then return live end
+	-- What the player follows (Follow.lua) stays the one action until it is
+	-- finished: only the farming under way goes before it.
+	if task and task.follow then
+		local hero = guide("follow")
+		local far = ns.Follow.BarText()
+		hero.where = task.detail
+		hero.detail = far and (far .. (task.detail and (" · " .. task.detail) or "")) or task.detail
+		return hero
+	end
 	if task and task.key == "mailgo" and not task.late and not (S and S.at) then return guide() end
 	-- Prices of more than a day ago and the auction house at hand: read
 	-- first, with a goal or without.
@@ -1979,6 +1988,15 @@ function H.GoalHero(n)
 		hero.button = action or { kind = "none" }
 	end
 	return hero
+end
+
+-- A secure button made ready for the one action's (`b`, of kind "open"):
+-- the player's click on it opens a profession (`b.prof`) or uses an item of
+-- the bags (`b.item`). Out of combat only.
+function H.Arm(button, b)
+	button:SetAttribute("type", b.item and "item" or "spell")
+	button:SetAttribute("item", b.item and ("item:" .. b.item) or nil)
+	button:SetAttribute("spell", b.prof)
 end
 
 -- The one action's button pressed (Today's, the bar's): the guide's own

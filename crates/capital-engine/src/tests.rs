@@ -2227,7 +2227,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
     let held_cases = cases("essence_held");
     assert!(held_cases.len() >= 8);
     for c in &held_cases {
-        let got = essence_held(int(c, "n").unwrap() as u64, flag(c, "greater"), int(c, "held").unwrap() as u64, int(c, "sells"), int(c, "costs"), int(c, "left"));
+        let got = essence_held(int(c, "n").unwrap() as u64, flag(c, "greater"), int(c, "held").unwrap() as u64, int(c, "sells"), int(c, "costs"), int(c, "left"), || flag(c, "buys"));
         let want = int(c, "units").map(|u| (u as u64, int(c, "made").unwrap() as u64, int(c, "covers").unwrap() as u64));
         assert_eq!(got.map(|h| (h.units, h.made, h.covers)), want, "essences held for {c:?}");
     }

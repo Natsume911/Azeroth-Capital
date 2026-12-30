@@ -359,6 +359,16 @@ do
 	ah:Show()
 	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
 	mock.fire("AUCTION_HOUSE_SHOW")
+	check(A.recipe and A.recipe.spell == W.ELIXIR and K.Remembered() == nil and ns.Follow.Left(W.ELIXIR) == 20, "asked for, so followed (Follow.lua): the strip opens on it, no click")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- No longer followed, still remembered: offered first, one click away.
+	pick(W.ELIXIR)
+	button:Click()
+	ns.Follow.Stop()
+	ah:Show()
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	mock.fire("AUCTION_HOUSE_SHOW")
 	local chip = A.special.remembered
 	check(chip and chip:IsShown() and chip.text:GetText() == "|cffd9b866Per 20 × Elixir of Greater Firepower|r", "the strip's first entry: the recipe: " .. tostring(chip and chip.text:GetText()))
 	GameTooltip = mock.newTooltip()
@@ -438,6 +448,13 @@ do
 	text = table.concat(text, " / ")
 	check(has(text, "20 × Elixir of Greater Firepower: ") and has(text, "5 × Fire Draught: ") and has(text, "Firebloom: da comprare 40") and has(text, "per 2 ricette"), "the overview: " .. text)
 	-- At the auction house: one chip, the whole list on the strip.
+	ah:Show()
+	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(A.recipe and A.recipe.recipes and #A.recipe.recipes == 2 and K.Remembered() ~= nil, "both followed: the strip opens on them")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	ns.Follow.Stop()
 	ah:Show()
 	ah:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
 	mock.fire("AUCTION_HOUSE_SHOW")
@@ -568,6 +585,7 @@ end
 -- =====================================================================
 W.state(mock, ns, {})
 do
+	ns.Follow.Stop() -- (the whole list, with nothing followed)
 	AzerothCapitalAppData.posts = { { i = 765, n = 7, min = 40, normal = 60, max = 90, name = "Silverleaf" } }
 	ah:Show()
 	mock.fire("AUCTION_HOUSE_SHOW")

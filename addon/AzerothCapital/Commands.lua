@@ -368,6 +368,8 @@ local function handler(msg)
 			ns.Options.Refresh()
 			ns.Print(string.format(ns.T("Stile delle finestre: %s", "Window style: %s"), Th.Label()))
 		end
+	elseif cmd == "follow" or cmd == "segui" then
+		ns.Follow.Command(rest)
 	elseif cmd == "level" then
 		-- How sure the path's shopping list is to be enough: the average
 		-- number of crafts, or what is enough 95 or 99 times in 100.
@@ -594,6 +596,9 @@ ns.COMMAND_GROUPS = {
 			picks = { { "crates", { "casse", "crates" } }, { "writs", { "commesse", "writs" } }, { "rewards", { "ricompense", "rewards" } } },
 			tip = { "Le casse dal Favore più economico, le commesse per quello che costano e pagano, le ricette che compri col Favore. Col pulsante che apre la mappa sul posto.",
 				"The crates from the cheapest Favor, the writs by what they cost and pay, the recipes Favor buys. With the button that opens the map on the place." } },
+		{ cmd = "follow", usage = { "follow [professione|stop]", "follow [profession|stop]" }, label = { "Portami a 300", "Take me to 300" }, bare = true,
+			picks = { { "stop", { "stop", "stop" } } },
+			tip = { "Segue una professione fino a 300, un passo alla volta nella barra sullo schermo: cosa comprare, dove andare, cosa creare. «stop» smette.", "Follows a profession to 300, one step at a time in the bar on screen: what to buy, where to go, what to craft. \"stop\" ends it." } },
 		{ cmd = "level", label = { "Spesa del percorso", "Path shopping" },
 			picks = { { "media", { "media", "average" } }, { "95", { "95 su 100", "95 in 100" } }, { "99", { "99 su 100", "99 in 100" } } },
 			state = function()

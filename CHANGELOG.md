@@ -3,6 +3,23 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Added
+- **Addon: *Take me to 300*.** One click on a profession's card, over the game's profession window or `/ac follow alchemy`, and the bar on screen takes you there one step at a time: what to buy and where, which rank or recipe to learn and from whom, what to craft and how many, what to sell first when the gold does not pay the next craft. It counts what the bags, the bank and the mailbox hold, stays there until you are at 300 or you stop it, comes back after a fight or a logout, and says why when nothing can go on (*your gold does not pay the next craft (5g is kept aside)*). Buying, posting and crafting stay your click.
+- **Addon: a recipe chosen stays on screen until it is made.** *Buy the materials* in the profession window now follows the recipe to the last craft, whatever you do in between: up to eight at once, bought in one visit. Before, the choice was forgotten at the next login.
+
+### Changed
+- **The path to 300 counts what you already hold of its products.** The auction house takes only so many of what a stretch makes; the ones in your bags, bank, mail and auctions now come off that number, in the app and in game. The path no longer has you make more and more of something nobody buys.
+- **Addon: one round of shopping instead of five.** With the materials of some crafts already in the bags, the path no longer sends you back to the auction house for the last coins' worth.
+- **Addon: the path knows the recipes merchants sell anywhere in the world,** not only at the merchants you visited, and names the merchant; a material it makes with a recipe you have not learned says so.
+- **Addon: what to sell for the next step is sold once.** The line covers the whole stretch, one good at a time.
+
+### Fixed
+- **Essences bought to be converted while the ones to convert were in the bags.** When one essence of a tier is far dearer today than usual, the path kept the ones you held for sale and bought more of the same to split. What you hold is now used first, in the app and in game.
+- **Addon: the crafts your gold pays counted without the bolts and bars already made,** so the path said *2 of 31* where the bags held what makes 13.
+- **Addon: a good only a merchant buys showed an empty price** on the line of what to sell first.
+
 ## 0.27.0
 
 ### Added

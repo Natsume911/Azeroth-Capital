@@ -192,6 +192,17 @@ function E.VendorList()
 		local s = sold[l.i]
 		if s then out[#out + 1] = { i = l.i, name = ns.Plain(l.name or ""), need = l.n, index = s.index, price = s.price, stack = s.stack, level = true } end
 	end
+	-- The recipes the player follows (Follow.lua): one line an item, for the
+	-- larger of the two asks.
+	for _, l in ipairs(ns.Follow and ns.Follow.VendorLines() or {}) do
+		local s, same = sold[l.i], nil
+		for _, e in ipairs(out) do if e.i == l.i then same = e end end
+		if same then
+			same.need = math.max(same.need, l.n)
+		elseif s then
+			out[#out + 1] = { i = l.i, name = ns.Plain(l.name or ""), need = l.n, index = s.index, price = s.price, stack = s.stack, follow = true }
+		end
+	end
 	return out
 end
 
@@ -500,26 +511,30 @@ end
 -- post list and today's lot of the stock for the reset, each less what was
 -- posted of it since, as the sell list counts them: AuctionQueue.lua
 -- Q.PostedSince; none of what the player keeps, nor of what the path to
--- 300 would buy again). `n`: how many the bags lack.
+-- 300 would buy again); and what is followed (Follow.lua), the app or not.
+-- `n`: how many the bags lack.
 function E.BankNeeds()
 	local d = ns.AppData()
-	if not (d and ns.db) then return {} end
-	local need = {}
+	if not ns.db then return {} end
+	local need, followed = {}, {}
+	if ns.Follow then ns.Follow.BankNeeds(followed) end
+	if not d and next(followed) == nil then return {} end
 	local C = ns.CraftQueue
-	for _, line in ipairs(ns.Lists().crafts or {}) do
+	for _, line in ipairs(d and ns.Lists().crafts or {}) do
 		local s = ns.db.schematics and ns.db.schematics[line.spell]
 		local left = math.max(0, (tonumber(line.n) or 0) - (C and C.Done and C.Done(line.spell) or 0))
 		for _, r in ipairs(left > 0 and s and s.r or {}) do
 			need[r[1]] = (need[r[1]] or 0) + left * math.max(1, r[2] or 1)
 		end
 	end
+	for id, n in pairs(followed) do need[id] = math.max(need[id] or 0, n) end
 	local Q = ns.Queue
 	local posted, today = {}, {}
 	if Q and Q.PostedSince then posted, today = Q.PostedSince() end
 	local function kept(i) return Q and Q.Kept and Q.Kept(i) end
 	local function spare(i, n) return Q and Q.Spare and Q.Spare(i, n) or n end
 	local sell, planned = {}, {}
-	for _, l in ipairs(ns.Lists().posts or {}) do
+	for _, l in ipairs(d and ns.Lists().posts or {}) do
 		local n = tonumber(l.n) or 0
 		if n > 0 and l.i then
 			planned[l.i] = true
@@ -528,7 +543,7 @@ function E.BankNeeds()
 		end
 	end
 	-- (A line of the plan posted whole: no reset lot of it either.)
-	for _, l in ipairs(Q and Q.ResetLots and Q.ResetLots() or {}) do
+	for _, l in ipairs(d and Q and Q.ResetLots and Q.ResetLots() or {}) do
 		local left = spare(l.i, l.n - (today[l.i] or 0))
 		if not planned[l.i] and not sell[l.i] and left > 0 and not kept(l.i) then sell[l.i] = left end
 	end

@@ -239,6 +239,8 @@ end
 -- How many to write for a recipe: the plan's crafts left, else the path's
 -- stretch; nil for any other recipe.
 function K.Want(spell)
+	local left = ns.Follow and ns.Follow.Left(spell)
+	if left and left > 0 then return left end
 	local info = K.Info(spell)
 	return info.plan or info.path
 end
@@ -372,7 +374,8 @@ function K.DetailText(spell)
 	-- The path's next recipe is still to learn: said on whatever recipe is
 	-- picked, since nothing of the path can be crafted before.
 	local cur = not step and pathStep() or nil
-	local first = cur and not cur.known and cur.learn and L and L.LearnFirst and L.LearnFirst(cur.row, cur.slug)
+	cur = cur or step
+	local first = cur and L and L.LearnFirst and L.LearnFirst(not cur.known and cur.learn and cur.row or cur.part, cur.slug)
 	if first then out[#out + 1] = first end
 	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
 	if step then
@@ -846,6 +849,7 @@ end
 function K.TakeOff(spell)
 	local _, at = K.OnList(spell)
 	if not at then return false end
+	if ns.Follow then ns.Follow.Drop(spell) end
 	local c = ns.Char()
 	table.remove(c.shopRecipes, at)
 	if #c.shopRecipes == 0 then c.shopRecipes = nil end
@@ -896,12 +900,15 @@ function K.BuyMaterials(spell)
 			ns.Flash(string.format(T("La lista della spesa ha già %d ricette: compra quelle, o togline una.", "The shopping list has %d recipes already: buy those, or take one off."), K.LIST_MAX))
 			return "full"
 		end
+		-- What the player asked for stays the step to do until it is sold.
+		if ns.Follow then ns.Follow.Craft(r) end
 		local n = K.OnList(spell)
 		ns.Flash(n > 1 and string.format(T("%s: sulla lista della spesa, %d ricette. Alla casa d'aste ne compri i materiali tutti insieme.", "%s: on the shopping list, %d recipes. At the auction house you buy their materials all together."), name, n)
 			or string.format(T("%s: ricordata. Apri la casa d'aste: te la proporrà per prima.", "%s: remembered. Open the auction house: it will offer this recipe first."), name))
 		K.RefreshBuy(spell)
 		return "remembered"
 	end
+	if ns.Follow then ns.Follow.Craft(r) end
 	if st.mode == "auctionator" then
 		local Au = ns.Auctionator
 		local out = Au.Shop(r.lines, A and A.RecipeFor and A.RecipeFor(r) or nil)
@@ -1031,12 +1038,15 @@ function K.Next()
 	for _, e in ipairs(C and C.Entries and C.Entries() or {}) do
 		if math.min(e.n, e.craftable) > 0 then choices[#choices + 1] = e.spell end
 	end
+	-- What the player follows (Follow.lua) before the rest of the plan.
+	local followed = ns.Follow and ns.Follow.CraftHere()
+	if followed then choices = { followed } end
 	local step = #choices == 0 and pathStep() or nil
 	if step and step.spell and step.known and (step.ready or 0) > 0 then choices[1] = step.spell end
 	if #choices == 0 then
 		-- The path's next recipe is still to learn: say how, and pick it in
 		-- the list when the window lists it.
-		local first = step and not step.known and step.learn and ns.Leveling and ns.Leveling.LearnFirst and ns.Leveling.LearnFirst(step.row, step.slug)
+		local first = step and ns.Leveling and ns.Leveling.LearnFirst and ns.Leveling.LearnFirst(not step.known and step.learn and step.row or step.part, step.slug)
 		if first then
 			ns.Flash(first)
 			local info = step.spell and C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(step.spell)
@@ -1329,6 +1339,8 @@ end)
 -- worked out here that the path did not say.
 
 local BAR_H, LINE_H, ROOM = 8, 14, 3
+-- The room of «Portami a 300» at the end of the first line.
+local FOLLOW_W = 130
 local NEXT_LINES = 3
 
 -- A rank step in a few words: «Impara Esperto (fino a 225) dall'istruttore»,
@@ -1383,13 +1395,13 @@ function K.StretchLine(row, slug, first)
 	if row.kind ~= "c" then return nil end
 	local name = L.Name(row.step)
 	local spell = tonumber(row.step.id)
-	if first and row.learn then
-		-- The recipe is still to learn: how, from where, then the crafts and
-		-- what a point costs.
-		local how = L.LearnFirst and L.LearnFirst(row, slug)
+	if first and (row.learn or row.part) then
+		-- The recipe is still to learn (or that of a material it makes on
+		-- the way): how, from where, then the crafts and what a point costs.
+		local how = L.LearnFirst and L.LearnFirst(row.learn and row or row.part, slug)
 		if how then
 			local point, copper = pointText(row)
-			return { kind = "learn", row = row, spell = spell, point = copper, text = AMBER .. how:gsub("%.$", "") .. "|r" .. (point and (" · " .. point) or "") }
+			return { kind = "learn", row = row, learn = row.learn and row or row.part, spell = spell, point = copper, text = AMBER .. how:gsub("%.$", "") .. "|r" .. (point and (" · " .. point) or "") }
 		end
 	end
 	local span = string.format(T("da %d a %d", "%d to %d"), tonumber(row.from) or 0, tonumber(row.to) or 0)
@@ -1437,7 +1449,7 @@ function K.Progress()
 	max = tonumber(max) or skill
 	local target = tonumber(path.target) or 300
 	if target <= 0 then target = 300 end
-	local okRows, rows = pcall(L.Rows, path, skill, max)
+	local okRows, rows = pcall(L.Rows, path, skill, max, slug)
 	if not (okRows and type(rows) == "table") then return nil end
 	local out = { prof = name, slug = slug, skill = skill, max = max, target = target, own = path.own and true or nil, path = path, rows = rows, ticks = {}, lines = {} }
 	-- The ticks: each stretch's end, and where each rank is needed (the cap
@@ -1498,7 +1510,7 @@ function K.PickLine(line)
 	end
 	if not line.spell then return nil end
 	if line.kind == "learn" and ns.Leveling and ns.Leveling.LearnFirst then
-		local how = ns.Leveling.LearnFirst(line.row, K.progress and K.progress.slug)
+		local how = ns.Leveling.LearnFirst(line.learn or line.row, K.progress and K.progress.slug)
 		if how then ns.Flash(how) end
 	end
 	if K.Pick(line.spell) then return "picked" end
@@ -1624,6 +1636,26 @@ function K.BuildBar()
 	end)
 	toggle:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	bar.toggle = toggle
+	-- «Portami a 300» / «Smetti di seguire» (Follow.lua), at the end of the
+	-- next step's line.
+	local follow = CreateFrame("Button", nil, bar)
+	follow:SetSize(FOLLOW_W, LINE_H)
+	follow.text = follow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	follow.text:SetPoint("RIGHT", follow, "RIGHT", 0, 0)
+	follow.text:SetJustifyH("RIGHT")
+	follow:SetPoint("TOPRIGHT", bar, "TOPRIGHT", -6, -ROOM - 1 - BAR_H - 3)
+	follow:SetScript("OnClick", function(self) if ns.Follow and self.slug then ns.Safe(ns.Follow.Toggle, self.slug) end end)
+	follow:SetScript("OnEnter", function(self)
+		if not (GameTooltip and ns.Follow) then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		for i, l in ipairs(ns.Follow.Tip(self.slug)) do
+			if i == 1 then GameTooltip:AddLine(l, 0.85, 0.72, 0.4) else GameTooltip:AddLine(l, 1, 1, 1, true) end
+		end
+		GameTooltip:Show()
+	end)
+	follow:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	follow:Hide()
+	bar.follow = follow
 	bar.lines = {}
 	K.bar = bar
 	return bar
@@ -1691,6 +1723,15 @@ function K.RefreshBar()
 	if #P.lines == 0 then texts[1] = { text = GREY .. tostring(P.ended or "") .. "|r" } end
 	for k = 1, wanted do texts[#texts + 1] = P.lines[k] end
 	local above = track
+	local F = ns.Follow
+	local follows = F and P.slug and (F.IsPath(P.slug) or #P.lines > 0 and F.CanPath(P.slug)) or false
+	bar.follow.slug = follows and P.slug or nil
+	if follows then
+		bar.follow.text:SetText(GOLD .. F.Label(P.slug) .. "|r")
+		bar.follow:Show()
+	else
+		bar.follow:Hide()
+	end
 	for k, line in ipairs(texts) do
 		local b = bar.lines[k] or newLine(bar)
 		bar.lines[k] = b
@@ -1698,7 +1739,7 @@ function K.RefreshBar()
 		b.text:SetText(line.text)
 		b:ClearAllPoints()
 		b:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -(k == 1 and 3 or 0))
-		b:SetPoint("RIGHT", bar, "RIGHT", -6, 0)
+		b:SetPoint("RIGHT", bar, "RIGHT", (follows and k == 1) and -(FOLLOW_W + 12) or -6, 0)
 		b:Show()
 		above, shownLines = b, k
 	end
