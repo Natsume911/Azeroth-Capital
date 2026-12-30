@@ -142,6 +142,9 @@ end
 -- Gold». It is what the addon last saw of them.
 function S.OtherLines()
 	local out = {}
+	-- What each of them still has to buy and this one holds (Alts.lua).
+	local wants = ns.Alts and ns.Alts.Wanted() or {}
+	local said = {}
 	for _, x in ipairs(ns.Auctions and ns.Auctions.Others and ns.Auctions.Others() or {}) do
 		local parts = {}
 		if x.sold > 0 then
@@ -158,7 +161,16 @@ function S.OtherLines()
 			if type(name) == "string" and name ~= "" and #names < 2 then names[#names + 1] = ns.Plain(name) end
 		end
 		if names[1] then parts[#parts + 1] = string.format(ns.T("di nuovo pronto: %s", "ready again: %s"), table.concat(names, ", ")) end
+		for _, w in ipairs(wants) do
+			if w.name == x.name and not said[w] then
+				said[w] = true
+				parts[#parts + 1] = ns.Alts.WantedText(w)
+			end
+		end
 		if parts[1] then out[#out + 1] = ns.Plain(x.name) .. ": " .. table.concat(parts, " · ") end
+	end
+	for _, w in ipairs(wants) do
+		if not said[w] then out[#out + 1] = ns.Plain(w.name) .. ": " .. ns.Alts.WantedText(w) end
 	end
 	return out
 end
@@ -642,7 +654,7 @@ local function tasksNow()
 	-- Buy: the plan's complete sets at auction and at a merchant (only the
 	-- crafts the gold and the listings can complete), the addon's own
 	-- bargains; the path's after everything that earns (below).
-	local auction, vendor = 0, {}
+	local auction, vendor, wanted = 0, {}, {}
 	local sets = d and ns.Sets and ns.Sets.Current()
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		if l.need > 0 then
@@ -650,10 +662,12 @@ local function tasksNow()
 				vendor[#vendor + 1] = l
 			elseif positive(l.max) then
 				auction = auction + 1
+				wanted[auction] = l
 			end
 		end
 	end
-	local held = sets and ns.Sets.WhyLine(sets)
+	-- (What another of the player's characters holds comes first: Alts.lua.)
+	local held = ns.Alts and ns.Alts.StepText(wanted) or sets and ns.Sets.WhyLine(sets) or nil
 	-- The path's purchases: none when the gold less the reserve does not
 	-- pay its next step, which says what to sell first instead.
 	local path, capital = 0, nil
@@ -769,7 +783,9 @@ local function tasksNow()
 	-- is for.
 	if path > 0 then
 		local title, cost = S.PathWords()
-		add({ key = "path", place = "auction", costs = true, count = path, cost = cost, title = title })
+		local A = ns.NativeAuction
+		add({ key = "path", place = "auction", costs = true, count = path, cost = cost, title = title,
+			detail = ns.Alts and ns.Alts.Any() and A and A.ToBuy and ns.Alts.StepText((A.ToBuy())) or nil })
 	end
 	if reagent then
 		add({ key = "merchant", place = "merchant", costs = true, item = reagent.i, count = reagent.n,

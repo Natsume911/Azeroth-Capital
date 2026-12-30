@@ -328,7 +328,9 @@ function T.LacksText(m)
 	elseif m.wait then where = m.wait
 	elseif m.own then where = ns.T("da comprare all'asta", "to buy at auction")
 	else where = ns.T("non nella lista: sincronizza per un piano nuovo", "not on the list: sync for a new plan") end
-	return string.format(ns.T("%s: ne servono %d, nelle borse %d (%s)", "%s: %d needed, %d in your bags (%s)"), m.name, m.need, m.have, where)
+	-- Another character holds it (Alts.lua): said unless the bank covers it.
+	local other = m.bank < m.need - m.have and ns.Alts and ns.Alts.Line(m.i)
+	return string.format(ns.T("%s: ne servono %d, nelle borse %d (%s)", "%s: %d needed, %d in your bags (%s)"), m.name, m.need, m.have, where) .. (other and (". " .. other) or "")
 end
 
 -- The materials of a planned craft, one row each under it: «12/60», green

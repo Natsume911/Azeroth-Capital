@@ -10,8 +10,8 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: a recipe chosen stays on screen until it is made.** *Buy the materials* in the profession window now follows the recipe to the last craft, whatever you do in between: up to eight at once, bought in one visit. Before, the choice was forgotten at the next login.
 - **A material you can make yourself counts at what it costs you.** A bolt that costs 1g to buy and 60s of cloth to weave now counts 60s, when the same character knows both recipes: in the app, in game, in the plan and on the shopping list, which has the cloth and not the bolts. The recipe's page says how it is made and what you save, and the steps put it first: *Craft 12 Bolt of Mageweave first: it costs you less than buying them*. On 30 December, over 36 auction houses, nearly one recipe in four cost at least 5% less this way for who knows the recipes of its profession, and some shown at a loss earned.
 - **Addon: every recipe to learn says where to go, on the map.** *Show on the map* and *Take me there* now also lead to where a recipe drops (the spot in the open, or the door of the dungeon, by its name) and to the trainers of cooking and first aid: of 182 recipes that drop, 170 have a place, and none had. In the path over the profession window, a click on a rank or a recipe to learn shows the way too.
-
 - **Addon: the farming's meter stays on screen, in a fight too.** Press *Take me there* on a farm spot and it stays with you until you are done: first where to go, then the gold made, the minutes, the gold an hour and whether it beats your best elsewhere. Nothing to turn on, and it goes away by itself ten minutes after the last kill. Before, the meter was off until you turned the next-step bar on, and it vanished at every fight.
+- **Addon: another of your characters may already hold it.** Before you buy a material, the buy page, the shopping line and the step say so: *Bram has 30 in the bank: mail them here instead of buying*. And when you log in to Bram, the addon says who still has to buy something Bram holds.
 - **Addon: bags almost full, and the way to a merchant.** From three free slots the meter says so, with what the grey items bring and a button to the nearest merchant; with no meter on screen, a line in the news once a session.
 
 ### Changed
@@ -24,6 +24,7 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: at a merchant one click buys the whole line.** Sixty vials sold five at a time were twelve clicks. What does not reach the bags is not counted as spent.
 
 ### Fixed
+- **Addon: the line on the game's buy page stays in its panel.** The most to pay, the craft and the rest of the set are now under the *Buy* button, on as many lines as they need; long ones ran over the list of auctions.
 - **Essences bought to be converted while the ones to convert were in the bags.** When one essence of a tier is far dearer today than usual, the path kept the ones you held for sale and bought more of the same to split. What you hold is now used first, in the app and in game.
 - **Addon: sent to a trainer who does not teach that recipe.** The step now names the nearest one seen teaching that very recipe or rank, instead of the nearest of the profession, and says *from a book* or *with a quest* where no trainer teaches the rank.
 - **Addon: of merchants at the same price, the nearest is named,** and one you never met has its *Take me there* too.

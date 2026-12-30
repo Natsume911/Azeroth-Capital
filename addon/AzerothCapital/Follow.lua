@@ -558,7 +558,7 @@ local function gather(st, tasks, makes, whole, suffix)
 		if at == "craft" and openWindow(e.prof) then return craftTask(e, suffix, e.detail) end
 	end
 	local buy = #st.lines > 0 and { key = "buy", follow = true, place = "auction", what = "materials", count = #st.lines, item = st.lines[1].i,
-		title = string.format(T("Compra all'asta %s", "Buy at the auction house: %s"), goods(st.lines)), detail = st.note } or nil
+		title = string.format(T("Compra all'asta %s", "Buy at the auction house: %s"), goods(st.lines)), detail = ns.Alts and ns.Alts.StepText(st.lines) or st.note } or nil
 	if at == "auction" then
 		if buy then return buy end
 		-- Nothing left to buy: what is ready to post, while the player is here.

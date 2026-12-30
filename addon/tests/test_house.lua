@@ -263,7 +263,8 @@ do
 	d.UnitPrice.GetAmount = function() return 73 end
 	d.QuantityInput = { GetQuantity = function() return qty end }
 	d.CreateFontString = function()
-		line = { SetPoint = function() end, SetText = function(s, t) s.text = t end, SetTextColor = function(s, r) s.red = r end, Show = function() end, Hide = function(s) s.text = nil end }
+		line = { SetPoint = function() end, SetWidth = function() end, SetJustifyH = function() end, SetJustifyV = function() end, SetWordWrap = function() end,
+			SetText = function(s, t) s.text = t end, SetTextColor = function(s, r) s.red = r end, Show = function() end, Hide = function(s) s.text = nil end }
 		return line
 	end
 	AuctionHouseFrame.CommoditiesBuyFrame = { IsShown = function() return true end, GetItemID = function() return PEACEBLOOM end, BuyDisplay = d }

@@ -38,6 +38,7 @@ MapArt.lua
 MapPins.lua
 AuctionQueue.lua
 Auctions.lua
+Alts.lua
 Auctionator.lua
 Coexist.lua
 Scan.lua

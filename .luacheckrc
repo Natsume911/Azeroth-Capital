@@ -60,7 +60,7 @@ read_globals = {
 	"GetItemInfo", "GetItemInfoInstant", "GetItemSpell", "GetItemStats", "GetLocale", "GetLootSlotInfo",
 	"GetLootSlotLink", "GetLootSlotType", "GetLootSourceInfo", "GetMerchantItemCostInfo",
 	"GetMerchantItemCostItem", "GetMerchantItemID", "GetMerchantItemMaxStack", "GetMerchantNumItems",
-	"GetMoney", "GetNormalizedRealmName", "GetNumAddOns", "GetNumGroupMembers", "GetNumLootItems",
+	"GetAutoCompleteRealms", "GetMoney", "GetNormalizedRealmName", "GetNumAddOns", "GetNumGroupMembers", "GetNumLootItems",
 	"GetNumTalentTabs", "GetNumTalents", "GetNumTrainerServices", "GetPhysicalScreenSize",
 	"GetPlayerTradeMoney", "GetProfessionInfo", "GetProfessions", "GetQuestID", "GetRealZoneText",
 	"GetRealmName", "GetRepairAllCost", "GetScreenHeight", "GetScreenWidth", "GetServerTime",

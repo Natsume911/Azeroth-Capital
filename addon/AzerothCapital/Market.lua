@@ -959,6 +959,9 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	-- An item that teaches a recipe: whether the recipe is worth buying.
 	if teaches then ns.RecipeItems.Tooltip(tooltip, itemID) end
 	planLines(tooltip, itemID, verdict ~= nil and (verdict.kind == "sell" or unread))
+	-- The player's other characters who hold it (Alts.lua).
+	local others = ns.Alts and ns.Alts.Line(itemID)
+	if others then tooltip:AddLine(others, INFO[1], INFO[2], INFO[3], true) end
 	-- The crafters seen in chat who can make it.
 	local crafters = ns.Artisans and ns.Artisans.ItemLine(itemID)
 	if crafters then tooltip:AddLine(crafters, INFO[1], INFO[2], INFO[3], true) end

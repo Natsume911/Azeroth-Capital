@@ -307,6 +307,8 @@ local function chipTooltip(self)
 			local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
 			GameTooltip:AddLine(ns.Sets.BuyText(e, shift), 1, 1, 1, true)
 			GameTooltip:AddLine(string.format(T("A non più di %s l'uno.", "At no more than %s each."), ns.Coins(e.max)), 0.75, 0.75, 0.75, true)
+			local other = ns.Alts and ns.Alts.BuyHint(e)
+			if other then GameTooltip:AddLine(other .. ".", AMBER[1], AMBER[2], AMBER[3], true) end
 			if shift and A.sets then GameTooltip:AddLine(ns.Sets.GoldText(A.sets), 0.6, 0.6, 0.6, true) end
 			GameTooltip:AddLine(T("Clic: la cerca. Sulla pagina del gioco la quantità è già scritta; compri col pulsante Compra.", "Click: searches it. On the game's page the quantity is already written; you buy with its Buy button."), 0.6, 0.6, 0.6, true)
 			if ns.Never then GameTooltip:AddLine(ns.Never.Hint(), 0.6, 0.6, 0.6, true) end
@@ -314,6 +316,9 @@ local function chipTooltip(self)
 			return
 		end
 		GameTooltip:AddLine(string.format(T("Ne mancano %d, a non più di %s l'uno.", "%d still to buy, at no more than %s each."), e.need, ns.Coins(e.max)), 1, 1, 1, true)
+		-- Another of the player's characters holds it already (Alts.lua).
+		local other = ns.Alts and ns.Alts.BuyHint(e)
+		if other then GameTooltip:AddLine(other .. ".", AMBER[1], AMBER[2], AMBER[3], true) end
 		-- An essence bought as the other one of its tier: what to do with it.
 		local convert = ns.Sets and ns.Sets.ConvertText(e)
 		if convert then GameTooltip:AddLine(convert, 0.85, 0.72, 0.4, true) end
@@ -845,7 +850,7 @@ local function asked(d)
 	return ok and tonumber(n) or nil
 end
 
--- The ceiling under the game's unit price: green while every unit asked for
+-- The ceiling, under the game's Buy button: green while every unit asked for
 -- is within it, red over it (the price the game shows is their average: the
 -- dearest can be well over it).
 function A.UpdateCeiling(unitPrice)
@@ -856,18 +861,30 @@ function A.UpdateCeiling(unitPrice)
 	if not text then
 		if not e then return end
 		text = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		-- The buy page lays its rows out by itself: this line stays out of it.
+		-- The buy page lays its rows out by itself: this line stays out of
+		-- it. Its rows are 15 apart and 342 wide, too little for a sentence;
+		-- under the Buy button (196 wide, 110 from the rows' left) the page
+		-- keeps 120 free.
 		text.ignoreInLayout = true
-		text:SetPoint("TOPLEFT", type(d.UnitPrice) == "table" and d.UnitPrice or d, "BOTTOMLEFT", 0, -1)
+		local button = type(d.BuyButton) == "table" and d.BuyButton or nil
+		text:SetPoint("TOPLEFT", button or type(d.UnitPrice) == "table" and d.UnitPrice or d, "BOTTOMLEFT", button and -110 or 0, button and -10 or -1)
+		text:SetWidth(342)
+		text:SetJustifyH("LEFT")
+		text:SetJustifyV("TOP")
+		text:SetWordWrap(true)
 		ceilings[d] = text
 	end
 	if not e then text:Hide() return end
 	local price = tonumber(unitPrice)
 	if not price and type(d.UnitPrice) == "table" and type(d.UnitPrice.GetAmount) == "function" then price = tonumber((d.UnitPrice:GetAmount())) end
 	local n = within(shownItem(f), e.max)
+	-- Another of the player's characters holds it already: said before the
+	-- money is spent, on a line of its own.
+	local held = ns.Alts and ns.Alts.BuyHint(e)
+	held = held and ("\n" .. N.HEX.amber .. held .. "|r") or ""
 	if n == 0 then
 		-- Nothing to buy now: wait (a caution, not a loss).
-		text:SetText(string.format(T("Nessuno vende sotto il tuo prezzo massimo di %s: non comprare ora.", "Nothing on sale within your most to pay of %s: do not buy now."), ns.Coins(e.max)))
+		text:SetText(string.format(T("Nessuno vende sotto il tuo prezzo massimo di %s: non comprare ora.", "Nothing on sale within your most to pay of %s: do not buy now."), ns.Coins(e.max)) .. held)
 		text:SetTextColor(AMBER[1], AMBER[2], AMBER[3])
 	elseif n and (asked(d) or 0) > n then
 		text:SetText(string.format(T("Oltre %d unità superi il tuo prezzo massimo di %s: comprane %d.", "Past %d units you go over your most to pay of %s: buy %d."), n, ns.Coins(e.max), math.min(n, e.need)))
@@ -879,11 +896,11 @@ function A.UpdateCeiling(unitPrice)
 		-- The craft it is for, and the rest of its set on the line below (an
 		-- essence bought as the other one of its tier: what to do with it).
 		local rest = ns.Sets.ConvertText(e) or ("(" .. ns.Sets.Also(e) .. ")")
-		text:SetText(string.format(T("Prezzo massimo %s · %d %s", "Most to pay %s · %d %s"), ns.Coins(e.max), e.need, ns.Sets.For(e)) .. " · " .. A.PurposeTag(e) .. "\n" .. rest)
+		text:SetText(string.format(T("Prezzo massimo %s · %d %s", "Most to pay %s · %d %s"), ns.Coins(e.max), e.need, ns.Sets.For(e)) .. " · " .. A.PurposeTag(e) .. "\n" .. rest .. held)
 		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
 	else
 		local convert = ns.Sets and ns.Sets.ConvertText(e)
-		text:SetText(string.format(T("Prezzo massimo %s · ne mancano %d", "Most to pay %s · %d to go"), ns.Coins(e.max), e.need) .. " · " .. A.PurposeTag(e) .. (convert and ("\n" .. convert) or ""))
+		text:SetText(string.format(T("Prezzo massimo %s · ne mancano %d", "Most to pay %s · %d to go"), ns.Coins(e.max), e.need) .. " · " .. A.PurposeTag(e) .. (convert and ("\n" .. convert) or "") .. held)
 		text:SetTextColor(GREEN[1], GREEN[2], GREEN[3])
 	end
 	text:Show()

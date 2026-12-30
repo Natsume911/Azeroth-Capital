@@ -740,6 +740,8 @@ function K.Overview(r)
 			if e.need > 0 then
 				local text = string.format(T("%s: da comprare %d · al massimo %s", "%s: to buy %d · at most %s"), e.name, e.need, ns.Coins(e.max or 0))
 				add(ON[e.avail] and (text .. ", " .. ON[e.avail]) or text)
+				local other = ns.Alts and ns.Alts.BuyHint(e)
+				if other then add("  " .. other, amber) end
 			end
 		end
 		for _, e in ipairs(r.merchant) do
@@ -763,6 +765,9 @@ function K.Overview(r)
 			local text = string.format(T("%s: ne hai %d · da comprare %d · al massimo %s (%s)", "%s: you have %d · to buy %d · at most %s (%s)"), g.name, have, g.buy, ns.Coins(g.max or 0), FROM[g.from] or FROM.plan)
 			if ON[g.avail] then text = text .. ", " .. ON[g.avail] end
 			add(text)
+			-- Another of the player's characters holds it already (Alts.lua).
+			local other = ns.Alts and ns.Alts.Hint(g.i)
+			if other then add("  " .. other, amber) end
 			if g.avail == "unknown" then add("  " .. T("cercalo per primo: nessuna scansione recente dice quanti ce ne sono", "search it first: no recent scan says how many there are"), amber) end
 		elseif g.cv and g.cv.n > 0 and ns.Disenchant and ns.Sets then
 			-- An essence bought as the other one of its tier: what to do.
