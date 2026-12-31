@@ -467,9 +467,13 @@ do
 	TakeInboxMoney(1)
 	money(953000)
 	mock.fire("MAIL_INBOX_UPDATE")
+	-- (One taken before the mailbox's record has it: when the window closes.)
+	local late = table.remove(c.invoices)
 	TakeInboxMoney(1)
 	money(97000)
+	c.invoices[#c.invoices + 1] = late
 	mock.fire("MAIL_CLOSED")
+	check(late.item == "Item B" and late.got == mock.now, "the last letter's day too")
 	ns.Command("gold")
 	local p = T.panes.gold
 	U.Layout(p, 900, 640)

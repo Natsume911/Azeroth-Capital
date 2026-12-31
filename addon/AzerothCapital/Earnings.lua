@@ -313,6 +313,7 @@ local function paid(i)
 end
 ns.On("MAIL_SHOW", function() ns.Safe(readLetters) end)
 ns.On("MAIL_INBOX_UPDATE", function() ns.Safe(readLetters) end)
+ns.On("MAIL_CLOSED", function() ns.Safe(settle) end)
 
 -- ---------------------------------------------------- what the player does
 
