@@ -27,8 +27,8 @@
 //!
 //! They buy under a share of what an item is worth ([`Rival::under`]); the
 //! usual advice for such averages is 60 to 70 %. All go through the same
-//! list in the same order ([`capital_core::trading::purse_worth`]) and need
-//! the same sales a day, so that only the price they believe in differs.
+//! list in the same order ([`place`]) and need the same sales a day, so that
+//! only the price they believe in differs.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -37,7 +37,8 @@ use serde::Serialize;
 
 use capital_core::fees::FeeSchedule;
 use capital_core::hotfix::day_start;
-use capital_core::trading::{ahead_more, find_flips, purse_worth, FlipParams, Reference, ReferenceKind, AHEAD_MORE};
+use capital_core::trading::{ahead_more, find_flips, FlipOpportunity, FlipParams, Reference, ReferenceKind, AHEAD_MORE};
+use capital_core::pricing::PriceBook;
 use capital_core::{ItemId, DAY};
 use capital_engine::Settings;
 use capital_sources::marketdata::{Current, History, Row};
@@ -73,6 +74,11 @@ pub enum Method {
     /// The app's with a change on trial ([`LESS_ASKED`]), to be judged on
     /// the evenings since [`SET`]: in the file, not on the website.
     AppTrial,
+    /// The app's in the order it has now ([`capital_core::trading::purse_worth`],
+    /// changed on 31 December 2026 after looking at the evening of the
+    /// 27th): to be judged on the evenings since then, in the file and not
+    /// on the website.
+    AppNext,
     WeightedAverage,
     PlainAverage,
     WeekMedian,
@@ -88,6 +94,29 @@ struct Rival {
 
 /// The shares of the price the classical methods are tried at.
 const SHARES: [f64; 3] = [0.6, 0.7, 0.8];
+
+/// The place of a purchase in an evening's list, the first the highest: its
+/// gain on what it costs and a thirtieth of the purse, the app's
+/// order when its rule was set on [`SET`]. It stays for as long as those
+/// evenings are what the website shows, whatever the app does since: once
+/// the version with the new order is out, that one takes its place and
+/// [`SET`] moves to the first evening it knew nothing of.
+fn place(gain: i64, cost: i64, purse: i64) -> f64 {
+    gain as f64 / (cost.max(0) as f64 + purse.max(0) as f64 / PURCHASES as f64).max(1.0)
+}
+
+/// The gain [`place`] counts for one of the app's bargains: at the price of
+/// three days from now where the world's tells it (as much as a bargain may
+/// count on), else what the bargain says.
+fn counted(book: &PriceBook, f: &FlipOpportunity) -> i64 {
+    let days = capital_core::pricing::COMEBACK_DAYS;
+    let coming = book.world_move(f.item_id).filter(|_| !f.ahead).and_then(|_| book.expected_price(f.item_id, days)).and_then(|p| match book.quote(f.item_id) {
+        Some(q) if p > q.market_value => book.comeback_price(f.item_id),
+        _ => Some(p),
+    });
+    let more = coming.map_or(0, |p| book.fees.net_of_cut((p as f64 * 0.98).floor() as i64) - book.fees.net_of_cut(f.sell_unit));
+    f.total_profit + more.max(0) * f.quantity as i64
+}
 
 /// What a method did over all the evenings with one purse.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -275,7 +304,7 @@ fn house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f6
         let Some(alone) = price_book(settings, &Market { index: m.index, current: &current, history: Some(&before) }, key, &HashMap::new(), day + DAY - 1) else { continue };
         let book = alone.clone().with_world_moves(world.get(t).cloned().unwrap_or_default());
         for purse in PURSES {
-            for (method, book, less) in [(Method::App, &book, 0.0), (Method::AppAlone, &alone, 0.0), (Method::AppTrial, &book, LESS_ASKED)] {
+            for (method, book, less) in [(Method::App, &book, 0.0), (Method::AppAlone, &alone, 0.0), (Method::AppTrial, &book, LESS_ASKED), (Method::AppNext, &book, 0.0)] {
                 let refs: HashMap<ItemId, Reference> = book.quotes().filter_map(|q| Some((q.item_id, Reference { price: book.usual(q.item_id)?, kind: ReferenceKind::HistoryMedian }))).collect();
                 let params = FlipParams { budget: purse, min_discount: settings.flip_min_discount - less * (1.0 - ahead_more(purse) / AHEAD_MORE), min_sold_per_day: settings.flip_min_sold_per_day, ..Default::default() };
                 let found = find_flips(book, &refs, &params);
@@ -291,7 +320,7 @@ fn house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f6
                 let offers = found
                     .iter()
                     .enumerate()
-                    .filter_map(|(i, f)| Some(Offer { worth: (places - i) as f64, cost: f.total_cost, said: f.total_profit, came: fees.net_of_cut(after(f.item_id, RESALE_DAYS)?) * f.quantity as i64 }))
+                    .filter_map(|(i, f)| Some(Offer { worth: if method == Method::AppNext { (places - i) as f64 } else { place(counted(book, f), f.total_cost, purse) }, cost: f.total_cost, said: f.total_profit, came: fees.net_of_cut(after(f.item_id, RESALE_DAYS)?) * f.quantity as i64 }))
                     .collect();
                 tallies.entry((method, 0, purse)).or_default().add(&shop(offers, purse));
             }
@@ -323,7 +352,7 @@ fn house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f6
                         let cost = lowest.get(&(*id, t))?.0;
                         let gain = fees.net_of_cut((worth * 0.98) as i64) - cost;
                         (cost > 0 && cost as f64 <= worth * rival.under && gain >= LEAST_GAIN).then_some(())?;
-                        Some(Offer { worth: purse_worth(gain, cost, purse), cost, said: gain, came: fees.net_of_cut(after(*id, RESALE_DAYS)?) })
+                        Some(Offer { worth: place(gain, cost, purse), cost, said: gain, came: fees.net_of_cut(after(*id, RESALE_DAYS)?) })
                     })
                     .collect();
                 tallies.entry((rival.method, (rival.under * 100.0).round() as u32, purse)).or_default().add(&shop(offers, purse));

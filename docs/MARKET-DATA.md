@@ -335,8 +335,9 @@ was measured on, `since` those from `set` on (`null` while there are none);
 each has `first`, `last`, `houses`, `evenings`, and
 
 - `lines`: a `method` (`app`; `app_alone`, looking at one house only;
-  `app_trial`, a change to the rule waiting for the later evenings, not
-  shown on the site; the classical ones) with a `purse` (copper) and, for the classical ones,
+  `app_trial`, a change to the rule waiting for the later evenings, and
+  `app_next`, the rule in the order it has now, neither shown on the site;
+  the classical ones) with a `purse` (copper) and, for the classical ones,
   the share of its price it buys `under`; over all houses and evenings
   (`evenings`, one a house a day) the purchases `bought` and `paid` (they
   earned), the copper `spent`, `said` (expected to be earned), `earned` and
@@ -584,7 +585,7 @@ In what order: with gold to spare the bargains that earn the most come first, wi
 
 `capital market-data rivals --items-from <dir>` plays the same evenings at the same houses with the same gold for the app's rule and for the classical ones. A buyer reads the lowest price of each item, buys one unit of what the method finds cheap until the purse or thirty purchases run out, and resells everything at the average market value of the three days after, the house's cut taken. A few seconds; the website shows the file made once a day at `/markets/bargain-methods/` (`site/methods.py`), once the version players download has the rule (0.26; `SITE_PREVIEW=1` builds the page before): the later evenings alone as soon as there are three, and until then the first ones with the warning below.
 
-The classical methods say what an item is worth from its own history and buy under a share of it, 60, 70 and 80 % each: the **weighted average of two weeks**, the way [TradeSkillMaster describes its market value](https://support.tradeskillmaster.com/en_US/tsm-addon-documentation/auctiondb-market-value) (the cheapest auctions, outliers out, averaged over 14 days with a half-life of a little over two); the plain average of two weeks; the week's median; today's price. They are written here, on this collection's prices: none of them is that product's own numbers. All go through the same list in the same order and need the same five sales a day, so only the price they believe in differs.
+The classical methods say what an item is worth from its own history and buy under a share of it, 60, 70 and 80 % each: the **weighted average of two weeks**, the way [TradeSkillMaster describes its market value](https://support.tradeskillmaster.com/en_US/tsm-addon-documentation/auctiondb-market-value) (the cheapest auctions, outliers out, averaged over 14 days with a half-life of a little over two); the plain average of two weeks; the week's median; today's price. They are written here, on this collection's prices: none of them is that product's own numbers. All go through the same list in the same order and need the same five sales a day, so only the price they believe in differs. That order is the one the app had when its rule was set on 27 December 2026 (`place` in `rivals.rs`), whatever the app does since: a test whose rule changes along the way is no test. A new order is in the file apart (`app_next`) and is judged on the evenings after it.
 
 Four evenings, 20 to 23 December 2026, 36 houses, gold an evening:
 
