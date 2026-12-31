@@ -21,6 +21,6 @@ mod notices;
 pub mod shell;
 
 pub use api::ApiError;
-pub use app::{go_back_at_launch, launch_check, launch_offer, newer_data_offer, put_back_readable_copy, AppState, Desktop, Host, LaunchOffer, NewerDataOffer};
+pub use app::{damaged_data_offer, go_back_at_launch, replace_damaged_data, launch_check, launch_offer, newer_data_offer, put_back_readable_copy, AppState, Desktop, Host, LaunchOffer, NewerDataOffer};
 pub use capital_ffi as engine;
 pub use shell::start_installer;

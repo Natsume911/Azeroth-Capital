@@ -8,6 +8,37 @@ The addon's section is also its release notes on CurseForge.
 ### Changed
 - **How likely an auction is to sell, and for how long to post it, now come from real auctions.** The chance was worked out from the hours a price stays the lowest; now it is what happened to 284,000 auctions put at the lowest price at all 36 houses, followed for up to 24 hours, and to 124,000 put above it. Tried on auctions it had never seen, it says a chance 2 to 4 points away from what came, where the old one was 11 to 18 away: a small lot with little ahead of it sells more often than it said. The advice changes with it: 24 hours far more often, shorter only where the deposit is heavy for what you earn. The time to sell counts what is ahead of you and is said in days when it takes days. In the app and in game.
 - **Bargains with little gold: first the ones that bring the most.** The same bargains, in a better order: the gold expected at the price of three days from now, over what they cost and a share of your purse. On the whole auction houses of two evenings, resold over the three days after, the evening brings a third more with 10g and a twentieth more with 100g; with 1,000g little changes. In the app and in game.
+- **Auction or merchant: judged on what auctions really do.** What a good brings counts the deposits lost each time it expires, and that count now uses the same measured chance of selling as the length advice, in the app and in game: recipes, bargains, resales, trades between houses, disenchanting. On 70,000 goods with a merchant price, the old rule sent 6% to the merchant that bring more at auction. When a merchant does give more on average, the sell window says how much: *A merchant gives more on average: 9s each at once, against about 7s here, counting the times it expires*.
+- **Addon: an order you accepted is a row in Today,** with what is missing for it: their materials, yours, or only the craft. It becomes the next step only when nothing else is.
+- **Addon: a step to buy says what it costs and what for:** *About 2g 12s, to make 20 Major Mana Potion and one more recipe*, on the bar too. Why the rest waits is on hover.
+- **Addon: the auction house button says what the click does:** *Search the next one* or *Put it in the sell window*.
+- **Addon: *Vendor flip* is now *Under merchant price*,** one name everywhere: the listings that cost less than a merchant pays.
+- **Addon: a craft that also levels its profession is one row in Today,** *also levels you 95 to 99*, not two.
+- **Addon: with no profession yet, the Professions page says which pays most here,** with the way to its trainer.
+- **Addon: at a merchant with grey items in the bags,** the step is to sell them, with what they bring.
+- **Addon: an item's page says when its price is a normal one,** not only when it is off.
+
+### Added
+- **Damaged data can be put back.** When the app cannot open its data (a power cut, a full disk), it says so and offers the last good copy, or a fresh start when there is none; the damaged file stays beside it. On Windows the app closed at every launch, and *Put back a copy* failed on both. The app also says when the day's copy does not work.
+
+### Fixed
+- **Addon: *not worth posting* went up for 24 hours,** the length that loses most. It now takes the one that loses least.
+- **Addon: one bait auction no longer spoils the advice.** A single unit put far under the others doubled the time an item was said to take and warned against the addon's own length.
+- **Addon: the length written for one item stayed for the next.** It is that item's only: yours, the last one you chose in the game's list, comes back for an item without advice.
+- **Addon: a refused post no longer shifts the record of the ones after it.** Several auctions of one post are one record, and a record noted under another item is put right by the list of your auctions.
+- **Addon: your other characters' auctions are never something to buy** on the buy page, in the shopping sets and among a merchant's flips.
+- **Addon: when the price goes up between *Buy* and the game's confirmation,** a red line says that it is over your most to pay, before you click.
+- **Addon, crafters' network: an order handed over and not paid stays open** and says what is owed; it closed as done. Goods or gold in the other's hands keep the order for 30 days, not one, and closed, it says who has what of whose.
+- **Addon, crafters' network: the materials of an order could be offered twice** when the game confirmed the first trade late.
+- **Addon, crafters' network: for more than one, what it costs already made is counted auction after auction;** it was the cheapest one times the number, and could advise against an order that saved gold.
+- **Addon, crafters' network: a message the game holds back** (in a boss fight) says that it is waiting, and does not leave once the order is over; an order that expired no longer reads as called off by the other.
+- **Addon: your own copy was taken for a guildmate's,** and the news said that somebody in the guild has the addon.
+- **Addon: the crafter book reads more of what is written in chat** and no longer takes guild recruitment for a request.
+- **Addon: small windows.** At the smallest size titles were cut by a button wider than its words, a page of Trade ran over the footer, and the red line of what is missing was cut.
+- **Addon: *Take me to 300* with nothing to do now** says why (*the Artisan rank asks for level 35*) instead of following nothing.
+- **Addon: a recipe nobody says where to learn** comes after the others in *To learn*, and is not said to be missing from the game when its product sells every day.
+- **Linking Battle.net speaks your language when it fails,** and cancelling it is not an error.
+- **The privacy page names every address the app talks to,** and a test now checks it against the code.
 
 ## 0.28.0
 

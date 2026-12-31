@@ -264,6 +264,26 @@ do
 	for _, r in ipairs(p.list.rows) do if r:IsShown() then check(has(r.left:GetText(), ns.TICK), "only what it knows: " .. r.left:GetText()) end end
 	U.View("learn")
 	for _, r in ipairs(p.list.rows) do if r:IsShown() then check(not has(r.left:GetText(), ns.TICK), "only what it lacks") end end
+	-- One nobody says how to learn: after the others, however much it earns;
+	-- and one that sells every day is never said to be missing from the game.
+	do
+		local ways = R.Ways
+		R.Ways = function(x) return x.id == 17553 and {} or { { how = "trainer", price = 100, rank = 1 } } end
+		local function learn()
+			for _, x in ipairs((R.List("alchemy"))) do if R.Facts(x) then R.Facts(x).told = nil end end
+			U.View("all") U.View("learn")
+			local out = {}
+			for _, r in ipairs(p.list.rows) do if r:IsShown() then out[#out + 1] = r.left:GetText() end end
+			return out
+		end
+		local list = learn()
+		check(#list > 1 and not has(list[1], "Superior Test Potion") and has(list[#list], "Superior Test Potion"), "to learn: those with no known way last: " .. table.concat(list, " | "))
+		U.Choose(17553)
+		check(has(p.third:GetText(), "somebody already makes it") and not has(p.third:GetText(), "may not be in the game"), "it sells, so somebody makes it: " .. tostring(p.third:GetText()))
+		R.Ways = ways
+		list = learn()
+		check(has(list[1], "Superior Test Potion"), "its way known: the first again: " .. table.concat(list, " | "))
+	end
 	-- The order's chip.
 	U.View("all")
 	p.beside:Click()

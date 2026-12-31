@@ -800,7 +800,7 @@ pub fn disenchant_in(book: &PriceBook, info: &ItemInfo) -> Option<(DisenchantVal
         ask: book.craft_sale_price(info.id),
         sold_per_day: book.sold_per_day(info.id),
         cut_bps: book.fees.cut_bps,
-        deposits_lost: book.fees.expected_deposit_loss(merchant, 1, crate::fees::AuctionDuration::Long, book.sell_through(info.id)),
+        deposits_lost: book.fees.expected_deposit_loss(merchant, 1, crate::fees::AuctionDuration::Long, book.sell_through(info.id, 1)),
         merchant,
         yield_: 1.0,
     };

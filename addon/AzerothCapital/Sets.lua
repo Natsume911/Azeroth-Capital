@@ -142,17 +142,18 @@ local function houseScan()
 	return nil
 end
 
--- Units others sell within `max`, cheapest first ({ unit, units }), and
--- where that comes from: the game's search the client holds ("search"),
--- else the scan's cheapest price levels ("scan": an item the scan did not
--- see is not on sale). nil when nothing tells.
+-- Units others sell within `max` (never the player's other characters'),
+-- cheapest first ({ unit, units }), and where that comes from: the game's
+-- search the client holds ("search"), else the scan's cheapest price
+-- levels ("scan": an item the scan did not see is not on sale). nil when
+-- nothing tells.
 function S.OnSale(item, max, scan)
 	local Q = ns.Queue
 	if C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults and Q and Q.CommodityRows
 		and (C_AuctionHouse.GetNumCommoditySearchResults(item) or 0) > 0 then
 		local out = {}
 		for _, r in ipairs(Q.CommodityRows(item)) do
-			if not r.own and r.unit <= max and r.qty > 0 then out[#out + 1] = { r.unit, r.qty } end
+			if not r.own and not r.alt and r.unit <= max and r.qty > 0 then out[#out + 1] = { r.unit, r.qty } end
 		end
 		table.sort(out, function(a, b) return a[1] < b[1] end)
 		return out, "search"

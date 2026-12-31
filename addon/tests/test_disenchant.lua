@@ -114,7 +114,7 @@ do
 	local v = D.Value({ ask = 9000, sold = 10, cut = 500, lost = 272, vendor = 8600, r = {
 		{ p = 0.75, min = 2, max = 5, ask = 2105 }, { p = 0.20, min = 1, max = 2, ask = 11052 }, { p = 0.05, min = 1, max = 1, ask = 21052 } } })
 	check(v.de == 9400 and v.units[1] == 2000 and v.units[2] == 10500 and v.units[3] == 20000, "the expected value of a disenchant: " .. tostring(v.de))
-	check(v.auction == 8278 and v.merchant == 8600 and v.best == "disenchant", "against 82s 78c at auction and 86s from a merchant: disenchant it")
+	check(v.auction == 8278 and v.merchant == 8600 and v.best == "disenchant", "against 45s 27c at auction and 86s from a merchant: disenchant it")
 	local unknown = D.Value({ ask = 9000, cut = 500, vendor = 8600, r = { { p = 1, min = 1, max = 1 } } })
 	check(unknown.de == nil and unknown.best == "unknown", "a result without a price: unknown, never guessed")
 	check(D.Value({ ask = 1000, cut = 500, r = { { p = 1, min = 1, max = 1, ask = 1000 } } }).best == "tie", "the same either way: a tie")
@@ -130,7 +130,7 @@ do
 	local t = tooltip(HELM)
 	check(t.lines[1] == "Vendilo al mercante | 86s" and #t.lines == 2 and t.lines[2] == HINT, "no Enchanting: the better of a merchant and the auction house, its figure on the right: " .. joined(t.lines))
 	check(not lineWith(t, "isincant") and not lineWith(t, "Vendi a") and not lineWith(t, "asta ~"), "no disenchant figure, no second verdict, the options wait for Shift: " .. joined(t.lines))
-	check(lineWith(shiftTip(HELM), "Mercante 86s · asta ~82s 78c netti") ~= nil, "under Shift, the options side by side: " .. joined(shiftTip(HELM).lines))
+	check(lineWith(shiftTip(HELM), "Mercante 86s · asta ~45s 27c netti") ~= nil, "under Shift, the options side by side: " .. joined(shiftTip(HELM).lines))
 	local shiftKey = IsShiftKeyDown
 	IsShiftKeyDown = function() return true end
 	local st = tooltip(HELM)
@@ -140,7 +140,7 @@ do
 	IsShiftKeyDown = function() return true end
 	st = tooltip(HELM)
 	IsShiftKeyDown = shiftKey
-	check(st.lines[1] == "Sell it to a merchant | 86s" and lineWith(st, "Merchant 86s · auction ~82s 78c net") ~= nil and lineWith(st, "An enchanter would get ~94s from it") ~= nil, "in English too: " .. joined(st.lines))
+	check(st.lines[1] == "Sell it to a merchant | 86s" and lineWith(st, "Merchant 86s · auction ~45s 27c net") ~= nil and lineWith(st, "An enchanter would get ~94s from it") ~= nil, "in English too: " .. joined(st.lines))
 	ns.SetLanguage("it")
 	-- An enchanter of 60: still too low.
 	enchanting = 60
@@ -148,7 +148,7 @@ do
 	enchanting = 120
 	t = tooltip(HELM)
 	check(t.lines[1] == "Disincantalo | ~94s" and t.colors[1].left[2] == 0.86 and t.colors[1].right[1] == 0.85, "an enchanter: disenchant it (green: it earns), what one gives on the right, in gold: " .. joined(t.lines))
-	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~94s (stima) · mercante 86s · asta ~82s 78c netti", "the options, the better first, under Shift: " .. joined(shiftTip(HELM).lines))
+	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~94s (stima) · mercante 86s · asta ~45s 27c netti", "the options, the better first, under Shift: " .. joined(shiftTip(HELM).lines))
 	check(not lineWith(t, "Al mercante") and not lineWith(t, "Vendi a"), "and the first line does not say to sell it: " .. joined(t.lines))
 	-- This line first (no title line above it: the price, the sales a day
 	-- and where the prices come from wait for Shift), then the hint.
@@ -163,18 +163,18 @@ do
 	check(lineWith(t, "Richiede Incantamento 75 (tu 120)") and lineWith(t, "Stima dalle regole del gioco."), "the skill against the character's, and what the estimate is")
 	check(#t.lines > before, "more lines under Shift than without")
 	-- At auction it nets more: put it up for auction.
-	prices(10917)
+	prices(14866)
 	t = tooltip(HELM)
 	check(t.lines[1] == "Vendilo all'asta | ~1g 1s" and lineWith(shiftTip(HELM), "isincanto ~") == "Asta ~1g 1s netti · disincanto ~94s (stima) · mercante 86s", "the auction nets 1g 1s: sell it at auction: " .. joined(t.lines))
 	-- A merchant pays more than both.
 	mock.itemInfo[HELM][6] = 12000
 	t = tooltip(HELM)
-	check(t.lines[1] == "Vendilo al mercante | 1g 20s" and lineWith(shiftTip(HELM), "isincanto ~") == "Mercante 1g 20s · asta ~99s 93c netti · disincanto ~94s (stima)", "a merchant pays 1g 20s: sell it to a merchant: " .. joined(t.lines))
+	check(t.lines[1] == "Vendilo al mercante | 1g 20s" and lineWith(shiftTip(HELM), "isincanto ~") == "Mercante 1g 20s · disincanto ~94s (stima) · asta ~85s 10c netti", "a merchant pays 1g 20s: sell it to a merchant: " .. joined(t.lines))
 	mock.itemInfo[HELM][6] = 8600
 	prices(9000)
 	-- The game's other words.
 	ns.SetLanguage("en")
-	check(tooltip(HELM).lines[1] == "Disenchant it | ~94s" and tooltip(HELM).lines[2] == "|cff666666Shift: details|r" and lineWith(shiftTip(HELM), "Disenchant ~") == "Disenchant ~94s (estimate) · merchant 86s · auction ~82s 78c net", "in English: " .. joined(tooltip(HELM).lines))
+	check(tooltip(HELM).lines[1] == "Disenchant it | ~94s" and tooltip(HELM).lines[2] == "|cff666666Shift: details|r" and lineWith(shiftTip(HELM), "Disenchant ~") == "Disenchant ~94s (estimate) · merchant 86s · auction ~45s 27c net", "in English: " .. joined(tooltip(HELM).lines))
 	ns.SetLanguage("it")
 	-- A suffix of its own: another suffix's price is no reference.
 	local monkey = "|cff1eff00|Hitem:" .. HELM .. "::::::::38::::1:12743|h[Demo Scaled Helm of the Monkey]|h|r"
@@ -332,7 +332,7 @@ do
 	for _ = 1, 14 do disenchant({ { link = mock.link(SOUL), quantity = 3, source = SOURCE } }) end
 	for _ = 1, 4 do disenchant({ { link = mock.link(LESSER_MYSTIC), quantity = 1, source = SOURCE } }) end
 	check(band.n == 19, "nineteen disenchants: " .. tostring(band.n))
-	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~88s 10c (stima; contati i tuoi: 19) · mercante 86s · asta ~82s 78c netti", "nineteen of them are in the figure: " .. joined(shiftTip(HELM).lines))
+	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~88s 10c (stima; contati i tuoi: 19) · mercante 86s · asta ~45s 27c netti", "nineteen of them are in the figure: " .. joined(shiftTip(HELM).lines))
 	local shift = IsShiftKeyDown
 	IsShiftKeyDown = function() return true end
 	check(lineWith(tooltip(HELM), "I tuoi disincanti di questa fascia: 19 (le regole contano come 60)"), "and the count under Shift: " .. joined(tooltip(HELM).lines))
@@ -340,7 +340,7 @@ do
 	-- The twentieth: 45 Soul Dust, 4 essences and a shard in 20 disenchants,
 	-- 76s each at today's prices: one more of 80.
 	disenchant({ { link = mock.link(SMALL_GLOWING), quantity = 1, source = SOURCE } })
-	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~89s 50c (stima; contati i tuoi: 20) · mercante 86s · asta ~82s 78c netti", "the twentieth changes nothing but its share: " .. joined(shiftTip(HELM).lines))
+	check(lineWith(shiftTip(HELM), "Disincanto ~") == "Disincanto ~89s 50c (stima; contati i tuoi: 20) · mercante 86s · asta ~45s 27c netti", "the twentieth changes nothing but its share: " .. joined(shiftTip(HELM).lines))
 	-- The log is capped; the bands keep counting.
 	for _ = 1, 105 do D.Record(HELM, D.Facts(HELM), { [SOUL] = 3 }) end
 	-- With so much dust disenchanting it gives less than a merchant pays.
@@ -395,7 +395,7 @@ end
 -- ------------------------------------------------ a bound copy, a worn one
 do
 	-- At auction it nets the most (1g 1s): the usual word is to post it.
-	prices(10917)
+	prices(14866)
 	local t = tooltip(HELM)
 	check(t.lines[1] == "Vendilo all'asta | ~1g 1s", "an unbound copy: sell it at auction")
 	-- The same helm, soulbound in the bags (the tooltip's binding line):

@@ -287,9 +287,14 @@ function G.Assess(a)
 	end
 
 	-- The length of the auction, worked out (G.Duration): the one that
-	-- nets most, how soon it sells, and what the other would do.
+	-- nets most, how soon it sells, and what the other would do. Where none
+	-- brings more than a merchant pays on average, the deposits lost counted,
+	-- that is said instead (once: not beside a net under his price).
 	local d = a.duration
-	if type(d) == "table" and d.best and d.reason ~= "not_worth" and not held then
+	if type(d) == "table" and d.reason == "not_worth" and vendor and vendor > 0 and net > vendor and not held then
+		local best = G.Outcome(d, d.best)
+		add("warn", string.format(T("Il mercante rende di più in media: %s l'uno subito, contro circa %s qui, contando le volte che scade.", "A merchant gives more on average: %s each at once, against about %s here, counting the times it expires."), money(vendor), money(math.max(0, math.floor(vendor + best.net + 0.5)))))
+	elseif type(d) == "table" and d.best and d.reason ~= "not_worth" and not held then
 		local best = G.Outcome(d, d.best)
 		local alt = G.Outcome(d, d.best == 24 and 8 or 24)
 		local q = tonumber(a.qty) or 1
@@ -438,12 +443,25 @@ function G.DepositRate(neutral)
 	return neutral and G.DEPOSIT_LONG.neutral or G.DEPOSIT_LONG.faction
 end
 
--- The chance one 24-hour listing sells, from the sales a day and the
--- units already on sale (the engine's sell-through; an even chance when
--- the sales are unknown).
-function G.SellThrough(sold, onSale)
-	if type(sold) ~= "number" or sold < 0 then return 0.5 end
-	return math.max(0.05, math.min(0.95, sold / math.max(1, (tonumber(onSale) or 0) + sold)))
+-- The chance that a unit of a lot of `units` put at the first price for a
+-- day sells before the listing expires, from the item's sales a day: the
+-- mean over the lot of what real auctions did (G.SellsOut), each unit
+-- waiting for those before it. A lot counts as the usual one at least (a
+-- tenth of a day's sales), so that one unit and a stack are worth the same a
+-- unit. An even chance when the sales are unknown. The engine's `lot_sells`
+-- (capital-core liquidity.rs), checked against fixtures/parity.lua.
+G.USUAL_LOT = 0.10
+function G.SellThrough(sold, units)
+	if type(sold) ~= "number" or sold < 0 or sold ~= sold then return 0.5 end
+	if sold == 0 then return 0.05 end
+	local q = math.max(1, sold * G.USUAL_LOT, tonumber(units) or 1)
+	local c = G.ODDS * math.max(0.5, sold) ^ -G.ODDS_PACE
+	-- The integral of 1 / (1 + c√x) from 0 to x.
+	local function upto(x)
+		local z = c * math.sqrt(x)
+		return 2 / (c * c) * (z - math.log(1 + z))
+	end
+	return math.max(0.05, math.min(0.95, (upto((q + 0.5) / sold) - upto(0.5 / sold)) * sold / q))
 end
 
 -- Deposits expected to be lost before `qty` units sell: a listing that
@@ -578,30 +596,44 @@ local function rhythmOver(start, hours)
 	return kept[start]
 end
 
--- The chance a listing at the front sells whole before its time is up:
--- `load` the units to sell (those ahead of it and its own) over the sales of
--- its hours, `sold` the item's sales a day. The engine's `sells_out`
+-- The chance a listing sells whole before its time is up: `ahead` and `own`
+-- the units before it and its own, each over the sales of its hours, `sold`
+-- the item's sales a day. The engine's `sells_out`
 -- (capital-core liquidity.rs), measured on 284,000 real auctions put at the
 -- lowest price at the 36 houses and followed to their end: an item that
 -- sells 300 a day goes 86 times in 100 with a hundredth of those sales to
 -- wait for, 66 with a tenth, 38 with all of them. `above`: its price over
--- the lowest one (nil: at it); others go on listing under a dearer one, so
--- the more there is before it the less it goes.
+-- the first real one (nil: at it); others go on listing under a dearer one,
+-- so the more there is before it the less it goes.
 G.ODDS, G.ODDS_PACE = 4, 0.155
 local function over(above) return above and above > 1 and math.log(above) or 0 end
-function G.SellsOut(load, sold, above)
-	if load ~= load or sold ~= sold then return 0 end
-	load = math.max(0, load)
-	return 1 / (1 + G.ODDS * math.sqrt(load) * math.max(0.5, sold) ^ -G.ODDS_PACE * (1 + over(above) * load))
+function G.SellsOut(ahead, own, sold, above)
+	if ahead ~= ahead or own ~= own or sold ~= sold then return 0 end
+	ahead = math.max(0, ahead)
+	return 1 / (1 + G.ODDS * math.sqrt(ahead + math.max(0, own)) * math.max(0.5, sold) ^ -G.ODDS_PACE * (1 + over(above) * ahead))
 end
 
--- The load that sells out half of the times: its root solves
--- above's y³ + y = m (Newton, from the right of it).
-local function evenLoad(sold, above)
-	local m, c = math.max(0.5, sold) ^ G.ODDS_PACE / G.ODDS, over(above)
+-- The load that sells out half of the times: its root solves c·y³ + y = m,
+-- `c` the price's weight times the part of the load ahead (Newton, from the
+-- right of it).
+local function evenLoad(sold, c)
+	local m = math.max(0.5, sold) ^ G.ODDS_PACE / G.ODDS
 	local y = m
 	if c > 0 then for _ = 1, 30 do y = y - (c * y * y * y + y - m) / (3 * c * y * y + 1) end end
 	return y * y
+end
+
+-- The hours within which a lot is sold half of the times, listed for `d`
+-- hours at a time, when one listing sells it `p` of the times: those by
+-- which the units before and the lot go, or, when one listing is not enough,
+-- the listings it takes. nil when it never sells. The engine's
+-- `hours_to_sell`.
+function G.HoursToSell(q, ahead, above, perHour, d, p)
+	if q <= 0 then return 0 end
+	if not (p > 0 and perHour > 0 and d > 0) then return nil end
+	if p < 0.5 then return d * math.log(0.5) / math.log(1 - p) end
+	ahead = math.max(0, ahead)
+	return math.min(d, (ahead + q) / (perHour * evenLoad(perHour * 24, over(above) * ahead / (ahead + q))))
 end
 
 -- The chance one listing of `d` hours sells the lot (the engine's
@@ -610,7 +642,7 @@ function G.SellOut(q, ahead, perHour, d, correction, above)
 	local rate = math.max(0, perHour) * ((tonumber(correction) and correction > 0) and correction or 1)
 	if q <= 0 then return 1 end
 	if rate * d <= 0 then return 0 end
-	return G.SellsOut((math.max(0, ahead) + q) / (rate * d), rate * 24, above)
+	return G.SellsOut(math.max(0, ahead) / (rate * d), q / (rate * d), rate * 24, above)
 end
 
 -- The first hour from `at` on that is one of the sessions' (hours of the
@@ -626,7 +658,8 @@ end
 
 -- lot = { margin, vendor, rates = { r2, r8, r24 }, qty, ahead, above, sold,
 -- sessions = { hours }, hour, correction }. Returns { best, per = { { hours,
--- p_first, sold, lost, net } × 3 }, reason = "best" | "tie_longer" | "not_worth" }.
+-- p_first, sold, lost, net } × 3 }, reason = "best" | "tie_longer" |
+-- "not_worth" (a merchant nets more on average: the length that loses least) }.
 function G.PickDuration(lot)
 	local perHour = math.max(0, tonumber(lot.sold) or 0) / 24
 	local per = {}
@@ -646,7 +679,6 @@ function G.PickDuration(lot)
 	end
 	local top = -math.huge
 	for _, o in ipairs(per) do if o.net > top then top = o.net end end
-	if top <= 0 then return { best = 24, per = per, reason = "not_worth" } end
 	local argmax
 	for k, o in ipairs(per) do if not argmax and o.net == top then argmax = k end end
 	local tie = G.TIE * math.max(0, lot.margin)
@@ -654,7 +686,7 @@ function G.PickDuration(lot)
 	for k = 3, 1, -1 do
 		if per[k].net >= top - tie - 1e-9 then chosen = k break end
 	end
-	return { best = per[chosen].hours, per = per, reason = chosen == argmax and "best" or "tie_longer" }
+	return { best = per[chosen].hours, per = per, reason = top <= 0 and "not_worth" or chosen == argmax and "best" or "tie_longer" }
 end
 
 function G.Outcome(d, hours)
@@ -713,31 +745,46 @@ function G.Sessions()
 	return n or 1
 end
 
+-- What the app worked out for selling an item (its `sell` table: d the
+-- hours, s how soon), when it is of this house and speaks of `price`: a
+-- listing at the first real price on sale (`first`, nil when not known), or
+-- at the one it was worked out for above that (`a`: held while someone sells
+-- low). Any dearer one waits for others the app did not count.
+function G.AppSell(itemID, price, first)
+	local d = not G.ForeignHouse() and ns.AppData()
+	local line = d and type(d.sell) == "table" and d.sell[itemID]
+	if type(line) ~= "table" then return nil end
+	price, first = tonumber(price), tonumber(first)
+	if price and first and price > first and not (tonumber(line.a) and price <= line.a) then return nil end
+	return line
+end
+
 -- The length to post `qty` of an item at `price`: the rule above on what is
--- known now, the hours it takes. nil without sales a day.
+-- known now, the hours it takes. nil without sales a day. `book`: what is on
+-- sale (G.BookFor's; looked for when nil).
 function G.Duration(itemID, qty, price, book)
 	local sold = G.SoldHere(itemID)
 	if not (tonumber(sold) and sold > 0 and tonumber(price)) then return nil end
 	qty = math.max(1, tonumber(qty) or 1)
+	book = book or G.BookFor(itemID, sold)
 	local neutral = G.Cut() > 0.05
 	local vendor = G.VendorPrice(itemID) or 0
 	local net = math.floor(price * (1 - G.Cut()))
-	local ahead = book and G.Ahead(book, price) or 0
-	local low = book and book.levels[1] and book.levels[1][1]
-	local above = low and low > 0 and price / low or 1
+	-- (At a price others ask too, the last one listed goes first.)
+	local ahead = book and G.Front(book, price) - G.Tied(book, price) / 2 or 0
+	local first = book and (book.first or book.lowest)
+	local above = first and first > 0 and price / first or 1
 	local hour = math.floor(ns.Now() / 3600) % 24
 	local a = G.PickDuration({ margin = net - vendor, vendor = vendor, rates = G.DepositRates(neutral), qty = qty, ahead = ahead, above = above,
 		sold = sold, sessions = G.ListHours(), hour = hour })
 	-- The app knows more (the player's hours, what came of his own
 	-- auctions): its answer stands (the outcomes above still say what the
 	-- other length does).
-	local d = not G.ForeignHouse() and ns.AppData()
-	local line = d and type(d.sell) == "table" and d.sell[itemID]
-	local appHours = type(line) == "table" and tonumber(line.d)
+	local line = G.AppSell(itemID, price, first)
+	local appHours = line and tonumber(line.d)
 	if appHours and a.reason ~= "not_worth" and G.Outcome(a, appHours) then a.best, a.reason = appHours, "app" end
-	-- Hours to sell: those by which the units before and the lot are sold
-	-- half of the times.
-	a.hours = (ahead + qty) / (sold / 24 * evenLoad(sold, above))
+	a.first = first
+	a.hours = G.HoursToSell(qty, ahead, above, sold / 24, a.best, G.Outcome(a, a.best).p_first)
 	return a
 end
 
@@ -915,9 +962,7 @@ function G.Outlet(itemID, o)
 	local cut = G.Cut()
 	local lost = 0
 	if ask then
-		local onSale
-		if ns.Scan and ns.Scan.Price then onSale = select(3, ns.Scan.Price(itemID)) end
-		lost = G.ExpectedDepositLoss(vendor, qty, G.SellThrough(sold, onSale), cut > 0.05)
+		lost = G.ExpectedDepositLoss(vendor, qty, G.SellThrough(sold, qty), cut > 0.05)
 	end
 	local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = vendor, yield = qty })
 	local sells = not (tonumber(sold) and tonumber(sold) <= 0)

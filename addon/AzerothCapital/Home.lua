@@ -6,9 +6,9 @@
 --     player's time (H.Rate): the plan's crafts, vendor flips, merchant
 --     goods to resell at auction, bargains and trades with Blackwater, the
 --     farm spots of the character's level, what the bags hold to post, the
---     enchanting requests it can fulfil, the next stretch of a profession's
---     path, a merchant's limited goods due back (H.Ranking, with the chips'
---     filter: H.FILTERS);
+--     enchanting requests it can fulfil, the orders it accepted
+--     (Orders.lua), the next stretch of a profession's path, a merchant's
+--     limited goods due back (H.Ranking, with the chips' filter: H.FILTERS);
 --   * over them, the one action now (H.Hero), with the button that does its
 --     first step (H.Action). It is the one source of what to do now: Today,
 --     the next-step bar (Hud.lua), the minimap's tooltip, the Next step key
@@ -112,7 +112,7 @@ end
 -- The chips over the list: which kinds each shows (All: every kind).
 H.FILTERS = {
 	farm = { farm = true },
-	craft = { craft = true, path = true, service = true },
+	craft = { craft = true, path = true, service = true, order = true },
 	trade = { vendor = true, resale = true, deal = true, carry = true, restock = true, junk = true },
 }
 
@@ -358,6 +358,18 @@ function H.PlanLeft()
 	return plan
 end
 
+-- What `n` crafts of the app's plan still take: the figure of the plan's
+-- shopping when it buys them all (Sets.lua), else what they lack at this
+-- house's prices. nil when a price is missing.
+local toBuy -- below, with the crafts worked out here
+local function planCost(spell, n)
+	local sets = ns.Sets and ns.Sets.Current and ns.Sets.Current()
+	for _, b in ipairs(sets and sets.batches or {}) do if b.spell == spell and b.fit >= n then return b.cost end end
+	local C = ns.CraftQueue
+	local v = C.Valued and C.Valued({ { spell = spell } })[spell]
+	return v and ns.Sets and ns.Sets.Holdings and toBuy(v, n, ns.Sets.Holdings()) or nil
+end
+
 -- The plan's crafts still to make (the app's), else the recipes that pay
 -- most at this house's prices: the materials bought first when the bags
 -- lack them, the products posted (or sold to a merchant) after.
@@ -379,16 +391,18 @@ local function crafts(out)
 				legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * left }
 				legs[#legs + 1] = line.outlet == "vendor" and { at = "merchant", work = A.merchantSell } or { at = "auction", work = A.post }
 				local prof = sch and sch.prof
+				local cost = ready < left and planCost(line.spell, left) or nil
 				out[#out + 1] = {
 					kind = "craft", key = "craft:" .. tostring(line.spell),
 					what = string.format(ns.T("Crea %d %s", "Craft %d %s"), left, ns.Plain(line.name or (sch and sch.name) or "")),
-					where = (prof and professionLabel(prof) or ns.T("professione", "profession")) .. (ready < left and (" · " .. ns.T("prima la casa d'aste", "auction house first")) or ""),
+					where = prof and professionLabel(prof) or ns.T("professione", "profession"),
 					why = line.usual and ns.Guard.OnlyToday(line.usual)
-						or ready >= left and ns.T("nel piano dell'app · materiali pronti", "in the app's plan · materials ready")
+						or (ready >= left or cost == 0) and ns.T("nel piano dell'app · materiali pronti", "in the app's plan · materials ready")
+						or cost and string.format(ns.T("nel piano dell'app · materiali da comprare: %s", "in the app's plan · materials to buy: %s"), ns.Coins(math.max(100, math.ceil(cost / 100) * 100)))
 						or ns.T("nel piano dell'app · materiali da comprare", "in the app's plan · materials to buy"),
 					gold = profit * left / math.max(1, total),
 					sale = line.outlet == "vendor" and 1 or (saleOf(sch and sch.out, left)),
-					legs = legs, item = sch and sch.out, click = toTab("production"), spell = line.spell, prof = prof,
+					legs = legs, item = sch and sch.out, click = toTab("production"), spell = line.spell, prof = prof, left = left,
 				}
 			end
 		end
@@ -448,7 +462,7 @@ end
 -- C.Value): what they take (C.Takes) and is not held. nil when something
 -- has no price. Second value: the same with an essence bought as the other
 -- one of its tier.
-local function toBuy(v, n, held)
+function toBuy(v, n, held)
 	local plain, other = 0, 0
 	if not v.looks then
 		-- (It makes nothing itself: its reagents, as they are.)
@@ -826,7 +840,7 @@ local function flips(out)
 	local age = V.Age and V.Age() or 0
 	out[#out + 1] = {
 		kind = "vendor", key = "vendor",
-		what = string.format(ns.T("Affari col mercante: %d sotto il suo prezzo", "Vendor flips: %d under a merchant's price"), n),
+		what = string.format(ns.T("Sotto il prezzo del mercante: %d da comprare", "Under merchant price: %d to buy"), n),
 		where = ns.T("dalla casa d'aste al mercante", "from the auction house to a merchant"),
 		why = age < 60 and ns.T("dalla scansione appena fatta", "from the scan just done")
 			or string.format(ns.T("dalla scansione di %s fa", "from the scan %s ago"), ns.News.Age(ns.Now() - age)),
@@ -959,7 +973,17 @@ local function paths(out)
 		local step = C.PathStep(p.name, num(p.rank), num(p.max))
 		local row = step and step.row
 		local n = step and (step.crafts or step.n) or 0
-		if step and step.spell and step.known and type(row) == "table" and row.kind == "c" and n > 0 then
+		-- (A row that makes the same thing, as many or more, levels too: one
+		-- row for both, as the guide has one step.)
+		local twin
+		for _, o in ipairs(step and step.spell and n > 0 and out or {}) do
+			if o.kind == "craft" and o.spell == step.spell and not o.later and not o.doubt and num(o.n or o.left) >= n then twin = o end
+		end
+		if twin and step.known and type(row) == "table" and row.kind == "c" then
+			if num(row.to) > num(row.from) then
+				twin.why = string.format(ns.T("%s · fa salire da %d a %d", "%s · also levels you %d to %d"), twin.why, num(row.from), num(row.to))
+			end
+		elseif step and step.spell and step.known and type(row) == "table" and row.kind == "c" and n > 0 then
 			local legs = {}
 			if num(step.ready) < n then legs[#legs + 1] = { at = "auction", work = A.buy } end
 			legs[#legs + 1] = { at = "craft", work = A.craft + A.craftEach * n }
@@ -1083,9 +1107,9 @@ end
 
 -- A farm spot's words: what a kill (an opening, a cast) is worth, the
 -- player's pace an hour (the same words as /ac farm, World.lua).
-local EACH = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a gathering" }, f = { "a lancio", "a cast" } }
-local AN_HOUR = { c = { "%d uccisioni l'ora", "%d kills an hour" }, o = { "%d raccolte l'ora", "%d gatherings an hour" }, f = { "%d lanci l'ora", "%d casts an hour" } }
-local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 raccolta l'ora", "1 gathering an hour" }, f = { "1 lancio l'ora", "1 cast an hour" } }
+local EACH = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a node" }, f = { "a lancio", "a cast" } }
+local AN_HOUR = { c = { "%d uccisioni l'ora", "%d kills an hour" }, o = { "%d raccolte l'ora", "%d nodes an hour" }, f = { "%d lanci l'ora", "%d casts an hour" } }
+local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 raccolta l'ora", "1 node an hour" }, f = { "1 lancio l'ora", "1 cast an hour" } }
 
 -- The farm spots of the character's level, this zone's and the nearby
 -- ones' (World.lua W.FarmSpots: what a kill, an opening or a cast is worth
@@ -1139,11 +1163,12 @@ local function farms(out, extra)
 				local words = (pace == 1 and ONE_AN_HOUR or AN_HOUR)[kind] or AN_HOUR.c
 				o.why = string.format(ns.T("il tuo ritmo: %s · %s", "your pace: %s · %s"), string.format(ns.T(words[1], words[2]), pace), worth)
 			elseif basis == "typical" then
-				-- (Its gold an hour is said as the range it is, H.RateWords;
-				-- H.FARM_TRUST's half only ranks it, and is said.)
+				-- (Its gold an hour is said as the range it is, H.RateWords:
+				-- whole. H.FARM_TRUST's half only ranks it in the list, so
+				-- the words speak of the pace, never of a half.)
 				local low, high = tonumber(spot.low), tonumber(spot.high)
 				if low and high and high > low then o.low, o.high = low, high end
-				o.why = string.format(ns.T("contato alla metà finché non lo provi 10 minuti · %s", "counted at half until you try it for 10 minutes · %s"), worth)
+				o.why = string.format(ns.T("%s · ritmo tipico, finché non lo provi", "%s · typical pace, until you try it"), worth)
 			else
 				o.why = string.format(ns.T("al tuo ritmo in altri posti · %s", "at your pace on other spots · %s"), worth)
 			end
@@ -1190,9 +1215,18 @@ local function services(out, extra)
 	end
 end
 
-local SOURCES = { crafts, flips, resales, bargains, posts, junk, farms, services, paths }
+-- The orders this character accepted and has to make (Orders.lua).
+local function orders(out, extra)
+	for _, o in ipairs(ns.Orders and ns.Orders.Rows and ns.Orders.Rows(A) or {}) do
+		-- (No rate for one that waits for the buyer's materials.)
+		local list = o.gold and not o.waits and out or extra
+		list[#list + 1] = o
+	end
+end
+
+local SOURCES = { crafts, flips, resales, bargains, posts, junk, farms, services, orders, paths }
 -- What does not rest on the auction house's prices of today.
-local FRESH = { farm = true, service = true, path = true, junk = true }
+local FRESH = { farm = true, service = true, path = true, junk = true, order = true }
 
 -- The requests changed (Services.lua): the list is worked out again when
 -- their number did (the memo's stamp does not follow the chat).
@@ -1340,7 +1374,7 @@ function H.Ranking(filter, limit, trim)
 		if not want or want[o.kind] then ranked[#ranked + 1] = o end
 	end
 	for _, o in ipairs(g.extra) do
-		if (not want or want[o.kind]) and (want or #extra < 2) then extra[#extra + 1] = o end
+		if o.kind ~= "order" and (not want or want[o.kind]) and (want or #extra < 2) then extra[#extra + 1] = o end
 	end
 	local hidden = 0
 	if trim then
@@ -1350,7 +1384,7 @@ function H.Ranking(filter, limit, trim)
 		end
 		local function small(o)
 			local rate = num(o.rate)
-			return o.kind ~= "path" and not o.later and rate < best * H.PENNY_SHARE and rate < H.PENNIES
+			return o.kind ~= "path" and o.kind ~= "order" and not o.later and rate < best * H.PENNY_SHARE and rate < H.PENNIES
 		end
 		local smalls = 0
 		for _, o in ipairs(ranked) do if small(o) then smalls = smalls + 1 end end
@@ -1368,6 +1402,18 @@ function H.Ranking(filter, limit, trim)
 			end
 		end
 		ranked = kept
+	end
+	-- An order accepted is a promise: in sight whatever it brings, from the
+	-- third row at the latest.
+	local at = 3
+	for i = at + 1, #ranked do
+		if ranked[i].kind == "order" then
+			table.insert(ranked, at, table.remove(ranked, i))
+			at = at + 1
+		end
+	end
+	for _, o in ipairs(g.extra) do
+		if o.kind == "order" and (not want or want.order) then table.insert(ranked, math.min(at, #ranked + 1), o) end
 	end
 	local out = {}
 	for _, o in ipairs(ranked) do
@@ -1388,13 +1434,21 @@ local function putOff(key) return ns.NotNow ~= nil and ns.NotNow.Is(key) end
 -- («Non adesso») that brings
 -- at least H.LeastGold, spends no more gold than the character has, is no
 -- stretch of a path (it costs gold) and rests neither on old prices nor on
--- one nobody is known to have paid. nil when none qualifies.
+-- one nobody is known to have paid. An order accepted (Orders.lua) only when
+-- nothing else does, and there is something to do for it. nil when none
+-- qualifies.
 function H.Best()
 	local money = (GetMoney and GetMoney()) or 0
 	local least = H.LeastGold(money)
 	for _, o in ipairs(H.Opportunities(20)) do
-		if o.kind ~= "path" and not o.later and not o.old and not o.doubt and not putOff(o.key) and num(o.gold) >= least and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
+		if o.kind ~= "path" and o.kind ~= "order" and not o.later and not o.old and not o.doubt and not putOff(o.key) and num(o.gold) >= least and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
 			return o
+		end
+	end
+	local g = gather()
+	for _, list in ipairs({ g.ranked, g.extra }) do
+		for _, o in ipairs(list) do
+			if o.kind == "order" and not o.waits and not putOff(o.key) then return o end
 		end
 	end
 	return nil
@@ -1484,7 +1538,7 @@ function H.Action(o)
 		end
 		return toAuction() or market()
 	elseif o.kind == "vendor" then
-		return { kind = "action", label = ns.T("Mostra gli affari col mercante", "Show the vendor flips"), short = ns.T("Mostra", "Show"), run = function() o.click() return true end }
+		return { kind = "action", label = ns.T("Mostra le inserzioni", "Show the listings"), short = ns.T("Mostra", "Show"), run = function() o.click() return true end }
 	elseif o.kind == "resale" or o.kind == "restock" then
 		-- At a merchant already: the labels on its goods say what to buy.
 		if S and S.at == "merchant" then return nil end
@@ -1501,6 +1555,8 @@ function H.Action(o)
 		local Sv = ns.Services
 		if not (Sv and Sv.Reply and o.row) then return nil end
 		return { kind = "action", label = ns.T("Rispondi", "Reply"), run = function() return Sv.Reply(o.row) end }
+	elseif o.kind == "order" then
+		return { kind = "action", label = ns.T("Apri l'ordine", "Open the order"), short = ns.T("Apri", "Open"), run = function() o.click() return true end }
 	end
 	return nil
 end
@@ -1651,10 +1707,12 @@ end
 function H.RateText(rate) return string.format(ns.T("%s/ora", "%s/h"), anHour(rate)) end
 -- A row's: its range when that is all there is (`low`, `high`: a typical
 -- pace, «16s–35s/ora»), else its one figure.
-function H.RateWords(o)
-	if not (tonumber(o.low) and tonumber(o.high)) then return H.RateText(o.rate) end
+function H.RateWords(o) return string.format(ns.T("%s/ora", "%s/h"), H.RateFigure(o)) end
+-- The same without «an hour», for a place that says it beside.
+function H.RateFigure(o)
+	if not (tonumber(o.low) and tonumber(o.high)) then return anHour(o.rate) end
 	local low, high = anHour(o.low), anHour(o.high)
-	return string.format(ns.T("%s/ora", "%s/h"), low == high and low or (low .. "–" .. high))
+	return low == high and low or (low .. "–" .. high)
 end
 
 -- ------------------------------------------------------ the first useful step
@@ -1737,10 +1795,12 @@ end
 -- button that does its first step.
 local function ofRow(o, n)
 	local why = (o.why and o.why ~= "") and o.why or nil
+	-- (An order whose materials' worth is not known has no figures.)
+	local known = tonumber(o.rate) ~= nil
 	return {
-		source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, gold = o.gold, minutes = o.minutes, rate = o.rate, low = o.low, high = o.high, figures = H.FiguresText(o),
+		source = "opportunity", o = o, kind = o.kind, item = o.item, title = o.what, gold = o.gold, minutes = o.minutes, rate = o.rate, low = o.low, high = o.high, figures = known and H.FiguresText(o) or nil,
 		detail = tostring(o.where or "") .. (why and ((o.where and o.where ~= "") and " · " or "") .. why or ""),
-		tip = H.Tip(o), button = H.Action(o) or { kind = "none" }, next = n,
+		tip = known and H.Tip(o) or { o.what, o.where }, button = H.Action(o) or { kind = "none" }, next = n,
 	}
 end
 
@@ -1752,9 +1812,9 @@ end
 -- sells. nil for everybody else, or while the catalogue is read.
 H.LEARN_GOLD = 200
 local GATHERING = { herbalism = true, mining = true, skinning = true }
-local function toTakeUp()
+local function toTakeUp(anyGold)
 	local taken, R = 0, ns.Gather
-	if not (R and R.First and GetProfessions and GetProfessionInfo) or num(GetMoney and GetMoney()) < H.LEARN_GOLD then return nil end
+	if not (R and R.First and GetProfessions and GetProfessionInfo) or not anyGold and num(GetMoney and GetMoney()) < H.LEARN_GOLD then return nil end
 	for k = 1, 2 do
 		local index = select(k, GetProfessions())
 		if index then
@@ -1765,6 +1825,23 @@ local function toTakeUp()
 	local list = R.First()
 	for k = #list, 3 - taken, -1 do list[k] = nil end
 	return list[1] and list or nil
+end
+
+-- For the Professions page of who has none: which to take up, in a
+-- sentence, and the nearest trainer (nil: not known).
+function H.TakeUp()
+	local list = toTakeUp(true)
+	if not list then return nil end
+	local names, place = {}, nil
+	for k, x in ipairs(list) do
+		names[k] = professionLabel(x.slug)
+		place = place or x.place
+	end
+	local both = table.concat(names, ns.T(" e ", " and "))
+	if list[1].price then return string.format(ns.T("Nessuna professione ancora. Qui rende di più: %s.", "No profession yet. What pays most here: %s."), both), place end
+	return ns.T("Nessuna professione ancora.", "No profession yet.") .. " " .. (names[2]
+		and string.format(ns.T("Impara %s e %s: rendono dal primo punto", "Take up %s and %s: they pay from the first point"), names[1], names[2])
+		or string.format(ns.T("Impara %s: rende dal primo punto", "Take up %s: it pays from the first point"), names[1])) .. ".", place
 end
 function H.YoungHero(n)
 	local W, T2 = ns.World, ns.Terminal
@@ -1812,6 +1889,13 @@ function H.YoungHero(n)
 		or ns.T("tieni stoffa, cuoio, minerali ed erbe: all'asta si vendono", "keep cloth, leather, ore and herbs: they sell at the auction house"))
 	hero.tip = { hero.title, hero.detail }
 	return hero
+end
+
+-- A hover's lines, those there are.
+local function tipOf(...)
+	local out = {}
+	for k = 1, select("#", ...) do out[#out + 1] = (select(k, ...)) or nil end
+	return out
 end
 
 -- The one action now, for every place that says it:
@@ -1889,8 +1973,16 @@ H.Hero = ns.Steadily(function()
 			hero.figures = H.FiguresText(hero, sure == nil)
 			-- The figure said once: the line under it keeps where it comes from.
 			if n.brief then hero.detail = n.brief end
-			hero.tip = { n.title, task.brief, string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
-				ns.Signed(hero.rate), ns.Signed(hero.gold), H.MinutesText(minutes)) }
+			hero.tip = tipOf(n.title, task.brief or task.detail, string.format(ns.T("Circa %s l'ora del tuo tempo: %s in %s.", "About %s an hour of your time: %s in %s."),
+				ns.Signed(hero.rate), ns.Signed(hero.gold), H.MinutesText(minutes)))
+		end
+		-- What a purchase costs and what for, on the bar too; why the plan's
+		-- other crafts wait, on hover.
+		if task and task.spend then
+			hero.where = task.spend
+			hero.tip = hero.tip or tipOf(n.title, task.detail)
+			hero.tip[#hero.tip + 1] = task.tip
+			if n.after then hero.tip[#hero.tip + 1] = ns.T("Poi: ", "Then: ") .. n.after end
 		end
 		if b.kind == "open" then
 			hero.button = { kind = "open", label = b.label, short = b.short, prof = b.prof, item = b.item, spell = task and task.spell }
@@ -1910,10 +2002,13 @@ H.Hero = ns.Steadily(function()
 		local hero = guide("follow")
 		local far = ns.Follow.BarText()
 		hero.where = task.detail
+		if task.tip then hero.tip = tipOf(n.title, task.detail, task.tip) end
 		hero.detail = far and (far .. (task.detail and (" · " .. task.detail) or "")) or task.detail
 		return hero
 	end
 	if task and task.key == "mailgo" and not task.late and not (S and S.at) then return guide() end
+	-- At a merchant with grey items in the bags: sold while the player is there.
+	if task and task.key == "junk" then return guide() end
 	-- Prices of more than a day ago and the auction house at hand: read
 	-- first, with a goal or without.
 	local old = not n.first and not putOff("prices") and S and S.PricesFirst and S.PricesFirst()

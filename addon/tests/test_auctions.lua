@@ -140,6 +140,128 @@ do
 	check(#A.sent == 0 and #mock.violations == 0, "nothing left waiting; every post the player's click")
 end
 
+-- ----------------------------- the answers of the game, each to its post
+-- The game will not have a post, asks about it (after the call or inside
+-- it), says an error about something else, or makes several auctions of
+-- one post: every auction stays with the post it is of.
+do
+	local E = Enum.AuctionHouseError
+	-- The records made since the last look, as "id item x units".
+	local seen = #A.Posts(c)
+	local function made()
+		mock.now = mock.now + 60
+		local out, p = {}, A.Posts(c)
+		for k = seen + 1, #p do out[#out + 1] = p[k].id .. " " .. p[k].item .. "x" .. p[k].qty end
+		seen = #p
+		return table.concat(out, ", ")
+	end
+	made()
+	-- Refused with its reason in the game's window: no auction.
+	post(118, 5, 100, 3)
+	mock.fire("AUCTION_HOUSE_POST_ERROR")
+	mock.now = mock.now + 5
+	post(765, 20, 50, 3, 9201)
+	mock.now = mock.now + 5
+	post(2447, 10, 70, 3, 9202)
+	local got = made()
+	check(got == "9201 765x20, 9202 2447x10", "a post the game will not have is no auction, and takes no other's: " .. got)
+	-- The same, said inside the call, a post before it still waiting.
+	post(118, 5, 100, 3)
+	mock.now = mock.now + 2
+	mock.postSays = { "AUCTION_HOUSE_POST_ERROR" }
+	post(765, 20, 50, 3)
+	mock.now = mock.now + 1
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9203)
+	post(2447, 10, 70, 3, 9204)
+	got = made()
+	check(got == "9203 118x5, 9204 2447x10", "refused inside the call: that post, not the one before: " .. got)
+	-- The question inside the call: the post before is not the one that waits
+	-- for the player.
+	post(118, 5, 100, 3)
+	mock.now = mock.now + 2
+	mock.postSays = { "AUCTION_HOUSE_POST_WARNING" }
+	post(765, 20, 50, 3)
+	mock.now = mock.now + 1
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9205)
+	mock.now = mock.now + 45
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9206)
+	got = made()
+	check(got == "9205 118x5, 9206 765x20", "asked inside the call: both kept, each with its own: " .. got)
+	mock.postSays = { "AUCTION_HOUSE_POST_WARNING" }
+	post(118, 5, 100, 3)
+	mock.now = mock.now + 5
+	post(765, 20, 50, 3, 9207)
+	got = made()
+	check(got == "9207 765x20", "turned down by the player: never an auction, and the next has its own: " .. got)
+	-- Errors about something else leave the post waiting.
+	post(118, 5, 100, 3)
+	mock.fire("AUCTION_HOUSE_SHOW_ERROR", E.HigherBid)
+	check(#A.sent == 1 and A.Sending()[118] == 5, "somebody bid more on another auction: the post still waits")
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9208)
+	post(118, 5, 100, 3)
+	mock.fire("AUCTION_HOUSE_SHOW_ERROR", E.BoundItem)
+	check(#A.sent == 0, "an error about the post: gone")
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9209)
+	-- One that can be about anything: not counted as sent, but its auction is
+	-- still known should it come.
+	post(118, 5, 100, 3)
+	mock.fire("AUCTION_HOUSE_SHOW_ERROR", E.IsBusy)
+	check(#A.sent == 0, "an error that can be about the post: not counted as sent")
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9210)
+	got = made()
+	check(got == "9208 118x5, 9210 118x5", "it was about something else: its auction is kept: " .. got)
+	-- Several of one post: once, all of them, whatever the game says first.
+	for _, countFirst in ipairs({ false, true }) do
+		mock.postSays = { "AUCTION_MULTISELL_START", 3 }
+		post(11980, 3, 200000, 3)
+		mock.makeSeveral({ 9211, 9212, 9213 }, countFirst)
+		mock.now = mock.now + 2
+		post(765, 20, 50, 3, 9214)
+		got = made()
+		check(got == "0 11980x3, 9214 765x20", "several of one post: one record of the three, under no id, and the next has its own: " .. got)
+	end
+	-- Several, stopped by an error: those made.
+	post(11980, 3, 200000, 3)
+	mock.fire("AUCTION_MULTISELL_START", 3)
+	mock.fire("AUCTION_HOUSE_AUCTION_CREATED", 9215)
+	mock.fire("AUCTION_MULTISELL_UPDATE", 1, 3)
+	mock.fire("AUCTION_HOUSE_SHOW_ERROR", E.NotEnoughMoney)
+	mock.fire("AUCTION_MULTISELL_FAILURE")
+	got = made()
+	check(got == "0 11980x1", "stopped by an error: the one made: " .. got)
+
+	-- The client knows the auction it says was created: the post of its item.
+	local owned = mock.owned
+	mock.owned = { { auctionID = 9220, itemKey = { itemID = 2447 }, quantity = 10, buyoutAmount = 70, status = 0, timeLeftSeconds = 86400 } }
+	post(765, 20, 50, 3) -- (the server never says what came of it)
+	mock.now = mock.now + 2
+	post(2447, 10, 70, 3, 9220)
+	got = made()
+	check(got == "9220 2447x10" and #A.sent == 0, "the auction's own item, not the oldest post: " .. got)
+	-- It did not yet: put right when the house lists your auctions.
+	mock.owned = {}
+	post(765, 20, 50, 3)
+	mock.now = mock.now + 2
+	post(2447, 10, 70, 3, 9221)
+	mock.now = mock.now + 2
+	post(118, 5, 100, 3, 9222)
+	got = made()
+	check(got == "9221 765x20, 9222 2447x10", "nobody can tell yet: " .. got)
+	c.ties = c.ties or {}
+	c.ties[9222] = { 7, mock.now }
+	local list = { { i = 2447, n = 10, a = 9221, p = 70 }, { i = 118, n = 5, a = 9222, p = 100 } }
+	C_AuctionHouse.HasFullOwnedAuctionResults = function() return false end
+	A.FromOwnedList({}, list, mock.now)
+	check(#A.Posts(c) == seen, "half a list says nothing of the rest")
+	C_AuctionHouse.HasFullOwnedAuctionResults = nil
+	A.FromOwnedList({}, list, mock.now)
+	local p = A.Posts(c)
+	check(#p == seen - 1 and p[#p].id == 9221 and p[#p].item == 2447, "the list of your auctions puts it right: the post that never was goes, the other has its own id")
+	check(c.ties[9221] and c.ties[9221][1] == 7 and c.ties[9222] == nil, "with what was noted of it")
+	mock.owned = owned
+	mock.now = mock.now + 60
+end
+
 -- ------------------------------------------------- the length of a post
 do
 	-- 10 s a unit on sale, 40 a day sold, a merchant price of 5 s.
@@ -152,10 +274,10 @@ do
 	check(line and has(line.text, "Metti " .. d.best .. " h") and has(line.text, "vende in circa"), "the guard's line: the length, the hours: " .. tostring(line and line.text))
 	check(line and line.level == (d.best == 8 and "ok" or "warn"), "a warning when the window's length is another")
 	-- Half of the times within: hours for two days, then days.
-	local slow = G.Assess({ price = 1000, qty = 40, cut = 0.05, hours = 8, duration = G.Duration(118, 40, 1000) })
+	local slow = G.Assess({ price = 1000, qty = 100, cut = 0.05, hours = 8, duration = G.Duration(118, 100, 1000) })
 	local days
 	for _, l in ipairs(slow.lines) do days = days or l.text:match("vende in circa (%d+) giorni") end
-	check(tonumber(days) == math.floor(G.Duration(118, 40, 1000).hours / 24 + 0.5) and tonumber(days) > 2, "a day's sales at once: said in days, " .. tostring(days))
+	check(tonumber(days) == math.floor(G.Duration(118, 100, 1000).hours / 24 + 0.5) and tonumber(days) > 2, "more than two days' sales at once: said in days, " .. tostring(days))
 	local Q = ns.Queue
 	AzerothCapitalAppData = { market = "eu/normal/alliance", prices = {}, sell = { [118] = { d = 8, p = 7, t = 5, q = 4 } } }
 	check(Q.AdvisedDuration(118, 4, 1000) == 2, "the app's sell table first (8 h is id 2)")

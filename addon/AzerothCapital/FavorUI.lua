@@ -120,7 +120,7 @@ local function writView(quest)
 	else
 		v.second = string.format(ns.T("In tutto %s. Il contenuto della borsa varia: l'addon segna le tue e ti dirà la media.", "%s in all. What the purse holds varies: the addon notes yours and will tell you the average."), cost(x.cost, x.est))
 	end
-	if not x.done and not v.place then v.note = ns.T("Quando la accetti, il gioco segna sulla mappa dove va.", "Where it goes: the game marks it on the map once you accept the writ.") end
+	if not x.done and not v.place then v.note = ns.T("Quando la accetti, il gioco segna sulla mappa dove va.", "The map shows where it goes once you accept it.") end
 	v.title = ns.T("Cosa serve", "What it takes")
 	v.rows[1] = { need(x.writ, F.Name(x.id)), x.writ.cost and cost(x.writ.cost, x.writ.est) or dim("?"), x.id, nil, toItem(x.id) }
 	local bought = x.buy.cost and cost(x.buy.cost, x.buy.est) or dim(ns.T("nessuno la vende", "nobody sells it"))

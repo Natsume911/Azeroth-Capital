@@ -399,7 +399,7 @@ pub fn merchant_resales<'a>(
         let Some(cap) = share_cap(Some(sold), params.max_share) else { continue };
         let cap = crate::trading::share_left(cap, params.waiting.get(&item).copied().unwrap_or(0)).min(trip_units(book.item(item).and_then(|i| i.max_stack)));
         let vendor_sell = book.item(item).and_then(|i| i.vendor_sell);
-        let deposit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(item));
+        let deposit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(item, 1));
         let u = resale_unit(price, o.stack, sell_unit, book.fees.cut_bps, deposit);
         if u.profit_unit < params.min_profit_per_unit {
             continue;
@@ -618,7 +618,7 @@ mod tests {
         assert_eq!(r.len(), 1, "the reagent nets less than it costs: {r:?}");
         let f = &r[0];
         let sell = bargain_sell_unit(&b, &HashMap::new(), 10).unwrap();
-        let deposit = b.fees.expected_deposit_loss(Some(250), 1, crate::fees::AuctionDuration::Long, b.sell_through(10));
+        let deposit = b.fees.expected_deposit_loss(Some(250), 1, crate::fees::AuctionDuration::Long, b.sell_through(10, 1));
         assert!(deposit > 0);
         assert_eq!((f.buy_unit, f.sell_unit, f.net_unit), (4_000, sell, b.fees.net_of_cut(sell) - deposit));
         assert_eq!(f.profit_unit, f.net_unit - 4_000);

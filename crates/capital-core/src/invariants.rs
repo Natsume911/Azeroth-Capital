@@ -391,7 +391,7 @@ proptest! {
             if let (Some(s), Some(n)) = (book.sell_price(item), book.net_sell_price(item)) {
                 prop_assert!(n <= s && n >= 0, "{item}: net {n} of {s}");
             }
-            let st = book.sell_through(item);
+            let st = book.sell_through(item, 1);
             prop_assert!((0.05..=0.95).contains(&st), "{item}: sell-through {st}");
             if let Some(v) = book.craft_material_value(item) {
                 if let Some(vendor) = book.item(item).and_then(|i| i.vendor_price()) {

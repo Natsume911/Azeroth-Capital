@@ -658,6 +658,9 @@ pub struct SellLine {
     /// Hours it takes, and the lot it is for.
     pub hours_p50: Option<f64>,
     pub lot: u64,
+    /// The price it is for, when that is above the first real one on sale
+    /// (at the first otherwise).
+    pub above: Option<i64>,
     /// Hours between two undercuts, when measured.
     pub undercut_hours: Option<f64>,
     /// `within_day`, `two_or_three`, `slow`.
@@ -857,19 +860,20 @@ pub fn render(p: &AddonPayload) -> String {
     for (id, cost, units) in p.paid.iter().filter(|(_, c, n)| *c > 0 && *n > 0).take(MAX_PRICED_ITEMS) {
         let _ = writeln!(s, "\t\t[{id}] = {{ c = {cost}, n = {units} }},");
     }
-    // How to sell: [itemID] = { d = hours, p = tenths sold out, t = hours, q = lot, u = hours between undercuts }
+    // How to sell: [itemID] = { d = hours, p = tenths sold out, t = hours, q = lot, u = hours between undercuts, a = the price it is for, when not the first on sale }
     s.push_str("\t},\n\tsell = {\n");
     for l in p.sell.iter().take(MAX_SELL_LINES) {
         let _ = writeln!(
             s,
-            "\t\t[{}] = {{ d = {}, p = {}, t = {}, q = {}, u = {}, s = {} }},",
+            "\t\t[{}] = {{ d = {}, p = {}, t = {}, q = {}, u = {}, s = {}{} }},",
             l.item_id,
             l.hours,
             l.p_tenths.min(10),
             lua_number(l.hours_p50.map(|h| (h * 10.0).round() / 10.0)),
             l.lot,
             lua_number(l.undercut_hours.map(|h| (h * 10.0).round() / 10.0)),
-            lua_string(&l.speed)
+            lua_string(&l.speed),
+            l.above.map(|a| format!(", a = {a}")).unwrap_or_default()
         );
     }
     let _ = writeln!(s, "\t}},\n\tsessions = {},", p.sessions.clamp(1, 3));
@@ -1752,15 +1756,18 @@ impl Engine {
     fn add_sell_lines(&self, payload: &mut AddonPayload, market: &MarketKey, book: &capital_core::pricing::PriceBook, now: Timestamp) -> Result<()> {
         payload.sessions = self.sessions_per_day(now)?.0;
         payload.hours = self.list_hours(now)?.0;
-        let mut lots: std::collections::BTreeMap<u32, u64> = std::collections::BTreeMap::new();
+        // (The price each is posted at, where it stands above the first real
+        // one: held while someone sells low, or the lowest that pays.)
+        let mut lots: std::collections::BTreeMap<u32, (u64, Option<i64>)> = std::collections::BTreeMap::new();
         for l in payload.posts.iter().chain(payload.characters.iter().flat_map(|c| c.posts.iter())) {
-            let e = lots.entry(l.item_id).or_insert(0);
-            *e = (*e).max(l.quantity);
+            let at = if l.market_unit.is_some() { l.normal_unit } else { l.min_unit };
+            let above = Some(at).filter(|p| book.first_price(l.item_id).is_some_and(|first| *p > first));
+            lots.entry(l.item_id).and_modify(|e| *e = (e.0.max(l.quantity), e.1.min(above))).or_insert((l.quantity, above));
         }
-        for (item, lot) in lots.into_iter().take(MAX_SELL_LINES) {
-            let net = book.fees.net_of_cut(book.sell_price(item).unwrap_or(0));
+        for (item, (lot, above)) in lots.into_iter().take(MAX_SELL_LINES) {
+            let net = book.fees.net_of_cut(above.or_else(|| book.sell_price(item)).unwrap_or(0));
             let vendor = book.item(item).and_then(|i| i.vendor_sell).unwrap_or(0);
-            let Some(a) = self.sell_advice(market, book, item, lot, 0.0, net - vendor, now)? else { continue };
+            let Some(a) = self.sell_advice(market, book, item, lot, above, net - vendor, now)? else { continue };
             let undercut = self.db().front_stats(market, item)?.and_then(|s| match s {
                 (_, _, _, Some(u), _, _) if u > 0.0 => Some(1.0 / u),
                 (_, _, _, _, Some(pairs), Some(falls)) if pairs >= 6 && falls > 0 => Some(pairs as f64 / falls as f64),
@@ -1772,6 +1779,7 @@ impl Engine {
                 p_tenths: (a.p_first * 10.0).round().clamp(0.0, 10.0) as u8,
                 hours_p50: a.hours_p50,
                 lot,
+                above,
                 undercut_hours: undercut,
                 speed: a.speed.as_str().into(),
                 p_prior: Some(a.p_prior),
@@ -2300,7 +2308,7 @@ mod tests {
                 lowest: 1_010,
             }],
             sales_hours: 2.4,
-            sell: vec![SellLine { item_id: 2, hours: 24, p_tenths: 8, hours_p50: Some(11.04), lot: 20, undercut_hours: None, speed: "within_day".into(), p_prior: None }],
+            sell: vec![SellLine { item_id: 2, hours: 24, p_tenths: 8, hours_p50: Some(11.04), lot: 20, above: None, undercut_hours: None, speed: "within_day".into(), p_prior: None }],
             sessions: 3,
             hours: vec![8, 13, 21],
             reset: Some(ResetBlock {

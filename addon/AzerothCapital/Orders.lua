@@ -25,8 +25,9 @@
 --
 -- Nothing is bound by it: no gold and no item moves here, only in the
 -- game's own trade window, by the player's hand. The orders open and of
--- the last day stay in this account's saved data (`orders`); the words
--- written are the game's own chat (OrdersUI.lua), kept in memory only.
+-- the last day (of the last thirty, while one has something of the other's)
+-- stay in this account's saved data (`orders`); the words written are the
+-- game's own chat (OrdersUI.lua), kept in memory only.
 
 local _, ns = ...
 local O = {}
@@ -38,6 +39,8 @@ local NONE = {}
 O.ACK = 15 -- seconds for the other copy to say it has a message
 O.TRIES, O.APART = 5, 60 -- how often it goes again, and how far apart: a minute, then two, three…
 O.WAIT, O.DAY = 1800, 86400 -- an order nobody answered is closed after half an hour, any other a day after its last word; a closed one goes a day later
+O.HELD = 30 * 86400 -- but not while one still has something of the other's: it is the only word of who has what
+O.STALE = 120 -- a phrase the game kept back longer than this does not leave
 O.INBOX, O.EACH, O.KEPT = 10, 3, 30 -- others' orders open at once, orders open with one player, orders saved
 O.CRAFTS, O.TOP = 20, 999999999 -- how many crafts in an order, the most copper
 O.ALERT, O.AGAIN = 60, 900 -- one alert a minute, one in a quarter of an hour for each player (new orders)
@@ -53,12 +56,23 @@ local function me() return UnitGUID and UnitGUID("player") or nil end
 local function after(seconds, fn)
 	if C_Timer and C_Timer.After then C_Timer.After(seconds, function() ns.Safe(fn) end) end
 end
+local toMake = ""
 local function changed()
 	if ns.OrdersUI and ns.OrdersUI.Refresh then ns.OrdersUI.Refresh() end
 	if ns.Artisans and ns.Artisans.Changed then ns.Artisans.Changed() end
 	-- (The line under an open trade follows it.)
 	local S = ns.Services
 	if ns.OrdersUI and S and S.trade and not S.trade.done and S.TradeRefresh then S.TradeRefresh() end
+	-- (And Today's rows, when what there is to make changed.)
+	local now = {}
+	for _, o in ipairs(ns.db and ns.db.orders and O.List() or NONE) do
+		if O.ToMake(o) then now[#now + 1] = table.concat({ o.id, o.at, o.had or 0, o.given and 1 or 0 }, ":") end
+	end
+	now = table.concat(now, " ")
+	if now ~= toMake then
+		toMake = now
+		if ns.Moved then ns.Moved() end
+	end
 end
 
 -- ---------------------------------------------------------- who and where
@@ -92,8 +106,9 @@ end
 -- are heard: how often it did, and when), yes (this side is who accepted), theirs (done, they say); and of
 -- the trades that went through: paid (copper, to the crafter), moved =
 -- { [itemID] = n } (the buyer's materials handed over), given (all of
--- them), had (how many of the thing handed over), look (an enchant was put
--- on the buyer's item, not known to be the one) }.
+-- them), had (how many of the thing handed over), over (all of it), look (an
+-- enchant was put on the buyer's item, not known to be the one); out (this
+-- side's last word left the game).
 local OPEN = { new = true, price = true, yes = true }
 local STATE = { new = true, price = true, yes = true, no = true, off = true, done = true }
 function O.IsOpen(o) return OPEN[o.state] or false end
@@ -118,6 +133,32 @@ local function valid(o)
 	return true
 end
 
+-- What is still to be paid.
+local function due(o) return max(0, o.pay - (o.paid or 0)) end
+-- Whether something is left to settle after a trade that went through: goods
+-- or gold of one in the other's hands, or a thing handed over and not paid.
+local function unsettled(o)
+	if o.state == "done" then return false end
+	if o.over then return due(o) > 0 end
+	if (o.paid or 0) > 0 or (o.had or 0) > 0 then return true end
+	for _, n in pairs(o.moved or NONE) do if (tonumber(n) or 0) > 0 then return true end end
+	return false
+end
+O.Unsettled = unsettled
+
+-- One too many: the oldest closed order of whoever has the most of them (so
+-- that one who orders and withdraws pushes out only their own), else the
+-- oldest; one still to settle last of all.
+local function spareOne(list)
+	local many, at = {}, nil
+	for _, o in ipairs(list) do if not OPEN[o.state] and not unsettled(o) then many[o.who] = (many[o.who] or 0) + 1 end end
+	for i, o in ipairs(list) do
+		if not OPEN[o.state] and not unsettled(o) and (not at or many[o.who] > many[list[at].who]) then at = i end
+	end
+	for i, o in ipairs(at and NONE or list) do if not unsettled(o) then at = i break end end
+	return at or 1
+end
+
 -- The saved orders, the old ones gone; every character's.
 local function store(now)
 	local db = ns.db
@@ -129,21 +170,16 @@ local function store(now)
 		if not valid(o) or now < o.at - 60 then
 			table.remove(list, i)
 		else
-			local idle = now - o.last
-			if OPEN[o.state] and idle > (o.state == "yes" and O.DAY or O.WAIT) then
+			local idle, day = now - o.last, unsettled(o) and O.HELD or O.DAY
+			if OPEN[o.state] and idle > (o.state == "yes" and day or O.WAIT) then
 				o.old = o.state == "yes" or nil -- (it was agreed)
 				o.state, o.why, o.last = "off", "t", now
-			elseif not OPEN[o.state] and idle > O.DAY then
+			elseif not OPEN[o.state] and idle > day then
 				table.remove(list, i)
 			end
 		end
 	end
-	while #list > O.KEPT do
-		-- (The oldest of the closed ones; with none closed, the oldest.)
-		local at = 1
-		for i, o in ipairs(list) do if not OPEN[o.state] then at = i break end end
-		table.remove(list, at)
-	end
+	while #list > O.KEPT do table.remove(list, spareOne(list)) end
 	db.orders = #list > 0 and list or nil
 	return list
 end
@@ -228,6 +264,14 @@ local function nearest(v)
 	return best
 end
 
+-- What the product of `n` crafts costs already made, listing after listing:
+-- the first ones on sale are the cheap ones. nil when it is not known.
+local function made(p, n)
+	if not (p and p.auction) then return nil end
+	local low = n > 1 and ns.GetPrice and tonumber((ns.GetPrice(p.out))) or 0
+	return low > 0 and ns.Artisans.Bought(p.out, (p.units or 1) * n, low) or p.auction * n
+end
+
 -- A fair fee for `n` crafts: a tenth of what the materials are worth (for
 -- an enchant, the usual tip when it is known), never more than half of what
 -- having it made saves on buying it.
@@ -239,7 +283,9 @@ function O.Fair(p, n)
 		if tonumber(tip) and tip > 0 then base = tip end
 	end
 	base = (base or 5000) * n
-	if p and p.room and p.room > 0 then base = min(base, p.room * n / 2) end
+	local all = made(p, n)
+	local room = p and p.room and (all and p.cost and all - p.cost * n or p.room * n) or 0
+	if room > 0 then base = min(base, room / 2) end
 	return nearest(max(500, base))
 end
 
@@ -254,7 +300,7 @@ function O.Quote(d)
 	if d.side == "c" and q.cost then q.pay = math.ceil(q.cost / 1000) * 1000 + d.fee end
 	q.pay = min(O.TOP, q.pay)
 	if q.cost then q.total = d.side == "c" and q.pay or q.cost + d.fee end
-	q.bought = p and p.auction and p.auction * d.n or nil
+	q.bought = made(p, d.n)
 	q.dear = q.total and q.bought and q.total > q.bought or false
 	return q
 end
@@ -400,6 +446,16 @@ function O.Close(who)
 	return true
 end
 
+-- One closed with something to give back, settled since between the two (by
+-- mail, in a trade after it): off the list.
+function O.Settled(o)
+	if O.IsOpen(o) then return false end
+	local list = store()
+	for i = #list, 1, -1 do if list[i] == o then table.remove(list, i) end end
+	changed()
+	return true
+end
+
 -- ------------------------------------------------------------ the sending
 
 -- This side's last word on an order, as it goes to the other; nil when it is
@@ -422,7 +478,7 @@ local function tell(o)
 	local text, state = word(o), o.state
 	if not text then return end
 	-- (That an order is closed is not confirmed: it is said again, twice.)
-	o.unsent, o.lost, o.got, o.told = not OPEN[state] or nil, nil, nil, ns.Now()
+	o.unsent, o.lost, o.got, o.told, o.out = not OPEN[state] or nil, nil, nil, ns.Now(), nil
 	local function missed()
 		if o.state ~= state or o.got then return end
 		o.unsent, o.lost = true, true
@@ -434,7 +490,13 @@ local function tell(o)
 			if o.state == state then o.tries = max(0, (o.tries or 0) - 1) end
 			return missed()
 		end
+		if o.state == state then o.out = true end
 		if OPEN[state] then after(O.ACK, missed) end
+		changed()
+	end, function()
+		-- (Kept back by the game while the order closed: nothing to say any more.)
+		if ns.db then store() end
+		return not OPEN[state] or O.IsOpen(o) or o.state == "done"
 	end)
 	if not put then missed() end
 end
@@ -552,6 +614,8 @@ O.PHRASES = {
 	{ function() return T("Grazie", "Thanks") end, function() return T("Grazie!", "Thank you!") end },
 }
 
+local function waiting() return T("Aspetta a partire: adesso il gioco trattiene i messaggi degli addon.", "Waiting to leave: the game is holding back addon messages right now.") end
+
 -- A phrase to the other side of an open order, on the player's click.
 function O.Say(o, k)
 	local phrase = O.PHRASES[k]
@@ -563,13 +627,17 @@ function O.Say(o, k)
 		if ns.PlayerPosition then at, px, py = ns.PlayerPosition() end
 		if at and at == map then x, y = floor(px * 10 + 0.5), floor(py * 10 + 0.5) end
 	end
-	net().To(o.who, string.format("S%d;%d;%d;%d;%d", o.id, k, map, x, y), function(left, gone)
-		if left then return end
-		note(o.who, gone and T("Non è partito: non è in linea.", "It did not leave: they are not online.") or T("Il gioco non l'ha fatto partire: riprova tra poco.", "The game did not let it leave: try again in a while."))
-	end)
-	if o.state == "yes" then o.last = ns.Now() end
+	local at, held = ns.Now(), net().Held and net().Held() or false
 	local zone = k == O.HERE and O.Zone(map)
-	O.Add(o.who, { who = T("Tu", "You"), mine = true, text = phrase[2]() .. (zone and " (" .. zone .. ")" or "") })
+	local function said() O.Add(o.who, { who = T("Tu", "You"), mine = true, text = phrase[2]() .. (zone and " (" .. zone .. ")" or "") }) end
+	local put = net().To(o.who, string.format("S%d;%d;%d;%d;%d", o.id, k, map, x, y), function(left, gone)
+		if left then return held and said() end
+		note(o.who, gone and T("Non è partito: non è in linea.", "It did not leave: they are not online.") or T("Il gioco non l'ha fatto partire: riprova tra poco.", "The game did not let it leave: try again in a while."))
+	end, function() return O.IsOpen(o) and ns.Now() - at <= O.STALE end)
+	if not put then return false end -- (the same one is on its way already)
+	if o.state == "yes" then o.last = ns.Now() end
+	-- (Kept back by the game: it is said when it leaves.)
+	if held then note(o.who, waiting(), true) else said() end
 	changed()
 	return true
 end
@@ -684,10 +752,11 @@ function O.Heard(name, m)
 		note(name, text)
 		ring(o, string.format(T("Il tuo ordine di %s: niente da fare.", "Your order of %s: no luck."), O.Name(o.spell)))
 	elseif m.op == "R" and (m.code == "x" or m.code == "n") then
-		-- (A «no» that crossed the buyer's yes calls the order off.)
+		-- (A «no» that crossed the buyer's yes calls the order off. To a yes
+		-- they never had: it had closed there, perhaps by itself.)
 		local agreed = o.state == "yes"
-		set(o, "off", "x")
-		note(name, T("Ha annullato l'ordine.", "They called the order off."))
+		set(o, "off", agreed and o.yes and not o.got and m.code == "x" and "e" or "x")
+		note(name, o.why == "e" and T("Da loro l'ordine era già chiuso.", "The order was already closed on their side.") or T("Ha annullato l'ordine.", "They called the order off."))
 		if agreed or o.mine then ring(o, string.format(T("L'ordine di %s è stato annullato.", "The order of %s was called off."), O.Name(o.spell))) end
 	elseif m.op == "R" and m.code == "d" then
 		if o.mine and o.state ~= "yes" then
@@ -834,14 +903,13 @@ local function listed(list)
 	for i, x in ipairs(list) do if i <= 3 then out[i] = x[2] .. " " .. itemName(x[1]) end end
 	return table.concat(out, ", ") .. (#list > 3 and "…" or "")
 end
--- What is still to pay of an order.
-local function due(o) return max(0, o.pay - (o.paid or 0)) end
 
 -- How much what is in the trade speaks of an order: 3 the thing itself (or
 -- the enchant, by its spell or its name), 2 all its materials, or an enchant
 -- that cannot be told, 1 some of its materials (or that enchant, for an order
 -- that has had one), 0 nothing.
 local function speaks(o, snap, cast)
+	if o.over then return 0 end -- (only the money is left)
 	local rec = record(o.spell)
 	local out, _, enchant = product(o, rec)
 	local toBuyer, toCrafter = o.mine and snap.items or snap.mine, o.mine and snap.mine or snap.items
@@ -877,6 +945,8 @@ function O.Share(partner, snap, cast, chosen)
 			local key = n + (n > 0 and 8 or 0) + (n == 3 and 16 or 0)
 			if chosen == o and (o.mine or n ~= 1) and not (o.look and snap.enchMine) then key = key + 4 end
 			if o.mine and n == 2 and snap.enchMine and due(o) == snap.gave then key = key + 0.5 end
+			-- (What was handed over and not paid is asked for before the rest.)
+			if o.over then key = key + 0.25 end
 			parts[#parts + 1] = { o = o, key = key, spoken = n > 0, snap = { items = {}, mine = {}, back = {}, gave = 0, got = 0 } }
 		end
 	end
@@ -899,7 +969,9 @@ function O.Share(partner, snap, cast, chosen)
 		local o, rec = p.o, record(p.o.spell)
 		local out, want, enchant = product(o, rec)
 		local toBuyer, toCrafter = o.mine and "items" or "mine", o.mine and "mine" or "items"
-		if out then
+		if o.over then
+			p.handed = true
+		elseif out then
 			take(p, toBuyer, toBuyer, out, want - (o.had or 0))
 			p.handed = p.touched
 		elseif enchant and o.mine and enchMine then
@@ -973,20 +1045,20 @@ function O.AtTrade(o, snap)
 			if #lack > 0 then
 				say(nil, string.format(T("I tuoi materiali: mancano %s.", "Your materials: %s to put in."), listed(lack)))
 				v.put, v.what = lack, "materials"
-			elseif (out or enchant) and not some then
+			elseif (out or enchant) and not some and not o.over then
 				say("bad", T("Dai i materiali e non torna niente in questo scambio: fallo solo con chi ti fidi.", "You give the materials and nothing comes back in this trade: only with someone you trust."))
 			end
 		end
 		if gave > owed then
 			say("bad", owed == 0 and (o.paid or 0) > 0 and string.format(T("Metti %s, ma hai già pagato.", "You put in %s, but you have paid already."), ns.Coins(gave))
 				or string.format(T("Metti %s: più dei %s da pagare.", "You put in %s: more than the %s to pay."), ns.Coins(gave), ns.Coins(owed)))
-		elseif gave > 0 and (out or enchant) and not some then
+		elseif gave > 0 and (out or enchant) and not some and not o.over then
 			say("bad", T("Metti soldi, ma quello che hai ordinato non c'è ancora.", "You put in money, but what you ordered is not there yet."))
 		elseif owed == 0 and (o.paid or 0) > 0 then
 			say("good", T("Hai già pagato.", "You have paid already."))
-		elseif some and gave == owed then
-			say(there and "good" or nil, string.format(T("Paghi %s, come pattuito.", "You pay %s, as agreed."), ns.Coins(owed)))
-		elseif some or not out then
+		elseif (some or o.over) and gave == owed then
+			say((there or o.over) and "good" or nil, string.format(T("Paghi %s, come pattuito.", "You pay %s, as agreed."), ns.Coins(owed)))
+		elseif some or o.over or not out then
 			say(nil, string.format(T("Da pagare: %s (ora metti %s).", "To pay: %s (you put in %s now)."), ns.Coins(owed), ns.Coins(gave)))
 		end
 	else
@@ -998,10 +1070,10 @@ function O.AtTrade(o, snap)
 		if out and makes < left and #lack == 0 then v.put, v.what = { { out, left - makes } }, "item" end
 		if owed == 0 and (o.paid or 0) > 0 then
 			say("good", T("Ti ha già pagato.", "They have paid you already."))
-		elseif out and makes > 0 or not out or got > 0 then
+		elseif out and makes > 0 or not out or got > 0 or o.over then
 			if got > owed then say("good", string.format(T("Ti dà %s: erano %s.", "They give you %s: it was %s."), ns.Coins(got), ns.Coins(owed)))
 			elseif got == owed then say("good", string.format(T("Ti paga %s, come pattuito.", "They pay you %s, as agreed."), ns.Coins(got)))
-			else say((makes > 0 or snap.ench) and "bad" or nil, string.format(T("Ti deve %s: nello scambio ci sono %s.", "They owe you %s: there is %s in the trade."), ns.Coins(owed), ns.Coins(got))) end
+			else say((makes > 0 or snap.ench or o.over) and "bad" or nil, string.format(T("Ti deve %s: nello scambio ci sono %s.", "They owe you %s: there is %s in the trade."), ns.Coins(owed), ns.Coins(got))) end
 		end
 	end
 	return v
@@ -1098,17 +1170,19 @@ local function credit(p, cast)
 	end
 	if out then
 		o.had = (o.had or 0) + ((o.mine and snap.items or snap.mine)[out] or 0)
-		if o.had >= want then O.Done(o) end
+		if o.had >= want then o.over = true end
 	elseif enchant then
 		local text = o.mine and snap.enchMine or not o.mine and snap.ench or nil
 		if not o.mine and cast then
-			if cast == o.spell and (text or snap.item) then O.Done(o) end
+			if cast == o.spell and (text or snap.item) then o.over = true end
 		elseif same(o, text) then
-			O.Done(o)
+			o.over = true
 		elseif o.mine and text then
 			o.look = true
 		end
 	end
+	-- (Handed over: done once it is paid too, in this trade or a later one.)
+	if o.over and due(o) == 0 then O.Done(o) end
 end
 function O.Traded(partner, snap, cast, chosen)
 	if not (snap and partner) then return end
@@ -1146,26 +1220,52 @@ function O.Worth(o, pay)
 	return { text = string.format(T("I tuoi materiali valgono %s: ti restano %s.", "Your materials are worth %s: you keep %s."), ns.Coins(floor(cost + 0.5)), ns.Coins(floor(pay - cost + 0.5))), tone = "good" }
 end
 
+-- What the trades left to settle, in a sentence: who still has what of the
+-- other's, or what is not paid yet; nil when nothing is. On an order that
+-- closed, as it was then: no trade is counted after it.
+function O.Owed(o)
+	if not O.Unsettled(o) then return nil end
+	if o.over then
+		return string.format(o.mine and T("Ce l'hai: restano da pagare %s.", "You have it: %s still to pay.") or T("Consegnato: ti deve ancora %s.", "Handed over: they still owe you %s."), ns.Coins(due(o)))
+	end
+	local has, out = {}, {}
+	for id, n in pairs(o.moved or NONE) do if tonumber(id) and (tonumber(n) or 0) > 0 then has[#has + 1] = { tonumber(id), n } end end
+	table.sort(has, function(a, b) return a[1] < b[1] end)
+	if #has > 0 then out[1] = listed(has) end
+	if (o.paid or 0) > 0 then out[#out + 1] = ns.Coins(o.paid) end
+	local text = #out > 0 and string.format(not O.IsOpen(o) and (o.mine and T("Alla chiusura aveva di tuo: %s.", "When it closed they had, of yours: %s.") or T("Alla chiusura avevi di suo: %s.", "When it closed you had, of theirs: %s."))
+		or o.mine and T("Ha di tuo: %s.", "They have, of yours: %s.") or T("Hai di suo: %s.", "You have, of theirs: %s."), table.concat(out, ", ")) or nil
+	if (o.had or 0) == 0 then return text end
+	local some = string.format(o.mine and T("Te ne ha dati %d.", "They gave you %d of them.") or T("Gliene hai dati %d.", "You gave them %d of them."), o.had)
+	return text and some .. " " .. text or some
+end
+
+-- Whether this side's last word still waits for the game to let it leave.
+local function kept(o) return not o.out and not o.got and net() ~= nil and net().Held ~= nil and net().Held() end
+
 -- How an order stands, in a sentence: { text, tone }.
 function O.Where(o)
 	local zone = O.Zone(o.map)
 	if o.state == "new" and o.mine then
 		if o.lost then return { text = T("La sua copia non risponde, forse non è in linea: l'ordine riparte quando torna. Oppure scrivigli in chat.", "Their copy does not answer, maybe they are not online: the order goes again when they are back. Or write to them in chat."), tone = "bad" } end
-		return { text = o.got and T("Arrivato: aspetta la sua risposta.", "It arrived: wait for their answer.") or T("Mandato.", "Sent.") }
+		return { text = o.got and T("Arrivato: aspetta la sua risposta.", "It arrived: wait for their answer.") or kept(o) and waiting() or T("Mandato.", "Sent.") }
 	elseif o.state == "new" then
 		return O.Worth(o)
 	elseif o.state == "price" then
 		if o.mine then return { text = string.format(T("Chiede %s invece di %s.", "They ask %s instead of %s."), ns.Coins(o.ask), ns.Coins(o.pay)), tone = "bad" } end
 		if o.unsent then return { text = string.format(T("Hai chiesto %s, ma la sua copia non risponde: glielo ridico quando torna.", "You asked %s, but their copy does not answer: they are told again when they are back."), ns.Coins(o.ask)), tone = "bad" } end
-		return { text = string.format(T("Hai chiesto %s: aspetta la sua risposta.", "You asked %s: wait for their answer."), ns.Coins(o.ask)) }
+		return { text = kept(o) and waiting() or string.format(T("Hai chiesto %s: aspetta la sua risposta.", "You asked %s: wait for their answer."), ns.Coins(o.ask)) }
 	elseif o.state == "yes" then
 		-- (Something changed hands already, or they say it is done.)
+		local owed = O.Owed(o)
+		if o.over and owed then return { text = owed, tone = "bad" } end
 		local on = o.look and T("L'incantamento è sul tuo oggetto: se è quello che hai ordinato, premi «Fatto».", "The enchant is on your item: if it is what you ordered, press “Done”.")
 			or o.theirs and T("Per loro è fatto: se lo è anche per te, premi «Fatto».", "For them it is done: if it is for you too, press “Done”.")
-			or o.given and (o.mine and T("Ha i tuoi materiali: manca la consegna.", "They have your materials: the thing is still to come.") or T("Hai i suoi materiali: crealo e consegnalo.", "You have their materials: make it and hand it over."))
+			or o.given and (o.paid or 0) == 0 and (o.mine and T("Ha i tuoi materiali: manca la consegna.", "They have your materials: the thing is still to come.") or T("Hai i suoi materiali: crealo e consegnalo.", "You have their materials: make it and hand it over."))
+			or owed and owed .. " " .. (o.mine and T("Manca la consegna.", "The thing is still to come.") or T("Crealo e consegnalo.", "Make it and hand it over."))
 		if on then return { text = on .. (o.lost and " " .. T("Adesso non è in linea.", "They are not online now.") or ""), tone = o.theirs and "good" or nil } end
 		if o.unsent then return { text = T("La sua copia non risponde: forse non sa che hai accettato. Glielo ridico quando torna.", "Their copy does not answer: they may not know that you accepted. They are told again when they are back."), tone = "bad" } end
-		if o.yes and not o.got then return { text = T("Hai accettato: aspetto che la sua copia lo confermi.", "You accepted: waiting for their copy to confirm it.") } end
+		if o.yes and not o.got then return { text = kept(o) and waiting() or T("Hai accettato: aspetto che la sua copia lo confermi.", "You accepted: waiting for their copy to confirm it.") } end
 		if o.lost then return { text = T("Non è in linea: scrivigli quando torna.", "They are not online: write to them when they are back."), tone = "bad" } end
 		return { text = T("D'accordo.", "Agreed.") .. (zone and " " .. string.format(T("È a %s.", "They are in %s."), zone) or ""), tone = "good" }
 	elseif o.state == "done" then
@@ -1173,8 +1273,77 @@ function O.Where(o)
 	elseif o.state == "no" then
 		return { text = o.why == "m" and T("Hai detto di no.", "You said no.") or o.why == "a" and T("Adesso non prende ordini.", "They take no orders now.") or o.why == "u" and T("Il personaggio in linea non può farlo.", "The character online cannot make it.") or T("Ha detto di no.", "They said no.") }
 	end
-	if o.why == "d" then return { text = T("Per loro è fatto: chiuso.", "For them it is done: closed.") } end
-	return { text = o.why == "t" and (o.old and T("Chiuso: un giorno senza novità.", "Closed: a day without news.") or T("Scaduto senza risposta.", "Expired without an answer.")) or o.why == "m" and T("Hai annullato l'ordine.", "You called the order off.") or T("Ha annullato l'ordine.", "They called the order off.") }
+	local text = o.why == "d" and T("Per loro è fatto: chiuso.", "For them it is done: closed.")
+		or o.why == "t" and (not o.old and T("Scaduto senza risposta.", "Expired without an answer.") or O.Unsettled(o) and ns.Words(T("Chiuso: %d giorni senza novità.", "Closed: %d days without news."), O.HELD / 86400)
+			or T("Chiuso: un giorno senza novità.", "Closed: a day without news."))
+		or o.why == "m" and T("Hai annullato l'ordine.", "You called the order off.")
+		or o.why == "e" and T("Da loro l'ordine era già chiuso.", "The order was already closed on their side.") or T("Ha annullato l'ordine.", "They called the order off.")
+	local owed = O.Owed(o)
+	return { text = text .. (owed and " " .. owed or ""), tone = owed and "bad" or nil }
+end
+
+-- --------------------------------------------------- the orders to make
+-- An order accepted that this character has to make is a thing to do of
+-- Today's list too (Home.lua): a promise seen only on the crafters' page is
+-- soon forgotten. The row says what is missing for it; a click opens the
+-- order. Nothing is bought, made or traded from it.
+
+function O.ToMake(o) return o.state == "yes" and not o.mine and not o.over and not o.theirs end
+
+local function inBags(id)
+	local get = C_Item and C_Item.GetItemCount
+	local ok, n = pcall(get or function() return 0 end, id, true)
+	return ok and tonumber(n) or 0
+end
+
+-- The rows (`work`: the minutes of each act, Home.lua H.ACTION): { kind =
+-- "order", key (no name in it: it can be saved), what, where, item, gold
+-- (what is left once this side's materials are counted; nil when their value
+-- is not known), sale, legs, waits (their materials are still to come:
+-- nothing to do yet), click }.
+function O.Rows(work)
+	local out = {}
+	for _, o in ipairs(ns.db and ns.db.orders and O.On() and O.List() or NONE) do
+		if O.ToMake(o) then
+			local rec = record(o.spell)
+			local made, want = product(o, rec)
+			local left = want and max(0, want - (o.had or 0)) or 0
+			local held = made and inBags(made) or 0
+			local ready, short, waits = left > 0 and held >= left, {}, false
+			-- (How many times it is still to be made.)
+			local times = left > 0 and math.ceil(o.n * (left - held) / want) or o.n
+			if not ready then
+				if o.side == "b" and not o.given then
+					short, waits = lacking(o, materials(o, rec), NONE), true
+				else
+					for _, x in ipairs(rec and rec.r or NONE) do
+						local n = (tonumber(x[2]) or 1) * times - inBags(tonumber(x[1]))
+						if n > 0 then short[#short + 1] = { tonumber(x[1]), n } end
+					end
+				end
+			end
+			local p = o.side == "c" and ns.Artisans.Price({ spell = o.spell }) or nil
+			local row = { kind = "order", key = "order:" .. o.id .. ":" .. o.at, item = made, sale = 1, waits = waits and #short > 0 or nil,
+				what = string.format(T("Per %s: %s", "For %s: %s"), o.who, O.What(o)),
+				gold = o.side == "b" and o.pay or p and p.cost and o.pay - p.cost * o.n or nil,
+				legs = { { at = "bags", work = work and work.service + (ready and 0 or work.craft + work.craftEach * times) or 0 } },
+				click = function() return O.Show(o.who) end }
+			if ready then
+				row.where = T("ce l'hai: consegnalo", "you have it: hand it over")
+			elseif not rec then
+				row.where = O.Where(o).text
+			elseif #short == 0 then
+				row.where = O.Enchant(o.spell) and T("hai tutti i materiali: lancialo nello scambio", "you have all the materials: cast it in the trade")
+					or T("hai tutti i materiali: crealo e consegnalo", "you have all the materials: make it and hand it over")
+			else
+				if not waits and work then table.insert(row.legs, 1, { at = "auction", work = work.buy }) end
+				row.where = string.format(waits and T("ti deve portare %s", "they are to bring you %s") or T("ti mancano %s", "you are short of %s"), listed(short))
+			end
+			row.where = O.Terms(o) .. " · " .. row.where
+			out[#out + 1] = row
+		end
+	end
+	return out
 end
 
 -- ------------------------------------------------- the words of the players

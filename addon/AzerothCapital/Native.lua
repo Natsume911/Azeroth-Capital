@@ -229,15 +229,13 @@ end
 -- How fast a lot sells, in words: the app's measure for the item, else the
 -- guard's estimate from the sales a day (nil when unknown).
 function N.Speed(itemID, qty, price)
-	local d = ns.AppData()
-	local line = d and type(d.sell) == "table" and d.sell[itemID]
-	local s = type(line) == "table" and line.s
+	local G = ns.Guard
+	local a = G and G.Duration and positive(price) and G.Duration(itemID, qty or 1, price) or nil
+	local line = G and G.AppSell and G.AppSell(itemID, price, a and a.first)
+	local s = line and line.s
 	local hours
 	if s == "within_day" then hours = 12 elseif s == "two_or_three" then hours = 48 elseif s == "slow" then hours = 100 end
-	if not hours and ns.Guard and ns.Guard.Duration and positive(price) then
-		local a = ns.Guard.Duration(itemID, qty or 1, price)
-		hours = a and tonumber(a.hours)
-	end
+	if not hours then hours = a and tonumber(a.hours) end
 	if not hours then return nil end
 	if hours <= 24 then return T("si vende in giornata", "sells within the day") end
 	if hours <= 72 then return T("si vende in 2-3 giorni", "sells in 2-3 days") end

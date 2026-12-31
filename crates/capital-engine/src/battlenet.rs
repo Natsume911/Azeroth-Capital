@@ -29,6 +29,7 @@ use capital_core::{Timestamp, DAY};
 use capital_sources::blizzard::{AccessToken, Blizzard, Credentials};
 use capital_sources::profile::{authorize_url, AccountCharacter, CharacterProfessions, CharacterProfile};
 
+use crate::i18n::{tr, trf};
 use crate::{Engine, EngineError, Result};
 
 /// Port of the redirect URL. The player registers
@@ -313,7 +314,7 @@ impl Engine {
         creds.validate()?;
         // IPv4 loopback only: the redirect URL is the IP literal.
         let v4 = TcpListener::bind(("127.0.0.1", port)).map_err(|e| {
-            EngineError::Invalid(format!("la porta {port} è occupata ({e}): chiudi l'altra applicazione che la usa e riprova"))
+            self.link_words(|s| trf(s, "La porta {port} è occupata ({error}): chiudi l'altra applicazione che la usa e riprova.", "Port {port} is taken ({error}): close the other application that uses it and try again.", &[("port", &port as &dyn std::fmt::Display), ("error", &e)]))
         })?;
         let listeners = vec![v4];
         for l in &listeners {
@@ -334,7 +335,7 @@ impl Engine {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .take()
-            .ok_or_else(|| EngineError::Invalid("nessun collegamento Battle.net in corso".into()))?;
+            .ok_or_else(|| self.link_words(|s| tr(s, "Nessun collegamento Battle.net in corso.", "No Battle.net link in progress.")))?;
         let code = self.wait_for_code(&session, timeout)?;
         let LinkSession { listeners, region, creds, port, .. } = session;
         drop(listeners);
@@ -351,11 +352,16 @@ impl Engine {
         *self.link.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
+    /// A failure of the link in the player's language.
+    fn link_words(&self, words: impl Fn(&crate::Settings) -> String) -> EngineError {
+        EngineError::Invalid(words(&self.settings().unwrap_or_default()))
+    }
+
     fn wait_for_code(&self, s: &LinkSession, timeout: Duration) -> Result<String> {
         let deadline = Instant::now() + timeout;
         while Instant::now() < deadline {
             if self.link_cancel.load(Ordering::SeqCst) {
-                return Err(EngineError::Invalid("collegamento annullato".into()));
+                return Err(self.link_words(|s| tr(s, "Collegamento annullato.", "Link cancelled.")));
             }
             for l in &s.listeners {
                 match l.accept() {
@@ -367,7 +373,7 @@ impl Engine {
                         }
                         match handle(stream, &s.state, s.port) {
                             Callback::Code(code) => return Ok(code),
-                            Callback::Denied(why) => return Err(EngineError::Invalid(format!("Battle.net non ha concesso l'accesso: {why}"))),
+                            Callback::Denied(why) => return Err(self.link_words(|s| trf(s, "Battle.net non ha concesso l'accesso: {why}", "Battle.net did not grant access: {why}", &[("why", &why)]))),
                             Callback::Ignored => {}
                         }
                     }
@@ -377,7 +383,7 @@ impl Engine {
             }
             std::thread::sleep(Duration::from_millis(40));
         }
-        Err(EngineError::Invalid("tempo scaduto: il login Battle.net non è stato completato".into()))
+        Err(self.link_words(|s| tr(s, "Tempo scaduto: l'accesso a Battle.net non è stato completato. Riprova.", "Out of time: the Battle.net login was not completed. Try again.")))
     }
 
     /// Refreshes the profile of every character of `region` known to the
@@ -568,7 +574,13 @@ mod tests {
         let url = e.begin_battlenet_link_on(Region::Eu, &creds(), port).unwrap();
         assert!(url.contains("scope=openid%20wow.profile"));
         let state = url.split("state=").nth(1).unwrap().to_string();
-        assert!(e.begin_battlenet_link_on(Region::Eu, &creds(), port).is_err(), "port already taken");
+        for (language, words) in [("it", format!("La porta {port} è occupata")), ("en", format!("Port {port} is taken"))] {
+            let mut settings = e.settings().unwrap();
+            settings.language = language.into();
+            e.save_settings(&settings).unwrap();
+            let taken = e.begin_battlenet_link_on(Region::Eu, &creds(), port).unwrap_err().to_string();
+            assert!(taken.contains(&words), "in the player's language: {taken}");
+        }
 
         // The "browser": first a stray request, then a forged state, then
         // the real redirect.

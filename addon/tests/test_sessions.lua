@@ -233,7 +233,7 @@ do
 	check(#lines == 1 and #mock.printed == 0, "said once, in the news, not in chat")
 	check(F.LineText(rec, "en") == string.format("Session in Elwynn Forest: 23 min, 23 kills, 1 gathering, 1 cast, loot ~%s at merchants' prices (~%s an hour)", ns.Coins(value), ns.Coins(hour)), "in English: " .. F.LineText(rec, "en"))
 	-- At this house's prices: a scan sells the fang at 2s, 40 a day: 10 at
-	-- auction (1s 86c each), 14 at the merchant.
+	-- auction (1s 82c each), 14 at the merchant.
 	local MARKET = ns.Scan.Market()
 	local today = math.floor(mock.now / 86400)
 	AzerothCapitalDB.scan = { at = mock.now - 60, market = MARKET, listings = 10, items = { [FANG] = { 200, 10, 10, 200, { 200, 10 } } } }
@@ -242,7 +242,7 @@ do
 	local hours = { [today] = 20 }
 	for d = today - 7, today - 1 do hours[d] = 24 end
 	AzerothCapitalDB.history = { [MARKET] = { day = today, hours = hours, items = { [FANG] = string.format("%d:%d:%d:%d:%d", today, 200, 200, 10, 40 * 8) } } }
-	local priced = 10 * 186 + 14 * 25 + 3 * 5 + 4 + 80
+	local priced = 10 * 182 + 14 * 25 + 3 * 5 + 4 + 80
 	check(has(F.LineText(rec), string.format("bottino ~%s ai prezzi di oggi (~%s l'ora)", ns.Coins(priced), ns.Coins(math.floor(priced * 3600 / 1392 + 0.5)))), "at today's prices, the market's cap: " .. F.LineText(rec))
 	AzerothCapitalDB.scan, AzerothCapitalDB.history = nil, nil
 	local row = F.SelftestRow()

@@ -650,7 +650,7 @@ pub fn unit_sells(j: f64, sold_per_day: f64) -> (f64, f64) {
     if !(sold_per_day.is_finite() && sold_per_day > 0.0) {
         return (0.0, crate::fees::MAX_LISTINGS as f64);
     }
-    let p = sells_out(j.max(0.0) / sold_per_day, sold_per_day, 1.0);
+    let p = sells_out(0.0, j.max(0.0) / sold_per_day, sold_per_day, 1.0);
     let miss = (1.0 - p).clamp(0.0, 1.0);
     (1.0 - miss.powi(crate::fees::MAX_LISTINGS), crate::fees::expected_lost_listings(p))
 }
@@ -2016,7 +2016,7 @@ mod tests {
     fn a_product_that_would_not_sell_is_left_out_with_its_reason() {
         // Two a day sell, and a sale leaves little over the materials: one
         // left unsold costs more than the sales bring.
-        let p = run_at(560, 2.0, 10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, ..Default::default() });
+        let p = run_at(620, 2.0, 10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, ..Default::default() });
         assert!(p.crafts.is_empty());
         assert_eq!(p.slow, vec!["Demo Elixir".to_string()]);
     }

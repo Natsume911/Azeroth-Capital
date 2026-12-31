@@ -433,6 +433,44 @@ mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
 closed()
 eq(many.state, "done", "all three: done")
 
+-- The crafters' page: what is owed first, in the row itself.
+do
+	O.Heard("Odo Marsh", { op = "O", id = 901, spell = CAST, n = 1, side = "c", pay = 20 * G, map = 0 })
+	local x = O.List("Odo Marsh")[1]
+	O.Accept(x)
+	O.Heard("Vera Knoll", { op = "O", id = 902, spell = CAST, n = 1, side = "c", pay = 5 * G, map = 0 })
+	trade("Odo", "Marsh")
+	mock.trade.player[1] = { id = ELIXIR, n = 1 }
+	mock.fire("TRADE_PLAYER_ITEM_CHANGED", 1)
+	closed()
+	eq(x.state, "yes", "handed over, not paid: open")
+	local lines = ns.ArtisansUI.AskLines(12)
+	check(has(lines[1][1], "Odo Marsh · ") and has(lines[1][1], "they still owe you " .. ns.Coins(20 * G)), "first on the page, and what: " .. lines[1][1])
+	local opened
+	local show = O.Show
+	O.Show = function(who) opened = who end
+	lines[1][5]()
+	O.Show = show
+	eq(opened, "Odo Marsh", "a click opens the order")
+	check(lines[1][6] == nil and O.Settled(x) == false, "one still open is not taken off so")
+	-- Closed with something of theirs still here: it stays on the page.
+	O.Heard("Tessa Vale", { op = "O", id = 903, spell = CAST, n = 1, side = "b", pay = 5 * G, map = 0 })
+	local y = O.List("Tessa Vale")[1]
+	O.Accept(y)
+	trade("Tessa", "Vale")
+	mock.trade.target[1] = { id = HERB, n = 1 }
+	mock.fire("TRADE_TARGET_ITEM_CHANGED", 1)
+	closed()
+	O.Refuse(y)
+	local row
+	for _, l in ipairs(ns.ArtisansUI.AskLines(12)) do if has(l[1], "Tessa Vale") then row = l end end
+	check(row and has(row[1], "you had, of theirs: 1 ") and row[2] == "", "called off with their herb here: still on the page: " .. tostring(row and row[1]))
+	row[6]()
+	eq(#O.List("Tessa Vale"), 0, "given back: a right click takes it off")
+	O.Done(x)
+	O.Refuse(O.List("Vera Knoll")[1])
+end
+
 -- Two agreed with one player: the one what is in the trade belongs to.
 local older, newer = order("Mira Dale", 14, CAST, "c", 20 * G), nil
 pass(60)

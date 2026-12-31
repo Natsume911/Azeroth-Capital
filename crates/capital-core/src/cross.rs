@@ -850,9 +850,8 @@ impl<'a> Markets<'a> {
         let cut = fees.cut(gross);
         let transfer = (buy_total as f64 * hand_off_rate).round() as Copper;
         let days_to_sell = crate::liquidity::days_to_sell(quantity, Some(sold), dest.quantity, self.params.share)?;
-        let sells_in_a_day = (1.0 / days_to_sell).min(1.0);
         let deposit = fees.deposit(vendor, quantity, AuctionDuration::Long);
-        let deposit_loss = fees.expected_deposit_loss(vendor, quantity, AuctionDuration::Long, sells_in_a_day);
+        let deposit_loss = fees.expected_deposit_loss(vendor, quantity, AuctionDuration::Long, crate::liquidity::lot_sells(quantity, sold));
         let net_revenue = gross - cut;
         let net_profit = net_revenue - buy_total - transfer - deposit_loss;
         let capital = buy_total + deposit;
@@ -924,7 +923,7 @@ impl<'a> Markets<'a> {
             roi,
             days_to_sell,
             daily_return: roi / days_to_sell.max(1.0),
-            liquidity_adjusted: roi * sells_in_a_day,
+            liquidity_adjusted: roi * (1.0 / days_to_sell).min(1.0),
             break_even: ((buy_total + transfer + deposit_loss) as f64 / quantity as f64 / (1.0 - fees.cut_bps as f64 / 10_000.0)).ceil() as Copper,
             max_buy,
             max_quantity,
@@ -1017,9 +1016,9 @@ impl<'a> Markets<'a> {
             let gross = times(sell_unit, quantity);
             let cut = fees.cut(gross);
             let days_to_sell = crate::liquidity::days_to_sell(quantity, it.sold_per_day, it.quantity, self.params.share);
-            let sells_in_a_day = days_to_sell.map(|d| (1.0 / d).min(1.0)).unwrap_or(0.0);
+            let sells = it.sold_per_day.map_or(0.0, |sold| crate::liquidity::lot_sells(quantity, sold));
             let deposit = fees.deposit(vendor_unit, quantity, AuctionDuration::Long);
-            let deposit_loss = fees.expected_deposit_loss(vendor_unit, quantity, AuctionDuration::Long, sells_in_a_day);
+            let deposit_loss = fees.expected_deposit_loss(vendor_unit, quantity, AuctionDuration::Long, sells);
             houses.push(SaleAt {
                 house: h.house,
                 access: trader.access(h.house),

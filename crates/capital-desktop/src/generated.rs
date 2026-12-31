@@ -121,6 +121,8 @@ pub fn free_call(method: &str, args: &Value) -> Option<Result<Value, ApiError>> 
         "parse_money" => (|| -> Result<Value, ApiError> { let text: String = arg(args, "text")?; ok(parse_money(text)) })(),
         "engine_languages" => (|| -> Result<Value, ApiError> { ok(engine_languages()) })(),
         "engine_version" => (|| -> Result<Value, ApiError> { ok(engine_version()) })(),
+        "copy_for_damaged_data" => (|| -> Result<Value, ApiError> { let database_path: String = arg(args, "database_path")?; ok(copy_for_damaged_data(database_path)) })(),
+        "replace_damaged_data" => (|| -> Result<Value, ApiError> { let database_path: String = arg(args, "database_path")?; let name: Option<String> = arg(args, "name")?; ok(replace_damaged_data(database_path, name)?) })(),
         "battlenet_redirect_uri" => (|| -> Result<Value, ApiError> { ok(battlenet_redirect_uri()) })(),
         "notification_channel_valid" => (|| -> Result<Value, ApiError> { let url: String = arg(args, "url")?; ok(notification_channel_valid(url)) })(),
         "credentials_look_valid" => (|| -> Result<Value, ApiError> { let credentials: BattleNetCredentials = arg(args, "credentials")?; ok(credentials_look_valid(credentials)) })(),

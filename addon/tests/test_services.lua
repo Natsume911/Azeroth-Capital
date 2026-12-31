@@ -1143,6 +1143,46 @@ do
 	check(#services() == 9 and e.m == 4000 and e.presumed == true, "the money before: on it, still to confirm")
 	check(S.ServiceTotals().pm == 4000, "its money apart")
 
+	-- 7. What the orders of the crafters' network hear (Orders.lua): each
+	-- trade that went through, once, however late the game says so or if it
+	-- never does; a failed one never.
+	do
+		local real, heard = ns.Orders.Traded, {}
+		ns.Orders.Traded = function(who, snap) heard[#heard + 1] = { who = who, snap = snap } end
+		local function gives(partner)
+			openTrade(partner)
+			put(1, { id = DREAM, n = 4 })
+			mock.fire("TRADE_ACCEPT_UPDATE", 0, 1)
+			mock.fire("TRADE_ACCEPT_UPDATE", 1, 1)
+			mock.fire("TRADE_CLOSED")
+		end
+		bags[DREAM] = 10
+		gives("Mats")
+		wait()
+		check(#heard == 0, "materials given, nothing to tell it by: not told to the orders")
+		mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+		check(#heard == 1 and heard[1].snap.items[DREAM] == 4, "the game says so after the wait: told")
+		mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+		check(#heard == 1, "once")
+		gives("Mats")
+		bags[DREAM] = 14
+		wait()
+		check(#heard == 2 and S.completion == "bags", "the game says nothing, the four are in the bags: told")
+		mock.fire("UI_INFO_MESSAGE", 0, "Trade complete.")
+		check(#heard == 2, "and once")
+		gives("Mats")
+		bags[DREAM] = 15
+		wait()
+		check(#heard == 2, "another number of them came: nothing known")
+		GetGameMessageInfo = function(kind) return ({ [41] = "ERR_TRADE_TARGET_BAG_FULL" })[kind] end
+		gives("Mats")
+		mock.fire("UI_ERROR_MESSAGE", 41, "Their bags are full.")
+		wait()
+		check(#heard == 2, "a trade that failed: not told")
+		GetGameMessageInfo = nil
+		ns.Orders.Traded = real
+	end
+
 	-- Saved: `presumed = true` on the entry, no name.
 	local saved = mock.serialize("x", c.services)
 	check(has(saved, '["presumed"] = true'), "the saved field")
@@ -2631,10 +2671,10 @@ do
 	check(has(saw(table.concat(p.log.rows[2].tip, "\n")), "ricevuti 3g · tuoi materiali: valore di mercato 2g 40s, pagati 2g · mancia +60s"), "a service in full on hover")
 	c.services[3] = nil
 	T.Refresh()
-	check(S.TipMedian() == nil and saw(p.summary.text:GetText()) == "Servizi: 1 questa settimana, 2 in tutto · ricevuti 18g · mancia mediana: da 3 servizi", "before three services: " .. tostring(p.summary.text:GetText()))
+	check(S.TipMedian() == nil and saw(p.summary.text:GetText()) == "Servizi: 1 questa settimana, 2 in tutto · ricevuti 18g · mancia mediana: dal terzo servizio", "before three services: " .. tostring(p.summary.text:GetText()))
 	ns.SetLanguage("en")
 	T.Refresh()
-	check(saw(p.summary.text:GetText()) == "Services: 1 this week, 2 in all · received 18g · median tip: from 3 services" and has(saw(p.log.rows[1].left:GetText()), "2 hours ago · Boots Greater Agility"),
+	check(saw(p.summary.text:GetText()) == "Services: 1 this week, 2 in all · received 18g · median tip: from your third service" and has(saw(p.log.rows[1].left:GetText()), "2 hours ago · Boots Greater Agility"),
 		"in English: " .. tostring(p.summary.text:GetText()))
 	ns.SetLanguage("it")
 	c.services = nil

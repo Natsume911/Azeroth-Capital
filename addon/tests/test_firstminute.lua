@@ -145,6 +145,26 @@ do
 	look()
 	check(rows[992104] and not rows[992104].later and rows[992104].cost == 0 and has(rows[992104].why, "materials ready"), "everything held: a craft for now")
 	bags = {}
+	-- The path's next stretch makes the same thing: one row, which says it
+	-- levels too; not when the stretch takes more of them.
+	do
+		local C, step, profs = ns.CraftQueue, ns.CraftQueue.PathStep, me.professions
+		me.professions = { { name = "Leatherworking", rank = 95, max = 150 } }
+		local n = 4
+		C.PathStep = function() return { spell = 992101, known = true, n = n, crafts = n, ready = 0, name = "Demo", row = { kind = "c", from = 95, to = 99, net = 400, crafts = n, step = { id = 992101 } } } end
+		local function both()
+			look()
+			local paths = 0
+			for _, o in ipairs((H.Ranking("craft", 20))) do if o.kind == "path" then paths = paths + 1 end end
+			return paths, rows[992101] and rows[992101].why or ""
+		end
+		local paths, why = both()
+		check(paths == 0 and has(why, "also levels you 95 to 99"), "the same craft once, and that it levels: " .. paths .. " " .. why)
+		n = 40
+		paths, why = both()
+		check(paths == 1 and not has(why, "levels"), "a stretch that takes more: its own row: " .. paths .. " " .. why)
+		C.PathStep, me.professions = step, profs
+	end
 	-- The units on sale at its price or over it do not come first: it is
 	-- posted a copper under them. Those cheaper do.
 	look()
@@ -252,8 +272,8 @@ do
 	hero = same("old prices, a farm spot")
 	check(hero.kind == "farm" and hero.source == "opportunity" and not has(hero.detail, "hours ago"), "the farming does not rest on them: " .. hero.title)
 	local farm = hero.o
-	check(farm.hour == 90000 and has(farm.where, "Demo Vale 40.0, 50.0") and has(farm.why, "counted at half until you try it for 10 minutes") and has(farm.why, "about 3s a kill"),
-		"its gold an hour, said to be counted at half: " .. tostring(farm.why))
+	check(farm.hour == 90000 and has(farm.where, "Demo Vale 40.0, 50.0") and has(farm.why, "about 3s a kill · typical pace, until you try it") and not has(farm.why, "half"),
+		"its gold an hour whole, and that its pace is a typical one: " .. tostring(farm.why))
 	-- One figure for it wherever it is said: the range, never its half.
 	local _, bar = ns.Hud.Lines(hero)
 	local _, _, _, column = ns.Terminal.OpportunityText(farm)

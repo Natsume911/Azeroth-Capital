@@ -418,11 +418,11 @@ do
 		{ "minimap", "minimap", "Pulsante sulla minimappa" },
 		{ "pins", "pins", "Punti sulla mappa del mondo" },
 		{ "nodes", "nodes", "Registra i nodi di raccolta" },
-		{ "vendor alerts", "vendorAlerts", "Avvisi degli affari col mercante" },
-		{ "vendor avvisi", "vendorAlerts", "Avvisi degli affari col mercante" },
-		{ "vendor sound", "vendorSound", "Suono degli affari col mercante" },
-		{ "npc suono", "vendorSound", "Suono degli affari col mercante" },
-		{ "arbitraggio suono", "vendorSound", "Suono degli affari col mercante" },
+		{ "vendor alerts", "vendorAlerts", "Avvisi sotto il prezzo del mercante" },
+		{ "vendor avvisi", "vendorAlerts", "Avvisi sotto il prezzo del mercante" },
+		{ "vendor sound", "vendorSound", "Suono sotto il prezzo del mercante" },
+		{ "npc suono", "vendorSound", "Suono sotto il prezzo del mercante" },
+		{ "arbitraggio suono", "vendorSound", "Suono sotto il prezzo del mercante" },
 	}
 	chat()
 	for _, t in ipairs(toggles) do

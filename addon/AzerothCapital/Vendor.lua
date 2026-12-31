@@ -1140,7 +1140,7 @@ function V.FlushAlerts()
 	waitingAlerts = {}
 	lastAlert = now
 	local name = V.Name(best.i)
-	local text = string.format(ns.T("Vendor flip: %s ×%d, investi %s, guadagni %s dal mercante", "Vendor flip: %s ×%d, invest %s, earn %s at a merchant"),
+	local text = string.format(ns.T("Sotto il prezzo del mercante: %s ×%d, investi %s, guadagni %s", "Under merchant price: %s ×%d, invest %s, earn %s"),
 		name, best.n, ns.Coins(best.c), ns.Coins(best.p))
 	if more > 0 then text = text .. string.format(ns.T(" (e altre %d)", " (and %d more)"), more) end
 	ns.Notify("vendor", text, { action = "vendor:" .. tostring(best.i), urgent = best.p >= V.URGENT or nil, sound = V.SoundOn() })
@@ -1283,7 +1283,7 @@ function V.OnResults(itemID, rows, commodity)
 	if unseen then covered = {} end
 	V.kind[itemID] = commodity and true or false
 	for _, r in ipairs(rows or {}) do
-		if not r.own and r.qty and r.qty > 0 then
+		if not r.own and not r.alt and r.qty and r.qty > 0 then
 			local price, variant = vs, ""
 			if not commodity and r.link then
 				variant = ns.VariantFromLink and ns.VariantFromLink(r.link) or ""
@@ -1537,7 +1537,8 @@ function V.OnPurchased(ok, auctionID)
 		end
 		return
 	end
-	if p.auctionID and auctionID and auctionID ~= p.auctionID then return end
+	-- (Another purchase's answer; goods that stack have no auction's id.)
+	if auctionID and auctionID ~= p.auctionID then return end
 	V.pending = nil
 	if ok then
 		if p.row then p.row.bought = true end
@@ -1583,16 +1584,17 @@ function V.TagPurchase(itemID, quantity, copper)
 	return true
 end
 
--- The answer to any purchase may concern ours.
+-- The answer to any purchase may concern ours: one about goods that
+-- stack, only while we wait for goods that stack.
 ns.On("COMMODITY_PRICE_UPDATED", function(_, unit, total) ns.Safe(V.OnPrice, unit, total) end)
-ns.On("COMMODITY_PURCHASE_SUCCEEDED", function() ns.Safe(V.OnPurchased, true) end)
-ns.On("COMMODITY_PURCHASE_FAILED", function() ns.Safe(V.OnPurchased, false) end)
-ns.On("COMMODITY_PRICE_UNAVAILABLE", function()
-	if V.pending and not V.pending.auctionID then ns.Safe(V.OnPurchased, false) end
-end)
+for event, ok in pairs({ COMMODITY_PURCHASE_SUCCEEDED = true, COMMODITY_PURCHASE_FAILED = false, COMMODITY_PRICE_UNAVAILABLE = false }) do
+	ns.On(event, function()
+		if V.pending and not V.pending.auctionID then ns.Safe(V.OnPurchased, ok) end
+	end)
+end
 ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID) ns.Safe(V.OnPurchased, true, auctionID) end)
-ns.On("AUCTION_HOUSE_SHOW_ERROR", function()
-	if V.pending then ns.Safe(V.OnPurchased, false) end
+ns.On("AUCTION_HOUSE_SHOW_ERROR", function(_, code)
+	if V.pending and ns.Auctions.ErrorFits(code, "buy") then ns.Safe(V.OnPurchased, false) end
 end)
 ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
 	if ns.Queue and V.check and V.check.i == itemID then V.OnResults(itemID, ns.Queue.CommodityRows(itemID), true) end

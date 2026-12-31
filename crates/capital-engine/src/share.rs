@@ -205,6 +205,25 @@ impl Engine {
         Ok(self.share_body(crate::analysis::wall_clock())?.1)
     }
 
+    /// What must outlive the data being put back to an older copy: a "no",
+    /// and the installs whose cards are still to be deleted.
+    pub(crate) fn share_refusal(&self) -> (bool, Option<String>) {
+        let db = self.db();
+        // (Damaged data may not say: then nothing is kept of it.)
+        (db.setting(ANSWER_KEY).ok().flatten().as_deref() == Some("no"), db.setting(DELETE_KEY).ok().flatten())
+    }
+
+    /// Writes [`Engine::share_refusal`] into the data put back.
+    pub(crate) fn keep_share_refusal(&self, (no, pending): (bool, Option<String>)) -> Result<()> {
+        if no {
+            self.db().set_setting(ANSWER_KEY, "no")?;
+        }
+        if let Some(pending) = pending {
+            self.db().set_setting(DELETE_KEY, &pending)?;
+        }
+        Ok(())
+    }
+
     /// The player's answer is a yes, now.
     fn share_on(&self) -> Result<bool> {
         Ok(self.db().setting(ANSWER_KEY)?.as_deref() == Some("yes"))

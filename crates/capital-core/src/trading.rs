@@ -264,7 +264,7 @@ fn terms(book: &PriceBook, q: &crate::auctions::PriceQuote, references: &HashMap
     let ahead = book.world_move(q.item_id).filter(|_| q.market_value > 0 && book.usual(q.item_id).is_some()).and_then(|_| book.expected_price(q.item_id, crate::pricing::COMEBACK_DAYS));
     let base = ahead.map_or(base, |p| base.min(p));
     let vendor_sell = book.item(q.item_id).and_then(|i| i.vendor_sell);
-    let deposit_loss_unit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(q.item_id));
+    let deposit_loss_unit = book.fees.expected_deposit_loss(vendor_sell, 1, params.duration, book.sell_through(q.item_id, 1));
     // Of a unit counted at `base`: the price to resell it at, slightly under
     // it, what is left of it then, and the highest price worth paying for
     // it: under the discount, and still netting `share` of what it cost (at

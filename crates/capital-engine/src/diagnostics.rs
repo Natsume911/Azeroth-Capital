@@ -29,10 +29,14 @@ use capital_core::{Timestamp, DAY};
 use capital_store::{BackupInfo, BackupKind};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::tr;
 use crate::{Engine, Result};
 
 /// Setting: the app's error log (JSON, oldest first).
 const ERRORS_KEY: &str = "app.errors";
+/// Setting: why the last copy of the day could not be made (`damaged`,
+/// `refused`; none: it was made).
+pub(crate) const NO_BACKUP_KEY: &str = "backup.failed";
 /// Errors kept; the oldest goes first.
 pub const ERRORS_KEPT: usize = 30;
 /// An error's text kept, at most (characters).
@@ -111,9 +115,24 @@ impl Engine {
         self.db().backups()
     }
 
+    /// The last copy of the day could not be made: said among the alerts,
+    /// with what to do.
+    pub(crate) fn backup_alert(&self) -> Result<Option<crate::Alert>> {
+        let Some(why) = self.db().setting(NO_BACKUP_KEY)? else { return Ok(None) };
+        let s = self.settings()?;
+        let detail = if why == "damaged" {
+            tr(&s, "Il file dei dati è rovinato in un punto. Rimetti una copia in Impostazioni › Dati: il file di adesso resta accanto.", "The data file is damaged in one place. Put back a copy in Settings › Data: the file as it is now stays beside it.")
+        } else {
+            tr(&s, "Il disco potrebbe essere pieno. Libera spazio, poi premi Copia adesso in Impostazioni › Dati.", "The disk may be full. Free some space, then press Back up now in Settings › Data.")
+        };
+        Ok(Some(crate::Alert { kind: crate::AlertKind::NoBackup, item_id: None, title: tr(&s, "La copia dei dati di oggi non è riuscita", "Today's copy of your data did not work"), detail, price: None, reference: None, severity: 3 }))
+    }
+
     /// Copies the database now (Settings › Data).
     pub fn backup_now(&self, now: Timestamp) -> Result<Option<BackupInfo>> {
-        Ok(self.db().backup(BackupKind::Manual, now)?)
+        let copy = self.db().backup(BackupKind::Manual, now)?;
+        self.db().delete_setting(NO_BACKUP_KEY)?;
+        Ok(copy)
     }
 
     /// The copy of the day, when none is newer than a day (done with the
@@ -124,9 +143,15 @@ impl Engine {
 
     /// Puts a copy back in place of the data and opens the database again
     /// on it. The data as it was is copied first: returns that copy (the
-    /// way back).
+    /// way back; None when it is damaged and is set aside as it is).
+    ///
+    /// What the player answered on sharing results is not data that goes
+    /// back in time: a "no" given after the copy was made stays a "no", and
+    /// a deletion still to be confirmed by the site goes on being asked.
     pub fn restore_backup(&self, name: &str, now: Timestamp) -> Result<Option<BackupInfo>> {
+        let refused = self.share_refusal();
         let before = self.db().restore_backup(name, now)?;
+        self.keep_share_refusal(refused)?;
         // Anything kept from the data that was replaced goes.
         self.clear_session();
         Ok(before)

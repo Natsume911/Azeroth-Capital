@@ -25,7 +25,7 @@
 --                 arithmetic said as such («a 60 uccisioni l'ora: circa 1g
 --                 20s»).
 --   Resale.lua    the catalogue's merchants join the merchants seen,
---                 marked «mai visto».
+--                 marked «non ancora incontrato».
 --
 -- The rules are the engine's (capital-core world.rs `drop_chance`,
 -- `farm_value`, `shrunk_worth` and `order_spots`, session.rs
@@ -890,9 +890,7 @@ local function itemInputs(itemID, ctx)
 		local a, _, s = G.Ask(itemID, ctx)
 		ask, sold = tonumber(a), tonumber(s)
 		if ask then
-			local onSale
-			if ns.Scan and ns.Scan.Price then onSale = select(3, ns.Scan.Price(itemID)) end
-			lost = G.ExpectedDepositLoss(vendor, 1, G.SellThrough(sold, onSale), ctx.neutral)
+			lost = G.ExpectedDepositLoss(vendor, 1, G.SellThrough(sold), ctx.neutral)
 		end
 	end
 	return { ask = ask, sold = sold, vendor = vendor, lost = lost, bound = bind == 1 }, name == nil
@@ -1722,9 +1720,9 @@ function W.NewSkillSpots(level)
 	return out
 end
 
-local UNIT = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a gathering" }, f = { "a lancio", "a cast" } }
-local AN_HOUR = { c = { "%d uccisioni l'ora", "%d kills an hour" }, o = { "%d raccolte l'ora", "%d gatherings an hour" }, f = { "%d lanci l'ora", "%d casts an hour" } }
-local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 raccolta l'ora", "1 gathering an hour" }, f = { "1 lancio l'ora", "1 cast an hour" } }
+local UNIT = { c = { "a uccisione", "a kill" }, o = { "a raccolta", "a node" }, f = { "a lancio", "a cast" } }
+local AN_HOUR = { c = { "%d uccisioni l'ora", "%d kills an hour" }, o = { "%d raccolte l'ora", "%d nodes an hour" }, f = { "%d lanci l'ora", "%d casts an hour" } }
+local ONE_AN_HOUR = { c = { "1 uccisione l'ora", "1 kill an hour" }, o = { "1 raccolta l'ora", "1 node an hour" }, f = { "1 lancio l'ora", "1 cast an hour" } }
 
 -- «46 uccisioni l'ora», in a kind's words.
 function W.PaceWords(kind, pace)

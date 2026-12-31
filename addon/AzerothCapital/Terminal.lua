@@ -973,7 +973,7 @@ function T.Item(id)
 	local paid = ns.PaidLine and ns.PaidLine(id)
 	if paid then item.notes[#item.notes + 1] = paid .. "." end
 	-- Where its price stands and whether it lasts (Why.lua).
-	for _, l in ipairs(ns.Why and ns.Why.Lines(id) or {}) do item.notes[#item.notes + 1] = l end
+	for _, l in ipairs(ns.Why and ns.Why.Page(id) or {}) do item.notes[#item.notes + 1] = l end
 	-- An item that teaches a recipe: whether it is worth buying.
 	local advice = ns.RecipeItems and ns.RecipeItems.Advice(id)
 	if advice then
@@ -1210,12 +1210,18 @@ local function column(parent, title, x, y, width, rows, rightWidth, tight)
 		for r = 1, math.min(#lines, #self.rows) do if lines[r][3] or lines[r][8] then bare = false break end end
 		for r, b in ipairs(self.rows) do
 			local l = lines[r]
-			if self.hidden or (self.max and r > self.max) then
+			if self.hidden or (self.max and r > self.max) or (l and l.rest) then
 				b:Hide()
 			elseif l then
 				-- (One sentence and nothing else: the section is empty.)
 				local wide = (l[2] or "") == ""
-				self:Seat(b, #lines == 1 and not l[3] and wide, l[7] and true or false, bare, wide)
+				-- (So does one too long for its row with nothing under it.)
+				local alone = #lines == 1 and not l[3] and wide
+				if not alone and wide and not l[3] and not l[8] and r < self:Capacity() and (not lines[r + 1] or lines[r + 1].rest) then
+					b.left:SetText(l[1] or "")
+					alone = T.TextWidth(b.left) > self.width - 40
+				end
+				self:Seat(b, alone, l[7] and true or false, bare, wide)
 				b.left:SetText(l[1] or "")
 				b.right:SetText(ns.Coined(l[2] or ""))
 				local takes = wide and rightWidth or math.min(rightWidth, T.TextWidth(b.right) + 10)
@@ -1425,8 +1431,8 @@ function T.StatCards()
 	else
 		local best = ns.Home and ns.Home.Ranking and ns.Home.Ranking("all", 1, true)[1]
 		local paid = best and tonumber(best.rate) and best.rate > 0
-		out[2] = { glyph = "rise", label = ns.T("Resa migliore adesso", "Best pay right now"), figure = paid and ns.Home.RateWords(best) or "—",
-			sub = paid and ns.T("la prima della lista", "the first of the list") or ns.T("servono i prezzi di oggi", "today's prices needed"), tint = "gain",
+		out[2] = { glyph = "rise", label = ns.T("Resa migliore adesso", "Best pay right now"), figure = paid and ns.Home.RateFigure(best) or "—",
+			sub = paid and ns.T("all'ora, la prima della lista", "an hour, the first of the list") or ns.T("servono i prezzi di oggi", "today's prices needed"), tint = "gain",
 			tip = paid and function() return T.OpportunityTip(best) end or function() return { ns.T("Resa migliore adesso", "Best pay right now"), T.PricesText() } end }
 	end
 	-- On sale: what would come after the cut, were all of it to sell.
@@ -2331,6 +2337,7 @@ local function placeButtons(p, welcome)
 	for _, b in ipairs({ p.guideButton, p.guideOpen }) do
 		b:ClearAllPoints()
 		if welcome then
+			b:SetWidth(HOME.heroButton)
 			b:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16, -12)
 		else
 			b:SetPoint("RIGHT", p.hero, "RIGHT", -14, 0)
@@ -2387,12 +2394,31 @@ end
 -- guide's line, and its one button. Kept in T.hero for the button and the
 -- hover.
 local HERO_X = 78
+-- The room of its texts: what its button leaves. In a narrow window the
+-- button is as wide as its words, not more (never in combat: one of the
+-- two is secure).
+function T.HeroRoom(p, button)
+	if not (InCombatLockdown and InCombatLockdown()) then
+		local bw = HOME.heroButton
+		if button and HOME.width < 700 then
+			local chars = ns.Results and ns.Results.Chars and ns.Results.Chars(button.label or "") or 0
+			bw = math.max(120, math.min(bw, chars * 8 + 28))
+		end
+		p.heroButtonW = bw
+		p.guideButton:SetWidth(bw)
+		p.guideOpen:SetWidth(bw)
+	end
+	local inner = math.max(160, HOME.width - HERO_X - (p.heroButtonW or HOME.heroButton) - 28)
+	for _, t in ipairs({ p.hero.now, p.guideTitle, p.heroFigures, p.guideLines[1] }) do t:SetWidth(inner) end
+end
+
 function T.FillHero(p, hero)
 	local H = ns.Home
 	hero = hero or (H and H.Hero and H.Hero())
 	T.hero = hero
 	if not hero then return end
 	local opp = hero.source == "opportunity"
+	T.HeroRoom(p, hero.button)
 	-- A title too long for its line gives its last part (after « · », else
 	-- after the colon) to the line under it: «Vendi 6× …» / «Prima prendilo
 	-- dalla banca · …»; «2 delle tue aste sono vendute» / «Ritira alla
@@ -2648,11 +2674,7 @@ function T.LayoutToday(p, w, h)
 	p.header:SetWidth(HOME.width)
 	p.header.text:SetWidth(HOME.width - 4)
 	p.hero:SetWidth(HOME.width)
-	local inner = math.max(160, HOME.width - HERO_X - HOME.heroButton - 28)
-	p.hero.now:SetWidth(inner)
-	p.guideTitle:SetWidth(inner)
-	p.heroFigures:SetWidth(inner)
-	p.guideLines[1]:SetWidth(inner)
+	T.HeroRoom(p, T.hero and T.hero.button)
 	-- The chips from the left, as wide as their words (in a small font
 	-- under 64); the note at the right.
 	local x = HOME.left
@@ -2752,7 +2774,7 @@ local function buildMarket(p)
 		if id then ns.Safe(T.ShowItem, id) else T.panes.market.name:SetText(TX.muted .. ns.T("Oggetto non trovato: scrivi il nome esatto o l'ID.", "Item not found: type its exact name or ID.") .. "|r") end
 	end)
 	p.search:SetScript("OnEscapePressed", function(self) if self.ClearFocus then self:ClearFocus() end end)
-	p.hint = Th.Search(p.search, ns.T("Cerca un oggetto: nome o ID, poi Invio", "Search an item: name or ID, then Enter"), MARKET.w - 48)
+	p.hint = Th.Search(p.search, ns.T("Cerca un oggetto: nome o ID, poi Invio", "Search for an item: name or ID, then Enter"), MARKET.w - 48)
 	-- The full scan of the house, from here too.
 	p.scan = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
 	p.scan:SetSize(150, 24)
@@ -2872,6 +2894,7 @@ local function buildMarket(p)
 	end
 	p.trend = text(p, "body", 340)
 	p.trend:SetPoint("TOPLEFT", p, "TOPLEFT", 398, -48)
+	if p.trend.SetWordWrap then p.trend:SetWordWrap(true) end
 	p.movers = column(p, ns.T("Si muovono di più (24 h)", "Moving most (24 h)"), 398, -70, 340, 6)
 	p.best = column(p, ns.T("Più scambiati (oro al giorno)", "Most traded (gold a day)"), 398, -222, 340, 14)
 	p.best:Place(-222, 7)
@@ -2885,7 +2908,11 @@ function T.LayoutMarket(p, w, h)
 	local rx = MARKET.left + MARKET.w + MARKET.gap
 	local boxH, rw = h + MARKET.top - 4, math.max(200, w - rx - 12 - 2 * MARKET.pad)
 	p.w, p.h = w, h
-	p.scanStatus:SetWidth(math.max(60, w - 12 - p.scanW - 10 - (MARKET.left + MARKET.w) - 12))
+	-- (The search gives the scan's words the room they need, down to 230.)
+	local free = w - 12 - p.scanW - 10 - 12 - MARKET.left
+	local status = math.max(60, free - MARKET.w, math.min(free - 230, T.TextWidth(p.scanStatus) + 4))
+	p.scanStatus:SetWidth(status)
+	p.search:SetWidth(math.min(MARKET.w, free - status) - 12)
 	p.itemCard:Place(MARKET.left, MARKET.top, MARKET.w, boxH)
 	p.listCard:Place(rx, MARKET.top, rw + 2 * MARKET.pad, boxH)
 	p.listCard:SetShown(not (p.noTrend and p.movers.hidden and p.best.hidden))
@@ -2894,9 +2921,10 @@ function T.LayoutMarket(p, w, h)
 	p.trend:ClearAllPoints()
 	p.trend:SetPoint("TOPLEFT", p, "TOPLEFT", rx, -48)
 	local movers = h >= 360 and 6 or 4
+	-- (The market's line on a second one where the card is too narrow.)
+	local top = p.noTrend and -48 or T.TextWidth(p.trend) > rw and -84 or -70
 	p.movers:Resize(rx, rw)
-	p.movers:Place(p.noTrend and -48 or -70, movers)
-	local top = p.noTrend and -48 or -70
+	p.movers:Place(top, movers)
 	if not p.movers.hidden then top = top - COL_HEAD - movers * ROW_STEP - 12 end
 	p.best:Resize(rx, rw)
 	p.best:Place(top, math.max(2, math.min(#p.best.rows, math.floor((h - 12 + top - COL_HEAD) / ROW_STEP))))
@@ -3021,7 +3049,7 @@ local function fillMarket(p)
 	local t = term()
 	local scan = ns.Scan
 	if scan.atAuctionHouse and not scan.running and scan.Wait() == 0 then p.scan:Enable() else p.scan:Disable() end
-	p.scanStatus:SetText(scan.status or (scan.AgeText() and (ns.T("Ultima: ", "Last: ") .. scan.AgeText())) or ns.T("All'asta: prezzi di questo momento.", "At the auction house: prices of this moment."))
+	p.scanStatus:SetText(scan.status or (scan.AgeText() and (ns.T("Ultima: ", "Last: ") .. scan.AgeText())) or scan.atAuctionHouse and "" or ns.T("Apri la casa d'aste", "Open the auction house"))
 	-- Without the app's figures: the addon's own, from its scans of this
 	-- house over the week.
 	local own = not data() and ns.History
@@ -3059,7 +3087,7 @@ local function fillMarket(p)
 	if T.item then T.FillItem(p, T.item) else
 		placeItemName(p, false)
 		p.icon:Hide()
-		p.name:SetText(ns.T("Cerca un oggetto", "Search an item"))
+		p.name:SetText(ns.T("Cerca un oggetto", "Search for an item"))
 		for _, b in ipairs({ p.toAH, p.copy, p.want, p.makers }) do b:Hide() end
 		p.prices:SetText(TX.muted .. (#movers + #best > 0 and ns.T("Oppure clicca un oggetto a destra o in un'altra scheda.", "Or click an item on the right or in another tab.")
 			or ns.T("Oppure clicca un oggetto in un'altra scheda.", "Or click an item in another tab.")) .. "|r")
@@ -3386,12 +3414,18 @@ local function professionCard(parent)
 	b.off:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	-- «Portami a 300» (Follow.lua), over the button; once it is followed,
 	-- «Smetti di seguire» in small.
-	local function toggle(self) if self.slug then ns.Safe(ns.Follow.Toggle, self.slug) end end
+	-- (One with no step now has nothing to follow: the click says why.)
+	local function toggle(self)
+		if self.why then ns.Flash(ns.ProfessionLabel(self.slug) .. ": " .. self.why .. ".")
+		elseif self.slug then ns.Safe(ns.Follow.Toggle, self.slug) end
+	end
 	b.take = Th.Button(CreateFrame("Button", nil, b, "UIPanelButtonTemplate"), "primary")
 	b.take:SetSize(PROF.buttonW, 20)
 	b.take:SetPoint("TOPRIGHT", b, "TOPRIGHT", -10, -5)
 	b.take:SetScript("OnClick", toggle)
-	b.take:SetScript("OnEnter", function(self) if self.slug then showLines(self, ns.Follow.Tip(self.slug)) end end)
+	b.take:SetScript("OnEnter", function(self)
+		if self.slug then showLines(self, self.why and { ns.Follow.Label(self.slug), ns.ProfessionLabel(self.slug) .. ": " .. self.why .. "." } or ns.Follow.Tip(self.slug)) end
+	end)
 	b.take:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	b.take:Hide()
 	b.follow = CreateFrame("Button", nil, b)
@@ -3415,6 +3449,14 @@ local function buildProfessions(p)
 	p.empty = text(p, "muted", 600)
 	if p.empty.SetWordWrap then p.empty:SetWordWrap(true) end
 	p.empty:SetPoint("TOPLEFT", p, "TOPLEFT", 16, -12)
+	-- With no profession: to the trainer of the one that pays most here.
+	p.go = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"), "primary")
+	p.go:SetSize(PROF.buttonW, 22)
+	p.go:SetPoint("TOPLEFT", p.empty, "BOTTOMLEFT", 0, -10)
+	p.go:SetScript("OnClick", function(self) if self.place then ns.Safe(ns.Places.Go, self.place) end end)
+	p.go:SetScript("OnEnter", function(self) if self.place then showLines(self, { ns.T("Portami lì", "Take me there"), ns.Places.Describe(self.place) }) end end)
+	p.go:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	p.go:Hide()
 	-- The character's sheet to copy (Export.lua), under the cards.
 	p.sheet = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
 	p.sheet:SetSize(PROF.buttonW, 22)
@@ -3506,7 +3548,11 @@ local function fillProfessions(p)
 			else
 				b.follow:Hide()
 			end
+			b.take.why = b.take.slug and not (card.stretch or card.rank or card.nopath) and F.NoStep(card.slug) or false
 			if b.take.slug then
+				-- (Gold for what there is to do now, plain with no step.)
+				local kind = b.take.why and "ghost" or "primary"
+				if b.take.themeKind ~= kind then Th.Button(b.take, kind) end
 				b.take:SetText(F.Label(card.slug))
 				b.take:Show()
 			else
@@ -3543,12 +3589,21 @@ local function fillProfessions(p)
 			if not combat then b.open:Hide() end
 		end
 	end
+	local up, place
 	if #cards == 0 then
-		p.empty:SetText(TX.muted .. ns.T("Nessuna professione letta: le leggo all'accesso. Ne hai appena imparata una? Apri la sua finestra una volta.",
-			"No profession read: they are read at login. Just learned one? Open its window once.") .. "|r")
+		if ns.Home and ns.Home.TakeUp then up, place = ns.Home.TakeUp() end
+		p.empty:SetText(TX.muted .. (up or ns.T("Nessuna professione letta: le leggo all'accesso. Ne hai appena imparata una? Apri la sua finestra una volta.",
+			"No profession read: they are read at login. Just learned one? Open its window once.")) .. "|r")
 		p.empty:Show()
 	else
 		p.empty:Hide()
+	end
+	p.go.place = place
+	if place then
+		p.go:SetText(ns.T("Portami lì", "Take me there"))
+		p.go:Show()
+	else
+		p.go:Hide()
 	end
 end
 
@@ -3829,6 +3884,10 @@ local function fillProduction(p)
 		shop[#shop + 1] = { string.format("%d× %s", e.need, name), tag .. "  max " .. money(e.max), item, tip,
 			function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end }
 	end
+	-- (Each of them has a second line where there is room.)
+	if #shop + 2 * #whys <= p.shop:Capacity() then
+		for k = #whys, 1, -1 do table.insert(whys, k + 1, { rest = true }) end
+	end
 	p.shop:Fill(T.FitList(shop, whys, p.shop:Capacity()), unpaid or ns.T("Niente da comprare adesso.", "Nothing to buy right now."))
 	-- Secure buttons change only out of combat.
 	if not (InCombatLockdown and InCombatLockdown()) then
@@ -3909,6 +3968,8 @@ local function fillSell(p)
 		end
 	end
 	if data() then
+		-- (Two prices a row, then: what each of them is.)
+		local floor = #posts > 0
 		posts = T.SellLines(p.posts:Capacity(), posts)
 		-- Then the app's advice on the rest of the stock (it left Today, the
 		-- home now).
@@ -3921,7 +3982,7 @@ local function fillSell(p)
 				ns.T("Cosa fare di quello che i tuoi personaggi tengono, secondo l'app.", "What to do with what your characters hold, according to the app.") } }
 			for _, l in ipairs(advice) do posts[#posts + 1] = l end
 		end
-		p.posts:SetTitle(ns.T("Da mettere all'asta", "To post"))
+		p.posts:SetTitle(floor and ns.T("Da mettere all'asta · prezzo e minimo", "To post · price and minimum") or ns.T("Da mettere all'asta", "To post"))
 		p.posts:Fill(posts, ns.T("Niente da mettere all'asta nelle borse.", "Nothing to post in your bags."))
 	else
 		p.posts:SetTitle(ns.T("Dalle borse: dove rende di più", "From your bags: where it pays more"))
@@ -4096,7 +4157,7 @@ end
 -- services, S.TipMedian: the reply's rule), and its tooltip. The figures
 -- count the confirmed services; the presumed ones are said apart.
 function T.ServiceSummaryText(s)
-	local median = s.median and string.format(ns.T("mancia mediana %s", "median tip %s"), ns.Signed(s.median)) or ns.T("mancia mediana: da 3 servizi", "median tip: from 3 services")
+	local median = s.median and string.format(ns.T("mancia mediana %s", "median tip %s"), ns.Signed(s.median)) or ns.T("mancia mediana: dal terzo servizio", "median tip: from your third service")
 	local pending = (tonumber(s.p) or 0) > 0 and string.format(ns.T(" (+ %d da confermare)", " (+ %d to confirm)"), s.p) or ""
 	return string.format(ns.T("Servizi: %d questa settimana, %d in tutto%s · ricevuti %s · %s", "Services: %d this week, %d in all%s · received %s · %s"), s.week, s.n, pending, ns.Coins(s.m), median)
 end
@@ -4645,7 +4706,7 @@ local function fillCommands(p)
 end
 
 -- A view shows only where it has something for this character: the
--- enchanting requests for an enchanter, Vendor flip (VendorUI.lua) once a scan found one. The
+-- enchanting requests for an enchanter, Under merchant price (VendorUI.lua) once a scan found one. The
 -- commands open them all the same (/ac services, /ac vendor), and the view
 -- open stays while it is.
 T.SHOWN = {
@@ -4657,7 +4718,7 @@ T.SHOWN = {
 
 -- The views, each a pane: `layout` how it reflows at the pane's width and
 -- height (without one, it is drawn at its first size and scaled down to
--- fit: T.Layout). VendorUI.lua adds the Vendor flip view, ArtisansUI.lua
+-- fit: T.Layout). VendorUI.lua adds the Under merchant price view, ArtisansUI.lua
 -- the Crafters one.
 local TABS = {
 	{ id = "today", label = { "Oggi", "Today" }, build = buildToday, fill = fillToday, layout = T.LayoutToday },
@@ -4982,7 +5043,7 @@ end
 -- Everything placed again at the terminal's size: the header's rules, the
 -- footer, the tabs, each pane. A tab with a layout of its own (Today,
 -- Market, Production, Sell, Commands) reflows its lists with the room; the
--- others (Vendor flip, Services) are drawn at their first size, scaled
+-- others (Under merchant price, Services) are drawn at their first size, scaled
 -- down when the pane is smaller.
 function T.Layout()
 	local f = T.frame
@@ -5008,7 +5069,7 @@ function T.Layout()
 				fitPane(pane, pw, ph, 1, top)
 				ns.Safe(tab.layout, pane, pw, ph - top)
 			else
-				fitPane(pane, pw, ph, math.min(1, pw / SV.paneW, (ph - top) / SV.paneH), top)
+				fitPane(pane, pw, ph, math.min(1, pw / SV.paneW, (ph - top) / (tab.tall or SV.paneH)), top)
 			end
 		end
 	end
@@ -5255,9 +5316,10 @@ end
 function T.LayoutTabs(whole)
 	local f = T.frame
 	if not (f and f.tabs) or T.IsMini() then return end
-	-- A view that has its tab for itself now, or no more: its pane moves.
+	-- A tab that has one view now, or no more (Trade, with its first
+	-- merchant price to beat): its panes move.
 	local tops = ""
-	for _, g in ipairs(GROUPS) do if g.alone then tops = tops .. T.ViewsTop(g.views[1]) .. " " end end
+	for _, g in ipairs(GROUPS) do tops = tops .. T.ViewsTop(g.views[1]) .. " " end
 	if f.tops ~= tops then
 		f.tops = tops
 		if not whole then return T.Layout() end

@@ -172,6 +172,8 @@ pub struct Desktop {
     export_turn: Mutex<()>,
     export_waits: AtomicBool,
     stop: AtomicBool,
+    /// The player stopped the Battle.net login that is waiting.
+    link_stopped: AtomicBool,
     next_refresh: Mutex<Option<Instant>>,
 }
 
@@ -355,6 +357,58 @@ pub fn put_back_readable_copy(data_dir: &Path, name: &str) -> Result<(), String>
     capital_ffi::put_back_readable_copy(database(data_dir).to_string_lossy().into_owned(), name.to_string()).map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// The data did not open because its file is damaged (`error`, from
+/// [`Desktop::open`]): the newest copy that can go in its place is offered,
+/// or empty data when none is left, or quit. In the system's language. None
+/// for any other failure.
+pub fn damaged_data_offer(data_dir: &Path, error: &ApiError) -> Option<NewerDataOffer> {
+    let low = error.message.to_lowercase();
+    if error.kind != "storage" || !(low.contains("malformed") || low.contains("not a database")) {
+        return None;
+    }
+    let lang = capital_ffi::i18n::system_language();
+    let copy = capital_ffi::copy_for_damaged_data(database(data_dir).to_string_lossy().into_owned());
+    let message = match &copy {
+        Some(c) => {
+            let (y, m, d) = civil(c.at.div_euclid(86_400));
+            let date = format!("{y:04}-{m:02}-{d:02}");
+            capital_ffi::i18n::text_with(
+                lang,
+                "Il file dei dati è rovinato. Rimettere la copia del {date}? Il file rovinato resta accanto, nella cartella dell'app.",
+                "The data file is damaged. Put back the copy of {date}? The damaged file stays beside it, in the app's folder.",
+                &[("date", &date)],
+            )
+        }
+        None => capital_ffi::i18n::text(
+            lang,
+            "Il file dei dati è rovinato e non c'è una copia da rimettere. Puoi ripartire da zero: prezzi e personaggi tornano con il prossimo download e la prossima volta che giochi. Il file rovinato resta accanto, nella cartella dell'app.",
+            "The data file is damaged and there is no copy to put back. You can start afresh: prices and characters come back with the next download and the next time you play. The damaged file stays beside it, in the app's folder.",
+        ),
+    };
+    Some(NewerDataOffer {
+        title: capital_ffi::i18n::text(lang, "Impossibile leggere i tuoi dati", "Couldn't read your data"),
+        message,
+        put_back: if copy.is_some() { capital_ffi::i18n::text(lang, "Rimetti la copia", "Put back the copy") } else { capital_ffi::i18n::text(lang, "Riparti da zero", "Start afresh") },
+        copy: copy.map(|c| c.name),
+        quit: capital_ffi::i18n::text(lang, "Esci", "Quit"),
+    })
+}
+
+/// Puts the copy of [`damaged_data_offer`] (None: empty data) in place of
+/// the damaged file. The game's save may hold more than the copy: it is read
+/// again.
+pub fn replace_damaged_data(data_dir: &Path, name: Option<&str>) -> Result<(), String> {
+    capital_ffi::replace_damaged_data(database(data_dir).to_string_lossy().into_owned(), name.map(str::to_string)).map_err(|e| e.to_string())?;
+    let file = data_dir.join("desktop.json");
+    if let Some(mut prefs) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Prefs>(&t).ok()) {
+        prefs.last_game_sync = None;
+        if let Ok(t) = serde_json::to_string(&prefs) {
+            let _ = std::fs::write(&file, t);
+        }
+    }
+    Ok(())
+}
+
 impl Desktop {
     /// Opens the database in the host's data folder. The work starts with
     /// [`Desktop::start`].
@@ -416,6 +470,7 @@ impl Desktop {
             export_turn: Mutex::new(()),
             export_waits: AtomicBool::new(false),
             stop: AtomicBool::new(false),
+            link_stopped: AtomicBool::new(false),
             next_refresh: Mutex::new(None),
         });
         d.load_settings();
@@ -1249,7 +1304,10 @@ impl Desktop {
         self.load_settings();
         self.schedule_refresh();
         self.reload();
-        self.status(self.t("Dati ripristinati dalla copia scelta; quelli di prima sono in una copia a parte.", "Data restored from the copy chosen; the data from before is in a copy of its own."));
+        self.status(match &before {
+            Some(_) => self.t("Dati ripristinati dalla copia scelta; quelli di prima sono in una copia a parte.", "Data restored from the copy chosen; the data from before is in a copy of its own."),
+            None => self.t("Dati ripristinati dalla copia scelta; il file rovinato resta accanto, nella cartella dell'app.", "Data restored from the copy chosen; the damaged file stays beside it, in the app's folder."),
+        });
         Ok(before)
     }
 
@@ -1304,6 +1362,7 @@ impl Desktop {
         if self.state().linking_battlenet {
             return Err(ApiError::invalid(self.t("Collegamento già in corso.", "Already linking.")));
         }
+        self.link_stopped.store(false, Ordering::SeqCst);
         self.update(|s| s.linking_battlenet = true);
         let engine = self.engine();
         let region = self.state().market.region;
@@ -1333,10 +1392,15 @@ impl Desktop {
             Err(_) => self.status(self.t("Collegamento non completato.", "Link not completed.")),
         }
         self.reload();
+        // Stopped by the player: the status says so, it is no failure.
+        if self.link_stopped.swap(false, Ordering::SeqCst) && result.is_err() {
+            return Ok(ProfileSync { account_characters: 0, added: 0, updated: 0, hidden: 0, known_recipes: 0 });
+        }
         result
     }
 
     pub fn cancel_link(&self) {
+        self.link_stopped.store(self.state().linking_battlenet, Ordering::SeqCst);
         self.engine().cancel_battlenet_link();
     }
 

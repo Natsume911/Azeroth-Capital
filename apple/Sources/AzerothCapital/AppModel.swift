@@ -261,7 +261,7 @@ final class AppModel: ObservableObject {
         } catch {
             let words = readableError(error).lowercased()
             if errorKind(error) == "storage", words.contains("malformed") || words.contains("not a database") {
-                damagedData = DamagedData(copy: DataFiles.newestCopy(of: Self.databaseURL(demo: false), skipping: copiesTried))
+                damagedData = DamagedData(copy: copyForDamagedData(databasePath: Self.databaseURL(demo: false).path))
             } else {
                 report(error)
             }
@@ -887,13 +887,16 @@ final class AppModel: ObservableObject {
     /// database and opens it again; the app reloads everything from it.
     func restoreBackup(_ name: String) async {
         guard !demoMode else { return }
-        guard await call({ try $0.restoreBackup(name: name) }) != nil else { return }
+        guard let before = await call({ try $0.restoreBackup(name: name) }) else { return }
         // The game's save may hold more than the copy: read again.
         lastGameSync = nil
         await loadSettings()
         await reload()
-        status = L("Dati ripristinati dalla copia scelta; quelli di prima sono in una copia a parte.",
-                   "Data restored from the copy chosen; the data from before is in a copy of its own.")
+        status = before != nil
+            ? L("Dati ripristinati dalla copia scelta; quelli di prima sono in una copia a parte.",
+                "Data restored from the copy chosen; the data from before is in a copy of its own.")
+            : L("Dati ripristinati dalla copia scelta; il file rovinato resta accanto, nella cartella dell'app.",
+                "Data restored from the copy chosen; the damaged file stays beside it, in the app's folder.")
     }
 
     /// As `call`, without an alert: for pages that load in the background
@@ -1015,24 +1018,22 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The data's file is damaged and does not open: the newest copy is
-    /// offered in its place (nil: there is none).
+    /// The data's file is damaged and does not open: the newest copy that is
+    /// whole is offered in its place (nil: there is none).
     struct DamagedData {
-        let copy: DataFiles.Copy?
+        let copy: BackupEntryInfo?
     }
     /// Asked before anything opens, as `newerData`: Settings, where copies
     /// are put back, needs the data open.
     @Published var damagedData: DamagedData?
-    private var copiesTried = Set<URL>()
 
     /// Puts the copy in place of the damaged file, which stays beside it
     /// (without a copy: empty data), then opens.
     func replaceDamagedData(_ damaged: DamagedData) {
         guard client == nil else { return }
         damagedData = nil
-        if let copy = damaged.copy { copiesTried.insert(copy.url) }
         do {
-            try DataFiles.replace(Self.databaseURL(demo: false), with: damaged.copy?.url, now: Date())
+            try CapitalCore.replaceDamagedData(databasePath: Self.databaseURL(demo: false).path, name: damaged.copy?.name)
             // The game's save may hold more than the copy: read again.
             lastGameSync = nil
             start()
@@ -1578,6 +1579,7 @@ final class AppModel: ObservableObject {
             return
         }
         linkingBattleNet = true
+        linkStopped = false
         defer { linkingBattleNet = false }
         let region = market.region
         do {
@@ -1593,7 +1595,8 @@ final class AppModel: ObservableObject {
             status = Lf("Account collegato: {account_characters} personaggi ({added} nuovi), {known_recipes} ricette note.", "Account linked: {account_characters} characters ({added} new), {known_recipes} known recipes.", ["account_characters": "\(r.accountCharacters)", "added": "\(r.added)", "known_recipes": "\(r.knownRecipes)"])
             shownError = nil
         } catch {
-            report(error, doing: "battlenet")
+            // Stopped by the player: the status says so, it is no failure.
+            if !linkStopped { report(error, doing: "battlenet") }
             status = L("Collegamento non completato.", "Link not completed.")
         }
         await reload()
@@ -1620,7 +1623,10 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var linkStopped = false
+
     func cancelBattleNetLink() {
+        linkStopped = linkingBattleNet
         client?.engine.cancelBattlenetLink()
     }
 

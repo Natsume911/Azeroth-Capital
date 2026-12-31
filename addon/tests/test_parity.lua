@@ -160,6 +160,15 @@ for i, c in ipairs(Parity.duration) do
 	end
 end
 check(#Parity.duration >= 8, "duration cases")
+for i, c in ipairs(Parity.lot_sells) do
+	local p = G.SellThrough(c.sold, c.units)
+	check(math.abs(p - c.p) < 1e-4, string.format("a lot's chance %d: %.5f, not %.5f", i, p, c.p))
+end
+for i, c in ipairs(Parity.hours_to_sell) do
+	local h = G.HoursToSell(c.units, c.ahead, c.above, c.per_hour, c.d, c.p)
+	check(c.hours and h and math.abs(h - c.hours) < 0.01 or not c.hours and not h, string.format("hours to sell %d: %s, not %s", i, tostring(h), tostring(c.hours)))
+end
+check(#Parity.lot_sells >= 8 and #Parity.hours_to_sell >= 5, "a lot's chance and hours")
 
 local function same(a, b)
 	if a == nil or b == nil then return a == b end

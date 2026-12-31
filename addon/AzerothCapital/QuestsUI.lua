@@ -192,7 +192,7 @@ end
 local function cards()
 	local view = V.View()
 	local out = {}
-	out[1] = { glyph = "chart", label = ns.T("Livello di chi compra", "Level of who buys"), figure = view and view.median and tostring(math.floor(view.median + 0.5)) or "?",
+	out[1] = { glyph = "chart", label = ns.T("Livello di chi compra", "Buyers' level"), figure = view and view.median and tostring(math.floor(view.median + 0.5)) or "?",
 		sub = view and view.ahead and string.format(ns.T("circa %d tra due settimane", "about %d in two weeks"), math.floor(view.ahead + 0.5)) or view and ns.T("il confronto tra qualche giorno", "the comparison in a few days") or ns.T("dopo la prossima scansione", "after the next scan"),
 		tip = function() return view and rangeLines(view) or { ns.T("Il livello di chi compra", "The level of who buys"), ns.T("Lo dice la prossima scansione completa della casa d'aste.", "The next full scan of the auction house tells it.") } end }
 	local made, best = 0, nil

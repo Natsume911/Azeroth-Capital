@@ -174,6 +174,21 @@ pub fn put_back_readable_copy(database_path: String, name: String) -> Result<Bac
     Ok(capital_engine::rollback::put_back_readable_copy(Path::new(&database_path), &name, now())?.into())
 }
 
+/// The data does not open because its file is damaged: the newest copy
+/// that is whole and that this version reads, to put in its place
+/// (`replace_damaged_data`). `None`: no such copy is left.
+#[uniffi::export]
+pub fn copy_for_damaged_data(database_path: String) -> Option<BackupEntryInfo> {
+    capital_engine::rollback::copy_for_damaged_data(Path::new(&database_path)).map(Into::into)
+}
+
+/// Puts the copy `name` (none: empty data) in place of data that is damaged
+/// and does not open; the damaged file stays beside it, in the app's folder.
+#[uniffi::export]
+pub fn replace_damaged_data(database_path: String, name: Option<String>) -> Result<()> {
+    Ok(capital_engine::rollback::replace_damaged_data(Path::new(&database_path), name.as_deref(), now())?)
+}
+
 /// A failure in plain words in `language` (`it`, `en`, a catalogue's code;
 /// `auto` the system's): what happened and what to do, with the technical
 /// text kept apart for the dialog's Details and bug reports (none when the

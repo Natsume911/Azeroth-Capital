@@ -107,8 +107,9 @@ function U.Lines(hero)
 		local brief = table.concat(parts, "  ·  ")
 		return title, hero.compare and brief .. "  ·  " .. hero.compare or brief, brief
 	end
-	-- (Where a followed step is done: who, and in which zone.)
-	if hero and hero.source == "follow" and hero.where then parts[1] = hero.where end
+	-- (Where a followed step is done: who, and in which zone; what a purchase
+	-- costs and what it is for.)
+	if hero and hero.where and #parts == 0 then parts[1] = hero.where end
 	local S = ns.Session
 	local brief = #parts > 0 and table.concat(parts, "  ·  ") or nil
 	local gold = S and S.SessionGold and S.SessionGold()

@@ -240,8 +240,8 @@ private struct DamagedDataAlert: ViewModifier {
                       isPresented: Binding(get: { model.damagedData != nil }, set: { if !$0 { model.damagedData = nil } }),
                       presenting: model.damagedData) { damaged in
             Button(damaged.copy != nil ? L("Rimetti la copia", "Put back the copy") : L("Riparti da zero", "Start afresh")) {
-                // Once this alert is closed: if the copy is damaged too, the
-                // one before is offered in an alert of its own.
+                // Once this alert is closed: what went wrong is said in an
+                // alert of its own.
                 Task { model.replaceDamagedData(damaged) }
             }
             Button(L("Esci", "Quit"), role: .cancel) { NSApp.terminate(nil) }
@@ -257,7 +257,7 @@ private struct DamagedDataAlert: ViewModifier {
         }
         return Lf("Il file dei dati è rovinato. Rimettere la copia del {date}? Il file rovinato resta accanto, nella cartella dell'app.",
                   "The data file is damaged. Put back the copy of {date}? The damaged file stays beside it, in the app's folder.",
-                  ["date": Fmt.date(Int64(copy.at.timeIntervalSince1970))])
+                  ["date": Fmt.date(copy.at)])
     }
 }
 

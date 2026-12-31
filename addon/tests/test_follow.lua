@@ -110,6 +110,8 @@ do
 	check(U.Wanted() and U.Allowed() and U.frame and U.frame:IsShown() and not U.On(), "the bar comes on screen with the option still off")
 	local h = hero()
 	at(h, "Compra all'asta 23 Peacebloom, 16 Silverleaf", "guide", "Portami", "away from everything: what to buy, and the way there")
+	-- What it costs, and what for: on Today and on the bar.
+	check(has(h.detail, "Circa ") and has(h.detail, ", per creare Minor Healing Potion") and has(select(2, U.Lines(h)), "Circa "), "the gold it takes and for what: " .. tostring(h.detail) .. " | " .. tostring(select(2, U.Lines(h))))
 	check(F.BarText() == "Alchimia 62/300 · fino a 75: 13 creazioni" or has(F.BarText(), "Alchimia 62/300 · fino a 75: "), "the bar's line: " .. tostring(F.BarText()))
 	check(math.abs(select(2, F.BarText()) - 62 / 300) < 1e-9, "its share of 300")
 	check(has(h.detail, "Alchimia 62/300"), "Today says how far too: " .. tostring(h.detail))

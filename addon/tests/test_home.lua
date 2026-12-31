@@ -115,6 +115,12 @@ end
 do
 	AzerothCapitalDB.news = {}
 	check(N.LoginLine() == nil, "nothing new: no line")
+	ns.Notify("a", "primo")
+	check(N.LoginLine() == "primo", "one alone: said, not counted: " .. tostring(N.LoginLine()))
+	N.MarkAllRead()
+	ns.Notify("a", ("parola "):rep(20))
+	check(N.LoginLine() == "1 novità — clic sul pulsante della minimappa", "too long for one line: where to read it: " .. tostring(N.LoginLine()))
+	N.MarkAllRead()
 	ns.Notify("a", "uno")
 	ns.Notify("b", "due")
 	ns.Notify("c", "tre")
@@ -294,7 +300,7 @@ do
 	-- On the tab: what, the gold and minutes, where and why, the rate.
 	T.ShowTab("today")
 	local row = T.panes.today.opps.rows[1]
-	check(row:IsShown() and has(row.left:GetText(), "Affari col mercante: 3 sotto il suo prezzo") and has(strip(row.right:GetText()), "+" .. ns.Money(6000)) and has(row.right:GetText(), "min")
+	check(row:IsShown() and has(row.left:GetText(), "Sotto il prezzo del mercante: 3 da comprare") and has(strip(row.right:GetText()), "+" .. ns.Money(6000)) and has(row.right:GetText(), "min")
 		and has(row.sub:GetText(), "dalla casa d'aste al mercante") and has(row.rate:GetText(), "/ora"), "the row: " .. strip(row.left:GetText()) .. " | " .. strip(row.right:GetText()) .. " | " .. strip(row.sub:GetText()))
 	check(type(row.tip) == "table" and has(joined(row.tip), "l'ora del tuo tempo"), "the sum on hover")
 	ns.Vendor.FreshCount = fresh
@@ -441,7 +447,7 @@ do
 	local tabs = T.frame.tabs
 	local views = T.frame.views
 	check(tabs.today:IsShown() and tabs.market:IsShown() and tabs.crafting:IsShown() and tabs.trade:IsShown() and tabs.hire:IsShown() and not tabs.commands:IsShown(), "five tabs for everyone, the commands behind the options")
-	check(tabs.sell == nil and tabs.vendor == nil and tabs.production == nil, "Sell and Vendor flip are views of Trade, Production one of Professions")
+	check(tabs.sell == nil and tabs.vendor == nil and tabs.production == nil, "Sell and Under merchant price are views of Trade, Production one of Professions")
 	check(tabs.hire:IsShown() and not T.TabShown("services") and T.TabShown("crafters"), "no Enchanting: the Services tab has the crafters only")
 	T.Select("trade")
 	check(T.tab == "sell" and not views.sell:IsShown() and not views.vendor:IsShown() and not views.professions:IsShown(), "Trade: Sell, no vendor flip found yet: its one view, no small button")
@@ -459,19 +465,29 @@ do
 	check(T.tab == "vendor" and T.panes.vendor:IsShown() and tabs.trade.underline:IsShown() and views.vendor:IsShown() and not views.crafters:IsShown(), "/ac vendor too, on Trade")
 	T.Select("today")
 	check(not views.vendor:IsShown() and not T.TabShown("services"), "back on Today: hidden again")
-	-- An enchanter: Services; a scan that found a flip: Vendor flip.
+	-- An enchanter: Services; a scan that found a flip: Under merchant price.
 	Svc.Enchanter = function() return true end
 	ns.Vendor.state = ns.Vendor.state or {}
 	local groups = ns.Vendor.state.groups
 	ns.Vendor.state.groups = { { i = 2447, k = "", n = 1, c = 10, p = 5, roi = 5000 } }
 	T.Refresh()
 	T.Select("trade")
-	check(T.TabShown("services") and views.vendor:IsShown(), "an enchanter, a flip found: Services, and the Vendor flip view")
+	check(T.TabShown("services") and views.vendor:IsShown(), "an enchanter, a flip found: Services, and the Under merchant price view")
 	T.Select("today")
 	ns.Vendor.state.groups = groups
 	AzerothCapitalDB.flips = { open = {}, log = { { at = mock.now, e = "d", i = 2447 } } }
 	check(ns.VendorUI.Found(), "a flip found before, in the record: the tab stays")
 	AzerothCapitalDB.flips = nil
+	-- The window drawn already, then a scan's first find: the two small
+	-- buttons come, and Trade's pages start under them.
+	ns.Vendor.state.groups = nil
+	T.Layout()
+	local alone = T.panes.sell.h
+	ns.Vendor.state.groups = { { i = 2447, k = "", n = 1, c = 10, p = 5, roi = 5000 } }
+	T.LayoutTabs()
+	check(T.panes.sell.h == alone - T.VIEWS_H and T.panes.vendor.h * T.panes.vendor.fit <= T.panes.sell.h + 0.01 and T.panes.vendor.h >= 384, "the pages make room for the two views' buttons: " .. tostring(alone) .. " " .. tostring(T.panes.sell.h))
+	ns.Vendor.state.groups = groups
+	T.LayoutTabs()
 	Svc.Enchanter = enchanter
 	T.frame:Hide()
 end
@@ -581,10 +597,11 @@ do
 	local tasks = S.Tasks
 	S.Tasks = function() return { { key = "sell", place = "auction", count = 1, title = "Metti all'asta 1 oggetto" }, { key = "bank", place = "bank", title = "Prendi 1 oggetto dalla banca" } } end
 	local n = S.Next()
-	check(n.title == "Metti all'asta 1 oggetto" and n.button.kind == "key" and n.button.label == "Avanti alla casa d'aste", "at the auction house: its step, and the key's button")
+	check(n.title == "Metti all'asta 1 oggetto" and n.button.kind == "key" and n.button.label == "Mettilo nella finestra di vendita", "at the auction house: its step, and the key's button")
+	check(S.ButtonFor({ key = "undercut", place = "auction" }).label == "Avanti alla casa d'aste", "a step that neither buys nor sells: the key's own words")
 	T.ShowTab("today")
 	local p = T.panes.today
-	check(p.guideTitle:IsShown() and has(p.guideTitle:GetText(), "Metti all'asta 1 oggetto") and p.guideButton:IsShown() and p.guideButton:GetText() == "Avanti alla casa d'aste" and p.guideButton.key,
+	check(p.guideTitle:IsShown() and has(p.guideTitle:GetText(), "Metti all'asta 1 oggetto") and p.guideButton:IsShown() and p.guideButton:GetText() == "Mettilo nella finestra di vendita" and p.guideButton.key,
 		"on Today: the Next line and its button")
 	-- Pressed, it does the key's own action on the game's window (the
 	-- button calls the key's function); so does the step's button should
@@ -616,7 +633,7 @@ do
 	mock.onScreen = {}
 	V.AlertNew({ market = V.Here(), groups = { { i = 2447, k = "", n = 5, c = 100, p = 20000, roi = 20000, key = "2447|big" } } })
 	local item = N.Items(1)[1]
-	check(item.kind == "vendor" and item.urgent and item.action == "vendor:2447" and #mock.onScreen == 1 and has(mock.onScreen[1], "Vendor flip"), "a flip of two gold: in the feed and on screen")
+	check(item.kind == "vendor" and item.urgent and item.action == "vendor:2447" and #mock.onScreen == 1 and has(mock.onScreen[1], "Sotto il prezzo del mercante: "), "a flip of two gold: in the feed and on screen")
 	check(AzerothCapitalVendorToast == nil and #mock.printed == 0, "no toast, no chat line")
 	mock.now = mock.now + 60
 	V.AlertNew({ market = V.Here(), groups = { { i = 765, k = "", n = 5, c = 100, p = 2000, roi = 20000, key = "765|small" } } })

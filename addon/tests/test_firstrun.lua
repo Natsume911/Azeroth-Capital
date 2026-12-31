@@ -356,11 +356,11 @@ check(ns.Scan.AgeText() == "scansione di adesso", "a scan of just now: " .. tost
 -- disenchant figure only under Shift.
 do
 	local t = tooltip(15210)
-	check(t.lines[1] == "Vendilo all'asta | ~75s 77c" and not lineWith(t, "isincant") and not lineWith(t, "Vendi a") and not lineWith(t, "mercante"),
+	check(t.lines[1] == "Vendilo all'asta | ~75s 65c" and not lineWith(t, "isincant") and not lineWith(t, "Vendi a") and not lineWith(t, "mercante"),
 		"the gear: one verdict, the auction's net on its right; the merchant waits for Shift: " .. joined(t.lines))
 	check(#t.lines == 2 and t.lines[2] == "|cff666666Maiusc: dettagli|r", "the verdict is the first line, no title above it, then the hint: a scan of just now needs no word: " .. joined(t.lines))
 	t = shifted(15210)
-	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil and lineWith(t, "Asta ~75s 77c netti · mercante 9s") ~= nil and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"),
+	check(lineWith(t, "Un incantatore ne ricaverebbe ~") ~= nil and lineWith(t, "Asta ~75s 65c netti · mercante 9s") ~= nil and has(t.lines[#t.lines], "Dati: la tua scansione di adesso"),
 		"under Shift: the options, what an enchanter would get, and the scan of just now on the last line: " .. joined(t.lines))
 end
 

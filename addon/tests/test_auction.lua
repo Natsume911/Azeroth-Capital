@@ -738,7 +738,8 @@ do
 	check(card.title == "Compra 1 materiale alla casa d'aste" and #card.after == 3 and card.after[1] == "Compra 1 reagente da un mercante", "the step, then what comes after: " .. tostring(card.title))
 	check(card.button.kind == "go" and card.button.label == "Portami lì", "elsewhere, the button takes you there")
 	local n = S.Next()
-	check(n.title == card.title and n.button.kind == "go" and n.detail:find("Compra 1 reagente da un mercante", 1, true) ~= nil, "Today's Next line: the step, its button, what comes after")
+	check(n.title == card.title and n.button.kind == "go" and n.detail:find("Circa ", 1, true) ~= nil and n.after == "Compra 1 reagente da un mercante", "Today's Next line: the step, its button, what it costs: " .. tostring(n.detail))
+	check(table.concat(ns.Home.Hero().tip or {}, "|"):find("Poi: Compra 1 reagente da un mercante", 1, true) ~= nil, "and what comes after, on hover")
 	mock.userWaypoint = nil
 	check(ns.NextAction(true) == "go" and mock.userWaypoint and mock.userWaypoint.map == 1429 and math.abs(mock.userWaypoint.x - 0.5) < 1e-9, "its button pins the auction house on the map")
 
@@ -758,7 +759,7 @@ do
 	mock.searches, mock.calls = {}, {}
 	mock.fire("AUCTION_HOUSE_SHOW")
 	card = S.Card()
-	check(card.title == "Compra 1 materiale alla casa d'aste" and card.button.kind == "key" and card.button.label == "Avanti alla casa d'aste", "at the auction house: its own step, the key's button: " .. tostring(card.button.label))
+	check(card.title == "Compra 1 materiale alla casa d'aste" and card.button.kind == "key" and card.button.label == "Cerca il prossimo", "at the auction house: its own step, the key's button: " .. tostring(card.button.label))
 	-- (NativeAuction.lua's own action has its tests in test_native.lua.)
 	local nativeNext, asked = ns.Native.Next, 0
 	ns.Native.Next = function() asked = asked + 1 return "search" end

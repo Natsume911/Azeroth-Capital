@@ -898,7 +898,7 @@ do
 	U.Choose(E(REAPER))
 	run(0.5)
 	local none, head, empty = U.CrafterLines(10)
-	check(#none == 0 and has(head, "looking who is online") and has(empty, "shows up here"), "just chosen: looking, not «nobody»: " .. tostring(head) .. tostring(empty))
+	check(#none == 0 and has(head, "looking for who is online") and has(empty, "shows up here"), "just chosen: looking, not «nobody»: " .. tostring(head) .. tostring(empty))
 	run(12)
 	none, head, empty = U.CrafterLines(10)
 	check(not has(head, "looking") and has(empty, "Nobody has answered yet"), "then nobody has answered: " .. tostring(empty))

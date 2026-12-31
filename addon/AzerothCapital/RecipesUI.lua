@@ -95,6 +95,13 @@ local function current(view)
 		for k = 1, MOST do first[k] = list[k] end
 	end
 	local busy = R.Work(first, U.Refresh)
+	-- To learn: those nobody says how to learn after the others, so the
+	-- first of the list is the one the tile calls the best.
+	if view == "learn" then
+		local by = group
+		group = {}
+		for _, e in ipairs(list) do group[e] = (by and by[e] or 0) * 2 + (R.Told(e) and 0 or 1) end
+	end
 	return R.Sorted(list, order, group), reading, busy
 end
 
@@ -244,6 +251,8 @@ local function learned(e, f, ways)
 	local out
 	if w then out = SAY[w.how](w)
 	elseif ways.waiting then out = ns.T("Cerco dove si impara…", "Looking for where it is learned…")
+	-- (Its product sells every day: it is in the game.)
+	elseif f.v and num(f.v.sold) >= 1 then out = ns.T("Dove si impara non lo so ancora, ma qualcuno la crea già: il prodotto si vende.", "Where it is learned is not known yet, but somebody already makes it: it sells.")
 	else out = ns.T("Dove si impara non lo so ancora: forse nel gioco non c'è ancora.", "Where it is learned is not known yet: it may not be in the game yet.") end
 	local own = R.Own()[e.slug]
 	local skill = num(ways.skill)

@@ -168,6 +168,10 @@ do
 	mock.commodityResults[W.FIRE_OIL] = { { unitPrice = 280, quantity = 7, numOwnerItems = 0 }, { unitPrice = 900, quantity = 500, numOwnerItems = 0 } }
 	r = S.Compute()
 	check(batch(r, W.ELIXIR).fit == 2 and needs(r.lines)[W.FIRE_OIL] == 6 and needs(r.lines)[W.FIREBLOOM] == 6 + 20, "7 Fire Oil under the ceiling make 2 whole crafts: 6 of each, not 60 Firebloom")
+	-- What another character of the player's sells is none to buy.
+	table.insert(mock.commodityResults[W.FIRE_OIL], 1, { unitPrice = 270, quantity = 90, numOwnerItems = 0, totalNumberOfOwners = 1, owners = {}, containsOwnerItem = false, containsAccountItem = true })
+	r = S.Compute()
+	check(batch(r, W.ELIXIR).fit == 2 and needs(r.lines)[W.FIRE_OIL] == 6, "90 more of the player's other character: still 7 to buy: " .. tostring(needs(r.lines)[W.FIRE_OIL]))
 end
 
 -- ------------------------------- what is on sale: known now, by scan, or not
@@ -260,7 +264,23 @@ do
 	for _, t in ipairs(ns.Session.Tasks()) do
 		if t.key == "buy" then buy = t elseif t.key == "sets" then sets = t end
 	end
-	check(buy and buy.count == 2 and buy.detail == "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione", "the card's buy step: 2 materials, and why the rest waits: " .. tostring(buy and buy.title))
+	check(buy and buy.count == 2 and buy.detail == "Circa " .. ns.Coins(1100) .. ", per creare 1 Elixir of Greater Firepower", "the card's buy step: 2 materials, what they cost and what for: " .. tostring(buy and buy.title) .. " · " .. tostring(buy and buy.detail))
+	check(buy.tip == "Elixir of Brute Force: l'oro non basta per tutti i materiali di una creazione", "why the rest waits, for the hover: " .. tostring(buy.tip))
+	-- The one action, its hover and the bar on screen say it too.
+	local next2 = ns.Session.Next
+	ns.Session.Next = function() return { title = buy.title, detail = buy.detail, task = buy, button = { kind = "key", label = "x" } } end
+	ns.Touch()
+	local hero = ns.Home.Hero()
+	local _, line = ns.Hud.Lines(hero)
+	check(has(hero.detail, "per creare 1 Elixir") and has(table.concat(hero.tip or {}, "|"), "Elixir of Brute Force: l'oro non basta") and has(line, "Circa " .. ns.Coins(1100)),
+		"Today, its hover, the bar: " .. tostring(hero.detail) .. " / " .. table.concat(hero.tip or {}, "|") .. " / " .. tostring(line))
+	ns.Session.Next = next2
+	-- With more recipes to serve, how many others.
+	local function batch(fit, name) return { batch = { fit = fit, name = name } } end
+	local lines = { { cost = 250, uses = { batch(2, "A"), batch(3, "B") } } }
+	check(ns.Session.SpendWords(lines) == "Circa " .. ns.Coins(300) .. ", per creare 2 A e un'altra ricetta", "one more: " .. tostring(ns.Session.SpendWords(lines)))
+	lines[2] = { cost = 50, uses = { batch(1, "C"), batch(0, "D") } }
+	check(ns.Session.SpendWords(lines) == "Circa " .. ns.Coins(300) .. ", per creare 2 A e altre 2 ricette", "two more, none that cannot be made: " .. tostring(ns.Session.SpendWords(lines)))
 	-- The terminal: the cycle and the Production rows.
 	local c = ns.Terminal.Cycle()
 	check(c.buy == 2 and c.merchant == 1 and c.cost == 3 * 100 + 3 * 250, "the terminal's cycle counts the complete set only: " .. c.buy .. " " .. c.cost)
@@ -278,6 +298,17 @@ do
 	print = oldPrint
 	local out = table.concat(printed, "\n")
 	check(has(out, "Firebloom × 3") and has(out, "Compra 3 · per 1 Elixir of Greater Firepower") and has(out, "Elixir of Brute Force: l'oro non basta"), "/ac shop: " .. out)
+end
+
+-- The rows of the app's plan: how much is left to buy for it, said once.
+W.state(mock, ns, { money = 10000000 })
+do
+	ns.Touch()
+	local row, batch
+	for _, o in ipairs(ns.Home.Ranking("all", 50)) do if o.kind == "craft" and has(o.what, "Elixir of Greater Firepower") then row = o end end
+	for _, b in ipairs(S.Current().batches) do if row and b.spell == row.spell then batch = b end end
+	check(batch and batch.fit == batch.left and has(row.why, "materiali da comprare: " .. ns.Coins(math.ceil(batch.cost / 100) * 100)) and not has(row.where, "casa d'aste"),
+		"the row says how much: " .. tostring(row and row.where) .. " · " .. tostring(row and row.why))
 end
 
 -- ------------------------- what the units held cost, and what they net today

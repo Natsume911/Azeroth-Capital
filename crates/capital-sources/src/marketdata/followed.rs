@@ -53,7 +53,7 @@ pub fn sampled(id: u64) -> bool {
 /// of `at`, with `load` days of sales ahead of it and its own, of an item
 /// that sells `pace` a day.
 pub fn said(load: f64, pace: f64, at: Timestamp, horizon: u32) -> f64 {
-    sells_out(load / (f64::from(horizon) / 24.0 * rhythm_over(hour_of(at), horizon)), pace, 1.0)
+    sells_out(0.0, load / (f64::from(horizon) / 24.0 * rhythm_over(hour_of(at), horizon)), pace, 1.0)
 }
 
 /// By day, hours and class: auctions, those gone early, the chances said

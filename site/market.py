@@ -146,6 +146,18 @@ def clean_text(value, limit=120):
     return re.sub(r"\s+", " ", value).strip()[:limit]
 
 
+def clean_deep(value, limit=600):
+    """Every text of a JSON document through clean_text: the names a guide
+    file holds (creatures, zones, steps) come from the same feeds."""
+    if isinstance(value, str):
+        return clean_text(value, limit)
+    if isinstance(value, list):
+        return [clean_deep(v, limit) for v in value]
+    if isinstance(value, dict):
+        return {k: clean_deep(v, limit) for k, v in value.items()}
+    return value
+
+
 def slug_of(name):
     """An address-friendly form of an English name: "Traveler's Backpack"
     → "travelers-backpack"."""
@@ -697,6 +709,7 @@ class Market:
         houses = [h for h in doc.get("houses") or [] if isinstance(h, str) and h in self.house]
         if not houses:
             raise DataError(f"{name}.json: no house of this market")
+        doc = clean_deep(doc)
         doc["houses"] = houses
         doc["updated"] = doc.get("updated") if ISO_RE.match(str(doc.get("updated", ""))) else ""
         self.guides[name] = doc

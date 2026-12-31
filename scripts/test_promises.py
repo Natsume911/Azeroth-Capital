@@ -101,6 +101,31 @@ class Promises(unittest.TestCase):
             with open(os.path.join(self.root, path), encoding="utf-8") as f:
                 self.assertRegex(WRAP.sub(" ", f.read()), r"unless (?:you|they) say yes", path)
 
+    def test_the_privacy_page_names_every_address_the_app_talks_to(self):
+        """In both languages: the engine's list of hosts, the image server
+        the windows load from, and what the project's own site is asked."""
+        def read(path):
+            with open(os.path.join(self.root, path), encoding="utf-8") as f:
+                return f.read()
+        block = re.search(r"pub const ALLOWED_HOSTS: &\[&str\] = &\[(.*?)\n\];", read("crates/capital-sources/src/lib.rs"), re.S).group(1)
+        hosts = re.findall(r'^\s*"([^"]+)",', block, re.M)
+        self.assertGreater(len(hosts), 10)
+        # Said by a wider name: the regions' APIs, GitHub and where its downloads come from.
+        wider = {"release-assets.githubusercontent.com": "github.com", "objects.githubusercontent.com": "github.com", "api.github.com": "github.com"}
+        names = {re.sub(r"^\w\w\.(api\.blizzard\.com)$", r"\1", wider.get(h, h)) for h in hosts} | {"render.worldofwarcraft.com"}
+        published = set()
+        for base, dirs, files_ in os.walk(os.path.join(self.root, "crates/capital-sources/src")):
+            for name in files_:
+                published |= set(re.findall(r'const PUBLISHED\w*: &str = "https://azerothcapital\.com/prices/(\w+)\.json"', read(os.path.join(base, name))))
+        words = {"names": ("item names", "nomi degli oggetti"), "scorecard": ("how the bargains turned out", "com'è andata con le occasioni"),
+                 "spots": ("the items they come back on", "su quali oggetti tornano"), "moves": ("how prices have moved", "come si sono mossi i prezzi")}
+        self.assertEqual(published, set(words), "a new file of the site's: say it on the privacy page")
+        page = read("site/content.py")
+        for k, title in enumerate(("Who the app talks to", "Con chi parla l'app")):
+            text = re.search(rf'\("{title}", "((?:[^"\\]|\\.)*)"\)', page).group(1)
+            self.assertEqual([n for n in sorted(names) if n not in text], [], title)
+            self.assertEqual([w[k] for w in words.values() if w[k] not in text], [], title)
+
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and os.path.isdir(sys.argv[1]):

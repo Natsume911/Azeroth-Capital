@@ -238,10 +238,18 @@ impl Engine {
     /// Blizzard data), history thinning, vacuum. Call at launch and once a
     /// day.
     pub fn maintenance(&self, now: i64) -> Result<usize> {
-        // A copy that cannot be made (a full disk) stops nothing: it is
-        // logged for the diagnostics.
-        if let Err(e) = self.daily_backup(now) {
-            let _ = self.log_error(&format!("daily backup: {e}"), now);
+        // A copy that cannot be made (a full disk, damaged data) stops
+        // nothing: it is logged for the diagnostics, and the player is told
+        // while the last good copies are still there (`alerts`).
+        match self.daily_backup(now) {
+            Ok(_) => {
+                let _ = self.db().delete_setting(diagnostics::NO_BACKUP_KEY);
+            }
+            Err(e) => {
+                let _ = self.log_error(&format!("daily backup: {e}"), now);
+                let damaged = matches!(&e, EngineError::Store(s) if capital_store::is_damage(s));
+                let _ = self.db().set_setting(diagnostics::NO_BACKUP_KEY, if damaged { "damaged" } else { "refused" });
+            }
         }
         let keep = self.settings()?.history_days as i64 * capital_core::DAY;
         let mut db = self.db();

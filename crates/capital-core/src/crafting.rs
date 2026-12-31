@@ -745,11 +745,12 @@ pub fn evaluate_with(book: &PriceBook, recipe: &Recipe, known: bool, params: &Cr
         warnings.push(CraftWarning::Cooldown);
     }
 
-    let sell_through = book.sell_through(recipe.product_id);
+    let made = expected_yield.round().max(1.0) as u64;
+    let sell_through = book.sell_through(recipe.product_id, made);
     let vendor_sell = book.item(recipe.product_id).and_then(|i| i.vendor_sell).filter(|v| *v > 0);
     let deposit_loss = book.fees.expected_deposit_loss(
         vendor_sell,
-        expected_yield.round().max(1.0) as u64,
+        made,
         params.duration,
         sell_through,
     );
@@ -931,12 +932,12 @@ mod tests {
         assert_eq!(e.cost, 460);
         // sale: min(899, 950) = 899; cut 5 % → 855 (floor 44.95 = 44 → 855)
         assert_eq!(e.sale_unit, 899);
-        // deposit 60 % of vendor sell 100 = 60, sell-through 400/(180+400)
-        // ≈ 0.69: an expiry 0.31 of the time, listed again up to three
-        // times: 0.310 + 0.096 + 0.030 = 0.4365 deposits → 26
-        assert_eq!(e.expected_deposit_loss, 26);
-        assert_eq!(e.revenue_net, 855 - 26);
-        assert_eq!(e.profit, 855 - 26 - 460);
+        // deposit 60 % of vendor sell 100 = 60; at 400 a day a unit sells
+        // within the day 0.753 of the times: an expiry 0.247 of them, listed
+        // again up to three times: 0.247 + 0.061 + 0.015 = 0.324 → 19
+        assert_eq!(e.expected_deposit_loss, 19);
+        assert_eq!(e.revenue_net, 855 - 19);
+        assert_eq!(e.profit, 855 - 19 - 460);
         assert!(e.known && e.complete);
         // 400 sold/day × 10 % = 40 crafts/day
         assert_eq!(e.daily_potential, Some(e.profit * 40));
@@ -948,22 +949,22 @@ mod tests {
         use std::collections::HashMap;
         let known: HashSet<u32> = [11].into_iter().collect();
         let at = |usual: Copper| evaluate_all(&demo_book().with_usual(HashMap::from([(3, usual)])), &[elixir_recipe()], &known, &CraftingParams::default()).remove(0);
-        // 899 today, 700 usually: a craft (460 of materials, 26 of deposits)
-        // earns 369 at today's price; halfway, at 799, 760 - 26 - 460 = 274
+        // 899 today, 700 usually: a craft (460 of materials, 19 of deposits)
+        // earns 376 at today's price; halfway, at 799, 760 - 19 - 460 = 281
         // is what comes.
         let e = at(700);
-        assert_eq!((e.sale_unit, e.today_profit, e.profit), (899, 369, 274));
+        assert_eq!((e.sale_unit, e.today_profit, e.profit), (899, 376, 281));
         assert_eq!((e.usual_unit, e.counted_unit, e.only_today), (Some(700), Some(799), false));
-        assert_eq!(e.shown_takings(), 734);
-        assert_eq!(e.daily_potential, Some(274 * 40), "and the order counts it too");
+        assert_eq!(e.shown_takings(), 741);
+        assert_eq!(e.daily_potential, Some(281 * 40), "and the order counts it too");
         // Usually dearer than today: today's.
         let e = at(1_200);
-        assert_eq!((e.profit, e.today_profit, e.usual_unit, e.counted_unit, e.only_today), (369, 369, None, None, false));
+        assert_eq!((e.profit, e.today_profit, e.usual_unit, e.counted_unit, e.only_today), (376, 376, None, None, false));
         // 500 usually, where it would lose 11: the asked price is held to
         // half again the usual one, 750, and halfway, at 625, it earns
-        // 594 - 26 - 460 = 108.
+        // 594 - 19 - 460 = 115.
         let e = at(500);
-        assert_eq!((e.profit, e.counted_unit, e.only_today), (108, Some(625), false));
+        assert_eq!((e.profit, e.counted_unit, e.only_today), (115, Some(625), false));
         // 400 usually, 600 today: halfway, at 500, it loses, so it pays at
         // today's price only: that figure, said, and nothing to count on
         // each day.
@@ -972,7 +973,7 @@ mod tests {
         assert_eq!((e.usual_unit, e.counted_unit, e.daily_potential), (Some(400), None, Some(0)));
         // A week a reset moved tells nothing.
         let b = demo_book().with_usual(HashMap::from([(3, 700)])).with_unsettled(HashSet::from([3]));
-        assert_eq!(evaluate_all(&b, &[elixir_recipe()], &known, &CraftingParams::default())[0].profit, 369);
+        assert_eq!(evaluate_all(&b, &[elixir_recipe()], &known, &CraftingParams::default())[0].profit, 376);
     }
 
     #[test]

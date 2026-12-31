@@ -152,6 +152,15 @@ end
 
 function W.Lines(itemID) return W.Say(W.Of(itemID)) end
 
+-- The same for an item's page, where somebody asks whether the price is a
+-- good one: at its usual price that is said too, never silence. (Not of a
+-- starting price, which is the usual one itself.)
+function W.Page(itemID)
+	local m = W.Of(itemID)
+	if not m or m.away or ns.PriceSource and ns.PriceSource(itemID) == "pack" then return W.Say(m) end
+	return { string.format(ns.T("Prezzo nella norma: di solito %s.", "A normal price: usually %s."), ns.Coins(m.usual)) }
+end
+
 -- Whether much more of a bargain is on sale than usual: by the player's own
 -- scan when it can say, else by the app's line (`crowd`). Not for what is
 -- disenchanted or sold to a merchant.

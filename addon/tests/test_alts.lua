@@ -94,7 +94,7 @@ do
 	-- The step.
 	local buy
 	for _, t in ipairs(S.Tasks()) do if t.key == "buy" then buy = t end end
-	check(buy and buy.detail == "Firebloom: Bram ne ha 30 in banca", "the step says it: " .. tostring(buy and buy.detail))
+	check(buy and has(buy.detail, "Circa ") and has(buy.detail, "Firebloom: Bram ne ha 30 in banca"), "the step says it beside the cost: " .. tostring(buy and buy.detail))
 	other("Player-1-B", "Mirella", { bags = { { i = W.FIRE_OIL, n = 6 } } })
 	check(X.StepText(lines) == "Firebloom: Bram ne ha 30 in banca · e altri 1", "and how many more: " .. tostring(X.StepText(lines)))
 	-- The chip's hover and the materials of a recipe.

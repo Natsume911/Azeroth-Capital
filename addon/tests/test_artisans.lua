@@ -123,6 +123,14 @@ for _, c in ipairs({
 	{ "Couturier 300 propose ses services, vos compos", "offer tailoring:300" },
 	{ "Travailleur du cuir LFW", "offer leatherworking" },
 	{ "Ofrezco sastre 300, tus materiales y propina", "offer tailoring:300" },
+	-- The profession, its skill and «available»; the short names.
+	{ "Tailor 300 available, pst", "offer tailoring:300" },
+	{ "Blacksmith 300 available in IF", "offer blacksmithing:300" },
+	{ "Sarto 300 disponibile", "offer tailoring:300" },
+	{ "Herrero 300 disponible", "offer blacksmithing:300" },
+	{ "Couturier 300 dispo", "offer tailoring:300" },
+	{ "Schneider 300 verfügbar", "offer tailoring:300" },
+	{ "VZ 300 in IF, eure Mats", "offer enchanting:300" },
 	-- Requests.
 	{ "LF blacksmith", "ask prof blacksmithing" },
 	{ "LF a tailor pls", "ask prof tailoring" },
@@ -141,6 +149,10 @@ for _, c in ipairs({
 	{ "Schneider gesucht", "ask prof tailoring" },
 	{ "cherche forgeron svp", "ask prof blacksmithing" },
 	{ "busco herrero, doy propina", "ask prof blacksmithing" },
+	{ "Suche VZ", "ask prof enchanting" },
+	{ "Suche Ingi", "ask prof engineering" },
+	{ "LF chanter", "ask prof enchanting" },
+	{ "Guild LF tailor for " .. VEST .. ", have mats", "ask make i14154" },
 	-- Neither.
 	{ "WTS " .. VEST .. " 200g", "-" },
 	{ "WTS " .. REAPER .. " " .. CHAMP, "-" },
@@ -152,6 +164,15 @@ for _, c in ipairs({
 	{ "anyone up for " .. VEST:gsub("Truefaith Vestments", "Runecloth") .. " farm?", "-" },
 	{ "is tailoring worth it?", "-" },
 	{ "gz on the " .. REAPER .. "!", "-" },
+	-- A guild or a group that wants players.
+	{ "Guild LF blacksmith and alchemist, casual raiding", "-" },
+	{ "Guilde recherche forgeron et alchimiste", "-" },
+	{ "Gilda cerca fabbro e alchimista", "-" },
+	{ "<Dawn> recruiting, need tailor, alchemist and enchanter", "-" },
+	{ "LFM need tailor, alchemist, any dps", "-" },
+	{ "LF1M need a blacksmith to open the door", "-" },
+	{ "tailor available", "-" },
+	{ "Tailor 300 available?", "-" },
 	{ "bs", "-" },
 	{ "that is bs lol", "-" },
 	{ "hello world", "-" },
@@ -162,6 +183,14 @@ eq(reads(trade("Alta sartoria", 197) .. " LFW"), "offer tailoring", "a professio
 eq(reads("|Htrade:3908:300:300:0A1B:xyz|h[Tailoring]|h your mats"), "offer tailoring", "the older form of a profession's link")
 eq(reads(trade("Fishing", 356) .. " LFW"), "-", "fishing makes nothing for others")
 check(A.Read(nil) == nil and A.Read(42) == nil, "what is no text reads as nothing")
+do
+	-- A transmutation by its name, said either way round.
+	local names = { [" transmute arcanite "] = 17187, [" transmute water to air "] = 17562 }
+	for msg, spell in pairs({ ["LF transmute arcanite, my mats 3g"] = 17187, ["LF arcanite transmute, my mats 3g"] = 17187, ["LF arcanite xmute"] = 17187, ["LF water to air transmute"] = 17562 }) do
+		local r = A.Read(msg, GUID, names)
+		eq(r and r.asks[1] and r.asks[1].kind .. " " .. tostring(r.asks[1].spell), "make " .. spell, "reads: " .. msg)
+	end
+end
 eq(A.Read("cerco sarto per " .. VEST .. ", ho i materiali", GUID).lang, "it", "the language it was written in")
 -- A stranger's line costs a bounded time and can hold no trick.
 local long = trade("Tailoring", 197) .. string.rep(" " .. VEST, 200)

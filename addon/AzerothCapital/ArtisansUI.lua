@@ -227,7 +227,7 @@ function U.CrafterLines(limit, m)
 		local waits = not here and A.Waits(c.name)
 		if waits then tip[#tip + 1] = U.WaitText() end
 		if not here then tip[#tip + 1] = w.GREY .. (waits and ns.T("Maiusc-clic: non avvisarmi più.", "Shift-click: no longer tell me.") or ns.T("Maiusc-clic: avvisami quando torna.", "Shift-click: tell me when they are back.")) .. "|r" end
-		tip[#tip + 1] = w.GREY .. ns.T("Clic destro: toglilo dalla rubrica.", "Right click: take them off the book.") .. "|r"
+		tip[#tip + 1] = w.GREY .. ns.T("Clic destro: toglilo dalla rubrica.", "Right click: remove them from the book.") .. "|r"
 		lines[#lines + 1] = { c.name .. "  " .. what, c.answered and (w.GREEN .. ns.T("ha risposto", "has answered") .. "|r") or c.online and (w.GREEN .. ns.T("in linea", "online") .. "|r")
 			or waits and (w.GOLD_TEXT .. ns.T("ti avviso", "I'll tell you") .. "|r") or c.heard and ago(ns.Now() - c.heard) or (w.GREY .. ago(c.r.t) .. "|r"), false, tip,
 			function()
@@ -255,7 +255,7 @@ function U.CrafterLines(limit, m)
 	end
 	local free, nobody = true, false
 	if soon then free, nobody = ns.Network.Free() end
-	if soon and not nobody then title = title .. " · " .. ((free or ns.Network.state == "joining") and ns.T("cerco chi è in linea", "looking who is online") or ns.T("la domanda aspetta", "the question is waiting")) end
+	if soon and not nobody then title = title .. " · " .. ((free or ns.Network.state == "joining") and ns.T("cerco chi è in linea", "looking for who is online") or ns.T("la domanda aspetta", "the question is waiting")) end
 	-- (Nobody has answered: it says that, not that nobody can.)
 	local empty = nobody and ns.T("Il canale nascosto non risponde: passa dalla gilda, dal gruppo e da chi hai già incontrato.", "The hidden channel does not answer: it goes through the guild, the group and those you met before.")
 		or soon and (on and on.out and U.looking ~= e.spell and ns.T("Chi lo sa fare ed è in linea compare qui fra qualche secondo.", "Whoever can make it and is online shows up here in a few seconds.")
@@ -282,13 +282,30 @@ end
 -- The requests of other players the account can fulfil.
 function U.AskLines(limit)
 	local list, lines, w = {}, {}, W()
-	-- The orders open first (Orders.lua), then who asked.
-	for _, o in ipairs(ns.Orders and ns.OrdersUI and ns.Orders.List() or {}) do if ns.Orders.IsOpen(o) then list[#list + 1] = { order = o } end end
+	-- The orders first (Orders.lua): those open with something handed over
+	-- already, the others open, and those closed with something still to give
+	-- back; then who asked.
+	local orders = ns.Orders and ns.OrdersUI and ns.Orders.List() or {}
+	for turn = 1, 3 do
+		for _, o in ipairs(orders) do
+			local open, owed = ns.Orders.IsOpen(o), ns.Orders.Unsettled(o)
+			if turn == (open and (owed and 1 or 2) or owed and 3) then list[#list + 1] = { order = o } end
+		end
+	end
 	for _, a in ipairs(A.Asks()) do list[#list + 1] = a end
 	U.at.asks = math.max(0, math.min(U.at.asks, #list - limit))
 	local function orderLine(o)
 		local v = ns.Orders.Where(o)
 		local text = string.format(o.mine and ns.T("Ordine a %s: %s", "Order to %s: %s") or ns.T("Ordine da %s: %s", "Order from %s: %s"), o.who, ns.Orders.What(o))
+		-- (Who has what of whose, in the row itself: ns.Orders.Owed.)
+		local owed = ns.Orders.Owed(o)
+		if owed then
+			local open = ns.Orders.IsOpen(o)
+			local tip = { text, ns.Orders.Terms(o), v.text, w.GREY .. ns.T("Clic: apre l'ordine.", "Click: opens the order.") .. "|r" }
+			if not open then tip[#tip + 1] = w.GREY .. ns.T("Clic destro: è sistemato, toglilo dalla lista.", "Right click: it is settled, take it off the list.") .. "|r" end
+			return { (o.over and w.GOLD_TEXT or "") .. o.who .. " · " .. owed .. (o.over and "|r" or ""), open and ns.Coins(o.pay - (o.paid or 0)) or "", false,
+				tip, function() ns.Orders.Show(o.who) end, not open and function() ns.Orders.Settled(o) end or nil }
+		end
 		local answer = o.state == "new" and not o.mine or o.state == "price" and o.mine
 		return { answer and (w.GOLD_TEXT .. text .. "|r") or text, ns.Coins(o.ask or o.pay), false,
 			{ text, ns.Orders.Terms(o), v.text, w.GREY .. ns.T("Clic: apre l'ordine.", "Click: opens the order.") .. "|r" }, function() ns.Orders.Show(o.who) end }
@@ -359,7 +376,7 @@ function U.Build(p)
 		if self.ClearFocus then self:ClearFocus() end
 		U.Search("")
 	end)
-	p.hint = ns.Theme.Search(p.search, ns.T("Cerca una cosa da far creare, o un artigiano", "Search a thing to have made, or a crafter"), P.w - 30)
+	p.hint = ns.Theme.Search(p.search, ns.T("Cerca una cosa da far creare, o un artigiano", "Search for an item to have made, or a crafter"), P.w - 30)
 	p.head, p.netCard = ns.Theme.Panel(p), ns.Theme.Panel(p)
 	p.list = w.column(p, "", P.x, P.listTop, P.w, P.rows, P.right, true):Card()
 	wheel(p.list, "list")

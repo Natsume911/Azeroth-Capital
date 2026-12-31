@@ -1056,7 +1056,7 @@ function L.SellFirst(path, memo, gap, own)
 		if n > 0 then
 			local ask, _, sold = G.Ask(id, memo)
 			local merchant = G.VendorPrice(id)
-			local lost = ask and G.ExpectedDepositLoss(merchant, n, G.SellThrough(sold, 0), cut > 0.05) or 0
+			local lost = ask and G.ExpectedDepositLoss(merchant, n, G.SellThrough(sold, n), cut > 0.05) or 0
 			local w = C.Worth({ ask = ask, sold = sold, cut = math.floor(cut * 10000 + 0.5), lost = lost, vendor = merchant, yield = n })
 			if w.revenue and w.revenue > 0 then
 				found[#found + 1] = { i = id, name = C.ToolName(id), n = n, auction = w.auction, merchant = w.merchant, best = w.revenue }

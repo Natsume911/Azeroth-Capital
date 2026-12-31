@@ -751,7 +751,7 @@ impl Engine {
             // share takes.
             let vendor = book.item(p).and_then(|i| i.vendor_sell).unwrap_or(0).max(0);
             let margin = book.net_sell_price(p).unwrap_or(0) - vendor;
-            let duration = self.sell_advice(market, &book, p, units.max(1), 0.0, margin, now)?.map(|a| a.duration_hours);
+            let duration = self.sell_advice(market, &book, p, units.max(1), None, margin, now)?.map(|a| a.duration_hours);
             let (n_lots, lot_size) = lots(units, absorb, duration.unwrap_or(24));
             // The day of the week, only with the rhythm in use.
             let day = if gate.state == RhythmState::On {

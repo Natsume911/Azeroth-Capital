@@ -4249,7 +4249,8 @@ end
 
 -- The trade open: { partner (memory only), snap = what the other player
 -- put in, accept = { player, target }, cast = the enchant the player cast
--- during it, gold = the player's gold before it goes through }; the one
+-- during it, gold = the player's gold before it goes through, bags = how
+-- many of each thing in it the bags held then }; the one
 -- just closed waits for the game to say how it ended, or for the money.
 S.trade, S.closed = nil, nil
 local ENCHANT_SLOT = 7
@@ -4469,20 +4470,39 @@ end
 
 local function bothAccepted(t) return t.accept[1] == 1 and t.accept[2] == 1 end
 
--- The gold before the trade is read again as the window and the accepts
--- change, never once both have accepted (the money may move then).
+-- The gold and the things before the trade are read again as the window and
+-- the accepts change, never once both have accepted (they may move then).
+local function readBefore(t)
+	if bothAccepted(t) then return end
+	t.gold, t.bags = goldNow() or t.gold, {}
+	for _, side in ipairs({ "items", "mine", }) do
+		for id in pairs(t.snap and t.snap[side] or {}) do t.bags[id] = itemCount(id) end
+	end
+end
+-- Whether the bags changed by exactly what the trade moves: it went through,
+-- whatever the game says and when. False with nothing to tell by.
+local function bagsMoved(t)
+	local snap, any = t.snap, false
+	for id, had in pairs(snap and t.bags or {}) do
+		local n = (snap.items[id] or 0) - (snap.mine[id] or 0)
+		if itemCount(id) - had ~= n then return false end
+		any = any or n ~= 0
+	end
+	return any
+end
+
 function S.OnTradeChanged()
 	local t = S.trade
 	if not t then return end
 	t.snap = S.TradeRead() or t.snap
-	if not bothAccepted(t) then t.gold = goldNow() or t.gold end
+	readBefore(t)
 	S.TradeRefresh()
 end
 
 function S.OnTradeAccept(player, target)
 	local t = S.trade
 	if not t then return end
-	if not bothAccepted(t) then t.gold = goldNow() or t.gold end
+	readBefore(t)
 	t.accept = { num(player) or 0, num(target) or 0 }
 	S.OnTradeChanged()
 end
@@ -4884,15 +4904,23 @@ function S.SettlePartner(partner, now, fresh)
 	return n
 end
 
+-- The orders of the crafters' network hear of a trade once, and only of one
+-- known to be through.
+local function tellOrders(t)
+	if t.told or not (t.snap and ns.Orders) then return end
+	t.told = true
+	ns.Safe(ns.Orders.Traded, t.partner, t.snap, t.spell, t.chosen)
+end
+
 -- A trade completed: a service when the item not traded carries an
 -- enchantment (or got the enchant the player cast during the trade). The
 -- trade is kept for its partner (memory only), and that partner's services
 -- are worked out again: a trade with the materials before, the payment
 -- after. The row of the player served (the enchant's, else the trade's)
 -- is marked «servizio fatto» and stays until it expires or is taken away.
--- `how`: "message" (the game said it), "money" (the gold moved as the
--- window showed), "accepts" (both accepts, no evidence: the service is
--- logged with `presumed = true`).
+-- `how`: "message" (the game said it), "money" or "bags" (the gold, or the
+-- things, moved as the window showed), "accepts" (both accepts, no evidence:
+-- the service is logged with `presumed = true`).
 function S.Complete(t, how)
 	if t.done then return nil end
 	t.done = true
@@ -4906,8 +4934,8 @@ function S.Complete(t, how)
 	local ench = snap.ench
 	if not ench and t.cast and snap.item then ench = S.Recipe(t.cast) and S.Recipe(t.cast).name end
 	local presumed = how == "accepts" or nil
-	-- (An order of the crafters' network: only a trade known to be through.)
-	if ns.Orders and not presumed then ns.Safe(ns.Orders.Traded, t.partner, snap, spell, t.chosen) end
+	t.spell = spell
+	if not presumed then tellOrders(t) end
 	local x = S.NoteTrade(t.partner, snap, now)
 	if x then x.presumed = presumed end
 	local e
@@ -5052,8 +5080,9 @@ end
 -- once the player's gold moved by exactly that much from before the trade
 -- ("money"); when the wait is over (`final`) without it, nothing is
 -- logged (S.unconfirmed). No money moved (the materials, the enchant), or
--- no gold read before it: no evidence; when the wait is over, completed
--- as presumed ("accepts"). A failure the game said meanwhile logs nothing.
+-- no gold read before it: when the wait is over, completed if the bags
+-- changed by exactly what was in it ("bags"), else, with no evidence, as
+-- presumed ("accepts"). A failure the game said meanwhile logs nothing.
 -- Not verified on the client: the order of PLAYER_MONEY, TRADE_CLOSED and
 -- the game's message. Returns true once decided.
 function S.Settle(t, final)
@@ -5078,7 +5107,7 @@ function S.Settle(t, final)
 	end
 	if not final then return false end
 	c.wait = nil
-	S.Complete(t, "accepts")
+	S.Complete(t, bagsMoved(t) and "bags" or "accepts")
 	return true
 end
 
@@ -5124,6 +5153,7 @@ function S.OnInfo(kind, msg)
 	if t.done then
 		-- The game's word after the wait logged it as presumed: confirmed,
 		-- or taken off the log (a failure said late).
+		if what == "complete" then tellOrders(t) end
 		local e = type(t.entry) == "table" and t.entry.presumed and t.entry or nil
 		if e and what == "complete" then
 			if S.ConfirmService(e) then S.completion = "message" end

@@ -203,7 +203,16 @@ impl Engine {
         let characters: Vec<_> = db.characters()?.into_iter().filter(|c| c.trades_in(market) && !c.profile_only()).collect();
         let recipes = offered_recipes(&db, &settings)?;
         let paces = crate::refresh::own_paces(&db, market, now)?;
+        let tries = crate::own_auctions::expired_tries(&db, now)?;
         drop(db);
+        // The price held while someone sells an item low, for the holder who
+        // tried it least (the price its post is written at).
+        let house = market.id();
+        let held_price = |item: ItemId| {
+            let holds = |c: &&capital_core::character::Character| c.holdings.iter().any(|h| h.item_id == item && !h.bound && h.location != Location::Auctions);
+            let least = characters.iter().filter(holds).map(|c| tries.get(&(c.id.clone(), house.clone(), item)).copied().unwrap_or(0)).min().unwrap_or(0);
+            book.held_price(item, least)
+        };
         let kept = self.kept_units(market, &characters, now)?;
 
         // Pool: unbound base items in bags, banks and mail.
@@ -237,7 +246,7 @@ impl Engine {
         }
 
         let mut out = Vec::new();
-        let mut sales: Vec<(ItemId, u64, Copper)> = Vec::new();
+        let mut sales: Vec<(ItemId, u64, Option<Copper>, Copper)> = Vec::new();
         for (&item, &quantity) in &pool {
             // (Nor is an item the player never wants offered.)
             if settings.excluded_items.contains(&item) {
@@ -417,9 +426,10 @@ impl Engine {
             // Sold at auction: the length of the auction and how soon it
             // sells, the margin being what the sale brings over a merchant.
             if action == "sell" {
-                let net_unit = converted_unit.unwrap_or_else(|| sell_net.map(|v| v / quantity.max(1) as Copper).unwrap_or(0));
+                let held = held_price(item);
+                let net_unit = held.map(|p| book.fees.net_of_cut(p)).or(converted_unit).or_else(|| book.net_sell_price(item)).unwrap_or(0);
                 let vendor = info.and_then(|i| i.vendor_sell).unwrap_or(0);
-                sales.push((item, quantity, net_unit - vendor));
+                sales.push((item, quantity, held, net_unit - vendor));
             }
             // What the units held were bought for, against what one nets
             // today: it informs, the advice above does not weigh it.
@@ -466,14 +476,14 @@ impl Engine {
         let none = capital_core::calibration::PriceBands::default();
         let price = bands.price_ok().unwrap_or(&none);
         let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, price.rho);
-        for (item, quantity, margin) in sales {
+        for (item, quantity, held, margin) in sales {
             let (outcome, _) = capital_core::outcome::sale_outcome(&book, price, item, quantity, &draws);
             let wait = capital_core::outcome::wait_odds(&book, price, item, &draws).map(capital_core::outcome::tenths);
             if let Some(line) = out.iter_mut().find(|l| l.item_id == item) {
                 line.outcome = Some(outcome);
                 line.wait_tenths = wait;
             }
-            let Some(a) = self.sell_advice(market, &book, item, quantity, 0.0, margin, now)? else { continue };
+            let Some(a) = self.sell_advice(market, &book, item, quantity, held, margin, now)? else { continue };
             if let Some(line) = out.iter_mut().find(|l| l.item_id == item) {
                 line.duration = Some(a.duration_hours);
                 line.sell_hours = a.hours_p50;

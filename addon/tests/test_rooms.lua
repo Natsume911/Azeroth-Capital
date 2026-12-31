@@ -49,9 +49,15 @@ check(has(p.prices:GetText(), "Or click an item on the right"), "the list on the
 -- Two days: all three, one under the other.
 H.Trend = function() return { index = 1.5, up = 3, down = 2, flat = 5 } end
 H.Movers = function() return { { i = SILVER, pct = 12 } } end
+local trendW = 300
+p.trend.GetUnboundedStringWidth = function() return trendW end
 T.Refresh()
 check(has(p.trend:GetText(), "Market today") and p.movers.title:IsShown() and p.movers.rows[1].left:GetText() == "Silverleaf" and p.best.title:IsShown(), "all three")
 check(top(p.movers) == -70 and top(p.best) < top(p.movers) - 20, "one under the other: " .. tostring(top(p.movers)) .. " " .. tostring(top(p.best)))
+trendW = 420
+T.Refresh()
+check(top(p.movers) == -84, "a line wider than its card goes on a second one, the lists under it: " .. tostring(top(p.movers)))
+p.trend.GetUnboundedStringWidth = nil
 H.Trend, H.Movers, H.Best = trend, movers, best
 
 -- ---------------------------------------------------- the views' own names

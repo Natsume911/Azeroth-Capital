@@ -592,6 +592,48 @@ function S.PostWords(n, first, asks)
 	return asks and string.format(ns.T("%s, quando avrai %s", "%s, when you have %s"), words, ns.Coins(math.max(100, math.ceil(asks / 100) * 100))) or words
 end
 
+-- What buying some lines takes and what for: «Circa 2g 12s, per creare 20
+-- Major Mana Potion e un'altra ricetta». `lines`: Sets.lua's, each with its
+-- cost and the batches it is for; `batches` when they do not say them ({
+-- { fit, name } }; `what`: its words, with no count). nil when there is
+-- nothing to pay.
+function S.SpendWords(lines, batches)
+	local cost, of, seen = 0, {}, {}
+	local function take(b)
+		if seen[b] or (tonumber(b.fit) or 0) <= 0 then return end
+		seen[b] = true
+		of[#of + 1] = b
+	end
+	for _, l in ipairs(lines) do
+		cost = cost + (tonumber(l.cost) or (tonumber(l.need) or 0) * (tonumber(l.max) or 0))
+		for _, u in ipairs(not batches and l.uses or {}) do take(u.batch) end
+	end
+	for _, b in ipairs(batches or {}) do take(b) end
+	if cost <= 0 then return nil end
+	local gold = ns.Coins(math.ceil(cost / 100) * 100)
+	if not of[1] then return string.format(ns.T("Circa %s in tutto", "About %s in all"), gold) end
+	local what = of[1].what or string.format("%d %s", of[1].fit, ns.Plain(tostring(of[1].name or "")))
+	if #of == 2 then
+		what = what .. ns.T(" e un'altra ricetta", " and one more recipe")
+	elseif #of > 2 then
+		what = what .. string.format(ns.T(" e altre %d ricette", " and %d more recipes"), #of - 1)
+	end
+	return string.format(ns.T("Circa %s, per creare %s", "About %s, to make %s"), gold, what)
+end
+
+-- The same for bargains: the most they take (each has its ceiling) and
+-- which they are.
+function S.DealWords(lines)
+	local cost, names = 0, {}
+	for _, e in ipairs(lines) do
+		cost = cost + (tonumber(e.need) or 0) * (tonumber(e.max) or 0)
+		if #names < 2 then names[#names + 1] = string.format("%d %s", tonumber(e.need) or 1, ns.Plain(tostring(e.name or ""))) end
+	end
+	if cost <= 0 then return nil end
+	return string.format(ns.T("Al massimo %s, da rivendere: %s", "At most %s, to resell: %s"), ns.Coins(math.ceil(cost / 100) * 100), table.concat(names, ", "))
+		.. (#lines > #names and string.format(ns.T(" e altri %d", " and %d more"), #lines - #names) or "")
+end
+
 -- Why a post waits for gold, and where the first of it is.
 function S.DepositWords()
 	return ns.T("il deposito dell'asta si paga subito: prima vendi qualcosa a un mercante", "the auction's deposit is paid up front: sell something to a merchant first")
@@ -666,8 +708,11 @@ local function tasksNow()
 			end
 		end
 	end
-	-- (What another of the player's characters holds comes first: Alts.lua.)
-	local held = ns.Alts and ns.Alts.StepText(wanted) or sets and ns.Sets.WhyLine(sets) or nil
+	-- (What another of the player's characters holds is said beside the
+	-- cost: Alts.lua. Why the plan's other crafts wait, on hover.)
+	local alts = ns.Alts and ns.Alts.StepText(wanted) or nil
+	local why = sets and ns.Sets.WhyLine(sets) or nil
+	local held = alts or why
 	-- The path's purchases: none when the gold less the reserve does not
 	-- pay its next step, which says what to sell first instead.
 	local path, capital = 0, nil
@@ -676,11 +721,11 @@ local function tasksNow()
 	if capital then add({ key = "capital", title = capital }) end
 	-- (Those the list over the search asks for: the gold less the reserve
 	-- pays them, less what was bought.)
-	local deals = 0
+	local deals = {}
 	for _, e in ipairs(not d and Q and Q.KeptBuyList and Q.KeptBuyList() or {}) do
-		if (e.kind == "deal" and not e.de) or e.kind == "carry" then deals = deals + 1 end
+		if (e.kind == "deal" and not e.de) or e.kind == "carry" then deals[#deals + 1] = e end
 	end
-	if auction + deals > 0 then
+	if auction + #deals > 0 then
 		local title
 		local A = ns.Auctionator
 		if auction > 0 and A and A.BuyPlan() then
@@ -688,14 +733,18 @@ local function tasksNow()
 		elseif auction > 0 then
 			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(auction, "materiale", "materiali", "material", "materials"))
 		else
-			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(deals, "occasione", "occasioni", "bargain", "bargains"))
+			title = string.format(ns.T("Compra %s alla casa d'aste", "Buy %s at the auction house"), count(#deals, "occasione", "occasioni", "bargain", "bargains"))
 		end
+		-- (What it costs and what for: no purchase without both.)
+		local spend
+		if auction > 0 then spend = S.SpendWords(wanted) else spend = S.DealWords(deals) end
 		add({ key = "buy", place = "auction", title = title, auctionator = auction > 0 and A and A.BuyPlan() or nil,
-			count = auction > 0 and auction or deals, what = auction > 0 and "materials" or "bargains", detail = held or nil })
+			count = auction > 0 and auction or #deals, what = auction > 0 and "materials" or "bargains", spend = spend,
+			detail = spend and spend .. (alts and " · " .. alts or "") or held or nil, tip = spend and why or nil })
 		held = nil
 	end
 	if #vendor > 0 then
-		add({ key = "merchant", place = "merchant", item = vendor[1].i,
+		add({ key = "merchant", place = "merchant", item = vendor[1].i, detail = S.SpendWords(vendor),
 			title = string.format(ns.T("Compra %s da un mercante", "Buy %s from a merchant"), count(#vendor, "reagente", "reagenti", "reagent", "reagents")) })
 	end
 	-- The path's own merchant materials, once nothing of its next step is
@@ -881,6 +930,20 @@ local function craftHere()
 	return nil
 end
 
+-- At a merchant, what the bags hold that is good for nothing else: said,
+-- with what it brings and how the game sells it (its own button for all of
+-- them, where the window has it). nil with no grey items.
+local function junkHere()
+	local T2 = ns.Terminal
+	local j = T2 and T2.Junk and T2.Junk(true)
+	if not j then return nil end
+	local all = MerchantSellAllJunkButton
+	all = type(all) == "table" and type(all.IsShown) == "function" and all:IsShown()
+	return { key = "junk", place = "merchant", title = T2.JunkWords(j), button = { kind = "none" },
+		detail = string.format(all and ns.T("%s in tutto: il pulsante del mercante li vende insieme", "%s in all: the merchant's own button sells them together")
+			or ns.T("%s in tutto: clic destro su ognuno nelle borse", "%s in all: right-click each one in your bags"), ns.Coins(j.value)) }
+end
+
 -- The guide's step: { title, after = {…}, note, button = { kind, label,
 -- enabled, … } }. `kind`: "action" (the step where you stand), "key" (the
 -- key's own action on the game's window: the auction house), "go" (the way
@@ -946,6 +1009,9 @@ S.Card = ns.Steadily(function()
 				end
 			end
 		end
+		-- (At a merchant with nothing to buy there: the grey items to sell,
+		-- the first gold there is. The selling is the game's own click.)
+		if not current and S.at == "merchant" and not (L and L.Is("junk")) then current = junkHere() end
 	end
 	current = current or tasks[1]
 	-- Nothing that earns: a profession never opened comes before what costs
@@ -996,6 +1062,7 @@ S.Card = ns.Steadily(function()
 end)
 
 -- The big button for a step.
+local SEARCHES = { buy = true, debuy = true, path = true }
 function S.ButtonFor(t)
 	if not t then return { kind = "none" } end
 	if t.button then return t.button end
@@ -1022,6 +1089,14 @@ function S.ButtonFor(t)
 	-- key's own action there (the next search, the quantity, the next
 	-- thing to sell put in the game's sell window).
 	if t.place == "auction" and S.at == "auction" then
+		-- (Said as what the click does: A.Next's sale for a sale; for a
+		-- purchase its search, where the player is not on the sell side.)
+		local A = ns.NativeAuction
+		if t.key == "sell" then
+			return { kind = "key", label = ns.T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = ns.T("Vendi", "Sell"), enabled = true }
+		elseif SEARCHES[t.key] and not (A and A.Side and A.Side() == "sell") then
+			return { kind = "key", label = ns.T("Cerca il prossimo", "Search the next one"), short = ns.T("Cerca", "Search"), enabled = true }
+		end
 		return { kind = "key", label = ns.T("Avanti alla casa d'aste", "Next at the auction house"), enabled = true }
 	end
 	-- A craft away from its profession window: open it (a secure button).
@@ -1052,13 +1127,13 @@ end
 -- game's sell window); elsewhere the errand where the player stands
 -- (mail, bank, merchant), the craft at the profession window, the way
 -- there, the profession opened (a secure button), the app's new data.
--- { title, detail, brief (the app's plan: its line without the figure),
+-- { title, after (the step after it), detail, brief (the app's plan: its line without the figure),
 -- button = { kind, label, enabled, prof, place }, first (with `count`, the
 -- welcome's step and how many they are), done, task }; `kind` "key" for the
 -- key's own action.
 S.Next = ns.Steadily(function()
 	local card = S.Card()
-	local out = { title = card.title, first = card.first, count = card.count, done = card.done, task = card.task, button = card.button or { kind = "none" } }
+	local out = { title = card.title, after = card.after[1], first = card.first, count = card.count, done = card.done, task = card.task, button = card.button or { kind = "none" } }
 	if card.note then
 		out.detail = card.note
 	elseif card.detail then

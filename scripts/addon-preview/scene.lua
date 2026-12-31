@@ -137,7 +137,7 @@ local function app()
 			{ i = 14047, n = 60, min = 600, normal = 700, max = 760, name = "Runecloth" },
 			{ i = 8838, n = 20, min = 1600, normal = 1750, max = 1900, name = "Sungrass" },
 		},
-		notices = { { kind = "undercut", i = 13444, text = "Major Mana Potion: superata da 40s" } },
+		notices = { { kind = "undercut", i = 13444, text = "Major Mana Potion: 1 altro sotto di te" } },
 		events = { { at = now + 2 * 86400, title = "Darkmoon Faire", items = { 13444, 21546 } } },
 		terminal = {
 			trend = { up = 34, down = 21, flat = 45, index = 1.8 },
@@ -383,7 +383,7 @@ if wants("vendor") then
 	local V = ns.Vendor
 	local groups = {}
 	for k, x in ipairs({ { 14047, 640, 780, 40 }, { 4338, 210, 300, 60 }, { 3860, 900, 1150, 12 }, { 7910, 7200, 9000, 2 }, { 8838, 380, 420, 30 }, { 13467, 1500, 1580, 8 } }) do
-		groups[k] = { i = x[1], k = "", n = x[4], c = x[2] * x[4], p = (x[3] - x[2]) * x[4], vs = x[3], r = x[3] * x[4], state = k < 3 and "live" or "cache", at = mock.now - 600, lots = { { n = x[4], u = x[2], p = (x[3] - x[2]) * x[4] } }, name = ITEMS[x[1]] }
+		groups[k] = { i = x[1], k = "", n = x[4], low = x[2], c = x[2] * x[4], p = (x[3] - x[2]) * x[4], vs = x[3], r = x[3] * x[4], state = k < 3 and "live" or "cache", at = mock.now - 600, lots = { { n = x[4], u = x[2], p = (x[3] - x[2]) * x[4] } }, name = ITEMS[x[1]] }
 	end
 	for _, g in ipairs(groups) do g.roi = math.floor(g.p / g.c * 10000) end
 	V.state = { groups = groups, market = V.Here(), at = mock.now - 600, listings = {}, prices = {} }

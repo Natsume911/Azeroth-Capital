@@ -200,6 +200,81 @@ pub fn peek_setting(db: &Path, key: &str) -> Result<Option<String>> {
     Ok(conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()?)
 }
 
+/// Whether a failure says that the database's file is damaged (a page
+/// that cannot be right, or no database at all), and not that the disk is
+/// full or the file closed to the app.
+pub fn is_damage(e: &StoreError) -> bool {
+    matches!(e, StoreError::Sql(rusqlite::Error::SqliteFailure(f, _)) if matches!(f.code, rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase))
+}
+
+/// Whether the copy at `path` is a database SQLite finds whole.
+fn whole(path: &Path) -> bool {
+    let check = || -> rusqlite::Result<bool> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        conn.query_row("PRAGMA quick_check(1)", [], |r| Ok(r.get::<_, String>(0)? == "ok"))
+    };
+    check().unwrap_or(false)
+}
+
+/// The newest copy of the database at `db` that is whole and of a schema up
+/// to `supported`: what to put in place of data that is damaged.
+pub fn newest_whole(db: &Path, supported: i64) -> Option<BackupInfo> {
+    list(db).into_iter().find(|b| b.schema <= supported && whole(&b.path))
+}
+
+/// Puts `copy` (None: nothing, and the app starts on empty data) in place
+/// of the damaged database at `db`, which is set aside beside it with its
+/// journal (`<name>-damaged-<time>.sqlite`; nothing is deleted). No
+/// connection of this process may hold it open.
+fn replace_damaged(db: &Path, copy: Option<&Path>, now: Timestamp) -> Result<()> {
+    let beside = |extra: &str| {
+        let mut name = db.as_os_str().to_owned();
+        name.push(extra);
+        PathBuf::from(name)
+    };
+    // The copy is written whole beside it first: a full disk leaves the
+    // data as it is.
+    let part = beside(".part");
+    if let Some(copy) = copy {
+        if !whole(copy) {
+            return Err(StoreError::Invalid(format!("the copy {} is damaged too", copy.display())));
+        }
+        std::fs::copy(copy, &part).map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            io(e, &part)
+        })?;
+    }
+    let mut at = now.max(0);
+    let aside = |at: Timestamp| db.with_file_name(format!("{}damaged-{at}{SUFFIX}", prefix(db)));
+    while aside(at).exists() {
+        at += 1;
+    }
+    let aside = aside(at);
+    for extra in ["-wal", "-shm", ""] {
+        let from = beside(extra);
+        if from.exists() {
+            let mut to = aside.as_os_str().to_owned();
+            to.push(extra);
+            std::fs::rename(&from, PathBuf::from(to)).map_err(|e| io(e, &from))?;
+        }
+    }
+    if copy.is_some() {
+        std::fs::rename(&part, db).map_err(|e| io(e, db))?;
+    }
+    Ok(())
+}
+
+/// The database at `db` is damaged and does not open: puts the copy `name`
+/// (one of [`list`]; None: empty data) in its place, the damaged file set
+/// aside beside it.
+pub fn put_back_over_damaged(db: &Path, name: Option<&str>, now: Timestamp) -> Result<()> {
+    let copy = match name {
+        Some(name) => Some(list(db).into_iter().find(|b| b.name == name).ok_or_else(|| StoreError::Invalid(format!("no copy named {name}")))?.path),
+        None => None,
+    };
+    replace_damaged(db, copy.as_deref(), now)
+}
+
 /// Puts the copy `name` (one of [`list`]) in place of the data at `db` as
 /// the copy is, whatever its schema, never migrated: going back to an older
 /// version of the app, which reads only its own schema, or forward again to
@@ -262,14 +337,26 @@ impl Store {
     /// can be undone), the copy is written into the database by SQLite's
     /// backup API, then the connection is opened again (and migrated, for
     /// a copy made by an older version). Returns the copy of the data as
-    /// it was.
+    /// it was; None when the data is damaged and cannot be copied: its file
+    /// is then set aside beside the new one ([`put_back_over_damaged`]).
     pub fn restore_backup(&mut self, name: &str, now: Timestamp) -> Result<Option<BackupInfo>> {
         let path = self.path.clone().ok_or_else(|| StoreError::Invalid("the database is in memory".into()))?;
         let chosen = self.backups().into_iter().find(|b| b.name == name).ok_or_else(|| StoreError::Invalid(format!("no copy named {name}")))?;
         if chosen.schema > crate::schema::MIGRATIONS.len() as i64 {
             return Err(StoreError::TooNew { found: chosen.schema, supported: crate::schema::MIGRATIONS.len() as i64 });
         }
-        let before = self.backup_sparing(BackupKind::Restore, now, Some(name))?;
+        let before = match self.backup_sparing(BackupKind::Restore, now, Some(name)) {
+            Ok(before) => before,
+            Err(e) if is_damage(&e) => {
+                // The file is let go of before it is moved (Windows moves
+                // no file that is open).
+                self.conn = Connection::open_in_memory()?;
+                let put = replace_damaged(&path, Some(&chosen.path), now);
+                *self = Store::open(&path)?;
+                return put.map(|()| None);
+            }
+            Err(e) => return Err(e),
+        };
         self.conn.restore("main", &chosen.path, rusqlite::backup::NO_PROGRESS)?;
         // A fresh connection on the restored data: no statement or cache
         // of the data that was replaced survives.
@@ -281,6 +368,64 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A database with a copy, then damaged by `harm`.
+    fn harmed(harm: impl Fn(&mut Vec<u8>)) -> (tempfile::TempDir, PathBuf, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capital.sqlite");
+        let s = Store::open(&path).unwrap();
+        for k in 0..3_000 {
+            s.set_setting(&format!("k{k:05}"), &"x".repeat(300)).unwrap();
+        }
+        let copy = s.backup(BackupKind::Manual, 1_800_000_000).unwrap().unwrap();
+        s.vacuum().unwrap();
+        drop(s);
+        let mut file = std::fs::read(&path).unwrap();
+        harm(&mut file);
+        std::fs::write(&path, file).unwrap();
+        (dir, path, copy.name)
+    }
+
+    fn aside(dir: &Path) -> usize {
+        std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("capital-damaged-") && e.file_name().to_string_lossy().ends_with(".sqlite")).count()
+    }
+
+    /// One bad page among the data: the app opens, no copy of it can be
+    /// made, and a copy kept goes back in all the same.
+    #[test]
+    fn a_copy_is_put_back_over_a_damaged_page() {
+        let (dir, path, name) = harmed(|f| {
+            let mid = f.len() / 4096 / 2 * 4096;
+            f[mid..mid + 4096].fill(0xA5);
+        });
+        let mut s = Store::open(&path).expect("it still opens");
+        assert!(is_damage(&s.backup(BackupKind::Manual, 1_800_000_100).unwrap_err()));
+        assert_eq!(s.restore_backup(&name, 1_800_000_200).unwrap(), None, "no copy of damaged data");
+        assert_eq!(s.setting("k02999").unwrap().map(|v| v.len()), Some(300));
+        s.set_setting("after", "1").unwrap();
+        s.backup(BackupKind::Manual, 1_800_000_300).unwrap().expect("copies are made again");
+        assert_eq!(aside(dir.path()), 1);
+    }
+
+    /// The head of the file gone: it does not open, the newest whole copy
+    /// is found (not a newer damaged one) and put in its place.
+    #[test]
+    fn data_that_does_not_open_gives_way_to_the_newest_whole_copy() {
+        let (dir, path, name) = harmed(|f| f[..4096].fill(0));
+        let e = Store::open(&path).err().expect("it does not open");
+        assert!(is_damage(&e), "{e}");
+        std::fs::write(backup_dir(&path).join("capital-1800000900-daily-v1.sqlite"), vec![7u8; 9_000]).unwrap();
+        let supported = crate::schema::MIGRATIONS.len() as i64;
+        assert_eq!(newest_whole(&path, supported).map(|b| b.name), Some(name.clone()));
+        assert!(newest_whole(&path, 0).is_none());
+        assert!(put_back_over_damaged(&path, Some("capital-1800000900-daily-v1.sqlite"), 5).is_err() && aside(dir.path()) == 0, "a damaged copy changes nothing");
+        put_back_over_damaged(&path, Some(&name), 1_800_001_000).unwrap();
+        assert_eq!(Store::open(&path).unwrap().setting("k00000").unwrap().map(|v| v.len()), Some(300));
+        assert_eq!(aside(dir.path()), 1);
+        put_back_over_damaged(&path, None, 1_800_001_000).unwrap();
+        assert_eq!(Store::open(&path).unwrap().setting("k00000").unwrap(), None, "empty data");
+        assert_eq!(aside(dir.path()), 2);
+    }
 
     #[test]
     fn names_say_whose_and_what_a_copy_is() {

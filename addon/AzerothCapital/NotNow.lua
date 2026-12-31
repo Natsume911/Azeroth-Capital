@@ -43,7 +43,7 @@ end
 
 -- A task's key (Session.lua S.Tasks): nil for one never put off.
 local TASKS = { debuy = "buy", merchant = "merchant", bank = "bank", disenchant = "disenchant", undercut = "undercut", sell = "sell", sets = "sets",
-	path = "path", rank = "path", learn = "path", capital = "path", prices = "prices", professions = "professions" }
+	path = "path", rank = "path", learn = "path", capital = "path", prices = "prices", professions = "professions", junk = "junk" }
 local PLAN = { craft = "craft", cooldown = "craft", flip = "deal", disenchant = "deal", carry = "carry", resale = "resale" }
 local function taskKey(t)
 	if type(t) ~= "table" then return nil end

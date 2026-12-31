@@ -303,10 +303,11 @@ function C.OnCanceled(id)
 end
 
 -- The game's refusal of the cancel sent: the button comes back, the
--- auction refused after the others.
+-- auction refused after the others. (An error about a post or a bid says
+-- nothing of it.)
 function C.OnError(code)
 	local sent = C.sent
-	if not sent then return end
+	if not sent or not ns.Auctions.ErrorFits(code, "cancel") then return end
 	C.sent = nil
 	C.refused[sent.id] = (C.refused[sent.id] or 0) + 1
 	local U = AuctionHouseUtil

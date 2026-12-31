@@ -108,12 +108,12 @@ do
 	check(AzerothCapitalDB.merchants[NPC] and AzerothCapitalDB.merchants[NPC].name == "Mercante (demo)", "the merchant's goods are recorded as before")
 
 	-- The recipe: 90s at auction, less the 5 % cut (4s 50c) and the
-	-- deposits expected to be lost (60 % of 10s a listing, sold 8 a day with
-	-- 4 on sale: 2s 89c), less 40s: +42s 62c a unit.
+	-- deposits expected to be lost (60 % of 10s a listing, sold 8 a day, one
+	-- listing in two expiring: 5s 25c), less 40s: +40s 25c a unit.
 	local o = R.At(1)
-	check(o and o.buy == 4000 and o.net == 8262 and o.profit == 4262 and math.floor(o.sold) == 8 and o.lim == 3 and o.n == 2, "the recipe by the one valuation: " .. (o and string.format("%s %s %s %s %s %s", o.buy, o.net, o.profit, o.sold, tostring(o.lim), o.n) or "nil"))
+	check(o and o.buy == 4000 and o.net == 8025 and o.profit == 4025 and math.floor(o.sold) == 8 and o.lim == 3 and o.n == 2, "the recipe by the one valuation: " .. (o and string.format("%s %s %s %s %s %s", o.buy, o.net, o.profit, o.sold, tostring(o.lim), o.n) or "nil"))
 	local label = R.Added(MerchantItem1ItemButton)
-	check(label and label:IsShown() and label:GetText() == "|cff66db80+42s 62c all'asta|r", "its button's label: " .. tostring(label and label:GetText()))
+	check(label and label:IsShown() and label:GetText() == "|cff66db80+40s 25c all'asta|r", "its button's label: " .. tostring(label and label:GetText()))
 	-- Thread by five at 1s: 20c a unit, 1s at auction: 95c less the
 	-- deposits, still more than 20c.
 	local thread = R.At(2)
@@ -129,13 +129,13 @@ do
 	-- sales and what is left), the whole line under Shift.
 	GameTooltip:SetMerchantItem(1)
 	local L = GameTooltip.lines
-	check(L[1] == "Compra 2, rivendili all'asta | +42s 62c l'uno" and L[2] == "Se ne vendono circa 8 al giorno, ne ha ancora 3" and L[3] == "|cff666666Maiusc: dettagli|r" and #L == 3,
+	check(L[1] == "Compra 2, rivendili all'asta | +40s 25c l'uno" and L[2] == "Se ne vendono circa 8 al giorno, ne ha ancora 3" and L[3] == "|cff666666Maiusc: dettagli|r" and #L == 3,
 		"the recipe's tooltip, the same structure as any item's: " .. joined(L))
 	check(GameTooltip.colors[1].left[2] == 0.86 and GameTooltip.colors[1].right[2] == 0.86, "green: it earns")
 	IsShiftKeyDown = function() return true end
 	GameTooltip:SetMerchantItem(1)
 	IsShiftKeyDown = function() return false end
-	check(has(joined(GameTooltip.lines), "Rivendilo all'asta: +42s 62c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2"), "the whole line under Shift: " .. joined(GameTooltip.lines))
+	check(has(joined(GameTooltip.lines), "Rivendilo all'asta: +40s 25c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2"), "the whole line under Shift: " .. joined(GameTooltip.lines))
 	GameTooltip:SetMerchantItem(4)
 	check(not has(joined(GameTooltip.lines), "Rivendilo") and not has(joined(GameTooltip.lines), "rivendili"), "none on the spice: " .. joined(GameTooltip.lines))
 	-- The same item in the bags, the merchant still open: no offer (its
@@ -146,13 +146,13 @@ do
 	-- The block off: the merchant's one line, as before.
 	ns.db.settings.tooltip = false
 	GameTooltip:SetMerchantItem(1)
-	check(GameTooltip.lines[#GameTooltip.lines] == "Rivendilo all'asta: +42s 62c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2", "the item tooltips off: the line alone: " .. joined(GameTooltip.lines))
+	check(GameTooltip.lines[#GameTooltip.lines] == "Rivendilo all'asta: +40s 25c netti l'uno, se ne vendono circa 8 al giorno, ne ha ancora 3 · compra 2", "the item tooltips off: the line alone: " .. joined(GameTooltip.lines))
 	ns.db.settings.tooltip = true
 	ns.SetLanguage("en")
 	GameTooltip:SetMerchantItem(1)
-	check(GameTooltip.lines[1] == "Buy 2, resell them at auction | +42s 62c each" and GameTooltip.lines[2] == "About 8 sell a day, 3 left", "in English: " .. joined(GameTooltip.lines))
+	check(GameTooltip.lines[1] == "Buy 2, resell them at auction | +40s 25c each" and GameTooltip.lines[2] == "About 8 sell a day, 3 left", "in English: " .. joined(GameTooltip.lines))
 	mock.merchantPage(1)
-	check(R.Added(MerchantItem1ItemButton):GetText() == "|cff66db80+42s 62c at auction|r", "the label in English")
+	check(R.Added(MerchantItem1ItemButton):GetText() == "|cff66db80+40s 25c at auction|r", "the label in English")
 	ns.SetLanguage("it")
 
 	-- The second page: its own items get the labels.
@@ -193,9 +193,9 @@ do
 	local rows = T.DealLines(5)
 	local row
 	for _, r in ipairs(rows) do if r[3] == RECIPE then row = r end end
-	-- (The terminal's coins are the game's own textures: the mock writes «4262c».)
-	check(row and has(row[1], "Dal mercante all'asta") and has(row[1], "2× Formula: Demo Enchant") and has(row[2], "Mercante (demo)") and has(row[2], "+4262c"), "a Merchant to auction row: " .. tostring(row and (row[1] .. " | " .. row[2])))
-	check(row and has(joined(row[4]), "compra 2 da Mercante (demo) a 4000c l'uno") and has(joined(row[4]), "restano 8262c l'uno, 4262c in più") and has(joined(row[4]), "Se ne vendono circa 8 al giorno"), "its tooltip: " .. tostring(row and joined(row[4])))
+	-- (The terminal's coins are the game's own textures: the mock writes «4025c».)
+	check(row and has(row[1], "Dal mercante all'asta") and has(row[1], "2× Formula: Demo Enchant") and has(row[2], "Mercante (demo)") and has(row[2], "+4025c"), "a Merchant to auction row: " .. tostring(row and (row[1] .. " | " .. row[2])))
+	check(row and has(joined(row[4]), "compra 2 da Mercante (demo) a 4000c l'uno") and has(joined(row[4]), "restano 8025c l'uno, 4025c in più") and has(joined(row[4]), "Se ne vendono circa 8 al giorno"), "its tooltip: " .. tostring(row and joined(row[4])))
 	-- Another faction's merchant: not for this character.
 	AzerothCapitalDB.merchants[NPC].faction = "Horde"
 	mock.now = mock.now + 1
@@ -351,7 +351,7 @@ do
 	GetMoney = function() return 230 end
 	local o = R.List()[1]
 	check(o and o.n == 20 and o.most == 100, "as many whole purchases as the gold pays: " .. tostring(o and o.n))
-	check(o and o.cat and o.place and o.place.map == 1429 and o.place.x == 43.5 and R.Who(o):find("mai visto", 1, true) ~= nil, "its place, and that you have not met it: " .. tostring(o and R.Who(o)))
+	check(o and o.cat and o.place and o.place.map == 1429 and o.place.x == 43.5 and R.Who(o):find("non ancora incontrato", 1, true) ~= nil, "its place, and that you have not met it: " .. tostring(o and R.Who(o)))
 	local task
 	for _, t in ipairs(S.Tasks()) do if t.key == "resale" then task = t end end
 	check(task and task.title:find("^Compra 20 Demo Goods da Demo Vendor") ~= nil and task.spot and task.spot.map == 1429, "the guide: what the gold pays, with the way there: " .. tostring(task and task.title))

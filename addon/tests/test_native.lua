@@ -231,7 +231,7 @@ do
 	ns.SetLanguage(was)
 end
 tip = tooltip(765)
-check(tip.lines[1] == "Vendine 7 a 60c | 3s 98c" and tip.lines[2] == "Si vende in giornata · non sotto 40c" and tip.colors[1].right[1] == 0.85, "sell: the units and the price, what they net in gold, how fast it sells and the least to take: " .. joined(tip.lines))
+check(tip.lines[1] == "Vendine 7 a 60c | 3s 93c" and tip.lines[2] == "Si vende in giornata · non sotto 40c" and tip.colors[1].right[1] == 0.85, "sell: the units and the price, what they net in gold, how fast it sells and the least to take: " .. joined(tip.lines))
 tip = tooltip(4368)
 check(tip.lines[1] == "Tienilo | 40s" and tip.lines[2] == "Il prezzo sale dopo il reset", "keep: the app's word on the stock, its price beside it: " .. joined(tip.lines))
 do
@@ -531,6 +531,39 @@ do
 	check(d.QuantityInput.value == 25, "a number the player typed stays")
 	ah:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, 70)
 	check(has(ceiling:GetText(), "Oltre 20 unità superi il tuo prezzo massimo di 1s 10c: comprane 20."), "over the ceiling, it says so in red: " .. ceiling:GetText())
+	-- The game's own question: the server's price over the most to pay is
+	-- said under it, before «Buy now»; within it, nothing.
+	local ask = ah.BuyDialog
+	local function quote(qty, page, total)
+		ask:SetItemID(2447, qty, math.floor(page / qty), page)
+		ask:Show()
+		local before = A.Added(ask).ceiling
+		check(not (before and before:IsShown()), "the price not confirmed yet: nothing said")
+		-- (What waits a moment runs once the game's own window heard it.)
+		local after, moment = C_Timer.After, {}
+		C_Timer.After = function(_, f) moment[#moment + 1] = f end
+		mock.fire("COMMODITY_PRICE_UPDATED", math.floor(total / qty), total)
+		C_Timer.After = after
+		for _, f in ipairs(moment) do f() end
+		local text = A.Added(ask).ceiling
+		return text and text:IsShown() and text:GetText() or nil
+	end
+	check(quote(20, 2150, 2200) == nil, "the final price at the most to pay: nothing said")
+	local over = quote(20, 2150, 2240)
+	check(has(over, "Il prezzo finale è 1s 12c l'uno, sopra il tuo prezzo massimo di 1s 10c"), "over it: said on the question: " .. tostring(over))
+	check(quote(20, 2050, 2200) == nil, "the next question starts clean")
+	check(quote(20, 2050, 2400) == nil, "a rise the game itself refuses: its own words are enough")
+	over = quote(20, 2150, 2240)
+	mock.fire("COMMODITY_PRICE_UNAVAILABLE")
+	check(over and not A.Added(ask).ceiling:IsShown(), "no longer on sale: gone")
+	check(#mock.calls == 0, "nothing bought, nothing cancelled: the click is the player's")
+	ask:Hide()
+	-- Another character of the player's sells it: not on sale to buy.
+	local onSale = mock.commodityResults[2447]
+	mock.commodityResults[2447] = { { unitPrice = 90, quantity = 7, numOwnerItems = 0, totalNumberOfOwners = 1, owners = {}, containsOwnerItem = false, containsAccountItem = true }, { unitPrice = 200, quantity = 50, numOwnerItems = 0 } }
+	d:SetPrice(90, 90)
+	check(has(ceiling:GetText(), "Nessuno vende sotto il tuo prezzo massimo di 1s 10c"), "only the player's other character within it: nothing to buy: " .. ceiling:GetText())
+	mock.commodityResults[2447] = onSale
 	-- The player buys 20 with the game's button (two clicks: Buy, then the
 	-- game's confirmation): the line shrinks, the box gets the rest.
 	ah:TriggerEvent(AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged, 20)
@@ -572,6 +605,13 @@ do
 	rows = { { auctionID = 1, buyoutAmount = 60000, quantity = 1 }, { auctionID = 2, buyoutAmount = 40000, quantity = 1, containsOwnerItem = true } }
 	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 70001 })
 	check(has(text:GetText(), "Nessuno vende sotto il tuo prezzo massimo di 5g"), "none within it but the player's own: " .. text:GetText())
+	rows[3] = { auctionID = 4, buyoutAmount = 42000, quantity = 1, totalNumberOfOwners = 1, owners = {}, containsAccountItem = true, containsOwnerItem = false }
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 70001 })
+	check(has(text:GetText(), "Nessuno vende sotto il tuo prezzo massimo di 5g"), "another character's of the player neither: " .. text:GetText())
+	rows = { rows[3] }
+	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 70001 })
+	check(has(text:GetText(), "Nessuno vende sotto il tuo prezzo massimo di 5g"), "nor when it is the only one: " .. text:GetText())
+	rows = { { auctionID = 1, buyoutAmount = 60000, quantity = 1 }, { auctionID = 2, buyoutAmount = 40000, quantity = 1, containsOwnerItem = true } }
 	rows = { { auctionID = 3, buyoutAmount = 45000, quantity = 3 }, rows[1], rows[2] }
 	mock.fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 70001 })
 	check(has(text:GetText(), "Prezzo massimo 5g"), "one within it (three copies at 4g 50s each): " .. text:GetText())
@@ -636,6 +676,23 @@ do
 	check(sell.location and sell.PriceInput.amount == 60 and sell.qty == 7, "the price is written for the player: the plan's 60c (no search yet): " .. tostring(sell.PriceInput.amount))
 	check(sell.Duration.index == 2 and sell.Duration.Dropdown.generated > 0, "the length the duration advice picks (8 h)")
 	check(adapter.line:IsShown() and adapter.line.text:GetText() == "Prezzo giusto · rende 3s 99c", "one line under it says why: " .. tostring(adapter.line.text:GetText()))
+	-- The length is the item's: the player's own comes back for one without
+	-- advice, in the window and in what the game keeps for the next visit.
+	local kept = function() return tonumber(GetCVar("auctionHouseDurationDropdown")) end
+	check(kept() == 3, "the player's own length is still the one the game keeps: " .. tostring(kept()))
+	mock.containers[0][9], mock.commodities[929] = { itemID = 929, stackCount = 5 }, true
+	check(G.SellPrice(929, 5) == nil, "(an item nothing is known of)")
+	local plain = ItemLocation:CreateFromBagAndSlot(0, 9)
+	ah:SetPostItem(plain)
+	check(sell.location == plain and sell.Duration.index == 3, "an item without advice: the player's own length, not the last item's: " .. tostring(sell.Duration.index))
+	sell.Duration:SetDuration(1) -- (his choice, in the game's drop-down)
+	ah:SetPostItem(ItemLocation:CreateFromBagAndSlot(0, 3))
+	check(sell.Duration.index == 2 and kept() == 1, "advised again, his new choice kept: " .. tostring(sell.Duration.index) .. " " .. tostring(kept()))
+	sell.Duration:SetDuration(3) -- (changed by hand after ours)
+	ah:SetPostItem(plain)
+	check(sell.Duration.index == 3 and kept() == 3, "a length changed after ours is his own from then on: " .. tostring(sell.Duration.index))
+	mock.containers[0][9], mock.commodities[929] = nil, nil
+	ah:SetPostItem(ItemLocation:CreateFromBagAndSlot(0, 3))
 	-- Writing in the game's windows off: the line still says the price, the
 	-- box is left to the player.
 	AzerothCapitalDB.settings.writeBoxes = false

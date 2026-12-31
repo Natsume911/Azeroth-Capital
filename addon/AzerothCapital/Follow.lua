@@ -309,14 +309,32 @@ end
 
 -- ----------------------------------------------------------- how it stands
 
-function F.PathStep()
+function F.PathStep(slug)
 	local s = store()
-	local slug = s and type(s.path) == "table" and s.path.p
+	slug = slug or s and type(s.path) == "table" and s.path.p
 	local L, C = ns.Leveling, ns.CraftQueue
 	if not (slug and L and C and C.PathStep) then return nil end
 	local path, _, skill, max, name = L.Current(slug)
 	if not path then return nil end
 	return C.PathStep(name, skill, max), path, skill, max, name
+end
+
+-- Why a path with no step goes no further for now: the level a rank asks
+-- (second value: true), no recipe that gives points.
+local function stopText(slug, skill, max)
+	local P = ns.Planner
+	local rank = skill >= max and P and P.StopRank and P.StopRank(slug, skill) or nil
+	if rank then return string.format(T("il rango %s chiede il livello %d", "the %s rank asks for level %d"), P.RankName(rank.key), rank.level), true end
+	return T("nessuna ricetta che conosco dà punti ora", "no recipe I know of gives points now"), false
+end
+
+-- Why a profession has nothing to follow now; nil when it has a step (to
+-- open it and to see its trainer are two) or is at its end.
+function F.NoStep(slug)
+	local step, path, skill, max = F.PathStep(slug)
+	if step or not path or path.closed or skill >= (tonumber(path.target) or 300) then return nil end
+	local why, rank = stopText(slug, skill, max)
+	return (rank or not path.visit) and why or nil
 end
 
 -- A profession: { label, name (the game's), skill, max, target, open (to
@@ -349,16 +367,13 @@ local function pathState(p)
 	if not step then
 		-- Its end; or as far as it goes for now: a trainer never read, the
 		-- level a rank asks, no recipe that gives points.
-		local P = ns.Planner
-		local rank = st.skill >= st.max and P and P.StopRank and P.StopRank(p.p, st.skill) or nil
+		local why, rank = stopText(p.p, st.skill, st.max)
 		if st.skill >= st.target then
 			st.done = true
-		elseif rank then
-			st.stop = string.format(T("il rango %s chiede il livello %d", "the %s rank asks for level %d"), P.RankName(rank.key), rank.level)
-		elseif path.visit then
+		elseif path.visit and not rank then
 			st.visit = true
 		else
-			st.stop = T("nessuna ricetta che conosco dà punti ora", "no recipe I know of gives points now")
+			st.stop = why
 		end
 		return st
 	end
@@ -555,6 +570,19 @@ local function useButton(item, label, short)
 	return { kind = "open", item = item, label = label, short = short }
 end
 
+-- What the step's purchases cost, and what for.
+local function spend(st)
+	local S, lines = ns.Session, {}
+	if not (S and S.SpendWords) then return nil end
+	for k, e in ipairs(st.lines) do
+		-- (A path's lines have their ceiling alone: at what they go for now.)
+		local min, market = ns.GetPrice(e.i)
+		lines[k] = { uses = e.uses, cost = tonumber(e.cost) or num(e.need or e.n) * num(min or market or e.max) }
+	end
+	-- (Its count is in the bar's line: the average, the materials a few more.)
+	return S.SpendWords(lines, st.k == "path" and { { fit = st.recipe and st.fit, what = st.recipe } } or nil)
+end
+
 -- The steps both kinds share, once what is theirs alone is out of the way.
 -- `makes`: what the bags allow now ({ spell, n, name, prof, item, enchant }),
 -- in order; `whole`: they are all there is to make.
@@ -575,8 +603,10 @@ local function gather(st, tasks, makes, whole, suffix)
 	for _, e in ipairs(makes) do
 		if at == "craft" and openWindow(e.prof) then return craftTask(e, suffix, e.detail) end
 	end
+	local cost, alts = spend(st), ns.Alts and ns.Alts.StepText(st.lines) or nil
 	local buy = #st.lines > 0 and { key = "buy", follow = true, place = "auction", what = "materials", count = #st.lines, item = st.lines[1].i,
-		title = string.format(T("Compra all'asta %s", "Buy at the auction house: %s"), goods(st.lines)), detail = ns.Alts and ns.Alts.StepText(st.lines) or st.note } or nil
+		title = string.format(T("Compra all'asta %s", "Buy at the auction house: %s"), goods(st.lines)),
+		detail = cost and cost .. (alts and " · " .. alts or "") or alts or st.note, tip = cost and st.note or nil } or nil
 	if at == "auction" then
 		if buy then return buy end
 		-- Nothing left to buy: what is ready to post, while the player is here.
@@ -912,7 +942,10 @@ function F.Command(arg)
 			end
 		end
 	end
-	if slug and F.Path(slug) then
+	local why = slug and not F.IsPath(slug) and F.NoStep(slug)
+	if why then
+		ns.Print(ns.ProfessionLabel(slug) .. ": " .. why .. ".")
+	elseif slug and F.Path(slug) then
 		ns.Print(string.format(T("Ti porto a 300: %s. I passi sono nella barra sullo schermo, uno alla volta.", "Taking you to 300: %s. The steps are in the bar on screen, one at a time."), ns.ProfessionLabel(slug)))
 	else
 		ns.Print(T("Nessuna professione da portare a 300: serve una professione che crea, sotto 300.", "No profession to take to 300: it takes one that crafts, under 300."))

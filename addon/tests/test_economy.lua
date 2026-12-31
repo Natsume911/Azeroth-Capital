@@ -91,10 +91,10 @@ C.open = true
 -- ------------------------------------------------- one valuation: the wand
 do
 	local v = C.Value(WAND_SPELL)
-	-- At auction: 1s 90c less the 9c cut and 6c of deposits expected to
-	-- be lost (a merchant pays 2s 5c, 60 % of it a listing, one in twenty
-	-- expiring): 1s 75c. A merchant pays 2s 5c: the merchant counts.
-	check(v.auction == 175 and v.merchant == 205 and v.revenue == 205 and v.outlet == "merchant", "the wand: 1s 75c at auction, 2s 5c from a merchant, the merchant counts")
+	-- At auction: 1s 90c less the 9c cut and 1s 68c of deposits expected
+	-- to be lost (60 % of the merchant's 2s 5c a listing; at three sold a
+	-- day two listings in three expire): 13c. A merchant pays 2s 5c.
+	check(v.auction == 13 and v.merchant == 205 and v.revenue == 205 and v.outlet == "merchant", "the wand: 13c at auction, 2s 5c from a merchant, the merchant counts")
 	-- Simple Wood at the merchant's 41c (cheaper than the house's 60c), the
 	-- essence at the house's 2s 80c.
 	check(v.reagents[1].basis == "merchant" and v.reagents[1].total == 41 and v.reagents[2].basis == "auction" and v.reagents[2].total == 280, "each reagent at the cheaper of the auction's and a merchant's price")
@@ -114,7 +114,7 @@ do
 	local pane = K.DetailText(WAND_SPELL)
 	check(has(pane, "Costo 3s 21c · ricavo 2s 5c (mercante) · -1s 16c a creazione"), "the pane's three facts: " .. tostring(pane))
 	-- The tooltip of the wand: what it fetches, the better one first.
-	check(ns.WorthLine(WAND) == "2s 5c dal mercante · 1s 75c all'asta", "the product's tooltip, the merchant first: " .. tostring(ns.WorthLine(WAND)))
+	check(ns.WorthLine(WAND) == "2s 5c dal mercante · 13c all'asta", "the product's tooltip, the merchant first: " .. tostring(ns.WorthLine(WAND)))
 	local tt = mock.newTooltip()
 	ns.TooltipLines(tt, WAND)
 	check(not has(table.concat(tt.lines, "\n"), "Ricavo"), "beside the verdict, the figures wait for Shift: " .. table.concat(tt.lines, " / "))
@@ -123,7 +123,7 @@ do
 	tt = mock.newTooltip()
 	ns.TooltipLines(tt, WAND)
 	IsShiftKeyDown = shift
-	check(has(table.concat(tt.lines, "\n"), "Ricavo | 2s 5c dal mercante · 1s 75c all'asta"), "and with Shift the tooltip shows it: " .. table.concat(tt.lines, " / "))
+	check(has(table.concat(tt.lines, "\n"), "Ricavo | 2s 5c dal mercante · 13c all'asta"), "and with Shift the tooltip shows it: " .. table.concat(tt.lines, " / "))
 	check(ns.WorthLine(ESSENCE) == nil, "an item no known recipe makes: no such line")
 	-- Held, the essence counts at what selling it would net (2s 80c less
 	-- 14c of cut), and the tooltip says so.
@@ -229,10 +229,19 @@ do
 	local sets = ns.Sets.Compute()
 	check(sets.reserve == 43 and sets.left == 128, "the reserve: a quarter of the gold the session started with")
 	local pane = K.DetailText(WAND_SPELL)
-	-- Seven wands held: a merchant pays 14s 35c for them, the house nets
-	-- 12s 22c (12s 67c less 45c of deposits).
-	check(has(pane, "Capitale insufficiente: una creazione chiede 3s 21c, puoi spenderne 1s 28c (43c restano da parte): ne mancano 1s 93c. Vendi prima 7 Greater Magic Wand (circa 14s 35c dal mercante, 12s 22c all'asta)."),
+	-- Seven wands held: a merchant pays 14s 35c for them; at three sold a
+	-- day the house would ask more in deposits than it brings: not named.
+	check(has(pane, "Capitale insufficiente: una creazione chiede 3s 21c, puoi spenderne 1s 28c (43c restano da parte): ne mancano 1s 93c. Vendi prima 7 Greater Magic Wand (circa 14s 35c dal mercante)."),
 		"the pane says what is missing, then what to sell first, and where it pays more: " .. tostring(pane))
+	-- A hundred sold a day: 12s 67c less 3s 58c of deposits, 9s 9c.
+	local wand = AzerothCapitalAppData.prices[WAND]
+	wand[3] = 1000
+	ns.Touch()
+	K.Forget()
+	check(has(K.DetailText(WAND_SPELL), "(circa 14s 35c dal mercante, 9s 9c all'asta)"), "both, the better first: " .. tostring(K.DetailText(WAND_SPELL)))
+	wand[3] = 30
+	ns.Touch()
+	K.Forget()
 	-- The plan's purchases take gold too: the line says how much.
 	local held = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path, nil, { money = 171, base = 171, share = 0.25, spendable = 128, left = 28 })
 	check(held and held.spent == 100 and has(held.text, "puoi spenderne 28c (43c di riserva, 1s per la spesa del piano): ne mancano 2s 93c. Vendi prima 7 Greater Magic Wand"),

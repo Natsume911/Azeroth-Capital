@@ -304,6 +304,42 @@ do
 	check(H.rows >= 4 and H.goalH == 0 and not T.panes.today.goal:IsShown(), "the invitation put away: four rows or more: " .. H.rows)
 	T.SetGoalHidden(false)
 	AzerothCapitalDB.guide = guide
+	-- The one action's button as wide as its words there: the rest is the
+	-- title's (220 of it cut "Buy 2 materials at the auction house").
+	do
+		local today, title, button = T.panes.today, nil, nil
+		today.guideTitle.SetWidth = function(_, w) title = w end
+		today.guideButton.SetWidth = function(_, w) button = w end
+		T.HeroRoom(today, { label = "Portami lì" })
+		check(button < 130 and title > 340, "a short button leaves the title its room: " .. tostring(button) .. ", " .. tostring(title))
+		T.HeroRoom(today, { label = "Mettilo nella finestra di vendita" })
+		check(button == 220 and title >= 250, "a long one keeps its own: " .. tostring(button) .. ", " .. tostring(title))
+		today.guideTitle.SetWidth, today.guideButton.SetWidth = nil, nil
+	end
+	-- Market: the scan's words whole, the search box giving them the room.
+	do
+		local market, status, search = T.panes.market, nil, nil
+		market.scanStatus.GetUnboundedStringWidth = function() return 125 end
+		market.scanStatus.SetWidth = function(_, w) status = w end
+		market.search.SetWidth = function(_, w) search = w end
+		T.LayoutMarket(market, market.w, market.h)
+		check(status >= 125 and search >= 218, "the scan's words fit beside its button: " .. tostring(status) .. ", " .. tostring(search))
+		market.scanStatus.GetUnboundedStringWidth, market.scanStatus.SetWidth, market.search.SetWidth = nil, nil, nil
+	end
+	-- A last sentence too long for its row: on two lines, over the empty row.
+	do
+		local col, lines, width = T.panes.production.shop, nil, 500
+		local row = col.rows[2]
+		row.left.SetMaxLines = function(_, n) lines = n end
+		row.left.GetUnboundedStringWidth = function() return width end
+		col:Fill({ { "2× Peacebloom", "max 10c", 2447 }, { "Elixir: Gromsblood is missing", "" } }, "nothing")
+		check(row.alone == true and lines == 2, "a long reason: two lines: " .. tostring(lines))
+		width = 100
+		col:Fill({ { "2× Peacebloom", "max 10c", 2447 }, { "Elixir: Gromsblood is missing", "" } }, "nothing")
+		check(row.alone == false and lines == 1, "a short one: its own row")
+		row.left.SetMaxLines, row.left.GetUnboundedStringWidth = nil, nil
+		T.Refresh()
+	end
 	T.ShowTab(tab)
 	check(T.panes.professions.fits >= 4, "Professions at the smallest: four cards or more: " .. T.panes.professions.fits)
 	check(T.panes.services.fit < 1 and T.panes.vendor.fit < 1, "Services and Vendor flip scaled down to fit: " .. string.format("%.2f", T.panes.services.fit))

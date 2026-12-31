@@ -524,10 +524,19 @@ impl PriceBook {
 
     /// The units a buyer takes before ours at `price`: those cheaper, half
     /// of those at the same price, and half of those past the levels known
-    /// when the price is over them all. The addon's `G.Front`
+    /// when the price is over them all. Where only the lowest price is known,
+    /// it is one unit's, and the others stand past it. The addon's `G.Front`
     /// (`fixtures/parity.lua` `front`).
     pub fn front(&self, item: ItemId, price: Copper) -> f64 {
         let Some(q) = self.quotes.get(&item) else { return 0.0 };
+        if q.depth.is_empty() {
+            return match price.cmp(&q.min_buyout) {
+                _ if q.min_buyout <= 0 || q.quantity == 0 => 0.0,
+                std::cmp::Ordering::Less => 0.0,
+                std::cmp::Ordering::Equal => 0.5,
+                std::cmp::Ordering::Greater => (q.quantity as f64 + 1.0) / 2.0,
+            };
+        }
         let known: u64 = q.depth.iter().map(|l| l.quantity).sum();
         let before: f64 = q.depth.iter().map(|l| l.quantity as f64 * if l.price < price { 1.0 } else if l.price == price { 0.5 } else { 0.0 }).sum();
         let past = q.depth.last().is_some_and(|l| l.price < price);
@@ -786,11 +795,11 @@ impl PriceBook {
 
     /// Deposits expected to be lost selling `quantity` units at auction: long
     /// auctions, listed again when they expire, up to
-    /// [`crate::fees::MAX_LISTINGS`] times, at the item's chance of selling
+    /// [`crate::fees::MAX_LISTINGS`] times, at the lot's chance of selling
     /// ([`PriceBook::sell_through`]).
     pub fn expected_deposit_loss(&self, item: ItemId, quantity: u64) -> Copper {
         let vendor = self.items.get(&item).and_then(|i| i.vendor_sell);
-        self.fees.expected_deposit_loss(vendor, quantity, crate::fees::AuctionDuration::Long, self.sell_through(item))
+        self.fees.expected_deposit_loss(vendor, quantity, crate::fees::AuctionDuration::Long, self.sell_through(item, quantity))
     }
 
     /// What selling `quantity` units at auction is expected to bring: the
@@ -822,23 +831,15 @@ impl PriceBook {
         self.quotes.get(&item).and_then(|q| q.sold_per_day).filter(|v| v.is_finite() && *v >= 0.0)
     }
 
-    /// Probability that one more listing sells within its duration: the
-    /// share of listings that sell, from the sales the feed knows of
-    /// (`sale_rate`), when it says it. Otherwise a heuristic from daily
-    /// volume and current supply, deliberately pessimistic (on real data it
-    /// averaged 0.18 where the feed said 0.32): `sold_per_day / (supply +
-    /// sold_per_day)`. Bounded to [0.05, 0.95]; unknown volume → 0.5.
-    pub fn sell_through(&self, item: ItemId) -> f64 {
-        if let Some(rate) = self.quotes.get(&item).and_then(|q| q.sale_rate).filter(|r| r.is_finite() && *r >= 0.0) {
-            return rate.clamp(0.05, 0.95);
+    /// The chance that a unit of a lot of `quantity` sells within a day's
+    /// listing: as often as real auctions did ([`crate::liquidity::lot_sells`]),
+    /// from the item's sales a day. Without them, the share of the listings
+    /// that sell when the feed says it (`sale_rate`), else an even chance.
+    pub fn sell_through(&self, item: ItemId, quantity: u64) -> f64 {
+        if let Some(sold) = self.sold_per_day(item) {
+            return crate::liquidity::lot_sells(quantity, sold);
         }
-        match (self.sold_per_day(item), self.quotes.get(&item)) {
-            (Some(sold), Some(q)) => {
-                let supply = q.quantity as f64;
-                (sold / (supply + sold).max(1.0)).clamp(0.05, 0.95)
-            }
-            _ => 0.5,
-        }
+        self.quotes.get(&item).and_then(|q| q.sale_rate).filter(|r| r.is_finite() && *r >= 0.0).map_or(0.5, |r| r.clamp(0.05, 0.95))
     }
 }
 
@@ -1069,22 +1070,28 @@ mod tests {
     }
 
     #[test]
-    fn sell_through_is_bounded() {
-        let b = book(vec![quote(1, 10, 10, 0)], vec![]);
-        assert!((b.sell_through(1) - 0.95).abs() < 1e-9);
-        assert!((b.sell_through(42) - 0.5).abs() < 1e-9);
+    fn a_listing_sells_as_often_as_real_ones_did() {
+        // 100 sold a day, ten units: 70 in 100 whatever stands on sale; one
+        // unit counts with the usual lot, a tenth of a day's sales.
+        let b = book(vec![quote(1, 10, 10, 900), quote(2, 10, 10, 1)], vec![]);
+        assert!((b.sell_through(1, 10) - 0.7008).abs() < 1e-3, "{}", b.sell_through(1, 10));
+        assert_eq!(b.sell_through(1, 1), b.sell_through(1, 10));
+        assert_eq!(b.sell_through(1, 10), b.sell_through(2, 10));
+        assert!(b.sell_through(1, 100) < b.sell_through(1, 10));
+        assert_eq!(b.sell_through(42, 1), 0.5, "sales not known");
     }
 
     #[test]
-    fn the_feeds_sales_come_first_where_it_has_them() {
-        // 100 sold a day, 900 listed: the heuristic says a tenth; the feed
-        // says a third of the listings sell.
+    fn the_feeds_share_of_listings_sold_stands_in_for_sales_not_known() {
         let mut q = quote(1, 100, 100, 900);
-        assert!((book(vec![q.clone()], vec![]).sell_through(1) - 0.1).abs() < 1e-9);
         q.sale_rate = Some(0.32);
-        assert!((book(vec![q.clone()], vec![]).sell_through(1) - 0.32).abs() < 1e-9);
+        assert_eq!(book(vec![q.clone()], vec![]).sell_through(1, 1), crate::liquidity::lot_sells(1, 100.0), "the sales a day come first");
+        q.sold_per_day = None;
+        assert_eq!(book(vec![q.clone()], vec![]).sell_through(1, 1), 0.32);
         q.sale_rate = Some(0.0);
-        assert!((book(vec![q.clone()], vec![]).sell_through(1) - 0.05).abs() < 1e-9);
+        assert_eq!(book(vec![q.clone()], vec![]).sell_through(1, 1), 0.05);
+        q.sold_per_day = Some(0.0);
+        assert_eq!(book(vec![q.clone()], vec![]).sell_through(1, 1), 0.05, "known not to sell");
         // With no history here, the region's average price paid is the
         // usual price: a listing at three times it sells at most at half
         // again it.

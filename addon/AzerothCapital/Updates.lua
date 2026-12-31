@@ -25,9 +25,11 @@ local NAG = 7 * 86400 -- at most once in this time
 local APP_FRESH = 7 * 86400 -- an app export this recent checked for us
 local PEER_KEEP = 60 * 86400 -- a version heard from two players or more, kept this long
 local PEER_ONE = 7 * 86400 -- and from one alone: anybody can say a number
+local APP_AFTER = 2 * 86400 -- the app looks once a day: what it does not know so long after was made up
 local PEER_LINES = 3 -- lines a session about versions only players say
 local PATCHES = 20 -- patch numbers believed past this copy's
 local GAP = 90 -- seconds between two sends on one channel
+local RETRIES = 5 -- how often one the game refused is tried again
 local CHANNELS = { GUILD = true, PARTY = true, RAID = true, INSTANCE_CHAT = true }
 
 -- ns.released is the release's time (unix), stamped by the packaging
@@ -93,7 +95,9 @@ function U.Latest()
 	local app = d and d.latest
 	if U.Newer(ns.version, app) then best, from = app, "app" end
 	local peer = kept().peer
-	if type(peer) == "table" and U.Plausible(peer.v) and ns.Now() - (tonumber(peer.at) or 0) < (peer.sure and PEER_KEEP or PEER_ONE)
+	local at = type(peer) == "table" and tonumber(peer.at) or 0
+	local wrong = U.Parse(app) and (tonumber(d.generated) or 0) - at > APP_AFTER
+	if type(peer) == "table" and U.Plausible(peer.v) and not wrong and ns.Now() - at < (peer.sure and PEER_KEEP or PEER_ONE)
 		and (not best or U.Newer(best, peer.v)) then
 		best, from = peer.v, "players"
 	end
@@ -182,14 +186,19 @@ local function clock()
 	return ns.Now()
 end
 
-function U.Send(channel)
+-- `again`: how many times the game has refused it already.
+function U.Send(channel, again)
 	if not (U.On() and CHANNELS[channel]) then return false end
 	if not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return false end
 	local now = clock()
 	if sent[channel] and now - sent[channel] < GAP then return false end
 	sent[channel] = now
-	local ok = pcall(C_ChatInfo.SendAddonMessage, U.PREFIX, U.PROTO .. ":" .. ns.version, channel)
-	return ok
+	local ok, r = pcall(C_ChatInfo.SendAddonMessage, U.PREFIX, U.PROTO .. ":" .. ns.version, channel)
+	if ok and (r == nil or r == true or r == 0) then return true end
+	-- (Too many messages at once, or a boss fight: said later, a few times.)
+	again = (again or 0) + 1
+	if again <= RETRIES and C_Timer and C_Timer.After then C_Timer.After(GAP + 1, function() ns.Safe(U.Send, channel, again) end) end
+	return false
 end
 
 local function groupChannel()
@@ -225,7 +234,8 @@ function U.Heard(prefix, text, channel, sender)
 	if not v then return end
 	local who = sender
 	if Ambiguate and type(sender) == "string" then who = Ambiguate(sender, "none") end
-	if UnitName and who == UnitName("player") then return end
+	-- (The game gives this copy its own message back, with the surname.)
+	if ns.Network and ns.Network.IsMe(who) or UnitName and who == UnitName("player") then return end
 	if channel == "GUILD" and ns.Network then ns.Network.Guildmate() end
 	if U.Plausible(v) then
 		-- Kept: the newest heard lately (an older one does not replace it).

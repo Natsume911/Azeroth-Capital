@@ -1182,7 +1182,7 @@ local function dealCandidates(market, scan, pause)
 			if most and p and p[1] <= most and not H.Versions(id, market, scan) then
 				-- What a unit nets at the price expected in three days.
 				local coming = math.max(net, math.floor(math.floor(H.InThreeDays(p[4] or usual, usual) * deal.keep) * (1 - cut)))
-				out[#out + 1] = { i = id, p = p, sold = sold, sell = sell, net = net, coming = coming, threshold = threshold, through = G().SellThrough(sold, p[2]) }
+				out[#out + 1] = { i = id, p = p, sold = sold, sell = sell, net = net, coming = coming, threshold = threshold, through = G().SellThrough(sold) }
 			end
 		end
 	end
@@ -1312,7 +1312,7 @@ function H.Spots(market, list)
 		if sold and sold >= deal.sold and not H.Versions(id, market, scan) then
 			local base = math.min(usual, tonumber(p[4]) or usual)
 			local sell = math.floor(base * deal.keep)
-			local net = math.floor(sell * (1 - cut)) - deposit(id, 1, G().SellThrough(sold, p[2]), market)
+			local net = math.floor(sell * (1 - cut)) - deposit(id, 1, G().SellThrough(sold), market)
 			local max = H.Ceiling(net, math.floor(base * (1 - deal.discount)), deal.discount)
 			local n = H.ShareLeft(math.floor(sold * deal.share), math.max(mine[id] or 0, waiting(id)))
 			if max and n > 0 then out[#out + 1] = { i = id, k = l[2], n = n, max = max, sell = sell, net = math.floor(net), sold = sold, name = name(id) } end
@@ -1386,7 +1386,7 @@ local function applyCarry(here, there, dest, candidates, scan)
 				bought, cost = bought + take, cost + take * flat[k]
 			end
 		end
-		local deposits = deposit(id, bought, G().SellThrough(sold, q and q[2] or 0), there)
+		local deposits = deposit(id, bought, G().SellThrough(sold, bought), there)
 		local profit = math.floor(bought * net) - cost - deposits
 		if bought > 0 and profit >= H.CARRY.profit then
 			-- The other house's units under the price they are sold at there.

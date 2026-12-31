@@ -189,10 +189,10 @@ do
 	gearPrices(9000)
 	enchanting = 120
 	structure("gear an enchanter disenchants", HELM, { head = "Disincantalo | ~94s", color = C.green, figure = C.gold,
-		shift = { "Disincanto ~94s (stima) · mercante 86s · asta ~82s 78c netti", "75%  2-5 × Soul Dust", "Richiede Incantamento 75 (tu 120)" } })
+		shift = { "Disincanto ~94s (stima) · mercante 86s · asta ~45s 27c netti", "75%  2-5 × Soul Dust", "Richiede Incantamento 75 (tu 120)" } })
 	enchanting = nil
 	structure("gear to sell", HELM, { head = "Vendilo al mercante | 86s", color = C.green, figure = C.gold,
-		shift = { "Mercante 86s · asta ~82s 78c netti", "Un incantatore ne ricaverebbe ~94s" } })
+		shift = { "Mercante 86s · asta ~45s 27c netti", "Un incantatore ne ricaverebbe ~94s" } })
 	-- Worn: nothing to sell or disenchant.
 	local location = C_Item.GetItemLocation
 	C_Item.GetItemLocation = function(guid) return { IsEquipmentSlot = function() return guid == "Item-worn" end } end

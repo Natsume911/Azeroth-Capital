@@ -592,6 +592,8 @@ pub enum AlertKind {
     /// than usual, while it sells at least once a day and its price is not
     /// sliding: whoever sells now sets the price.
     SupplyDrop,
+    /// The day's copy of the data could not be made.
+    NoBackup,
 }
 
 /// A held item's price (the lowest asked) this far above its 14-day median is a spike.
@@ -1393,6 +1395,7 @@ impl Engine {
         // Own auctions first, then cooldowns that came back in the last
         // day (each takes the database lock on its own).
         let mut out = self.sold_alerts(market, now)?;
+        out.extend(self.backup_alert()?);
         out.extend(self.undercut_alerts(market, now)?);
         for cd in self.cooldowns(market, now)? {
             if !cd.ready_at.is_some_and(|at| at <= now && now - at <= DAY) {

@@ -2162,6 +2162,23 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
             assert!((a.per_duration[k].net_per_unit - net[k]).abs() < 1e-3, "{c:?}");
         }
     }
+    // A lot's chance within a day, and the hours it takes.
+    let lots = cases("lot_sells");
+    assert!(lots.len() >= 8);
+    for c in &lots {
+        let p = capital_core::liquidity::lot_sells(int(c, "units").unwrap() as u64, num(c, "sold").unwrap());
+        assert!((p - num(c, "p").unwrap()).abs() < 1e-4, "{c:?}: {p}");
+    }
+    let hours = cases("hours_to_sell");
+    assert!(hours.len() >= 5);
+    for c in &hours {
+        let of = |k: &str| num(c, k).unwrap();
+        let h = capital_core::liquidity::hours_to_sell(int(c, "units").unwrap() as u64, of("ahead"), of("above"), of("per_hour"), of("d"), of("p"));
+        match (h, num(c, "hours")) {
+            (Some(h), Some(want)) => assert!((h - want).abs() < 0.01, "{c:?}: {h}"),
+            (h, want) => assert_eq!(h, want, "{c:?}"),
+        }
+    }
     // One craft valued: the one valuation every page shows.
     use capital_core::crafting::{craft_value, ProductPrice, ReagentPrice};
     let craft_cases = cases("craft");
@@ -2371,7 +2388,7 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
                 change_24h: None,
                 sale_rate: None,
                 avg_sale: None,
-                depth,
+                depth: if c.get("flat").and_then(|v| v.as_bool()).unwrap_or(false) { Vec::new() } else { depth },
             };
             let market = MarketKey::new(Region::Eu, "normal", House::Alliance);
             let snapshot = capital_core::auctions::MarketSnapshot { market, source: SourceKind::Demo, taken_at: NOW, quotes: vec![quote] };
@@ -4443,7 +4460,7 @@ fn the_chance_of_selling_is_the_one_real_auctions_had() {
     assert_eq!((a.p24, a.duration_hours), (b.p24, b.duration_hours));
     assert_eq!((a.odds_source.as_str(), a.odds_text.as_str()), ("houses", "chance: from real auctions followed at every house"));
     // Two units, nobody ahead, over a whole day's sales.
-    assert!((a.p24 - sells_out(2.0 / 48.0, 48.0, 1.0)).abs() < 1e-9, "{a:?}");
+    assert!((a.p24 - sells_out(0.0, 2.0 / 48.0, 48.0, 1.0)).abs() < 1e-9, "{a:?}");
     let last = |e: &Engine| e.lives_state(&m, now).unwrap().sentences.iter().rev().nth(1).unwrap().clone();
     assert!(last(&e).starts_with("Chance of selling: measured on 284,000 real auctions"), "{}", last(&e));
     let mut s = e.settings().unwrap();
@@ -5551,6 +5568,13 @@ fn the_engine_keeps_copies_and_restores_one() {
     e.maintenance(NOW + 3_600).unwrap();
     assert_eq!(e.backups().len(), 1, "one a day");
     let copy = e.backups()[0].clone();
+    // A "no" to sharing results given after the copy was made holds when
+    // the copy goes back in.
+    e.share_answer(true).unwrap();
+    let before_no = e.backup_now(NOW + 3_700).unwrap().unwrap();
+    assert!(e.share_delete().is_err(), "the site did not answer: off all the same");
+    e.restore_backup(&before_no.name, NOW + 3_800).unwrap();
+    assert!(!e.share_status().unwrap().on && e.share_status().unwrap().asked);
     s.house = House::Neutral;
     e.save_settings(&s).unwrap();
     let back = e.restore_backup(&copy.name, NOW + 7_200).unwrap().expect("the way back");
@@ -5559,6 +5583,18 @@ fn the_engine_keeps_copies_and_restores_one() {
     assert_eq!(e.settings().unwrap().house, House::Neutral);
     assert!(e.backup_now(NOW + 8_000).unwrap().is_some());
     assert!(e.restore_backup("../capital.sqlite", NOW).is_err());
+    // A copy of the day that cannot be made is said, until one is.
+    let m = e.settings().unwrap().market();
+    let told = |e: &Engine, at: i64| e.alerts(&m, at).unwrap().into_iter().find(|a| a.kind == AlertKind::NoBackup);
+    assert!(told(&e, NOW + 8_000).is_none());
+    let copies = dir.path().join("backups");
+    std::fs::rename(&copies, dir.path().join("elsewhere")).unwrap();
+    std::fs::write(&copies, "not a folder").unwrap();
+    e.maintenance(NOW + 2 * capital_core::DAY).unwrap();
+    assert_eq!(told(&e, NOW + 2 * capital_core::DAY).map(|a| a.severity), Some(3));
+    std::fs::remove_file(&copies).unwrap();
+    e.maintenance(NOW + 2 * capital_core::DAY).unwrap();
+    assert!(told(&e, NOW + 2 * capital_core::DAY).is_none());
     // In memory there is nothing to copy.
     let m = engine_with(Arc::new(MockClient::new()));
     assert!(m.backup_now(NOW).unwrap().is_none() && m.backups().is_empty());

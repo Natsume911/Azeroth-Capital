@@ -265,7 +265,7 @@ do
 	check(G.ExpectedDepositLoss(100, 2, 1, false) == 0 and G.ExpectedDepositLoss(100, 2, 0, false) == 360, "sure to sell: nothing lost; never sells: three deposits")
 	check(G.ExpectedDepositLoss(100, 2, 0.5, true) == 525, "Blackwater: five times the faction's deposit")
 	check(G.ExpectedDepositLoss(nil, 2, 0.5, false) == 0, "an item merchants do not buy has no deposit")
-	check(G.SellThrough(nil, 10) == 0.5 and G.SellThrough(30, 10) == 0.75 and G.SellThrough(1000, 0) == 0.95, "the chance a listing sells, bounded")
+	check(G.SellThrough(nil, 10) == 0.5 and G.SellThrough(0, 1) == 0.05 and G.SellThrough(100) > 0.6 and G.SellThrough(100, 100) < G.SellThrough(100, 10) and G.SellThrough(100, 10) == G.SellThrough(100), "the chance a unit sells in a day: bounded, less with the lot, one unit at the usual lot's (the figures: test_parity.lua)")
 	-- The rate the game really asked replaces the schedule's.
 	AzerothCapitalDB.depositRate = { neutral = 2.5 }
 	check(G.DepositRate(true) == 2.5 and G.DepositRate(false) == 0.60, "the rate seen in game for Blackwater, the schedule's for the faction")
@@ -364,7 +364,7 @@ do
 	mock.itemInfo[3000], mock.cachedItems[3000] = { "Test Herb", 1, 5, 0, 20, 10, 7, 9, 0 }, true
 	mock.player.money = 999999
 	local withDeposit = H.Deals(ALLIANCE)[1]
-	local p = ns.Guard.SellThrough(withDeposit.sold, 50)
+	local p = ns.Guard.SellThrough(withDeposit.sold)
 	local lost = (1 - p) + (1 - p) ^ 2 + (1 - p) ^ 3
 	check(withDeposit.deposits == math.floor(10 * 3 * 0.60 * lost + 0.5) and withDeposit.p == d.p - withDeposit.deposits, "the deposits expected to be lost come off a bargain's profit")
 	mock.itemInfo[3000], mock.cachedItems[3000] = nil, nil

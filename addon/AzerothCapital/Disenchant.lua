@@ -704,8 +704,7 @@ function D.Advice(itemID, link, data, state)
 	local vendor = G.VendorPrice(itemID)
 	local lost = 0
 	if ask then
-		local onSale = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(itemID))
-		lost = G.ExpectedDepositLoss(vendor, 1, G.SellThrough(sold, onSale), bps > 500)
+		lost = G.ExpectedDepositLoss(vendor, 1, G.SellThrough(sold), bps > 500)
 	end
 	local r = {}
 	local function priceOf(id) return (G.Ask(id)), G.VendorPrice(id) end

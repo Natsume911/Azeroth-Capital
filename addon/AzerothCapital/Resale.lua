@@ -25,7 +25,7 @@
 -- rules are the engine's (merchant.rs `resale_unit`, `compare_builds`,
 -- `current_offers`; fixtures/parity.lua's `resale` and `offers`). The
 -- world catalogue's merchants (World.lua) join them under the same build
--- rule, marked «mai visto», with the way there. Buying stays the
+-- rule, marked «non ancora incontrato», with the way there. Buying stays the
 -- player's click.
 
 local _, ns = ...
@@ -173,9 +173,7 @@ function R.Value(itemID, price, stack, available)
 	local cut = G.Cut()
 	local bps = math.floor(cut * 10000 + 0.5)
 	-- (Read on its own: `a and f()` would keep only f's first value.)
-	local onSale
-	if ns.Scan and ns.Scan.Price then onSale = select(3, ns.Scan.Price(itemID)) end
-	local lost = G.ExpectedDepositLoss(G.VendorPrice(itemID), 1, G.SellThrough(sold, onSale), cut > 0.05)
+	local lost = G.ExpectedDepositLoss(G.VendorPrice(itemID), 1, G.SellThrough(sold), cut > 0.05)
 	local buy, net, profit = R.Figures(price, stack, ask, bps, lost)
 	local n = R.ShareLeft(itemID, sold)
 	n = math.min(n, R.TripUnits(maxStack(itemID)), R.WithinWait(sold, aheadOf(itemID, ask)))
@@ -375,7 +373,7 @@ end
 
 -- The goods of the merchants this character's faction has seen, worth
 -- reselling here, and those of the world catalogue's merchants of its
--- side (marked `cat`, «mai visto»): the best merchant for each item,
+-- side (marked `cat`, «non ancora incontrato»): the best merchant for each item,
 -- the most profit first. Thousands of goods weighed: worked out ahead over
 -- the frames (R.Warm, `pause`), kept for each house until the merchants or
 -- its scan change. The same goods cost the same at dozens of
@@ -640,13 +638,13 @@ function R.TooltipIndex(owner, itemID)
 end
 
 -- Who sells it: «Mercante (demo)», or «Corina Steele (Foresta di Elwynn,
--- mai visto)» for a merchant of the world catalogue the player has not
+-- non ancora incontrato)» for a merchant of the world catalogue the player has not
 -- met yet (its price is the catalogue's); nil when the line does not say.
 function R.Who(o)
 	if not o.m then return nil end
 	if o.cat then
 		local zone = type(o.place) == "table" and o.place.z
-		return o.m .. (zone and " (" .. zone .. ", " .. T("mai visto", "not met yet") .. ")" or " (" .. T("mai visto", "not met yet") .. ")")
+		return o.m .. " (" .. (zone and zone .. ", " or "") .. T("non ancora incontrato", "you have not met them yet") .. ")"
 	end
 	return o.m
 end

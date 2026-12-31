@@ -246,8 +246,9 @@ Parity = {
 	-- each listing posted at a session of the player and as likely to sell
 	-- as real auctions were (1 over 1 + 4 x the root of the units ahead and
 	-- the lot over the sales of its hours x the sales a day to the -0.155,
-	-- x 1 + ln(above) x that load when the price is `above` times the lowest);
-	-- the longest within 2 % of the margin. duration.rs `pick_duration`,
+	-- x 1 + ln(above) x those ahead over the same sales, when the price is
+	-- `above` times the first real one); the longest within 2 % of the
+	-- margin, "not_worth" when none nets anything. duration.rs `pick_duration`,
 	-- Guard.lua `G.PickDuration`. p: chance the first listing of 2, 8, 24
 	-- hours sells the lot; net: per unit at 2, 8, 24 hours (copper).
 	-- One craft valued (crafting.rs `craft_value`, Crafting.lua `C.Worth`):
@@ -585,13 +586,16 @@ Parity = {
 	},
 	-- The units a buyer takes before ours at `price` (pricing.rs
 	-- `PriceBook::front`, Guard.lua `G.Front`): `total` on sale, the cheapest
-	-- `levels` known.
+	-- `levels` known (`flat`: the source tells no levels).
 	front = {
 		{ price = 99, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 0 },
 		{ price = 100, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 2.5 },
 		{ price = 101, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 6.5 },
 		{ price = 150, total = 30, levels = { { 100, 5 }, { 101, 3 } }, expect = 19 }, -- half of the 22 not told
 		{ price = 150, total = 8, levels = { { 100, 5 }, { 101, 3 } }, expect = 8 },
+		{ price = 150, total = 30, levels = { { 100, 1 } }, flat = true, expect = 15.5 }, -- the lowest price alone is known: one unit's
+		{ price = 100, total = 30, levels = { { 100, 1 } }, flat = true, expect = 0.5 },
+		{ price = 99, total = 30, levels = { { 100, 1 } }, flat = true, expect = 0 },
 	},
 	-- The units a merchant resale may add behind those already on sale at
 	-- or under its price (merchant.rs `within_wait`, Resale.lua
@@ -799,6 +803,33 @@ Parity = {
 			{ n = 20, cut = 500, q = 2, gear = "armor", ilvl = 25, r = { { item = 10940, units = 100, ask = 100 } }, own = 475, value = 475, observed = 20 },
 		},
 	},
+	-- The chance that a unit of a lot of `units` put at the first price for a
+	-- day sells before the listing expires (the mean over the lot, a tenth of
+	-- a day's sales at least): liquidity.rs `lot_sells`, Guard.lua
+	-- `G.SellThrough`.
+	lot_sells = {
+		{ units = 1, sold = 100, p = 0.70085 },
+		{ units = 10, sold = 100, p = 0.70085 },
+		{ units = 100, sold = 100, p = 0.45265 },
+		{ units = 1, sold = 1, p = 0.20478 },
+		{ units = 5, sold = 2, p = 0.20144 },
+		{ units = 20, sold = 8, p = 0.26004 },
+		{ units = 1, sold = 5000, p = 0.81954 },
+		{ units = 500, sold = 5000, p = 0.81954 },
+		{ units = 3, sold = 0.4, p = 0.09857 },
+		{ units = 7, sold = 0, p = 0.05000 },
+	},
+	-- The hours within which a lot is sold half of the times, listed for
+	-- `d` hours at a time at a chance `p` a listing: liquidity.rs
+	-- `hours_to_sell`, Guard.lua `G.HoursToSell` (none: it never sells).
+	hours_to_sell = {
+		{ units = 20, ahead = 100, above = 1, per_hour = 1, d = 24, p = 0.200000000, hours = 74.5508 },
+		{ units = 10, ahead = 0, above = 1, per_hour = 60, d = 24, p = 0.850000000, hours = 0.2798 },
+		{ units = 10, ahead = 30, above = 2.5, per_hour = 60, d = 24, p = 0.819620341, hours = 1.7726 },
+		{ units = 4, ahead = 60, above = 3, per_hour = 1.25, d = 8, p = 0.021577091, hours = 254.2111 },
+		{ units = 5, ahead = 0, above = 1, per_hour = 2, d = 24, p = 0.000000000 },
+		{ units = 40, ahead = 0, above = 1, per_hour = 16.6666667, d = 24, p = 0.666783992, hours = 5.9937 },
+	},
 	duration = {
 		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, above = 1, sold = 400, sessions = 1, hour = 21, correction = 1, best = 24, reason = "best", p = { 0.403182498, 0.553817986, 0.666783992 }, net = { 781.590951, 896.493091, 934.127246 } },
 		{ margin = 1000, vendor = 1500, neutral = false, qty = 25, ahead = 0, above = 1, sold = 400, sessions = 3, hour = 13, correction = 1, best = 8, reason = "best", p = { 0.415932860, 0.605404200, 0.716806801 }, net = { 722.927978, 750.561860, 629.795460 } },
@@ -810,9 +841,11 @@ Parity = {
 		{ margin = 2500, vendor = 0, neutral = false, qty = 5, ahead = 0, above = 1, sold = 0, sessions = 1, hour = 21, correction = 1, best = 24, reason = "not_worth", p = { 0.000000000, 0.000000000, 0.000000000 }, net = { 0.000000, 0.000000, 0.000000 } },
 		{ margin = 1000, vendor = 0, neutral = false, qty = 4, ahead = 0, above = 1, sold = 1, sessions = 1, hour = 21, correction = 1, best = 24, reason = "best", p = { 0.040491123, 0.071957116, 0.111111111 }, net = { 116.621163, 200.710449, 297.668038 } },
 		{ margin = 1000, vendor = 600, neutral = false, qty = 60, ahead = 200, above = 1, sold = 150, sessions = 2, hour = 13, correction = 1, best = 8, reason = "best", p = { 0.104066306, 0.200157275, 0.292211170 }, net = { 223.891985, 257.169702, 82.623279 } },
-		{ margin = 40, vendor = 900, neutral = false, qty = 5, ahead = 0, above = 1, sold = 40, sessions = 1, hour = 21, correction = 1, best = 24, reason = "not_worth", p = { 0.297194259, 0.437241884, 0.556063935 }, net = { -43.360359, -157.511066, -356.892794 } },
-		{ margin = 1000, vendor = 100, neutral = false, qty = 20, ahead = 300, above = 1.25, sold = 400, sessions = 1, hour = 21, correction = 1, best = 24, reason = "best", p = { 0.081639503, 0.228703869, 0.375123056 }, net = { 212.786218, 504.656965, 680.442878 } },
-		{ margin = 1000, vendor = 300, neutral = false, qty = 4, ahead = 60, above = 3, sold = 30, sessions = 2, hour = 13, correction = 1, best = 24, reason = "not_worth", p = { 0.002689686, 0.022816733, 0.079802649 }, net = { -35.151547, -103.698094, -237.496173 } }
+		{ margin = 40, vendor = 900, neutral = false, qty = 5, ahead = 0, above = 1, sold = 40, sessions = 1, hour = 21, correction = 1, best = 2, reason = "not_worth", p = { 0.297194259, 0.437241884, 0.556063935 }, net = { -43.360359, -157.511066, -356.892794 } },
+		{ margin = 1000, vendor = 100, neutral = false, qty = 20, ahead = 300, above = 1.25, sold = 400, sessions = 1, hour = 21, correction = 1, best = 24, reason = "best", p = { 0.084691302, 0.232336231, 0.377355417 }, net = { 220.563838, 511.422627, 683.505943 } },
+		{ margin = 1000, vendor = 300, neutral = false, qty = 4, ahead = 60, above = 3, sold = 30, sessions = 2, hour = 13, correction = 1, best = 2, reason = "not_worth", p = { 0.002862194, 0.024092699, 0.083154799 }, net = { -34.525506, -99.541778, -225.772691 } },
+		{ margin = 1000, vendor = 300, neutral = false, qty = 40, ahead = 1, above = 5, sold = 60, sessions = 1, hour = 21, correction = 1, best = 24, reason = "best", p = { 0.133185104, 0.248152110, 0.357150078 }, net = { 314.660771, 470.471547, 496.420239 } },
+		{ margin = 600, vendor = 1200, neutral = false, qty = 3, ahead = 20, above = 1, sold = 15, sessions = 1, hour = 21, correction = 1, best = 2, reason = "best", p = { 0.093964125, 0.160052882, 0.235003907 }, net = { 5.498384, -268.687323, -963.106034 } },
 	},
 	-- The skill from which a recipe the character does not know is counted
 	-- on: a trainer's window (`trainer`), else the skill its item asks

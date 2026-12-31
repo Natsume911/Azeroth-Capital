@@ -390,10 +390,24 @@ local function work(list)
 			f.mats = (S.Materials(e.id, memo, e.r) or NONE).cost
 		end
 		facts[e.id] = f
+		R.Told(e)
 	end
 end
 
 function R.Facts(e) return facts[e.id] end
+
+-- Whether somebody says how a recipe is learned (R.Ways has one). Kept with
+-- what it earns, as a list asks it for hundreds: looked at again once the
+-- names still to come are there, a trainer's window has said it or more
+-- merchants were seen. While it is not known yet: true.
+function R.Told(e)
+	local f = facts[e.id]
+	if not f then return true end
+	if f.told == nil or f.told == false and (f.asked ~= gathered or lesson(e)) then
+		if not select(2, R.Teachers(e)) then f.told, f.asked = R.Ways(e)[1] ~= nil, gathered end
+	end
+	return f.told ~= false
+end
 
 -- One recipe worked out now (the one chosen): what is held counts too.
 function R.Now(e)

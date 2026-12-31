@@ -768,6 +768,244 @@ do
 	check(tailor ~= nil, "(both played)")
 end
 
+-- ------------------------------------------ what the trades leave to settle
+
+do
+	local thing, cloth, orb = 900000 + VEST, 14342, 7078
+	local function agreed(o)
+		local buyer, tailor = pair(o)
+		local d = buyer.O.Draft("Sews Well", E(VEST))
+		if d.side ~= (o and o.side or "c") then buyer.O.DraftSide(d) end
+		local mine = buyer.O.Send("Sews Well")
+		run(5)
+		local theirs = tailor.O.List()[1]
+		tailor.O.Accept(theirs)
+		run(5)
+		return buyer, tailor, mine, theirs
+	end
+	-- One trade, as both see it: `b` what the buyer gives, `c` the crafter.
+	local function trade(buyer, tailor, b, c, cast)
+		local bi, ci = b.items or {}, c.items or {}
+		buyer.O.Traded("Sews Well", { items = ci, mine = bi, gave = b.gold or 0, got = c.gold or 0, enchMine = c.ench })
+		tailor.O.Traded("Asks Around", { items = bi, mine = ci, gave = c.gold or 0, got = b.gold or 0, ench = c.ench, item = c.ench and true }, cast)
+		run(5)
+	end
+	-- Handed over in one trade, paid in the next two.
+	local buyer, tailor, o, t = agreed()
+	trade(buyer, tailor, {}, { items = { [thing] = 1 } })
+	check(o.state == "yes" and t.state == "yes", "handed over and not paid: not done")
+	eq(tailor.O.Where(t).text, "Handed over: they still owe you " .. ns.Coins(110 * G) .. ".", "the crafter reads what is owed")
+	eq(buyer.O.Where(o).text, "You have it: " .. ns.Coins(110 * G) .. " still to pay.", "and the buyer what is to pay")
+	eq(buyer.O.Good("Sews Well"), 0, "nor has it gone well yet")
+	local empty = { items = {}, mine = {}, got = 0, gave = 0 }
+	local function lines(c, who, snap)
+		local parts, out = c.O.Share(who, snap), {}
+		for _, l in ipairs(parts[1] and c.O.AtTrade(parts[1].o, parts[1].snap).lines or {}) do out[#out + 1] = l.text end
+		return table.concat(out, " ")
+	end
+	check(has(lines(tailor, "Asks Around", empty), "They owe you " .. ns.Coins(110 * G)), "the next trade says it at once")
+	check(has(lines(buyer, "Sews Well", { items = {}, mine = {}, got = 0, gave = 50 * G }), "To pay: " .. ns.Coins(110 * G)) and not has(lines(buyer, "Sews Well", { items = {}, mine = {}, got = 0, gave = 50 * G }), "not there yet"),
+		"on both sides")
+	trade(buyer, tailor, { gold = 50 * G }, {})
+	eq(tailor.O.Where(t).text, "Handed over: they still owe you " .. ns.Coins(60 * G) .. ".", "a part of it")
+	check(has(lines(buyer, "Sews Well", { items = {}, mine = {}, got = 0, gave = 60 * G }), "as agreed"), "the rest put in: as agreed")
+	trade(buyer, tailor, { gold = 60 * G }, {})
+	check(o.state == "done" and t.state == "done" and buyer.O.Good("Sews Well") == 1, "paid: done, on both sides")
+	-- The money goes first to what was handed over, not to the older order.
+	buyer, tailor, o, t = agreed()
+	buyer.A.Own, tailor.A.Own = function() return { "x" }, true end, function() return { "x" }, true end
+	buyer.O.DraftSide(buyer.O.Draft("Sews Well", E(REAPER)))
+	local o2 = buyer.O.Send("Sews Well")
+	run(5)
+	for _, x in ipairs(tailor.O.List()) do if x.state == "new" then tailor.O.Accept(x) end end
+	run(5)
+	trade(buyer, tailor, {}, { items = { [900000 + REAPER] = 1 } })
+	trade(buyer, tailor, { gold = o2.pay }, {})
+	check(o2.state == "done" and o.state == "yes" and (o.paid or 0) == 0, "two orders: the money is for the thing they had")
+	-- An enchant: cast first, paid after.
+	buyer, tailor = pair({ buyer = { all = true } })
+	for _, c in ipairs({ buyer, tailor }) do
+		c.O.Enchant = function() return true end
+		c.A.Record = function() return { r = { { cloth, 4 } }, min = 1, max = 1 } end
+		c.A.Price = function() return { m = { all = true, parts = {}, missing = {} }, cost = 20 * G, way = "only" } end
+	end
+	buyer.O.Draft("Sews Well", E(VEST))
+	o = buyer.O.Send("Sews Well")
+	run(5)
+	t = tailor.O.List()[1]
+	tailor.O.Accept(t)
+	run(5)
+	trade(buyer, tailor, { items = { [cloth] = 4 } }, { ench = "Truefaith Vestments" }, VEST)
+	check(t.state == "yes" and has(tailor.O.Where(t).text, "still owe you " .. ns.Coins(o.pay)), "an enchant cast and not paid: owed")
+	trade(buyer, tailor, { gold = o.pay }, {})
+	eq(t.state, "done", "and done with the money")
+
+	-- Goods in the other's hands: the order does not close by itself in a day.
+	buyer, tailor, o, t = agreed({ side = "b", buyer = { all = true } })
+	trade(buyer, tailor, { items = { [cloth] = 4 }, gold = 10 * G }, {})
+	check(has(buyer.O.Where(o).text, "They have, of yours: 4 ") and has(buyer.O.Where(o).text, ns.Coins(10 * G)) and has(buyer.O.Where(o).text, "still to come"), "a part of the materials and the gold: named: " .. buyer.O.Where(o).text)
+	check(has(tailor.O.Where(t).text, "You have, of theirs: 4 "), "by the crafter too")
+	trade(buyer, tailor, { items = { [orb] = 2 } }, {})
+	run(3 * 86400)
+	check(#buyer.O.List() == 1 and o.state == "yes" and t.state == "yes", "three days without a word: still there")
+	eq(#tailor.O.Share("Asks Around", empty), 1, "and at the trade window")
+	buyer.O.Refuse(o)
+	run(30)
+	check(has(tailor.O.Where(t).text, "They called the order off.") and has(tailor.O.Where(t).text, "When it closed you had, of theirs: "), "called off: what they had stays written: " .. tailor.O.Where(t).text)
+	run(3 * 86400)
+	eq(#tailor.O.List(), 1, "for a month, not a day")
+	run(28 * 86400)
+	eq(#tailor.O.List(), 0, "then the name goes")
+	buyer, tailor, o, t = agreed({ side = "b", buyer = { all = true } })
+	trade(buyer, tailor, { items = { [cloth] = 4, [orb] = 2 } }, {})
+	run(31 * 86400)
+	check(has(buyer.O.Where(o).text, "Closed: 30 days without news.") and has(buyer.O.Where(o).text, "When it closed they had, of yours: "), "a month without a word: closed, with what they had: " .. buyer.O.Where(o).text)
+	-- With the list full they are the last to go.
+	for i = 1, buyer.O.KEPT + 5 do
+		buyer.db.orders[#buyer.db.orders + 1] = { id = i, who = "Someone " .. string.char(64 + i % 20), spell = VEST, n = 1, side = "b", pay = 1, state = "off", why = "m", at = mock.now, last = mock.now, me = o.me }
+	end
+	local there
+	for _, x in ipairs(buyer.O.List()) do there = there or x == o end
+	check(there and #buyer.db.orders == buyer.O.KEPT, "the closed ones with nothing to settle go before")
+end
+
+-- One who orders and withdraws again and again pushes out only their own.
+do
+	local buyer, tailor = pair()
+	buyer.O.Draft("Sews Well", E(VEST))
+	local o = buyer.O.Send("Sews Well")
+	run(5)
+	tailor.O.Accept(tailor.O.List()[1])
+	run(5)
+	buyer.O.Done(o)
+	tailor.O.Done(tailor.O.List()[1])
+	local other = priced(player("Same Again", {}))
+	run(90)
+	for _ = 1, tailor.O.KEPT + 5 do
+		other.O.Draft("Sews Well", E(VEST))
+		local x = other.O.Send("Sews Well")
+		run(8)
+		if x then other.O.Refuse(x) end
+		run(8)
+	end
+	eq(#tailor.db.orders, tailor.O.KEPT, "the list is full")
+	eq(#tailor.O.List("Asks Around"), 1, "the order with another player is still in it")
+end
+
+-- The game holds the addons' messages back: said, and what is late is not
+-- sent afterwards.
+do
+	local buyer, tailor = pair()
+	buyer.locked = true
+	buyer.O.Draft("Sews Well", E(VEST))
+	local o = buyer.O.Send("Sews Well")
+	run(20)
+	check(has(buyer.O.Where(o).text, "holding back addon messages"), "not «Sent.»: " .. buyer.O.Where(o).text)
+	buyer.O.Say(o, 1)
+	check(has(last(buyer, "Sews Well"), "holding back addon messages"), "nor «You: I am on my way»: " .. tostring(last(buyer, "Sews Well")))
+	buyer.locked = false
+	run(20)
+	check(o.got and tailor.O.List()[1] and has(last(tailor, "Asks Around"), "on my way") and has(last(buyer, "Sews Well"), "on my way"), "free again: both leave, and are said")
+	check(buyer.O.Say(o, 2) and buyer.O.Say(o, 2) == false, "the same phrase twice at once is one")
+	run(5)
+	-- Half an hour of it: the order is over before it could leave.
+	buyer.locked = true
+	buyer.O.DraftSide(buyer.O.Draft("Sews Well", E(REAPER)))
+	o = buyer.O.Send("Sews Well")
+	buyer.O.Say(o, 1)
+	run(buyer.O.WAIT + 300)
+	eq(o.state, "off", "expired")
+	local before = #wire("Asks Around")
+	buyer.locked = false
+	run(60)
+	eq(#wire("Asks Around"), before, "and it does not go out any more")
+end
+
+-- Expired there before the yes came: nobody called it off.
+do
+	local buyer, tailor = pair()
+	buyer.O.Draft("Sews Well", E(VEST))
+	local o = buyer.O.Send("Sews Well")
+	run(5)
+	local t = tailor.O.List()[1]
+	buyer.away = true
+	run(300)
+	tailor.O.Accept(t)
+	run(2400)
+	buyer.away = nil
+	run(900)
+	check(o.state == "off" and t.state == "off", "closed on both sides")
+	eq(tailor.O.Where(t).text, "The order was already closed on their side.", "and said as it was")
+end
+
+-- What several cost already made: listing after listing.
+do
+	local buyer = pair()
+	local levels = { 140 * G, 1, 300 * G, 30 }
+	buyer.ns.GetPrice = function() return 140 * G end
+	buyer.ns.PriceSource = function() return "scan" end
+	buyer.ns.Scan = { Current = function() return {} end, ToBuy = function() return levels end }
+	local d = buyer.O.Draft("Sews Well", E(VEST))
+	eq(buyer.O.Quote(d).bought, 140 * G, "one: the cheapest")
+	d.n = 5
+	eq(buyer.O.Quote(d).bought, 1340 * G, "five: one at that price, four at the next")
+	d.n, d.fee = 2, 100 * G
+	local q = buyer.O.Quote(d)
+	check(q.total == 300 * G and not q.dear, "having two made is not dearer than buying them")
+	eq(buyer.O.Fair({ cost = 100 * G, out = 1, units = 1, auction = 101 * G, room = 1 * G }, 2), 20 * G, "the fee is measured on what they save together")
+end
+
+-- An order to make is a row of Today's (Home.lua), with what is missing.
+do
+	local buyer, tailor = pair({ buyer = { all = true } })
+	buyer.O.Draft("Sews Well", E(VEST))
+	local o = buyer.O.Send("Sews Well")
+	run(5)
+	eq(#tailor.O.Rows(), 0, "not accepted yet: no row")
+	local t, moved = tailor.O.List()[1], 0
+	tailor.ns.Moved = function() moved = moved + 1 end
+	tailor.O.Accept(t)
+	run(5)
+	check(moved == 1, "accepted: Today's list is worked out again, once: " .. moved)
+	local r = tailor.O.Rows()[1]
+	check(r and r.kind == "order" and r.what == "For Asks Around: Truefaith Vestments" and r.gold == 10 * G and r.waits, "their materials to come: a row, nothing to do yet")
+	check(has(r.where, "they are to bring you 4 ") and not has(r.key, "Asks"), "what is missing, by number; no name in its key: " .. r.where)
+	eq(#buyer.O.Rows(), 0, "who ordered has nothing to make")
+	t.moved, t.given = { [14342] = 4, [7078] = 2 }, true
+	local bags = {}
+	local real = C_Item.GetItemCount
+	C_Item.GetItemCount = function(id) return bags[id] or 0 end
+	bags[14342] = 1
+	r = tailor.O.Rows()[1]
+	check(not r.waits and has(r.where, "you are short of 3 "), "given, but not all in the bags: " .. r.where)
+	bags[14342], bags[7078] = 4, 2
+	check(has(tailor.O.Rows()[1].where, "you have all the materials"), "all there")
+	bags[900000 + VEST] = 1
+	check(has(tailor.O.Rows()[1].where, "you have it: hand it over"), "made: to hand over")
+	-- Two of three handed over already: only the third is counted.
+	t.n, t.had, bags[900000 + VEST], bags[14342], bags[7078] = 3, 2, 0, 0, 2
+	check(has(tailor.O.Rows()[1].where, "you are short of 4 "), "the materials of what is left to make: " .. tailor.O.Rows()[1].where)
+	t.n, t.had = 1, nil
+	C_Item.GetItemCount = real
+	local shown
+	tailor.O.Show = function(who) shown = who end
+	tailor.O.Rows()[1].click()
+	eq(shown, "Asks Around", "a click opens the order")
+	tailor.O.Done(t)
+	eq(#tailor.O.Rows(), 0, "done: gone")
+	check(o ~= nil and moved == 2, "and said")
+	-- With one's own materials: what is left once they are counted.
+	buyer, tailor = pair()
+	buyer.O.DraftSide(buyer.O.Draft("Sews Well", E(VEST)))
+	buyer.O.DraftSide(buyer.O.drafts["Sews Well"])
+	buyer.O.Send("Sews Well")
+	run(5)
+	tailor.O.Accept(tailor.O.List()[1])
+	eq(tailor.O.Rows()[1].gold, 10 * G, "the materials' worth is not gain")
+	tailor.A.Price = function() return nil end
+	eq(tailor.O.Rows()[1].gold, nil, "not known: no figure")
+end
+
 -- ----------------------------------------------- the prices, by themselves
 
 do

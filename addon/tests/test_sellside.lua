@@ -508,7 +508,7 @@ do
 	check(#past == 3 and past[1].outcome == "open" and past[2].outcome == "cancelled" and past[3].outcome == "expired" and past[3].sold == 3,
 		"the newest three at this house: on sale, cancelled, expired after 3 sold")
 	local lines = A.PastPostLines(LESSER)
-	check(lines[1] == "I tuoi ultimi post qui:" and lines[2] == "8 a " .. ns.Coins(990) .. ", 1 h fa: in vendita"
+	check(lines[1] == "Le tue ultime aste di questo oggetto:" and lines[2] == "8 a " .. ns.Coins(990) .. ", 1 h fa: in vendita"
 		and lines[3] == "8 a " .. ns.Coins(960) .. ", 36 h fa: annullato" and lines[4] == "8 a " .. ns.Coins(950) .. ", 2 g fa: scaduto (venduti 3)",
 		"in words: " .. joined(lines))
 	check(A.PastPosts(LESSER, 5)[4].outcome == "sold", "and before them, one sold")
@@ -524,7 +524,7 @@ do
 	GameTooltip:AddLine("Prezzo giusto · in linea")
 	hooks[line].OnEnter(line)
 	local tip = joined(GameTooltip.lines)
-	check(has(tip, "Prezzo giusto") and has(tip, "I tuoi ultimi post qui:") and has(tip, "2 g fa: scaduto (venduti 3)"), "the hover: the guard's lines, then your posts: " .. tip)
+	check(has(tip, "Prezzo giusto") and has(tip, "Le tue ultime aste di questo oggetto:") and has(tip, "2 g fa: scaduto (venduti 3)"), "the hover: the guard's lines, then your posts: " .. tip)
 	-- Another tooltip shown meanwhile: left alone.
 	GameTooltip = mock.newTooltip()
 	GameTooltip:SetOwner(mock.widget())

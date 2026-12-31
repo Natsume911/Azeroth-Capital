@@ -27,11 +27,21 @@ Enum = {
 	TooltipDataType = { Item = 0, Unit = 2 },
 	AuctionHouseSortOrder = { Price = 0, Name = 1 },
 	ItemCommodityStatus = { Unknown = 0, Item = 1, Commodity = 2 },
+	-- (AUCTION_HOUSE_SHOW_ERROR's codes, as the client numbers them.)
+	AuctionHouseError = { NotEnoughMoney = 0, HigherBid = 1, BidIncrement = 2, BidOwn = 3, ItemNotFound = 4, RestrictedAccountTrial = 5, HasRestriction = 6,
+		IsBusy = 7, Unavailable = 8, ItemHasQuote = 9, DatabaseError = 10, MinBid = 11, NotEnoughItems = 12, RepairItem = 13, UsedCharges = 14, QuestItem = 15,
+		BoundItem = 16, ConjuredItem = 17, LimitedDurationItem = 18, IsBag = 19, EquippedBag = 20, WrappedItem = 21, LootItem = 22, DoubleBid = 23,
+		FavoritesMaxed = 24, ItemNotAvailable = 25, ItemBoundToAccountUntilEquip = 26 },
 }
 
 M.rules = {}
 M.crafted = {}
 C_GameRules = { IsGameRuleActive = function(rule) return M.rules[rule] == true end }
+
+-- The game's own settings (strings, kept between visits).
+M.cvars = { auctionHouseDurationDropdown = "3" }
+function GetCVar(name) return M.cvars[name] end
+function SetCVar(name, value) M.cvars[name] = tostring(value) end
 
 C_Timer = { After = function(_, f) f() end }
 -- The game's profiling clock (ms), still unless a test moves it: the
@@ -335,6 +345,26 @@ local function restricted(name)
 		M.calls[#M.calls + 1] = { name, ... }
 	end
 end
+-- A post function: what the game says inside the call itself, so before
+-- any hook of it (M.postSays = { event, … }, said once).
+local function posting(name)
+	local call = restricted(name)
+	return function(...)
+		call(...)
+		local say = M.postSays
+		M.postSays = nil
+		if say then M.fire(unpack(say)) end
+	end
+end
+-- Several auctions of one post (`ids`), made one by one: an auction made
+-- and how many so far, in this order or (`countFirst`) the other.
+function M.makeSeveral(ids, countFirst)
+	for n, id in ipairs(ids) do
+		if countFirst then M.fire("AUCTION_MULTISELL_UPDATE", n, #ids) end
+		M.fire("AUCTION_HOUSE_AUCTION_CREATED", id)
+		if not countFirst then M.fire("AUCTION_MULTISELL_UPDATE", n, #ids) end
+	end
+end
 
 local function itemAt(location)
 	local c = M.containers[location.bag]
@@ -391,8 +421,8 @@ C_AuctionHouse = {
 	StartCommoditiesPurchase = restricted("StartCommoditiesPurchase"),
 	ConfirmCommoditiesPurchase = restricted("ConfirmCommoditiesPurchase"),
 	PlaceBid = restricted("PlaceBid"),
-	PostItem = restricted("PostItem"),
-	PostCommodity = restricted("PostCommodity"),
+	PostItem = posting("PostItem"),
+	PostCommodity = posting("PostCommodity"),
 	ConfirmPostItem = restricted("ConfirmPostItem"),
 	ConfirmPostCommodity = restricted("ConfirmPostCommodity"),
 	CancelAuction = restricted("CancelAuction"),
@@ -813,6 +843,23 @@ function M.installBlizzardFrames()
 		if row then self:SetAuction(row.auctionID) else self:ResetPrice() end
 	end
 	ah.ItemBuyFrame = single
+	-- The game's question before it buys goods that stack: the page's price,
+	-- then the server's (a rise of more than 5%: only «Okay»).
+	local ask = CreateFrame("Frame")
+	ask.shown = false
+	ask.OkayButton = M.widget()
+	ask.OkayButton.shown = false
+	function ask:SetItemID(id, qty, _, total)
+		self.itemID, self.quantity, self.total = id, qty, total
+		self.OkayButton.shown = false
+	end
+	ask:RegisterEvent("COMMODITY_PRICE_UPDATED")
+	ask.OnEvent = function(self, _, unit, total)
+		if not self.shown then return end
+		self.OkayButton.shown = unit > self.total / self.quantity * 1.05
+		if not self.OkayButton.shown then self.total = total end
+	end
+	ah.BuyDialog = ask
 	-- A browse result picked: a commodity opens its buy page at 1.
 	function ah:SelectBrowseResult(result)
 		local id = result.itemKey.itemID
@@ -841,7 +888,11 @@ function M.installBlizzardFrames()
 		function f.PriceInput:SetAmount(v) self.amount = v end
 		f.Duration = { index = 3 }
 		function f.Duration:GetDuration() return self.index end
-		function f.Duration:SetDuration(i) self.index = i end
+		-- (As the game: a length chosen is kept in its settings.)
+		function f.Duration:SetDuration(i)
+			self.index = i
+			SetCVar("auctionHouseDurationDropdown", i)
+		end
 		f.Duration.Dropdown = { generated = 0 }
 		function f.Duration.Dropdown:GenerateMenu() self.generated = self.generated + 1 end
 		f.qty, f.updates = 1, 0
@@ -857,7 +908,8 @@ function M.installBlizzardFrames()
 		-- The game's Post button: it posts what the window shows (inside
 		-- whatever pressed it: its own Click is no click of the player's)
 		-- and empties the window, unless the client asks first
-		-- (M.postAsks: AUCTION_HOUSE_POST_WARNING, the post kept).
+		-- (M.postAsks: AUCTION_HOUSE_POST_WARNING, the post kept) or will not
+		-- have it (M.postAsks = "error": AUCTION_HOUSE_POST_ERROR).
 		local b = M.widget()
 		f.PostButton, b.tooltip = b, false
 		function b:IsEnabled() return not rawget(self, "off") and rawget(f, "location") ~= nil and (f.PriceInput.amount or 0) > 0 end
@@ -867,8 +919,9 @@ function M.installBlizzardFrames()
 			if commodity then C_AuctionHouse.PostCommodity(f.location, f.Duration.index, f.qty, unit)
 			else C_AuctionHouse.PostItem(f.location, f.Duration.index, f.qty, nil, unit) end
 			if M.postAsks then
-				f.pendingPost, M.popup = true, "AUCTION_HOUSE_POST_WARNING"
-				M.fire("AUCTION_HOUSE_POST_WARNING")
+				local no = M.postAsks == "error"
+				f.pendingPost, M.popup = not no, no and "AUCTION_HOUSE_POST_ERROR" or "AUCTION_HOUSE_POST_WARNING"
+				M.fire(M.popup)
 			else
 				f:SetItem(nil)
 			end

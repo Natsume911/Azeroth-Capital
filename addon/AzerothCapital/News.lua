@@ -30,6 +30,7 @@ N.MAX = 50          -- items kept
 N.DAYS = 3          -- days an item is kept
 N.REPEAT = 60       -- the same line again within a minute is the same item
 N.SHORT = 110       -- characters of the line in the middle of the screen
+N.LINE = 80         -- of an item said whole in the login's line
 
 -- What a click can do: open a place of the addon's own windows. The saved
 -- item names one of these (with an item or a tab as its argument); a name
@@ -262,7 +263,7 @@ function N.ActionText(action)
 		sell = { "Clic: Compravendita, Vendi.", "Click: Trade, Sell." },
 		production = { "Clic: Professioni, Da creare e comprare.", "Click: Professions, To craft and buy." },
 		market = { "Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history." },
-		vendor = { "Clic: Affari col mercante, sulla riga.", "Click: Vendor flip, on the line." },
+		vendor = { "Clic: Sotto il prezzo del mercante, sulla riga.", "Click: Under merchant price, on the line." },
 		services = { "Clic: la scheda Servizi.", "Click: the Services tab." },
 		crafters = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },
 		back = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },
@@ -294,6 +295,10 @@ function N.LoginLine()
 	if not db or db.settings.newsLine == false then return nil end
 	local n = N.Unseen()
 	if n == 0 then return nil end
+	-- One alone is said, where it is short: a count of one says nothing.
+	for _, e in ipairs(n == 1 and N.Items() or {}) do
+		if not e.seen and #ns.Plain(e.text) <= N.LINE and not e.text:find("\n", 1, true) then return e.text end
+	end
 	local where = db.settings.minimap ~= false and ns.T("clic sul pulsante della minimappa", "click the minimap button") or ns.T("scrivi /ac", "type /ac")
 	return string.format(ns.T("%d novità — %s", "%d new — %s"), n, where)
 end

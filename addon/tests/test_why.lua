@@ -80,6 +80,12 @@ do
 	-- At its usual price nothing is said, on the tooltip either.
 	alone(10500, 480)
 	check(#W.Lines(HERB) == 0 and not has(tooltip(HERB, true), "prezzo solito"), "at its usual price: nothing")
+	-- Its page answers all the same: who opens it asks whether it is dear.
+	local notes = joined(ns.Terminal.Item(HERB).notes)
+	check(has(notes, "Prezzo nella norma: di solito " .. ns.Coins(W.Of(HERB).usual) .. "."), "its page says the price is a normal one: " .. notes)
+	alone(16000, 250)
+	check(has(joined(ns.Terminal.Item(HERB).notes), "sopra il prezzo solito") and not has(joined(ns.Terminal.Item(HERB).notes), "nella norma"), "away from it: how far, as before")
+	alone(10500, 480)
 	-- Gear sold in versions has no price of its own to compare.
 	alone(14000, 480, { [HERB] = { ["1"] = day .. ":1:1:1:1" } })
 	check(W.Of(HERB) == nil, "versions: nothing")

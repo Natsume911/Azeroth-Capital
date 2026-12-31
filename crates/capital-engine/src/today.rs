@@ -1060,9 +1060,9 @@ impl Engine {
                 (Ok(_), None) => (None, Some(no_book())),
                 (Ok(_), Some(_)) if !whole => (None, Some(t("non calcolata", "not worked out"))),
                 (Ok((item, units)), Some(b)) => {
-                    let price = b.sell_price(*item).or_else(|| b.quote(*item).map(|q| q.market_value)).unwrap_or(0);
+                    let price = held.or_else(|| b.sell_price(*item)).or_else(|| b.quote(*item).map(|q| q.market_value)).unwrap_or(0);
                     let vendor = b.item(*item).and_then(|i| i.vendor_sell).unwrap_or(0);
-                    match self.sell_advice(market, b, *item, *units, 0.0, b.fees.net_of_cut(price) - vendor, now) {
+                    match self.sell_advice(market, b, *item, *units, held, b.fees.net_of_cut(price) - vendor, now) {
                         Ok(Some(a)) if a.p24.is_finite() => (Some(a.p24.clamp(0.0, 1.0)), None),
                         Ok(_) => (None, Some(t("nessuno visto comprarlo in questa casa", "nobody seen buying it at this house"))),
                         Err(_) => (None, Some(t("non calcolabile adesso", "cannot be worked out now"))),

@@ -339,6 +339,17 @@ do
 	-- «Cancel»: the item is still there, and the key works again.
 	mock.popup, mock.postAsks = nil, nil
 	check(space() == "posted" and #mock.calls == 2, "refused by the player: the next press posts anew")
+	-- The game will not have it at all: no post is waited for, and the key
+	-- leaves its window to the player.
+	newVisit()
+	A.PutToSell(HEALING)
+	answer(HEALING, 3000)
+	mock.postAsks = "error"
+	space()
+	check(mock.popup == "AUCTION_HOUSE_POST_ERROR" and #ns.Auctions.sent == 0 and A.PlanQuantity(HEALING) == 20, "a post the game will not have: still all to sell: " .. #ns.Auctions.sent)
+	clock = clock + 1
+	check(space() == "question" and #mock.calls == 1, "its window is the player's to close")
+	mock.popup, mock.postAsks = nil, nil
 	-- Its button off: why, in the game's words.
 	newVisit()
 	A.PutToSell(HEALING)

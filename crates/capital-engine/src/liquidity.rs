@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use capital_core::duration::{pick_duration_with, DurationAdvice, DurationReason, LotToSell, FACTION_RATES, NEUTRAL_RATES};
-use capital_core::liquidity::{front_of_item, rhythm_over_with, sell_chance, sell_odds, undercut_rate, Speed, RHYTHM, USUAL_FRONT};
+use capital_core::liquidity::{front_of_item, hours_to_sell, rhythm_over_with, sell_chance, undercut_rate, Speed, RHYTHM, USUAL_FRONT};
 use capital_core::lives::Cell;
 use capital_core::market::{House, MarketKey};
 use capital_core::money::Copper;
@@ -209,12 +209,16 @@ impl Engine {
         Ok((hours, measured, text))
     }
 
-    /// The advice for selling `quantity` units of an item at a house, with
-    /// `ahead` units listed before them: the length of auction and how soon
-    /// it sells. `margin` is what a sale adds per unit (copper, after the
-    /// cut); `None` without sales a day.
-    pub(crate) fn sell_advice(&self, market: &MarketKey, book: &PriceBook, item: ItemId, quantity: u64, ahead: f64, margin: Copper, now: Timestamp) -> Result<Option<SellAdvice>> {
+    /// The advice for selling `quantity` units of an item at a house: the
+    /// length of auction and how soon it sells, at `price` (the units listed
+    /// before it, and how far it stands above the first real one; `None`:
+    /// under the first). `margin` is what a sale adds per unit (copper, after
+    /// the cut); `None` without sales a day.
+    pub(crate) fn sell_advice(&self, market: &MarketKey, book: &PriceBook, item: ItemId, quantity: u64, price: Option<Copper>, margin: Copper, now: Timestamp) -> Result<Option<SellAdvice>> {
         let Some(sold) = book.sold_per_day(item).filter(|s| *s > 0.0) else { return Ok(None) };
+        let first = book.first_price(item).unwrap_or(1).max(1);
+        let price = price.filter(|p| *p > 0).unwrap_or(first - 1);
+        let (ahead, above) = (book.front(item, price), (price as f64 / first as f64).max(1.0));
         let (sessions, source) = self.sessions_per_day(now)?;
         let (hours, _) = self.list_hours(now)?;
         let vendor = book.item(item).and_then(|i| i.vendor_sell).unwrap_or(0).max(0) as f64;
@@ -233,7 +237,7 @@ impl Engine {
             rates,
             quantity: quantity.max(1),
             ahead,
-            above: 1.0,
+            above,
             sold_per_day: sold,
             sessions: &hours,
             now_hour: (now.rem_euclid(DAY) / 3_600) as u32,
@@ -247,9 +251,9 @@ impl Engine {
         let rhythm = lives.as_ref().and_then(|l| l.rhythm).unwrap_or(RHYTHM);
         let q = quantity.max(1);
         let chance = |d: u32, at: u32| -> (f64, Option<u64>) {
-            let prior = sell_chance(q, ahead, 1.0, sold / 24.0 * rhythm_over_with(&rhythm, at, d), f64::from(d));
+            let prior = sell_chance(q, ahead, above, sold / 24.0 * rhythm_over_with(&rhythm, at, d), f64::from(d));
             match &lives {
-                Some(l) => l.chance(d, Cell::of(sold, 1_000, ahead + q as f64, at), prior),
+                Some(l) => l.chance(d, Cell::of(sold, (above * 1_000.0).round().min(f64::from(u32::MAX)) as u32, ahead + q as f64, at), prior),
                 None => (prior, None),
             }
         };
@@ -287,7 +291,6 @@ impl Engine {
                 None => raw,
             }
         };
-        let odds = sell_odds(q, ahead, sold / 24.0, f64::from(a.best), 1.0);
         // Where the chance comes from, in a line for the liquidity card.
         let from_lives = chance(a.best, lot.now_hour).1;
         let sale_hours = lives.as_ref().is_some_and(|l| l.rhythm.is_some());
@@ -306,7 +309,7 @@ impl Engine {
         Ok(Some(SellAdvice {
             duration_hours: a.best,
             p_first,
-            hours_p50: odds.hours_p50,
+            hours_p50: hours_to_sell(q, ahead, above, sold / 24.0, f64::from(a.best), p_first),
             net_per_unit: [a.per_duration[0].net_per_unit.round() as Copper, a.per_duration[1].net_per_unit.round() as Copper, a.per_duration[2].net_per_unit.round() as Copper],
             speed: Speed::of((p24 * 10.0).round() / 10.0),
             p24,
@@ -348,7 +351,7 @@ impl Engine {
         };
         let net = book.fees.net_of_cut(book.sell_price(item).unwrap_or(q.market_value));
         let vendor = book.item(item).and_then(|i| i.vendor_sell).unwrap_or(0);
-        let advice = self.sell_advice(market, &book, item, lot, 0.0, net - vendor, now)?;
+        let advice = self.sell_advice(market, &book, item, lot, None, net - vendor, now)?;
         let origin = self.sales_origin(market, now)?;
         // Observed first: the player's own sales here, when they are the
         // figure; then what the house's figure rests on.

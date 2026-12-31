@@ -40,7 +40,7 @@ local CHECKS = {
 	{ { "Oggetti", "Items" }, { "C_Item.GetItemInfo", "C_Item.GetItemInfoInstant", "C_Item.GetDetailedItemLevelInfo" } },
 	-- Vendor flipping: the full scan's listings with their links, the
 	-- merchant's price from the client (loaded on demand), the purchase.
-	{ { "Affari col mercante", "Vendor flipping" }, { "C_AuctionHouse.GetReplicateItemInfo", "C_AuctionHouse.GetReplicateItemLink", "C_Item.GetItemInfo", "C_Item.RequestLoadItemDataByID", "C_AuctionHouse.StartCommoditiesPurchase", "C_AuctionHouse.PlaceBid" } },
+	{ { "Sotto il prezzo del mercante", "Under merchant price" }, { "C_AuctionHouse.GetReplicateItemInfo", "C_AuctionHouse.GetReplicateItemLink", "C_Item.GetItemInfo", "C_Item.RequestLoadItemDataByID", "C_AuctionHouse.StartCommoditiesPurchase", "C_AuctionHouse.PlaceBid" } },
 	{ { "Equipaggiamento", "Gear" }, { "GetInventoryItemLink" } },
 	{ { "Statistiche", "Stats" }, { "UnitStat", "UnitArmor" } },
 	-- The game's own calendar (holidays, the Darkmoon Faire, other world

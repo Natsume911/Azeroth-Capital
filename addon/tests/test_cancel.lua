@@ -233,10 +233,14 @@ do
 	cancelled(51)
 	check(has(button(), "5× Healing Potion"), "then the refused one, once more")
 	C.button:Click()
-	mock.fire("AUCTION_HOUSE_SHOW_ERROR", 1)
+	-- An error about a bid or a post of yours is no refusal of the cancel.
+	mock.fire("AUCTION_HOUSE_SHOW_ERROR", Enum.AuctionHouseError.HigherBid)
+	mock.fire("AUCTION_HOUSE_SHOW_ERROR", Enum.AuctionHouseError.NotEnoughItems)
+	check(C.sent ~= nil and C.refused[52] == 1, "somebody bid more, or a post refused: the cancel still waits for its answer")
+	mock.fire("AUCTION_HOUSE_SHOW_ERROR", Enum.AuctionHouseError.DatabaseError)
 	run(1)
 	check(button() == nil and line() == "Healing Potion: the game did not cancel it", "refused twice: left alone: " .. tostring(line()))
-	mock.fire("AUCTION_HOUSE_SHOW_ERROR", 1)
+	mock.fire("AUCTION_HOUSE_SHOW_ERROR", Enum.AuctionHouseError.DatabaseError)
 	AuctionHouseUtil.GetErrorText = text
 	check(line() == "Healing Potion: the game did not cancel it", "an error that is not about a cancel: nothing")
 

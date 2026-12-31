@@ -217,10 +217,11 @@ pub const ODDS_LOAD: f64 = 0.5;
 pub const ODDS_PACE: f64 = 0.155;
 
 /// The chance that a listing at the front of the queue sells whole before
-/// its time is up: `load` is the units to sell (those ahead of it and its
-/// own) over the sales of its hours, `sold_per_day` how many the item sells
-/// a day, `above` its price over the lowest one (1 at the front).
-/// `1 / (1 + 4 · √load · sold_per_day^−0.155 · (1 + ln(above) · load))`.
+/// its time is up: `ahead` and `own` are the units before it and its own,
+/// each over the sales of its hours (their sum is the load), `sold_per_day`
+/// how many the item sells a day, `above` its price over the first real one
+/// (1 at the front).
+/// `1 / (1 + 4 · √load · sold_per_day^−0.155 · (1 + ln(above) · ahead))`.
 ///
 /// An item that sells 300 a day: a hundredth of the sales of the time goes
 /// 86 times in 100, a tenth 66, all of them 38, ten times as many 16. The
@@ -246,21 +247,90 @@ pub const ODDS_PACE: f64 = 0.155;
 /// half to check), one 25 to 50 % above with two to ten times the sales of
 /// its hours before it went 14 times in 100, where the units alone say 31;
 /// at five times the lowest price, 4. With little before it the price
-/// changes nothing. The addon has the same (Guard.lua `G.SellsOut`, checked against
+/// changes nothing: the price weighs with the units before it, not with the
+/// lot itself (a lot alone behind one unit of bait is at the front). The
+/// addon has the same (Guard.lua `G.SellsOut`, checked against
 /// `fixtures/parity.lua`).
-pub fn sells_out(load: f64, sold_per_day: f64, above: f64) -> f64 {
-    if load.is_nan() || sold_per_day.is_nan() {
+pub fn sells_out(ahead: f64, own: f64, sold_per_day: f64, above: f64) -> f64 {
+    if ahead.is_nan() || own.is_nan() || sold_per_day.is_nan() {
         return 0.0;
     }
-    let (load, over) = (load.max(0.0), if above > 1.0 { above.min(1e9).ln() } else { 0.0 });
-    let queue = if over > 0.0 { 1.0 + over * load } else { 1.0 };
+    let ahead = ahead.max(0.0);
+    let load = ahead + own.max(0.0);
+    let queue = over(above).map_or(1.0, |o| 1.0 + o * ahead);
     1.0 / (1.0 + ODDS * load.powf(ODDS_LOAD) * sold_per_day.max(0.5).powf(-ODDS_PACE) * queue)
 }
 
-/// The load that sells out half of the times at the lowest price
-/// ([`sells_out`] 0.5).
-fn even_load(sold_per_day: f64) -> f64 {
-    (sold_per_day.max(0.5).powf(ODDS_PACE) / ODDS).powf(1.0 / ODDS_LOAD)
+/// How far a price stands above the first one, in natural logarithms;
+/// `None` at it or under.
+fn over(above: f64) -> Option<f64> {
+    (above > 1.0).then(|| above.min(1e9).ln())
+}
+
+/// The load that sells out half of the times ([`sells_out`] 0.5), `c` the
+/// logarithm of the price over the first one times the part of the load
+/// ahead: its root `y` solves `c·y³ + y = m` (Newton, from the right of it).
+fn even_load(sold_per_day: f64, c: f64) -> f64 {
+    let m = sold_per_day.max(0.5).powf(ODDS_PACE) / ODDS;
+    let mut y = m;
+    if c > 0.0 {
+        for _ in 0..30 {
+            y -= (c * y * y * y + y - m) / (3.0 * c * y * y + 1.0);
+        }
+    }
+    y.powf(1.0 / ODDS_LOAD)
+}
+
+/// The usual lot, as a share of a day's sales: what a price said without a
+/// quantity counts on being sold with.
+pub const USUAL_LOT: f64 = 0.10;
+
+/// The chance that a unit of a lot of `quantity` put at the first price for
+/// a day sells before the listing expires: the mean over the lot, each unit
+/// waiting for those before it and itself ([`sells_out`]). A lot counts as
+/// the usual one at least ([`USUAL_LOT`]), so that one unit and a stack are
+/// worth the same a unit; held between 0.05 and 0.95.
+///
+/// On the auctions of 27 December 2026 the goods this sends to the auction
+/// house and the guess used before (the sales a day over themselves and the
+/// units on sale) sent to a merchant, 6 in 100 of those a merchant buys,
+/// sold from the lowest price 33 times in 100 within two hours, where the
+/// curve said 27. The addon has the same (Guard.lua `G.SellThrough`,
+/// checked against `fixtures/parity.lua`).
+pub fn lot_sells(quantity: u64, sold_per_day: f64) -> f64 {
+    if !(sold_per_day.is_finite() && sold_per_day > 0.0) {
+        return 0.05;
+    }
+    let q = (quantity as f64).max(sold_per_day * USUAL_LOT).max(1.0);
+    let c = ODDS * sold_per_day.max(0.5).powf(-ODDS_PACE);
+    // The integral of 1 / (1 + c·√x) from 0 to x.
+    let upto = |x: f64| {
+        let z = c * x.sqrt();
+        2.0 / (c * c) * (z - z.ln_1p())
+    };
+    let mean = (upto((q + 0.5) / sold_per_day) - upto(0.5 / sold_per_day)) * sold_per_day / q;
+    mean.clamp(0.05, 0.95)
+}
+
+/// The hours within which a lot is sold half of the times, listed for
+/// `duration_hours` at a time, when one listing sells it `p` of the times:
+/// those by which the units before and the lot go, or, when one listing is
+/// not enough, the listings it takes (each with the same chance, put again
+/// at the price of its moment). `None` when it never sells.
+pub fn hours_to_sell(quantity: u64, ahead: f64, above: f64, per_hour: f64, duration_hours: f64, p: f64) -> Option<f64> {
+    if quantity == 0 {
+        return Some(0.0);
+    }
+    if !(p > 0.0 && per_hour > 0.0 && duration_hours > 0.0) {
+        return None;
+    }
+    if p < 0.5 {
+        return Some(duration_hours * 0.5f64.ln() / (-p).ln_1p());
+    }
+    let ahead = if ahead.is_finite() { ahead.max(0.0) } else { 0.0 };
+    let units = ahead + quantity as f64;
+    let c = over(above).unwrap_or(0.0) * ahead / units;
+    Some((units / (per_hour * even_load(per_hour * 24.0, c))).min(duration_hours))
 }
 
 /// How a lot is expected to sell from one listing.
@@ -270,8 +340,8 @@ pub struct SellOdds {
     pub p_first: f64,
     /// The share of the lot expected to sell before it expires.
     pub frac_sold: f64,
-    /// The hours within which the lot is sold half of the times. `None`
-    /// when nobody is seen buying.
+    /// The hours within which the lot is sold half of the times
+    /// ([`hours_to_sell`]). `None` when nobody is seen buying.
     pub hours_p50: Option<f64>,
     /// Listings expected, up to [`crate::fees::MAX_LISTINGS`]: the first,
     /// and one more each time one expires unsold.
@@ -279,8 +349,8 @@ pub struct SellOdds {
 }
 
 /// The chance that `quantity` units listed after `ahead` cheaper units (plus
-/// half of those at the same price), at `above` times the lowest price, sell
-/// out from one listing of `duration_hours`, at `per_hour` units the house
+/// half of those at the same price), at `above` times the first real price,
+/// sell out from one listing of `duration_hours`, at `per_hour` units the house
 /// sells an hour in those hours ([`sells_out`]).
 pub fn sell_chance(quantity: u64, ahead: f64, above: f64, per_hour: f64, duration_hours: f64) -> f64 {
     if quantity == 0 {
@@ -292,7 +362,7 @@ pub fn sell_chance(quantity: u64, ahead: f64, above: f64, per_hour: f64, duratio
     if rate * hours <= 0.0 {
         return 0.0;
     }
-    sells_out((ahead + quantity as f64) / (rate * hours), rate * 24.0, above)
+    sells_out(ahead / (rate * hours), quantity as f64 / (rate * hours), rate * 24.0, above)
 }
 
 /// How `quantity` units after `ahead`, at the lowest price, sell from one
@@ -315,14 +385,14 @@ pub fn sell_odds(quantity: u64, ahead: f64, per_hour: f64, duration_hours: f64, 
     } else {
         // Each unit sells when those before it and itself do.
         let steps = 40;
-        let sum: f64 = (0..steps).map(|i| sells_out((ahead + q * (i as f64 + 0.5) / steps as f64) / (rate * hours), rate * 24.0, 1.0)).sum();
+        let sum: f64 = (0..steps).map(|i| sells_out(ahead / (rate * hours), q * (i as f64 + 0.5) / steps as f64 / (rate * hours), rate * 24.0, 1.0)).sum();
         (sum / steps as f64).clamp(0.0, 1.0)
     };
     let miss = 1.0 - p_first;
     SellOdds {
         p_first,
         frac_sold,
-        hours_p50: (rate > 0.0).then(|| (ahead + q) / (rate * even_load(rate * 24.0))),
+        hours_p50: hours_to_sell(quantity, ahead, 1.0, rate, hours, p_first),
         listings: (0..crate::fees::MAX_LISTINGS).map(|k| miss.powi(k)).sum(),
     }
 }
@@ -399,11 +469,12 @@ pub fn queue_status(a: &OwnAuction, q: Option<&PriceQuote>) -> QueueStatus {
     };
     // The chance it sells out in the hours it has left: the units before it
     // and its own against the sales of those hours, and how far above the
-    // lowest price it is ([`sell_chance`]).
+    // first real price it is ([`sell_chance`]; a unit or two of bait under
+    // it do not make it dear).
     let sell_probability = match (before.or(if state == QueueState::Leading { Some(0.0) } else { None }), sold) {
         (Some(b), Some(s)) => {
             let hours = a.hours_left.unwrap_or(12.0).max(0.0);
-            let above = a.unit_price as f64 / q.min_buyout.max(1) as f64;
+            let above = a.unit_price as f64 / crate::pricing::first_price(q).max(1) as f64;
             Some(sell_chance(a.quantity, b, above, s / 24.0, hours))
         }
         _ => None,
@@ -640,8 +711,8 @@ mod tests {
         // 16 + 2 units before ours at 1 per hour → 18 hours.
         assert!((s.days_to_reach.unwrap() - 0.75).abs() < 1e-9);
         // 12 sales expected in the 12 hours left and 38 to come, at a price
-        // a ninth above the lowest: about one time in seven.
-        assert!((s.sell_probability.unwrap() - 0.147).abs() < 0.002, "{s:?}");
+        // a ninth above the lowest: about one time in six.
+        assert!((s.sell_probability.unwrap() - 0.1657).abs() < 0.001, "{s:?}");
         assert_eq!(s.suggested_price, Some(89));
     }
 
@@ -716,7 +787,7 @@ mod tests {
             (8, 29.0, 0.604, 0.327), (8, 311.0, 0.066, 0.675), (8, 311.0, 0.539, 0.439), (8, 3_948.0, 0.182, 0.687),
             (24, 29.0, 0.190, 0.497), (24, 29.0, 0.528, 0.382), (24, 311.0, 0.020, 0.794), (24, 311.0, 0.168, 0.608), (24, 311.0, 0.484, 0.504), (24, 3_948.0, 0.018, 0.905),
         ] {
-            let p = sells_out(load, sold, 1.0);
+            let p = sells_out(0.0, load, sold, 1.0);
             assert!((p - came).abs() < 0.05, "{hours} h, {sold} a day, {load}: {p} against {came}");
         }
         // A tenth of the day's sales of an item that sells 100 a day.
@@ -731,15 +802,18 @@ mod tests {
         assert!(sell_chance(10, 200.0, 1.0, 100.0 / 24.0, 24.0) < o.p_first && sell_chance(10, 0.0, 1.0, 100.0 / 24.0, 8.0) < o.p_first);
         assert!(sell_chance(100, 0.0, 1.0, 1_000.0 / 24.0, 24.0) > o.p_first);
         assert!((0.2..0.4).contains(&sell_chance(100, 0.0, 1.0, 100.0 / 24.0, 24.0)));
-        assert_eq!((sell_chance(10, 0.0, 1.0, 0.0, 24.0), sell_chance(0, 5.0, 1.0, 1.0, 2.0), sells_out(0.0, 5.0, 1.0), sells_out(f64::INFINITY, 5.0, 1.0)), (0.0, 1.0, 1.0, 0.0));
+        assert_eq!((sell_chance(10, 0.0, 1.0, 0.0, 24.0), sell_chance(0, 5.0, 1.0, 1.0, 2.0), sells_out(0.0, 0.0, 5.0, 1.0), sells_out(0.0, f64::INFINITY, 5.0, 1.0)), (0.0, 1.0, 1.0, 0.0));
         assert_eq!(sell_odds(10, 0.0, 0.0, 24.0, 1.0).hours_p50, None);
         // Above the lowest price (two hours, 27 December): (how far above,
         // sales a day, load, what came net of withdrawals).
         for (above, sold, load, came) in [(1.16, 4_978.0, 0.30, 0.67), (1.16, 3_430.0, 1.07, 0.45), (1.17, 1_925.0, 3.49, 0.18), (1.36, 4_528.0, 0.29, 0.63), (1.35, 3_665.0, 1.10, 0.41), (1.34, 2_260.0, 3.69, 0.14), (1.71, 3_662.0, 1.05, 0.38), (1.71, 2_266.0, 4.41, 0.10), (2.72, 3_130.0, 4.81, 0.09), (23.7, 2_715.0, 4.64, 0.03)] {
-            let p = sells_out(load, sold, above);
+            let p = sells_out(load, 0.0, sold, above);
             assert!((p - came).abs() < 0.05, "{above} {load}: {p} against {came}");
         }
-        assert!(sells_out(0.5, 40.0, 1_000.0) < 0.13 && sells_out(0.5, 40.0, 0.5) == sells_out(0.5, 40.0, 1.0) && sells_out(0.0, 40.0, f64::INFINITY).is_finite());
+        assert!(sells_out(0.5, 0.0, 40.0, 1_000.0) < 0.13 && sells_out(0.5, 0.0, 40.0, 0.5) == sells_out(0.0, 0.5, 40.0, 1.0) && sells_out(0.0, 0.0, 40.0, f64::INFINITY).is_finite());
+        // The price weighs with what stands before the lot, not with the lot.
+        assert_eq!(sells_out(0.0, 0.5, 40.0, 1_000.0), sells_out(0.0, 0.5, 40.0, 1.0));
+        assert!(sells_out(0.25, 0.25, 40.0, 3.0) > sells_out(0.5, 0.0, 40.0, 3.0));
         assert_eq!(Speed::of(0.8), Speed::WithinDay);
         assert_eq!(Speed::of(0.5), Speed::TwoOrThree);
         assert_eq!(Speed::of(0.49), Speed::Slow);
@@ -750,6 +824,36 @@ mod tests {
         assert!(cal.shift < 0.0 && cal.cases == 40);
         assert!((cal.apply(0.8, 0, 0) - 0.4).abs() < 0.05, "{}", cal.apply(0.8, 0, 0));
         assert_eq!(SellCalibration::fit(&records[..10]).shift, 0.0, "too few");
+    }
+
+    #[test]
+    fn a_lot_that_misses_its_listing_is_listed_again() {
+        // A chance of a fifth a day: the listings it takes to sell half of
+        // the times (24 h · ln 0.5 / ln 0.8), not the sixteen days one
+        // listing would have to last.
+        let h = hours_to_sell(20, 100.0, 1.0, 1.0, 24.0, 0.2).unwrap();
+        assert!((h - 74.55).abs() < 0.01, "{h}");
+        assert_eq!(hours_to_sell(20, 0.0, 1.0, 1.0, 24.0, 0.0), None);
+        assert_eq!(hours_to_sell(0, 0.0, 1.0, 1.0, 24.0, 0.2), Some(0.0));
+        // Half of the times within the listing: the hours it takes, above
+        // the first price too, and never more than the listing.
+        for (ahead, above) in [(0.0, 1.0), (30.0, 1.0), (30.0, 2.5)] {
+            let p = sell_chance(10, ahead, above, 60.0, 24.0);
+            let h = hours_to_sell(10, ahead, above, 60.0, 24.0, p).unwrap();
+            assert!(p > 0.5 && h < 24.0 && (sell_chance(10, ahead, above, 60.0, h) - 0.5).abs() < 1e-9, "{ahead} {above}: {p} {h}");
+        }
+        assert!((hours_to_sell(10, 0.0, 1.0, 0.1, 24.0, 0.5 - 1e-12).unwrap() - 24.0).abs() < 1e-6, "no step at a half");
+    }
+
+    #[test]
+    fn a_lots_units_sell_as_the_mean_of_each() {
+        for (q, sold) in [(10u64, 100.0f64), (100, 100.0), (1, 1.0), (5, 2.0), (20, 8.0)] {
+            let each = (1..=q).map(|j| sells_out(0.0, j as f64 / sold, sold, 1.0)).sum::<f64>() / q as f64;
+            assert!((lot_sells(q, sold) - each).abs() < 0.006, "{q} of {sold}: {} against {each}", lot_sells(q, sold));
+        }
+        assert_eq!(lot_sells(1, 1_000.0), lot_sells(100, 1_000.0), "the usual lot at least");
+        assert_eq!((lot_sells(5, 0.0), lot_sells(5, f64::NAN), lot_sells(u64::MAX, 0.5)), (0.05, 0.05, 0.05));
+        assert!(lot_sells(1, 1e7) <= 0.95);
     }
 
     #[test]

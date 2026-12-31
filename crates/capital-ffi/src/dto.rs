@@ -2209,6 +2209,7 @@ impl From<&engine::Alert> for AlertItem {
                 engine::AlertKind::Sold => "sold",
                 engine::AlertKind::PriceSpike => "price_spike",
                 engine::AlertKind::SupplyDrop => "supply_drop",
+                engine::AlertKind::NoBackup => "no_backup",
             }
             .into(),
             item_id: a.item_id,

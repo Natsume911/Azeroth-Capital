@@ -379,6 +379,45 @@ fn diagnostics_are_saved_without_secrets_and_a_copy_restores() {
     assert!(d.call("app.restore_backup", &json!({ "name": "../../capital.sqlite" })).is_err());
 }
 
+/// The data's file is damaged and does not open: the newest whole copy is
+/// offered before anything opens, and the app opens on it.
+#[test]
+fn damaged_data_gives_way_to_the_newest_copy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let open = || {
+        Desktop::open(Arc::new(TestHost {
+            data: data.clone(),
+            addon: root().join("addon/AzerothCapital"),
+            credentials: Mutex::new(None),
+            notified: Mutex::new(Vec::new()),
+            channels: Vec::new(),
+            save_to: None,
+        }))
+    };
+    let d = open().unwrap();
+    let mut s = d.state().settings.unwrap();
+    s.house = "horde".into();
+    d.call("app.save_settings", &json!({ "settings": s })).unwrap();
+    let copy = d.call("backup_now", &json!({})).unwrap()["name"].as_str().unwrap().to_string();
+    drop(d);
+    let db = data.join("capital.sqlite");
+    for journal in ["capital.sqlite-wal", "capital.sqlite-shm"] {
+        let _ = std::fs::remove_file(data.join(journal));
+    }
+    let mut file = std::fs::read(&db).unwrap();
+    file[..4096].fill(0);
+    std::fs::write(&db, file).unwrap();
+
+    let e = open().err().expect("it does not open");
+    let offer = capital_desktop::damaged_data_offer(&data, &e).expect("an offer");
+    assert_eq!(offer.copy.as_deref(), Some(copy.as_str()));
+    assert!(capital_desktop::damaged_data_offer(&data, &capital_desktop::ApiError::invalid("something else")).is_none());
+    capital_desktop::replace_damaged_data(&data, offer.copy.as_deref()).unwrap();
+    assert_eq!(open().unwrap().state().market.house, "horde", "the copy's data");
+    assert!(std::fs::read_dir(&data).unwrap().flatten().any(|f| f.file_name().to_string_lossy().starts_with("capital-damaged-")), "the damaged file is kept");
+}
+
 #[test]
 fn an_update_that_does_not_start_offers_the_way_back() {
     let tmp = tempfile::tempdir().unwrap();

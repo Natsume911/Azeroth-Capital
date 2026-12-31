@@ -783,14 +783,14 @@ local function shownItem(f)
 end
 
 -- Units others sell within the ceiling, from the search the client holds
--- (nil before it came).
+-- (nil before it came). The player's other characters' are none to buy.
 local function within(itemID, max)
 	local Q = ns.Queue
 	if not (Q and Q.CommodityRows and C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults) then return nil end
 	if (C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0) == 0 then return nil end
 	local n = 0
 	for _, r in ipairs(Q.CommodityRows(itemID)) do
-		if not r.own and r.unit <= max then n = n + r.qty end
+		if not r.own and not r.alt and r.unit <= max then n = n + r.qty end
 	end
 	return n
 end
@@ -906,6 +906,45 @@ function A.UpdateCeiling(unitPrice)
 	text:Show()
 end
 
+-- The server's final price of goods that stack, asked by the game's Buy
+-- button, over the most to pay: said under the game's own question, where
+-- the player looks before «Buy now» (that price can be higher than the
+-- page's). Its rows leave no room inside. `total` nil hides it; the click
+-- stays the player's.
+function A.QuoteLine(total)
+	local ah = AuctionHouseFrame
+	local d = type(ah) == "table" and ah.BuyDialog
+	if type(d) ~= "table" then return end
+	local text = ceilings[d]
+	local qty = tonumber(d.quantity) or 0
+	local e = tonumber(total) and qty > 0 and d:IsShown() and A.Line(d.itemID)
+	-- (No longer for sale at all: the game says so, there is nothing to buy.)
+	local gone = type(d.OkayButton) == "table" and d.OkayButton:IsShown()
+	if not (e and tonumber(e.max)) or gone or total <= e.max * qty then
+		if text then text:Hide() text.back:Hide() end
+		return
+	end
+	if not text then
+		text = d:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		text:SetPoint("TOP", d, "BOTTOM", 0, -8)
+		text:SetWidth(390)
+		text:SetJustifyH("CENTER")
+		text:SetWordWrap(true)
+		text:SetTextColor(RED[1], RED[2], RED[3])
+		-- (Dark behind it: what the window shows there is a list.)
+		local back = d:CreateTexture(nil, "BACKGROUND")
+		back:SetPoint("TOPLEFT", text, "TOPLEFT", -10, 6)
+		back:SetPoint("BOTTOMRIGHT", text, "BOTTOMRIGHT", 10, -6)
+		if back.SetColorTexture then back:SetColorTexture(0, 0, 0, 0.9) else back:SetTexture(WHITE8) back:SetVertexColor(0, 0, 0, 0.9) end
+		text.back = back
+		ceilings[d] = text
+	end
+	text:SetText(string.format(T("Il prezzo finale è %s l'uno, sopra il tuo prezzo massimo di %s: annulla, comprane meno o aspetta.", "The final price is %s each, over your most to pay of %s: cancel, then buy fewer or wait."),
+		ns.Coins(math.ceil(total / qty)), ns.Coins(e.max)))
+	text:Show()
+	text.back:Show()
+end
+
 -- The same line on the page of an item that is bought one auction at a
 -- time (gear, a recipe): in its header, bottom right. With an auction
 -- picked, whether that one is within the ceiling; else whether any is.
@@ -930,7 +969,7 @@ function A.UpdateItemCeiling()
 	for _, r in ipairs(rows) do
 		if not r.own then
 			others = others + 1
-			if r.unit <= e.max then inside = inside + 1 end
+			if not r.alt and r.unit <= e.max then inside = inside + 1 end
 		end
 	end
 	local list = f.ItemList
@@ -1084,18 +1123,31 @@ local function gamesOwn(frame, n)
 	return n == stack
 end
 
+-- Writes a length in a game sell window: the advised one, else the
+-- player's own back. The game keeps the length last chosen, for the next
+-- item, the other sell window and the next visit, and takes ours for the
+-- player's choice: his own is put back there, so an item without advice has
+-- it (one he picks after ours is his own from then on).
+local OWN_LENGTH = "auctionHouseDurationDropdown"
+function A.WriteLength(frame, advised)
+	local d = frame.Duration
+	if not ns.WriteBoxes() or type(d) ~= "table" or type(d.SetDuration) ~= "function" then return end
+	local own = type(GetCVar) == "function" and tonumber((GetCVar(OWN_LENGTH))) or nil
+	local length = advised or own
+	if not length or (not advised and tonumber(call(d, "GetDuration")) == own) then return end
+	pcall(d.SetDuration, d, length)
+	if own and own ~= length and type(SetCVar) == "function" then pcall(SetCVar, OWN_LENGTH, own) end
+	-- (The drop-down shows the new length only once its menu is made
+	-- again; it opens nothing.)
+	call(d.Dropdown, "GenerateMenu")
+end
+
 -- Writes a price (and, when `withDuration`, the length and the quantity)
 -- in a game sell window, as the player would type it.
 function A.WritePrice(frame, s, itemID, withDuration, plan)
 	if not ns.WriteBoxes() then return false end
 	frame.PriceInput:SetAmount(s.price)
-	if withDuration and s.duration and type(frame.Duration) == "table" and type(frame.Duration.SetDuration) == "function" then
-		pcall(frame.Duration.SetDuration, frame.Duration, s.duration)
-		-- (The drop-down shows the new length only once its menu is made
-		-- again; it opens nothing.)
-		local menu = frame.Duration.Dropdown
-		if type(menu) == "table" and type(menu.GenerateMenu) == "function" then pcall(menu.GenerateMenu, menu) end
-	end
+	if withDuration then A.WriteLength(frame, s.duration) end
 	-- The quantity, written with the first price only: the sell list's
 	-- (the game puts the slot's whole stack: a plan of 10 from a stack of
 	-- 20 would post 20, one of 60 in three stacks would take three posts),
@@ -1153,7 +1205,7 @@ function A.OnSellItem(frame, location)
 	local plan = A.PlanQuantity(itemID)
 	qty = inOnePost(frame, plan) or qty
 	local s = G.SellPrice(itemID, qty, link)
-	if s then A.WritePrice(frame, s, itemID, true, plan or false) end
+	if s then A.WritePrice(frame, s, itemID, true, plan or false) else A.WriteLength(frame) end
 	if plan then A.ShowKeep(frame, itemID) end
 end
 
@@ -1285,7 +1337,7 @@ function A.PastPostLines(itemID)
 		sold = T("venduto", "sold"), expired = T("scaduto", "expired"), cancelled = T("annullato", "cancelled"),
 		open = T("in vendita", "on sale"), unknown = T("esito non noto", "outcome not known"),
 	}
-	local out = { T("I tuoi ultimi post qui:", "Your last posts here:") }
+	local out = { T("Le tue ultime aste di questo oggetto:", "Your last posts here:") }
 	for _, p in ipairs(posts) do
 		local word = WORDS[p.outcome] or WORDS.unknown
 		if p.sold > 0 then word = string.format(T("%s (venduti %d)", "%s (%d sold)"), word, p.sold) end
@@ -2363,6 +2415,8 @@ function A.Attach()
 			end)
 		end
 		N.Hook(ah.CommoditiesBuyFrame.BuyDisplay, "SetPrice", function(_, unitPrice) A.UpdateCeiling(unitPrice) end)
+		-- A new question, its price not known yet.
+		N.Hook(ah.BuyDialog, "SetItemID", function() A.QuoteLine() end)
 		return true
 	end)
 	N.Try("auction:itembuy", function()
@@ -2541,6 +2595,11 @@ ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
 		paintAuctionsSoon()
 	end, 0.05)
 end)
+-- (A moment later: the game's own question has the price by then.)
+ns.On("COMMODITY_PRICE_UPDATED", function(_, _, total) later(function() A.QuoteLine(total) end) end)
+for _, event in ipairs({ "COMMODITY_PRICE_UNAVAILABLE", "COMMODITY_PURCHASE_FAILED" }) do
+	ns.On(event, function() A.QuoteLine() end)
+end
 ns.On("OWNED_AUCTIONS_UPDATED", function() paintAuctionsSoon() end)
 -- A post confirmed: the next item to sell goes in the sell window. Several
 -- posted at once (the game's multisell): once the last is created.

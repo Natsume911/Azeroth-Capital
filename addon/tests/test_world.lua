@@ -322,12 +322,12 @@ do
 	AzerothCapitalDB.scan = { at = mock.now - 60, market = MARKET, listings = 10, items = { [FANG] = { 200, 10, 10, 200, { 200, 10 } } } }
 	AzerothCapitalDB.history = { [MARKET] = { day = today, hours = week(today), items = { [FANG] = string.format("%d:%d:%d:%d:%d", today, 200, 200, 10, 40 * 8) } } }
 	v = W.KillValue("c990701")
-	-- 2s less the 5 % cut and 4c of deposits expected to be lost: 1s 86c,
+	-- 2s less the 5 % cut and 8c of deposits expected to be lost: 1s 82c,
 	-- 0.6 a kill; past 16 kills a day (a quarter of 40 sold), 25c each.
-	check(v.per_kill == 912 and v.cap_kills == 16 and v.after_cap == 815 and v.values[1] == 186, "at auction: " .. string.format("%s %s %s %s", v.per_kill, tostring(v.cap_kills), tostring(v.after_cap), tostring(v.values[1])))
+	check(v.per_kill == 909 and v.cap_kills == 16 and v.after_cap == 815 and v.values[1] == 182, "at auction: " .. string.format("%s %s %s %s", v.per_kill, tostring(v.cap_kills), tostring(v.after_cap), tostring(v.values[1])))
 	mock.printed = {}
 	ns.Command("farm")
-	check(has(table.concat(mock.printed, "\n"), "circa 9s 12c a uccisione (su 50 uccisioni)|cff888888 · oltre 16 uccisioni al giorno: circa 8s 15c|r"), "/ac farm says the market's cap: " .. table.concat(mock.printed, "\n"))
+	check(has(table.concat(mock.printed, "\n"), "circa 9s 9c a uccisione (su 50 uccisioni)|cff888888 · oltre 16 uccisioni al giorno: circa 8s 15c|r"), "/ac farm says the market's cap: " .. table.concat(mock.printed, "\n"))
 	AzerothCapitalDB.scan, AzerothCapitalDB.history = nil, nil
 	W.cache = {}
 end
@@ -389,13 +389,13 @@ do
 	local lines = R.OwnLines()
 	local o
 	for _, l in ipairs(lines) do if l.i == PATTERN then o = l end end
-	check(o and o.cat and o.npc == 990601 and o.m == "Demo Merchant A" and o.profit == 4262 and o.n == 2 and o.lim == 3, "a catalogue merchant's pattern, by the one valuation: " .. (o and string.format("%s %s %s", tostring(o.profit), tostring(o.n), tostring(o.lim)) or "nil"))
-	check(o and R.TaskText(o) == "Compra 2 Demo Pattern da Demo Merchant A (Elwynn Forest, mai visto) e rivendili all'asta", "the guide's task names it: " .. tostring(o and R.TaskText(o)))
+	check(o and o.cat and o.npc == 990601 and o.m == "Demo Merchant A" and o.profit == 4025 and o.n == 2 and o.lim == 3, "a catalogue merchant's pattern, by the one valuation: " .. (o and string.format("%s %s %s", tostring(o.profit), tostring(o.n), tostring(o.lim)) or "nil"))
+	check(o and R.TaskText(o) == "Compra 2 Demo Pattern da Demo Merchant A (Elwynn Forest, non ancora incontrato) e rivendili all'asta", "the guide's task names it: " .. tostring(o and R.TaskText(o)))
 	local b = S.ButtonFor({ key = "resale", place = "merchant", item = PATTERN, spot = o and o.place, title = "x" })
 	check(b.kind == "go" and b.label == "Portami lì" and b.place.map == 1429 and math.abs(b.place.x - 41.2) < 1e-9, "«Portami lì» to the catalogue's merchant")
 	local tip = ns.Terminal.DealLines(5)
 	local found
-	for _, row in ipairs(tip) do if has(joined(row[4]), "Demo Merchant A (Elwynn Forest, mai visto)") then found = true end end
+	for _, row in ipairs(tip) do if has(joined(row[4]), "Demo Merchant A (Elwynn Forest, non ancora incontrato)") then found = true end end
 	check(found, "the terminal's row says where from")
 
 	-- A merchant seen here: its own prices win over the catalogue's.

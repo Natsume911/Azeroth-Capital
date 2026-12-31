@@ -785,13 +785,13 @@ AzerothCapitalDB = {
 			["action"] = "vendor:90001",
 			["at"] = 1765000003,
 			["kind"] = "vendor",
-			["text"] = "Vendor flip: Thorium Test Bar ×10, investi 20s, guadagni 10s dal mercante",
+			["text"] = "Sotto il prezzo del mercante: Thorium Test Bar ×10, investi 20s, guadagni 10s",
 		},
 		[2] = {
 			["action"] = "vendor:765",
 			["at"] = 1765001003,
 			["kind"] = "vendor",
-			["text"] = "Vendor flip: Silverleaf ×4, investi 8c, guadagni 8c dal mercante",
+			["text"] = "Sotto il prezzo del mercante: Silverleaf ×4, investi 8c, guadagni 8c",
 		},
 	},
 	["noNames"] = true,
@@ -959,7 +959,7 @@ AzerothCapitalDB = {
 				["ok"] = true,
 			},
 			[14] = {
-				["n"] = "Affari col mercante",
+				["n"] = "Sotto il prezzo del mercante",
 				["ok"] = true,
 			},
 			[15] = {

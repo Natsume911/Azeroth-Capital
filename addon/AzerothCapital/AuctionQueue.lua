@@ -639,19 +639,13 @@ function Q.PostList()
 	return list
 end
 
--- The length to post an item for: what the app worked out for it (its
--- `sell` table), else the guard's own rule (G.Duration). An id of
--- Q.DURATIONS.
+-- The length to post an item for at `price`: what the app worked out for it
+-- (G.AppSell), else the guard's own rule (G.Duration). An id of Q.DURATIONS.
 function Q.AdvisedDuration(itemID, qty, price)
-	local hours
-	local d = not (ns.Guard and ns.Guard.ForeignHouse and ns.Guard.ForeignHouse()) and ns.AppData()
-	local line = d and type(d.sell) == "table" and d.sell[itemID]
-	if type(line) == "table" and tonumber(line.d) then
-		hours = tonumber(line.d)
-	elseif ns.Guard and ns.Guard.Duration then
-		local a = ns.Guard.Duration(itemID, qty, price)
-		hours = a and a.best
-	end
+	local G = ns.Guard
+	local a = G and G.Duration and G.Duration(itemID, qty, price)
+	local line = G and G.AppSell and G.AppSell(itemID, price, a and a.first)
+	local hours = line and tonumber(line.d) or a and a.best
 	for _, x in ipairs(Q.DURATIONS) do
 		if x.hours == hours then return x.id end
 	end

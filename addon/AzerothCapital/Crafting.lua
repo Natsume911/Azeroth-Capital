@@ -650,8 +650,7 @@ function C.Value(spell, memo, crafts, rec)
 	local v = { spell = spell, name = ns.Plain(s.name or ""), out = s.out, yield = yield, crafts = crafts, ask = ask, sold = sold, source = source, missing = {} }
 	v.depositLoss = 0
 	if ask then
-		local onSale = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(s.out))
-		v.depositLoss = G.ExpectedDepositLoss(merchant, math.max(1, round(units)), G.SellThrough(sold, onSale), cut > 0.05)
+		v.depositLoss = G.ExpectedDepositLoss(merchant, math.max(1, round(units)), G.SellThrough(sold, round(units)), cut > 0.05)
 		-- What it nets at auction, whatever the sales.
 		v.net = round(netOfCut(ask, bps) * units) - v.depositLoss
 	end
@@ -780,8 +779,7 @@ function C.ProductWorth(itemID)
 	local merchant = G.VendorPrice(itemID)
 	local lost = 0
 	if ask then
-		local onSale = ns.Scan and ns.Scan.Price and select(3, ns.Scan.Price(itemID))
-		lost = G.ExpectedDepositLoss(merchant, 1, G.SellThrough(sold, onSale), cut > 0.05)
+		lost = G.ExpectedDepositLoss(merchant, 1, G.SellThrough(sold), cut > 0.05)
 	end
 	-- Gear this character can disenchant: what one gives, beside the sale.
 	local D = ns.Disenchant

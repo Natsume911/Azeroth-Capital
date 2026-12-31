@@ -27,8 +27,10 @@
 //! 24 hours is best almost always; 8 when the deposit weighs (a merchant
 //! price about as high as the margin), 2 when it weighs a lot (two or three
 //! times the margin: a day-long listing that expires costs more than a sale
-//! brings). Each listing counts as likely to sell as the first. The addon's guard works out the same rule
-//! (`G.PickDuration`, checked against the shared cases of
+//! brings). Each listing counts as likely to sell as the first. When none
+//! nets more than a merchant pays, the length that loses least is still the
+//! one to use by who lists it anyway. The addon's guard works out the same
+//! rule (`G.PickDuration`, checked against the shared cases of
 //! `fixtures/parity.lua`).
 
 use serde::{Deserialize, Serialize};
@@ -147,7 +149,8 @@ pub enum DurationReason {
     Best,
     /// Within 2 % of the margin of the best: the longer one.
     TieLonger,
-    /// No length nets anything: a merchant, or waiting, does better.
+    /// No length nets anything: a merchant, or waiting, does better (the
+    /// length advised loses least).
     NotWorth,
 }
 
@@ -187,7 +190,7 @@ pub struct LotToSell<'a> {
     pub quantity: u64,
     /// Units listed cheaper, plus half of those at the same price.
     pub ahead: f64,
-    /// Its price over the lowest one (1 at the front).
+    /// Its price over the first real one (1 at the front).
     pub above: f64,
     /// Units the house sells a day.
     pub sold_per_day: f64,
@@ -242,16 +245,19 @@ pub fn pick_duration_with(lot: &LotToSell, chance: &dyn Fn(u32, u32) -> f64) -> 
     choose(per, lot.margin)
 }
 
-/// The length with the best net, the longest within [`TIE`] of it.
+/// The length with the best net, the longest within [`TIE`] of it (where
+/// none nets anything, the one that loses least).
 fn choose(per: [DurationOutcome; 3], margin: f64) -> DurationAdvice {
     let top = per.iter().map(|o| o.net_per_unit).fold(f64::NEG_INFINITY, f64::max);
-    if top <= 0.0 {
-        return DurationAdvice { best: 24, per_duration: per, reason: DurationReason::NotWorth };
-    }
     let argmax = per.iter().position(|o| o.net_per_unit == top).unwrap_or(2);
     let tie = TIE * margin.max(0.0);
     let chosen = (0..3).rev().find(|k| per[*k].net_per_unit >= top - tie - 1e-9).unwrap_or(argmax);
-    DurationAdvice { best: per[chosen].hours, per_duration: per, reason: if chosen == argmax { DurationReason::Best } else { DurationReason::TieLonger } }
+    let reason = match () {
+        _ if top <= 0.0 => DurationReason::NotWorth,
+        _ if chosen == argmax => DurationReason::Best,
+        _ => DurationReason::TieLonger,
+    };
+    DurationAdvice { best: per[chosen].hours, per_duration: per, reason }
 }
 
 /// Copper, rounded, for the figures shown.
@@ -315,7 +321,7 @@ mod tests {
         assert_eq!(a.reason, DurationReason::TieLonger, "2 h nets as much: the longest of the tie");
         // Nobody buys: every length loses its deposits.
         let a = pick_duration(&LotToSell { sold_per_day: 0.0, ..lot(&sessions, 100.0) });
-        assert_eq!(a.reason, DurationReason::NotWorth);
+        assert_eq!((a.reason, a.best), (DurationReason::NotWorth, 2), "2 h lose the smallest deposits");
         assert!(a.per_duration.iter().all(|o| o.sold == 0.0 && (o.lost_listings - 3.0).abs() < 1e-9));
     }
 

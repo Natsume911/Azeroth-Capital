@@ -207,7 +207,9 @@ U.Refresh()
 mock.calls, mock.violations, mock.searches = {}, {}, {}
 U.Select(2447)
 check(mock.searches[#mock.searches] == 2447 and V.check and V.check.searching, "a click searches the line again")
-mock.commodityResults[2447] = { { unitPrice = 4, quantity = 20, numOwnerItems = 0 }, { unitPrice = 6, quantity = 30, numOwnerItems = 0 } }
+-- (3 more are another character's of the player: not to buy.)
+mock.commodityResults[2447] = { { unitPrice = 3, quantity = 3, numOwnerItems = 0, totalNumberOfOwners = 1, owners = {}, containsOwnerItem = false, containsAccountItem = true },
+	{ unitPrice = 4, quantity = 20, numOwnerItems = 0 }, { unitPrice = 6, quantity = 30, numOwnerItems = 0 } }
 mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2447)
 run(0.5)
 check(V.check.status == "ok" and V.check.units == 20 and V.check.cost == 80 and V.check.profit == 20, "the units under the price now")
@@ -220,6 +222,11 @@ check(mock.calls[1] and mock.calls[1][1] == "StartCommoditiesPurchase" and mock.
 mock.fire("COMMODITY_PRICE_UPDATED", 4, 90)
 ns.Terminal.Refresh()
 check(V.pending and V.pending.awaiting and has(V.status, "salito"), "a higher final price is said: " .. tostring(V.status))
+-- The answers to something else: an auction bought meanwhile in the game's
+-- window, an error about a post of yours.
+mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 555)
+mock.fire("AUCTION_HOUSE_SHOW_ERROR", Enum.AuctionHouseError.BoundItem)
+check(V.pending and V.pending.awaiting and has(V.status, "salito"), "another purchase's answer, or a post's error, is not ours: " .. tostring(V.status))
 check(pane.confirm.enabled, "Confirm offered")
 pane.confirm:Click()
 check(mock.calls[2] and mock.calls[2][1] == "ConfirmCommoditiesPurchase", "the second click confirms")
@@ -303,6 +310,8 @@ ns.Terminal.Refresh()
 pane.buy:Click()
 check(mock.calls[1] and mock.calls[1][1] == "PlaceBid" and mock.calls[1][2] == 77 and mock.calls[1][3] == 900, "the bid on that auction, for its buyout")
 before = #AzerothCapitalDB.purchases.log
+mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+check(V.pending and V.pending.auctionID == 77, "goods that stack bought elsewhere: our bid still waits")
 mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 77)
 mock.fire("AUCTION_HOUSE_PURCHASE_COMPLETED", 77)
 run(0.5)

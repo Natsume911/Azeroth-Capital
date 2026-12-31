@@ -141,7 +141,7 @@ do
 	local o = ns.Resale.OwnLines()[1]
 	check(o and o.m == "Demo Near" and o.place.map == 1429, "the merchant beside the player, not the first of the catalogue: " .. tostring(o and o.m))
 	local r = row(ns)
-	check(r and r.where == "Demo Near (Elwynn Forest, not met yet)", "and where he is, in the row: " .. tostring(r and r.where))
+	check(r and r.where == "Demo Near (Elwynn Forest, you have not met them yet)", "and where he is, in the row: " .. tostring(r and r.where))
 	check(r and r.minutes < 5, "minutes of a merchant on this map: " .. tostring(r and r.minutes))
 	-- The next zone: his neighbour there, from the same list.
 	mock.position = { map = 1436, x = 0.5, y = 0.5, name = "Westfall" }
@@ -284,7 +284,7 @@ do
 	for _, l in ipairs({ { "deDE", "neu" }, { "frFR", "lire" }, { "esES", "sin leer" }, { "enUS", "new" } }) do
 		ns = login({ locale = l[1], now = 1784894400 })
 		ns.db.news = nil
-		ns.Notify("plan", "Demo", { key = "demo" })
+		ns.Notify("plan", ("Demo "):rep(20), { key = "demo" })
 		check(has(ns.News.LoginLine(), "1 ") and has(ns.News.LoginLine(), l[2]), l[1] .. ": " .. tostring(ns.News.LoginLine()))
 	end
 end
@@ -407,6 +407,19 @@ do
 	hero, own = low(300, {})
 	check(hero.title == "Take up Mining and Skinning: they pay from the first point", "three silver: what pays most from the first point: " .. tostring(hero.title))
 	check(has(hero.detail, "Demo Ore 1s 20c, Demo Leather 80c") and has(hero.detail, "trainer: Demo Miner (") and hero.button.label == "Take me there" and has(table.concat(hero.tip, "|"), "Mining: it takes a "), "with their prices here, the trainer and the tool: " .. tostring(hero.detail))
+	-- The Professions page of who has none says it too, at any gold, with
+	-- the way to the trainer.
+	for _, money in ipairs({ 300, 1 }) do
+		hero, own = low(money, {})
+		own.Terminal.Show()
+		own.Terminal.ShowTab("professions")
+		local page = own.Terminal.panes.professions
+		check(has(page.empty:GetText(), "No profession yet. What pays most here: Mining and Skinning.") and page.go:IsShown() and page.go:GetText() == "Take me there", "no profession: what to take up: " .. tostring(page.empty:GetText()))
+		local went
+		own.Places.Go = function(place) went = place end
+		page.go:Click()
+		check(went and has(own.Places.Describe(went), "Demo Miner"), "and the way to its trainer")
+	end
 	hero, own = low(300, { profs = { { "Tailoring", 1, 75 } } })
 	check(hero.title == "Take up Mining: it pays from the first point", "one free slot: one: " .. tostring(hero.title))
 	hero, own = low(300, { profs = { { "Mining", 1, 75 } }, bags = { { itemID = ORE, stackCount = 4 } } }, function(ns) ns.Home.Best = function() return nil end end)
@@ -513,6 +526,27 @@ do
 	-- With the app's plan: under its lines.
 	lines = T.SellLines(3, { { "1", "", 1 }, { "2", "", 2 }, { "3", "", 3 }, { "4", "", 4 } })
 	check(#lines == 3 and lines[3][1] == "9 grey items", "with the app's list, under it: " .. tostring(lines[#lines] and lines[#lines][1]))
+	-- At a merchant with them in the bags: that is the step, said with how
+	-- the game sells them; the click is the player's. Put off, it goes.
+	do
+		local S = ns.Session
+		local welcome = ns.Welcome.Prices
+		ns.Welcome.Prices = function() return true end
+		S.at = "merchant"
+		ns.Touch()
+		local hero = H.Hero()
+		check(hero.title == "Sell 9 grey items to a merchant" and hero.button.kind == "none" and has(hero.detail, "80c in all: right-click each one in your bags"), "at a merchant: the grey items first: " .. tostring(hero.title) .. " · " .. tostring(hero.detail))
+		MerchantSellAllJunkButton = { IsShown = function() return true end }
+		ns.Touch()
+		check(has(H.Hero().detail, "the merchant's own button sells them together"), "the game's button for all of them, where there is one: " .. tostring(H.Hero().detail))
+		MerchantSellAllJunkButton = nil
+		check(ns.NotNow.Put(hero) and H.Hero().title ~= hero.title, "\"Not now\": on to the next: " .. tostring(H.Hero().title))
+		ns.NotNow.Clear()
+		S.at = nil
+		ns.Touch()
+		check(H.Hero().title ~= hero.title, "away from it: as before: " .. tostring(H.Hero().title))
+		ns.Welcome.Prices = welcome
+	end
 	-- The house has a price for one of them: weighed as anything else.
 	local was = ns.Guard.Ask
 	ns.Guard.Ask = function(id, c) if id == GREY[1] then return 5000, 5000, 10, "scan" end return was(id, c) end

@@ -93,12 +93,27 @@ check(#mock.addonSent == 1 and mock.addonSent[1].channel == "GUILD" and mock.add
 	"the version goes to the guild, on the hidden addon channel")
 check(#mock.chatSent == 0, "no chat message, ever")
 
+-- The game gives this copy its own message back, with the surname: nobody
+-- else in the guild has said anything.
+do
+	local real = UnitName
+	UnitName = function(unit) if unit == "player" then return mock.player.name, "Dale" end return real(unit) end
+	local before = mark()
+	local sent = #mock.addonSent
+	mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. mine, "GUILD", mock.player.name .. " Dale")
+	mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. mine, "GUILD", mock.player.name .. " Dale-Silvermoon")
+	check(#saidSince(before) == 0 and not ns.db.settings.networkGuild and #mock.addonSent == sent, "one's own message is nobody in the guild")
+	UnitName = real
+	-- (Told so by mistake by an older version: a real copy is said once.)
+	ns.db.settings.networkGuild = true
+end
+
 -- Another copy, newer: one line, kept as a version and a time.
 n = mark()
 mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. nextMinor, "GUILD", "Thalor-Silvermoon")
 local said = saidSince(n)
 -- (A copy in the guild: the crafters' network named too, once; Network.lua.)
-check(has(said[1], "Nella tua gilda c'è chi ha già questo addon") and ns.db.settings.networkGuild == true, "somebody in the guild has it: said")
+check(has(said[1], "Nella tua gilda c'è chi ha già questo addon") and ns.db.settings.networkGuild == 2, "somebody in the guild has it: said")
 check(#said == 2 and has(said[2], nextMinor) and has(said[2], mine), "a newer version heard: one line with both versions: " .. table.concat(said, " / "))
 check(AzerothCapitalDB.updates.peer.v == nextMinor and AzerothCapitalDB.updates.peer.at == mock.now, "kept: the version and when")
 local kept = ""
@@ -193,6 +208,46 @@ check(U.Latest() == nil, "the app's latest is this one: nothing newer")
 n = #mock.printed
 ns.Command("version")
 check(#printedSince(n) == 1 and has(printedSince(n)[1], mine), "/ac version: this one, none newer")
+
+-- Two made-up characters in one group are «two players»: what the app does
+-- not know days later was made up; what it could not know yet stays.
+for _, who in ipairs({ "Prank", "Prankster" }) do mock.fire("CHAT_MSG_ADDON", "AzerothCapital", "v1:" .. nextMinor, "RAID", who) end
+check(U.Latest() == nextMinor, "two players say a newer one, the app does not know it yet: said")
+mock.now = mock.now + 86400
+AzerothCapitalAppData.generated = mock.now
+check(U.Latest() == nextMinor, "(the app looks once a day: a day later still said)")
+mock.now = mock.now + 2 * 86400
+check(U.Latest() == nextMinor, "(the app closed since: still said)")
+AzerothCapitalAppData.generated = mock.now
+check(U.Latest() == nil, "three days later the app knows of none: not said for two months")
+AzerothCapitalAppData.latest = nil
+check(U.Latest() == nextMinor, "(an app that says no version decides nothing)")
+AzerothCapitalDB.updates.peer = nil
+
+-- What the game refuses (too many messages at once, a boss fight) is said
+-- a little later, a few times and no more.
+do
+	run(200)
+	local real, asked, refuse = C_ChatInfo.SendAddonMessage, 0, 2
+	C_ChatInfo.SendAddonMessage = function(...)
+		asked = asked + 1
+		if asked <= refuse then return 3 end
+		real(...)
+		return 0
+	end
+	sends = #mock.addonSent
+	check(U.Send("RAID") == false and #mock.addonSent == sends, "refused")
+	run(300)
+	check(asked == 3 and #mock.addonSent == sends + 1, "said at the third try: " .. asked)
+	run(600)
+	check(asked == 3, "and not again")
+	asked, refuse = 0, 1000
+	U.Send("RAID")
+	run(5000)
+	check(asked == 6, "always refused: given up: " .. asked)
+	C_ChatInfo.SendAddonMessage = real
+	run(200)
+end
 
 -- The reminder of an old release.
 AzerothCapitalAppData = nil

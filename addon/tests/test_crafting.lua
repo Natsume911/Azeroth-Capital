@@ -162,15 +162,15 @@ do
 
 	-- The bags, at the addon's own prices: the most valuable first, and
 	-- where each pays more, by the tooltip's one valuation (Guard.lua
-	-- G.Outlet: 95c less the 5 % cut is 90c, less the deposits expected to
-	-- be lost, with thousands on sale before it, 83c).
+	-- G.Outlet: 95c less the 5 % cut is 91c, less a copper of deposits
+	-- expected to be lost, 90c).
 	local stock = T.LocalStock()
 	local herb = ns.Guard.Outlet(2447)
 	-- (Three herbs of each stay for the three potions the bags allow: they
 	-- are worth more in them, Home.lua H.CraftKeep.)
 	local keep = ns.Home.CraftKeep(2447)
 	check(keep and keep.n == 3 and keep.out == 118 and keep.gain > 0 and ns.Native.Spare(2447, 40) == 37, "what a paying recipe takes is kept for it: " .. tostring(keep and keep.n))
-	check(#stock == 3 and stock[1].i == 2447 and stock[1].n == 37 and stock[1].action == "sell" and stock[1].unit == 95 and herb.auction == 83 and stock[1].value == 37 * herb.auction,
+	check(#stock == 3 and stock[1].i == 2447 and stock[1].n == 37 and stock[1].action == "sell" and stock[1].unit == 95 and herb.auction == 90 and stock[1].value == 37 * herb.auction,
 		"herbs to the auction house, net of the cut and the deposits: " .. tostring(stock[1] and stock[1].value))
 	check(stock[2].i == 765 and stock[2].action == "sell", "the next most valuable")
 	check(stock[3].i == 3371 and stock[3].action == "vendor" and stock[3].unit == 1, "what a merchant pays more for goes to the merchant")

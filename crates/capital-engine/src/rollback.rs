@@ -404,6 +404,18 @@ pub fn put_back_readable_copy(db: &Path, name: &str, now: Timestamp) -> Result<B
     Ok(capital_store::restore_file(db, name, now)?)
 }
 
+/// The data at `db` does not open because its file is damaged: the newest
+/// copy that is whole and that this version reads.
+pub fn copy_for_damaged_data(db: &Path) -> Option<BackupInfo> {
+    capital_store::newest_whole(db, capital_store::schema_supported())
+}
+
+/// Puts the copy `name` (None: empty data) in place of data that is
+/// damaged and does not open; the damaged file stays beside it.
+pub fn replace_damaged_data(db: &Path, name: Option<&str>, now: Timestamp) -> Result<()> {
+    Ok(capital_store::put_back_over_damaged(db, name, now)?)
+}
+
 impl Engine {
     /// The database file, when not in memory.
     fn db_path(&self) -> Option<PathBuf> {

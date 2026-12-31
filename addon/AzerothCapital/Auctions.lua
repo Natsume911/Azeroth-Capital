@@ -218,8 +218,44 @@ end
 -- post goes in the record only once the game says its auction exists: one
 -- the server refused, or never answered, is never an open auction of the
 -- record (it would take a later sale). The server answers posts in turn:
--- an answer is the oldest one's.
+-- an answer is the oldest one's, unless the client knows the auction it
+-- names (A.OnCreated).
 A.sent = {}
+
+-- The post an error took off that may have been about something else (the
+-- game has one event for every error of its window): its auction can still
+-- come, for PENDING_WAIT seconds or until the next post.
+local doubt
+
+-- What the game last said of a post: { at (this frame), what ("confirm",
+-- "multi", "refused"), p (the post it was taken to be about), was, k }. The
+-- game says some of it inside its own call, before the hook below has the
+-- post: it was about the one recorded right after (A.RecordPost).
+local early
+local function heard(what, p, k)
+	early = { at = ns.Clock(), what = what, p = p, was = p and p[what], k = k }
+end
+
+-- The errors that are about one kind of thing only: "post", "buy" (a bid
+-- too), "cancel". Every other one (the gold, the server busy) can be about
+-- any of them.
+local ABOUT = {
+	NotEnoughItems = "post", RepairItem = "post", UsedCharges = "post", QuestItem = "post", BoundItem = "post", ConjuredItem = "post",
+	LimitedDurationItem = "post", IsBag = "post", EquippedBag = "post", WrappedItem = "post", LootItem = "post", ItemBoundToAccountUntilEquip = "post",
+	HigherBid = "buy", BidIncrement = "buy", BidOwn = "buy", MinBid = "buy", DoubleBid = "buy", ItemHasQuote = "buy cancel", FavoritesMaxed = "none",
+}
+
+-- Whether an error of the auction house (AUCTION_HOUSE_SHOW_ERROR's code)
+-- can be about a post, a purchase or a cancel (`what`, as above); the
+-- second value, whether it can be about nothing else.
+function A.ErrorFits(code, what)
+	local E = Enum and Enum.AuctionHouseError
+	if type(E) ~= "table" or code == nil or ns.Secret(code) then return true end
+	for name, about in pairs(ABOUT) do
+		if E[name] == code then return about:find(what, 1, true) ~= nil, about == what end
+	end
+	return true
+end
 
 -- The oldest post still waiting; one the server has not answered in
 -- PENDING_WAIT seconds is dropped (a dialog waiting for the player's
@@ -264,6 +300,7 @@ end
 -- does not say), and the units created when fewer than posted.
 local function keep(p, auctionID, made)
 	unsend(p)
+	if doubt == p then doubt = nil end
 	local f = p.f
 	f[1] = math.floor(tonumber(auctionID) or 0)
 	if made then f[3] = math.floor(made) end
@@ -296,12 +333,27 @@ end
 -- A post the game just accepted (from any window: the hooks below), kept
 -- until the game says its auction was created.
 function A.RecordPost(location, duration, qty, price, commodity)
+	-- What the game said inside this very call: put on the post before by
+	-- mistake, taken back from it.
+	local e = early
+	early = nil
+	if e and e.at ~= ns.Clock() then e = nil end
+	if e and e.p then
+		if e.k then
+			table.insert(A.sent, e.k, e.p)
+		else
+			e.p[e.what] = e.was
+		end
+	end
+	doubt = nil
 	local c = ns.Char()
 	if not (c and location and tonumber(price) and tonumber(qty)) then return end
 	-- A post still waiting for a confirmation the player turned down never
-	-- became an auction.
+	-- became an auction; one of several the game stopped posting without a
+	-- word is over (it posts nothing else meanwhile).
 	for k = #A.sent, 1, -1 do
-		if A.sent[k].confirm then table.remove(A.sent, k) end
+		local p = A.sent[k]
+		if p.confirm or (p.multi and ns.Now() - p.at > PENDING_WAIT) then table.remove(A.sent, k) end
 	end
 	local item = C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
 	if not item then return end
@@ -328,35 +380,103 @@ function A.RecordPost(location, duration, qty, price, commodity)
 		if l.i == item and tonumber(l.k) then advice = l.k end
 	end
 	local house = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "n" or "f"
-	A.sent[#A.sent + 1] = { c = c, at = ns.Now(), tied = tied, f = { 0, item, math.floor(qty), math.floor(price), ns.Now(), hours, math.floor(tonumber(deposit) or 0),
+	local p = { c = c, at = ns.Now(), tied = tied, f = { 0, item, math.floor(qty), math.floor(price), ns.Now(), hours, math.floor(tonumber(deposit) or 0),
 		ahead or "", lowest or "", advice or "", house } }
+	if e and e.what == "refused" then
+		if e.doubt then doubt = p end
+		return
+	end
+	if e then p[e.what] = true end
+	A.sent[#A.sent + 1] = p
+end
+
+-- What the client knows of one of your auctions: its item, and its units
+-- when it says them (nil: nothing yet).
+local function auctionOf(id)
+	local owned = C_AuctionHouse.GetOwnedAuctions and C_AuctionHouse.GetOwnedAuctions()
+	for _, a in ipairs(type(owned) == "table" and owned or {}) do
+		if a.auctionID == id then return a.itemKey and a.itemKey.itemID, tonumber(a.quantity) end
+	end
+	if type(C_AuctionHouse.GetAuctionInfoByID) ~= "function" then return nil end
+	local ok, a = pcall(C_AuctionHouse.GetAuctionInfoByID, id)
+	return ok and type(a) == "table" and type(a.itemKey) == "table" and a.itemKey.itemID or nil
 end
 
 -- The game created it: the oldest post waiting goes in the record, with
--- the auction's id.
+-- the auction's id. When the client knows the auction, the oldest of its
+-- item (its units first): those before it had no answer and never will.
 function A.OnCreated(auctionID)
+	early = nil
+	local id = tonumber(auctionID)
+	if not id then return end
 	local p = oldest()
-	if p and tonumber(auctionID) then keep(p, auctionID) end
+	local item, units = auctionOf(id)
+	if item then
+		p = nil
+		for _, x in ipairs(A.sent) do
+			if x.f[2] == item and (not p or (p.f[3] ~= units and x.f[3] == units)) then p = x end
+		end
+		while p and A.sent[1] ~= p do table.remove(A.sent, 1) end
+	end
+	if not p and doubt and ns.Now() - doubt.at <= PENDING_WAIT and (not item or doubt.f[2] == item) then p = doubt end
+	if not p then return end
+	-- One of several: the post is kept once, when the last is created.
+	if p.multi then
+		p.at = ns.Now()
+		return
+	end
+	keep(p, id)
 end
 
--- The game refused it (an error before the auction existed), or the
--- window closed while it waited for a confirmation that never came.
-function A.Drop()
+-- The game refused it (an error before the auction existed: `code`, which
+-- one), or the window closed while it waited for a confirmation that never
+-- came.
+function A.Drop(code)
+	local fits, sure = A.ErrorFits(code, "post")
+	if not fits then return end
 	local p = oldest()
-	if p then unsend(p) end
+	heard("refused", p, 1)
+	early.doubt = not sure
+	if p then
+		unsend(p)
+		doubt = not sure and p or nil
+	end
 end
 
 -- The game asks the player to confirm the post just made (its dialog).
 function A.OnWarning()
 	local p = A.sent[#A.sent]
+	heard("confirm", p)
 	if p then p.confirm = true end
+end
+
+-- The game will not have the post just made (its dialog says why): there
+-- is no auction, and nothing to confirm.
+function A.OnPostError()
+	local p = A.sent[#A.sent]
+	heard("refused", p, #A.sent)
+	if p then unsend(p) end
 end
 
 -- The game posts several auctions of one post, one by one: the post is
 -- kept once the last is created (without the game's id, which it gives
 -- for each auction); stopped half-way, with the units created.
+function A.OnMultisellStart()
+	local p = A.sent[#A.sent]
+	heard("multi", p)
+	if p then p.multi = true end
+end
+
+local function several()
+	for _, p in ipairs(A.sent) do
+		if p.multi then return p end
+	end
+	return doubt and doubt.multi and ns.Now() - doubt.at <= PENDING_WAIT and doubt or nil
+end
+
 function A.OnMultisell(created, total)
-	local p = oldest()
+	early = nil
+	local p = several() or oldest()
 	if not p then return end
 	p.multi, p.at = true, ns.Now()
 	created, total = tonumber(created), tonumber(total)
@@ -364,8 +484,9 @@ function A.OnMultisell(created, total)
 end
 
 function A.OnMultisellFailed(created)
-	local p = oldest()
-	if not (p and p.multi) then return end
+	early = nil
+	local p = several()
+	if not p then return end
 	if (tonumber(created) or 0) > 0 then keep(p, 0, created) else unsend(p) end
 end
 
@@ -543,10 +664,55 @@ function A.RecordEnd(id, item, qty, outcome, source, at, price)
 	if ns.Learn and not (outcome == "s" and qty == 0) then ns.Safe(ns.Learn.OnEnd, c, id, item, qty, outcome, known or at) end
 end
 
+-- The record put right by the house's list of your auctions: a post noted
+-- under the id of an auction of another item (an answer of the game taken
+-- for another post's) takes the id of an auction of its own that no post
+-- has, at its price and units first; with none, it never was an auction.
+-- Only by a whole list, and for the posts of its house.
+function A.Mend(mine)
+	local c = ns.Char()
+	local whole = C_AuctionHouse and C_AuctionHouse.HasFullOwnedAuctionResults
+	if not (c and type(c.posts) == "table") or (type(whole) == "function" and not whole()) then return end
+	local neutral = here() == "n"
+	local rows, wrong = {}, {}
+	for _, a in ipairs(mine) do if a.a then rows[a.a] = a end end
+	for k, s in ipairs(c.posts) do
+		s = tostring(s)
+		local id, item = s:match("^(%d+):(%d+):")
+		id = tonumber(id)
+		local a = (s:sub(-2) == ":n") == neutral and rows[id] or nil
+		if a and a.i == tonumber(item) then rows[id] = nil elseif a then wrong[k] = id end
+	end
+	if not next(wrong) then return end
+	local ties, moved, gone = list(c, "ties"), {}, {}
+	for _, p in ipairs(A.Posts(c)) do
+		if wrong[p.index] then
+			local best, score
+			for id, a in pairs(rows) do
+				if a.i == p.item then
+					local s = (a.p == p.price and 2 or 0) + (a.n == p.qty and 1 or 0)
+					if not best or s > score or (s == score and id < best) then best, score = id, s end
+				end
+			end
+			if best then
+				rows[best] = nil
+				moved[best] = ties[p.id]
+				c.posts[p.index] = (c.posts[p.index]:gsub("^[^:]*", string.format("%d", best)))
+			else
+				gone[p.index] = true
+			end
+		end
+	end
+	for _, id in pairs(wrong) do ties[id] = nil end
+	for id, x in pairs(moved) do ties[id] = x end
+	for k = #c.posts, 1, -1 do if gone[k] then table.remove(c.posts, k) end end
+end
+
 -- Your auctions as the house listed them: a sale it marks (waiting for the
 -- mail) ends the auction; one gone from the list after its time ended
 -- expired. `before`: the previous list of this house.
 function A.FromOwnedList(before, now_list, seen)
+	A.Mend(now_list)
 	for _, a in ipairs(now_list) do
 		if a.a and a.s == 1 then A.RecordEnd(a.a, a.i, a.n, "s", "l") end
 	end
@@ -932,12 +1098,16 @@ if hooksecurefunc and C_AuctionHouse then
 end
 
 ns.On("AUCTION_HOUSE_AUCTION_CREATED", function(_, auctionID) ns.Safe(A.OnCreated, auctionID) end)
-ns.On("AUCTION_HOUSE_SHOW_ERROR", function() ns.Safe(A.Drop) end)
+ns.On("AUCTION_HOUSE_SHOW_ERROR", function(_, code) ns.Safe(A.Drop, code) end)
 ns.On("AUCTION_HOUSE_POST_WARNING", function() ns.Safe(A.OnWarning) end)
+ns.On("AUCTION_HOUSE_POST_ERROR", function() ns.Safe(A.OnPostError) end)
 ns.On("AUCTION_CANCELED", function(_, id) ns.Safe(A.OnCanceled, id) end)
 -- (The game's multisell gives the count created only as it goes.)
 local made = 0
-ns.On("AUCTION_MULTISELL_START", function() made = 0 end)
+ns.On("AUCTION_MULTISELL_START", function()
+	made = 0
+	ns.Safe(A.OnMultisellStart)
+end)
 ns.On("AUCTION_MULTISELL_UPDATE", function(_, created, total)
 	made = tonumber(created) or made
 	ns.Safe(A.OnMultisell, created, total)
@@ -946,6 +1116,7 @@ ns.On("AUCTION_MULTISELL_FAILURE", function() ns.Safe(A.OnMultisellFailed, made)
 -- The window closed: a post waiting for the player's confirmation never
 -- will be.
 ns.On("AUCTION_HOUSE_CLOSED", function()
+	early = nil
 	for k = #A.sent, 1, -1 do
 		if A.sent[k].confirm then table.remove(A.sent, k) end
 	end

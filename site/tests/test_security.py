@@ -7,6 +7,7 @@ names, and the Discord post.
 Python's standard library only; the build tests use the market fixture.
 """
 import base64
+import gzip
 import hashlib
 import html.parser
 import json
@@ -70,6 +71,14 @@ class InsideAScript(unittest.TestCase):
                             ("a | b\u202e`c`\\", "a bc"), ("Recipe: Elixir of the Mongoose", "Recipe: Elixir of the Mongoose"),
                             ("Devilsaur Gauntlets of the Bear (+5)", "Devilsaur Gauntlets of the Bear (+5)")):
             self.assertEqual(market.clean_text(name), plain)
+        # The living guides' texts too, whatever their place in the file.
+        m = market.load(FIXTURE)
+        for name in market.GUIDES:
+            with gzip.open(os.path.join(FIXTURE, name + ".json.gz"), "rt", encoding="utf-8") as f:
+                doc = json.load(f)
+            doc["steps"] = [{"title": "[x](https://x.example)", "lines": ["a <b>"], "n": 3}]
+            m.set_guide(name, doc)
+            self.assertEqual(m.guides[name]["steps"], [{"title": "x(https://x.example)", "lines": ["a b"], "n": 3}])
 
     def test_the_structured_data(self):
         p = build.Page("en", "", "<!--<script>", "</script>")

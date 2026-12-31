@@ -77,7 +77,7 @@ for slug, words in pairs({
 end
 -- A profession of more than one word, as one: what is read, what it is read
 -- as, in turns.
-local PHRASES = { " travailleur du cuir ", " travailleurcuir ", " travail du cuir ", " travailleurcuir ", " looking for work ", " lfw ", " lf work ", " lfw ",
+local PHRASES = { " xmute ", " transmute ", " travailleur du cuir ", " travailleurcuir ", " travail du cuir ", " travailleurcuir ", " looking for work ", " lfw ", " lf work ", " lfw ",
 	" looking for crafter ", " lf crafter ", " looking for a crafter ", " lf crafter " }
 -- What comes after a profession's word that is not a crafter («LF tailoring
 -- mats», «WTB enchanting recipes»).
@@ -101,6 +101,8 @@ local GOODS_BUY = set("wtb buying compro kaufe achete")
 local SELL = set("wts wtt sell selling vendo verkaufe vk vends vente")
 -- Said after the person: «tailor needed», «Schneider gesucht».
 local WANTED = set("needed wanted gesucht here online around available da disponibile dispo")
+-- With one's skill, an offer: «Tailor 300 available».
+local READY = set("available disponibile dispo disponible verfugbar")
 -- Making it.
 local CRAFTY = set("make made making makes combine combined transmute xmute create creates creare crea creato fabbricare fa fai fare herstellen herstellt stellt "
 	.. "machen macht bauen fabriquer fabrique faire fait fabricar fabrica hacer hace hecho")
@@ -120,6 +122,9 @@ local OFFER = { " can craft ", " i craft ", " crafting ", " crafts ", " craft fo
 	" propose ", " je craft ", " je fabrique ", " vos compos ", " tes compos ", " vos mats ", " tes mats ", " pourboire ",
 	" ofrezco ", " fabrico ", " hago ", " tus mats ", " vuestros mats ", " tus materiales ", " propina " }
 
+-- Who recruits for a guild, or fills a group, wants the player and not a craft.
+local RECRUITS = { " guild ", " gilda ", " gilde ", " guilde ", " hermandad ", " gremio ", " recruit", " reclut", " rekrut", " recrut", " lfm " }
+
 local function any(s, list)
 	for _, w in ipairs(list) do
 		if s:find(w, 1, true) then return true end
@@ -131,7 +136,7 @@ end
 -- of a request's («lf » alone is every group's: with craft).
 local STEMS = { "|H", "smith", "tailor", "leatherw", "engi", "alch", "nchant", "ncant", "erzaub", "craft", " bs", " lw", "bs ", "lw ", "lfw", "schmied", "schneider", "leder",
 	"fabbro", "forgi", "sart", "concia", "ngegner", "forgeron", "coutur", "cuir", "tdc", "herrer", "sastre", "peleter", "ingeni", "alquim", "wtb", "cook", "koch", "cuoc", "cuisin",
-	"cociner" }
+	"cociner", "vz", "ingi", "chanter", "transmut", "xmute" }
 local function mayMatter(msg)
 	local low = msg:lower()
 	for _, w in ipairs(STEMS) do
@@ -232,6 +237,12 @@ function A.Read(msg, guid, names)
 			end
 		end
 	end
+	if not offers and not question and #wanted == 0 then
+		local ready, known = false, false
+		for _, w in ipairs(words) do ready = ready or READY[w] or false end
+		for _, n in pairs(named) do known = known or n > 0 end
+		offers = ready and known
+	end
 	-- Each link by the last word before it that asks or sells.
 	local mode, bought, goods = nil, false, false
 	for i, w in ipairs(words) do
@@ -265,11 +276,13 @@ function A.Read(msg, guid, names)
 	if #out.asks == 0 and not firm and #links == 0 and names and (#wanted > 0 or mode == "ask" and (bought or crafty)) then
 		local best
 		for name, spell in pairs(names) do
-			if (not best or #name > #best) and s:find(name, 1, true) then best = name end
+			-- («arcanite transmute» is said for «Transmute: Arcanite».)
+			local turned = name:match("^ transmute (.+ )$")
+			if (not best or #name > #best) and (s:find(name, 1, true) or turned and s:find(" " .. turned .. "transmute ", 1, true)) then best = name end
 			if best == name then out.asks[1] = { kind = (crafty or #wanted > 0) and "make" or "buy", spell = spell, name = best:gsub("^ ", ""):gsub(" $", "") } end
 		end
 	end
-	if #out.asks == 0 then
+	if #out.asks == 0 and not any(s, RECRUITS) and not s:find(" lf%dm ") then
 		for _, slug in ipairs(wanted) do out.asks[#out.asks + 1] = { kind = "prof", slug = slug } end
 	end
 	-- An offer: a profession linked, or named with words of offering; the

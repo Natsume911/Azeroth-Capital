@@ -236,9 +236,13 @@ fn open_app(handle: &AppHandle, data: PathBuf, check: Option<LaunchCheckInfo>, l
     // Data that cannot be opened (an update of it that failed is put
     // back first, and the message says so): said in a window of its
     // own, then the app ends, rather than starting on broken data.
-    let desktop = match Desktop::open(host) {
+    let desktop = match Desktop::open(Arc::clone(&host) as Arc<dyn capital_desktop::Host>) {
         Ok(d) => d,
         Err(e) => {
+            if let Some(offer) = (!demo).then(|| capital_desktop::damaged_data_offer(&host.data, &e)).flatten() {
+                ask_about_damaged_data(handle, offer, host.data.clone(), check, launch);
+                return Ok(());
+            }
             let exit = handle.clone();
             handle.dialog().message(e.message).title("Azeroth Capital").kind(MessageDialogKind::Error).show(move |_| exit.exit(1));
             return Ok(());
@@ -323,6 +327,30 @@ fn ask_about_newer_data(handle: &AppHandle, offer: capital_desktop::NewerDataOff
             return;
         }
         match capital_desktop::put_back_readable_copy(&data, &copy) {
+            Ok(()) => {
+                let _ = open_app(&h, data, check, launch);
+            }
+            Err(message) => {
+                let exit = h.clone();
+                h.dialog().message(message).title("Azeroth Capital").kind(MessageDialogKind::Error).show(move |_| exit.exit(1));
+            }
+        }
+    });
+}
+
+/// The data's file is damaged and does not open: the newest whole copy goes
+/// in its place (or empty data, without one) if the player says so, then the
+/// app opens; else it ends. Settings, where copies are put back, cannot open
+/// without the data.
+fn ask_about_damaged_data(handle: &AppHandle, offer: capital_desktop::NewerDataOffer, data: PathBuf, check: Option<LaunchCheckInfo>, launch: Launch) {
+    let h = handle.clone();
+    let buttons = MessageDialogButtons::OkCancelCustom(offer.put_back, offer.quit);
+    handle.dialog().message(offer.message).title(offer.title).kind(MessageDialogKind::Warning).buttons(buttons).show(move |yes| {
+        if !yes {
+            h.exit(1);
+            return;
+        }
+        match capital_desktop::replace_damaged_data(&data, offer.copy.as_deref()) {
             Ok(()) => {
                 let _ = open_app(&h, data, check, launch);
             }

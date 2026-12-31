@@ -93,6 +93,7 @@ end
 local function blocked()
 	return ns.Services ~= nil and ns.Services.Blocked ~= nil and ns.Services.Blocked() ~= nil and ns.Services.Blocked() ~= false
 end
+N.Held = blocked -- the game keeps the addons' messages back (a boss fight)
 
 -- ------------------------------------------------------- what is written
 
@@ -264,6 +265,10 @@ function pump()
 		return wake()
 	end
 	local m = table.remove(N.queue, best)
+	if m.still and not m.still() then
+		if m.done then m.done(false) end
+		return wake()
+	end
 	local r = N.On() and send(m) or "no"
 	free = now + N.GAP
 	if r == "sent" then
@@ -289,8 +294,9 @@ end
 -- same place waits once. The player's own question (`own`) goes before the
 -- answers to the others, and with the line full it takes the last one's place.
 -- `done` hears whether it left, and, if not, whether the player is not in
--- the game.
-local function post(to, text, target, delay, own, done)
+-- the game. `still`: asked as it is about to leave (it may have waited for
+-- the end of a fight), whether it still has something to say.
+local function post(to, text, target, delay, own, done, still)
 	local theirs = 0
 	for _, m in ipairs(N.queue) do
 		if m.to == to and m.target == target then
@@ -306,18 +312,19 @@ local function post(to, text, target, delay, own, done)
 		if not own or N.queue[last].at <= at then return false end
 		put = table.remove(N.queue, last)
 	end
-	N.queue[#N.queue + 1] = { to = to, text = text, target = target, at = at, own = own, done = done }
+	N.queue[#N.queue + 1] = { to = to, text = text, target = target, at = at, own = own, done = done, still = still }
 	if put and put.done then put.done(false) end
 	wake()
 	return true
 end
 
 -- A message to one player on the player's click (Orders.lua): it goes
--- before the answers to the others; `done` hears whether it left. False
--- with the network off.
-function N.To(name, text, done)
+-- before the answers to the others; `done` hears whether it left, `still`
+-- says whether it still should. False with the network off, or when the same
+-- one is waiting already.
+function N.To(name, text, done, still)
 	if not N.On() or N.state == "off" then return false end
-	return post("WHISPER", N.PROTO .. text, name, 0, true, done)
+	return post("WHISPER", N.PROTO .. text, name, 0, true, done, still)
 end
 
 -- To every copy that can hear: the hidden channel, the guild, the group.
@@ -1024,10 +1031,11 @@ function N.InviteGuild()
 end
 
 -- A copy in the guild was heard (Updates.lua, the version it says): with
--- the network off, said once that there is somebody to find on it.
+-- the network off, said once that there is somebody to find on it. (Said is
+-- 2: before 0.29 it was `true`, and one's own message was enough for it.)
 function N.Guildmate()
-	if not N.Unasked() or ns.db.settings.networkGuild then return false end
-	ns.db.settings.networkGuild = true
+	if not N.Unasked() or ns.db.settings.networkGuild == 2 then return false end
+	ns.db.settings.networkGuild = 2
 	ns.Notify("crafters", T("Nella tua gilda c'è chi ha già questo addon: con la rete degli artigiani vi trovate da soli quando serve una creazione.",
 		"Somebody in your guild already has this addon: with the crafters' network you find each other when something needs making."), { key = "craftguild", action = "network" })
 	return true

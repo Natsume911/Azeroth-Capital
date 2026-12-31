@@ -492,7 +492,7 @@ do
 			if sold and sold >= H.DEAL.sold then
 				local base = math.min(usual, tonumber(p[4]) or usual)
 				local sell = math.floor(base * H.DEAL.keep)
-				local through = ns.Guard.SellThrough(sold, p[2])
+				local through = ns.Guard.SellThrough(sold)
 				local net = math.floor(sell * (1 - cut)) - deposit(id, 1, through, market)
 				local max = H.Ceiling(net, math.floor(base * (1 - H.DEAL.discount)), H.DEAL.discount)
 				if max and p[1] <= max then
@@ -548,7 +548,7 @@ do
 							bought, cost = bought + take, cost + take * flat[k]
 						end
 					end
-					local deposits = deposit(id, bought, ns.Guard.SellThrough(sold, q and q[2] or 0), there)
+					local deposits = deposit(id, bought, ns.Guard.SellThrough(sold, bought), there)
 					local profit = math.floor(bought * net) - cost - deposits
 					if bought > 0 and profit >= H.CARRY.profit then
 						local ahead, there2 = 0, q and q[5] or {}

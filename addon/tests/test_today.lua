@@ -118,6 +118,10 @@ do
 		"its gold and minutes: " .. tostring(measured and measured.gold) .. " in " .. tostring(measured and measured.minutes))
 	check(measured and math.abs(measured.rate - measured.gold * 60 / minutes) < 1e-6 and measured.sale == 1, "ranked by H.Rate, like the others")
 	check(measured and has(measured.why, "il tuo ritmo: 59 uccisioni l'ora"), "why: the pace: " .. tostring(measured and measured.why))
+	-- The card at the top: the figure alone, "an hour" in the line under it.
+	local card = T.StatCards()[2]
+	check(card.label == "Resa migliore adesso" and not has(card.figure, "ora") and H.RateWords(measured) == H.RateFigure(measured) .. "/ora" and card.sub == "all'ora, la prima della lista",
+		"the card of the best pay: " .. tostring(card.figure) .. " · " .. tostring(card.sub))
 	check(H.SureText(measured) == "ritmo da 1 sessione", "how sure: the sessions its pace is from")
 	-- Its button: the way there.
 	local a = H.Action(measured)
@@ -578,6 +582,23 @@ do
 	check(b.name:GetText() == "Alchimia" and b.off:IsShown() and has(b.off.text:GetText(), "Non la salgo") and has(joined(b.off.tip), "quello che sa già creare te lo propongo ancora"),
 		"its card says it can be left out, and what that means: " .. tostring(b.off.text:GetText()))
 	check(p.cards[2].off:IsShown() and p.cards[3].name:GetText() == "Cucina" and not p.cards[3].off:IsShown(), "a gathering one too; one at 300 has nothing left to raise")
+	-- «Portami a 300»: gold with a step to do; plain with none, and the
+	-- click says why in place of following an empty path.
+	do
+		local path, flash, said = lists.leveling.alchemy, ns.Flash, nil
+		local steps = path.steps
+		ns.Flash = function(text) said = text end
+		check(b.take:IsShown() and b.take.themeKind == "primary" and not b.take.why, "a step to do: the gold button")
+		path.steps = {}
+		ns.Touch()
+		T.Refresh()
+		check(b.take:IsShown() and b.take.themeKind == "ghost" and has(b.take:GetText(), "Portami a 300"), "no step: a plain one: " .. tostring(b.take.themeKind))
+		b.take:Click()
+		check(ns.Follow.Get() == nil and has(said, "Alchimia: nessuna ricetta che conosco"), "its click says why, and follows nothing: " .. tostring(said))
+		path.steps, ns.Flash = steps, flash
+		ns.Touch()
+		T.Refresh()
+	end
 	b.off:Click()
 	check(L.Off("alchemy") and c.levelOff.alchemy == true and c.professions[1].off == true and L.OffList()[1] == "alchemy", "kept for the character, and on the profession's line for the app")
 	check(N.NeededNow()[2447] == nil and N.Spare(2447, 40) == 40, "none of its materials kept out of what is sold")
@@ -756,6 +777,68 @@ do
 	check(_G.AzerothCapitalVendorButton == nil or rawget(_G.AzerothCapitalVendorButton, "themeKind") == nil, "the button on the game's auction house window keeps the game's look")
 	U.SetOn(false)
 	T.frame:Hide()
+end
+
+-- ------------------------------------------- the orders accepted (Orders.lua)
+-- A row of its own, from the third place at the latest, never left out as
+-- small; the one action only when nothing else is.
+do
+	local H, T, O = ns.Home, ns.Terminal, ns.Orders
+	local memo, fake = ns.Memo, nil
+	ns.Memo = function(key, fn)
+		if key == "home.opportunities" and fake then return fake end
+		return memo(key, fn)
+	end
+	local opened = 0
+	local function row(kind, what, rate, waits)
+		local gold = rate and math.floor(rate / 10) or nil
+		return { kind = kind, key = kind .. ":" .. what, what = what, where = "x", rate = rate, gold = gold, minutes = rate and 6 or nil, sale = 1, expected = gold, waits = waits,
+			click = kind == "order" and function() opened = opened + 1 end or nil }
+	end
+	local function names(list)
+		local out = {}
+		for _, o in ipairs(list) do out[#out + 1] = o.what end
+		return table.concat(out, ", ")
+	end
+	local deals = {}
+	for i = 1, 6 do deals[i] = row("deal", "D" .. i, 900000 - i * 1000) end
+	deals[7] = row("order", "For Odo", 300)
+	fake = { ranked = deals, extra = { row("order", "For Vera", nil, true) } }
+	check(names(H.Ranking("all", 5, true)) == "D1, D2, For Odo, For Vera, D3", "in sight, third at the latest: " .. names(H.Ranking("all", 5, true)))
+	check(names(H.Ranking("craft", 5)) == "For Odo, For Vera" and names(H.Ranking("trade", 9)) == "D1, D2, D3, D4, D5, D6", "under Craft, not under Trade")
+	check(H.Best().what == "D1", "something that earns: that first")
+	fake = { ranked = { row("order", "For Odo", 300) }, extra = {} }
+	check(H.Best() and H.Best().what == "For Odo", "nothing else: the order is the next step, whatever it brings")
+	local a = H.Action(H.Best())
+	check(a and a.kind == "action" and a.label == "Apri l'ordine", "its button")
+	a.run()
+	check(opened == 1, "a click opens the order")
+	fake = { ranked = {}, extra = { row("order", "For Vera", nil, true) } }
+	check(H.Best() == nil, "the buyer's materials still to come: nothing to do yet")
+	fake = { ranked = {}, extra = { row("order", "For Vera") } }
+	check(H.Best() and H.Best().what == "For Vera", "no figure known: still to do")
+	local W = ns.World
+	ns.World = setmetatable({ Loaded = function() return true end, YOUNG = 99, FarmSpots = function() return {} end }, { __index = W })
+	local hero = H.YoungHero({})
+	ns.World = W
+	check(hero and hero.title == "For Vera" and hero.figures == nil and hero.tip[2] == "x" and hero.button.label == "Apri l'ordine", "as the next step, with no figure made up")
+	T.ShowTab("today")
+	T.Refresh()
+	fake = nil
+	-- From the orders themselves to the list.
+	local rows = O.Rows
+	O.Rows = function(work)
+		return { { kind = "order", key = "order:1:1", what = "For Odo", where = "x", gold = 100, sale = 1, legs = { { at = "bags", work = work.service } }, click = function() end },
+			{ kind = "order", key = "order:2:1", what = "For Vera", where = "x", gold = 90000, sale = 1, waits = true, legs = {}, click = function() end } }
+	end
+	ns.Touch()
+	local list = H.Ranking("craft", 20)
+	local odo, vera
+	for _, o in ipairs(list) do if o.what == "For Odo" then odo = o elseif o.what == "For Vera" then vera = o end end
+	check(odo and odo.rate == 100 * 60 / H.ACTION.service and vera and vera.rate == nil, "the orders of this character are in it, one that waits with no gold an hour")
+	O.Rows = rows
+	ns.Memo = memo
+	ns.Touch()
 end
 
 -- ------------------------------------------- 0.17: Today without pennies

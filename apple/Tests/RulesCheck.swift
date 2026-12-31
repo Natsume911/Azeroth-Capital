@@ -1,7 +1,7 @@
 import Foundation
 
-// The checks of Rules.swift and DataFiles.swift (Sources/AzerothCapital/
-// Support), compiled with those two alone by scripts/test_app_rules.py.
+// The checks of Rules.swift (Sources/AzerothCapital/Support), compiled with
+// it alone by scripts/test_app_rules.py.
 
 @main
 struct RulesCheck {
@@ -20,7 +20,6 @@ struct RulesCheck {
         lists()
         notices()
         folders()
-        dataFiles()
         if failed > 0 {
             print("\(failed) checks failed")
             exit(1)
@@ -139,44 +138,5 @@ struct RulesCheck {
         check(GamePath.forever(from: forever, isGame: isGame)?.path == forever.path, "_forever_ itself")
         check(GamePath.forever(from: wow, isGame: isGame)?.path == forever.path, "the folder that holds it")
         check(GamePath.forever(from: URL(fileURLWithPath: "/Applications"), isGame: isGame) == nil, "neither")
-    }
-
-    static func dataFiles() {
-        let fm = FileManager.default
-        let folder = fm.temporaryDirectory.appendingPathComponent("rules-\(UUID().uuidString)", isDirectory: true)
-        let backups = folder.appendingPathComponent("backups", isDirectory: true)
-        let db = folder.appendingPathComponent("capital.sqlite")
-        defer { try? fm.removeItem(at: folder) }
-        func write(_ text: String, _ url: URL) { try? Data(text.utf8).write(to: url) }
-        func read(_ url: URL) -> String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
-        do {
-            try fm.createDirectory(at: backups, withIntermediateDirectories: true)
-        } catch {
-            check(false, "\(error)")
-            return
-        }
-        check(DataFiles.newestCopy(of: db) == nil, "no copy")
-        let good = "SQLite format 3\u{0}"
-        write(good + "old", backups.appendingPathComponent("capital-1790000000-daily-v31.sqlite"))
-        write(good + "new", backups.appendingPathComponent("capital-1790086400-update-v31.sqlite"))
-        // The newest of all is damaged too; another database's is not ours.
-        write("nothing", backups.appendingPathComponent("capital-1790172800-daily-v31.sqlite"))
-        write(good, backups.appendingPathComponent("demo-1790259200-daily-v31.sqlite"))
-        guard let first = DataFiles.newestCopy(of: db) else { return check(false, "a copy") }
-        check(first.at == Date(timeIntervalSince1970: 1_790_086_400), "the newest that is a database")
-        check(DataFiles.newestCopy(of: db, skipping: [first.url])?.at == Date(timeIntervalSince1970: 1_790_000_000), "then the one before")
-        write("damaged", db)
-        write("journal", URL(fileURLWithPath: db.path + "-wal"))
-        do {
-            try DataFiles.replace(db, with: first.url, now: now)
-            check(read(db) == good + "new", "the copy in its place")
-            let aside = folder.appendingPathComponent("capital-damaged-1790000000.sqlite")
-            check(read(aside) == "damaged" && read(URL(fileURLWithPath: aside.path + "-wal")) == "journal", "the damaged file and its journal kept beside it")
-            check(!fm.fileExists(atPath: db.path + "-wal"), "no old journal beside the copy")
-            try DataFiles.replace(db, with: nil, now: now.addingTimeInterval(60))
-            check(!fm.fileExists(atPath: db.path), "without a copy: empty data")
-        } catch {
-            check(false, "\(error)")
-        }
     }
 }

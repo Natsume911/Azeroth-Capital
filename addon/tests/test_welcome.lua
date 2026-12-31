@@ -276,7 +276,7 @@ do
 	S.PlaceFor = placeFor
 	-- The vendor flips: their tab.
 	b = action({ kind = "vendor", click = function() ns.VendorUI = ns.VendorUI ns.Terminal.ShowTab("vendor") end })
-	check(b and b.label == "Show the vendor flips", "the vendor flips: their tab")
+	check(b and b.label == "Show the listings", "the listings under a merchant's price: their tab")
 	b.run()
 	check(T.tab == "vendor", "opened")
 	T.frame:Hide()

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of the Mac app that need no Mac: its rules (when prices are asked
-for again, what a gold field holds, which alerts are news…: Rules.swift and
-DataFiles.swift, which import Foundation alone) compiled with
+for again, what a gold field holds, which alerts are news…: Rules.swift,
+which imports Foundation alone) compiled with
 apple/Tests/RulesCheck.swift and run, where there is a Swift compiler (SWIFTC
 names one that is not in the path; with REQUIRE_SWIFT=1, as in CI's Mac job,
 its absence is a failure); and the languages the app declares to macOS, which
@@ -19,7 +19,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SWIFTC = os.environ.get("SWIFTC") or shutil.which("swiftc")
-FILES = ["apple/Sources/AzerothCapital/Support/Rules.swift", "apple/Sources/AzerothCapital/Support/DataFiles.swift", "apple/Tests/RulesCheck.swift"]
+FILES = ["apple/Sources/AzerothCapital/Support/Rules.swift", "apple/Tests/RulesCheck.swift"]
 
 
 class AppRules(unittest.TestCase):

@@ -922,7 +922,7 @@ AzerothCapitalDB = {
 				["ok"] = true,
 			},
 			[14] = {
-				["n"] = "Affari col mercante",
+				["n"] = "Sotto il prezzo del mercante",
 				["ok"] = true,
 			},
 			[15] = {

@@ -1,4 +1,4 @@
--- Azeroth Capital — the terminal's Vendor tab («Vendor Flipping /
+-- Azeroth Capital — the terminal's Under merchant price view («Vendor Flipping /
 -- Arbitraggio NPC»): the listings under the merchant's price (Vendor.lua),
 -- as a table sorted and filtered by any column, the totals over it, and
 -- under it the line chosen, checked again at the auction house before the
@@ -23,7 +23,7 @@ U.COLUMNS = {
 	{ key = "p", label = { "Profitto", "Profit" }, x = 476, w = 74, align = "RIGHT" },
 	{ key = "roi", label = { "ROI", "ROI" }, x = 554, w = 52, align = "RIGHT" },
 	{ key = "age", label = { "Età", "Age" }, x = 610, w = 48, align = "RIGHT" },
-	{ key = "state", label = { "Prezzo NPC", "NPC price" }, x = 662, w = 90, align = "LEFT" },
+	{ key = "state", label = { "Prezzo", "Price" }, x = 662, w = 90, align = "LEFT" },
 }
 
 -- Each column's filter: its choices (the first: none), cycled by a right
@@ -513,8 +513,9 @@ end
 -- The tab, after Sell (before Services); its button once a scan found
 -- something (/ac vendor opens it anyway).
 if T and T.TABS then
-	-- A view of the Trade tab (Terminal.lua T.GROUPS), beside Sell.
-	table.insert(T.TABS, 6, { id = "vendor", label = { "Affari col mercante", "Vendor flip" }, build = U.Build, fill = U.Fill })
+	-- A view of the Trade tab (Terminal.lua T.GROUPS), beside Sell; `tall`:
+	-- down to the second line of what the chosen row's check says.
+	table.insert(T.TABS, 6, { id = "vendor", label = { "Sotto il prezzo del mercante", "Under merchant price" }, build = U.Build, fill = U.Fill, tall = 384 })
 	if T.SHOWN then T.SHOWN.vendor = U.Found end
 end
 V.OnChange(function() ns.Debounce("vendorui", 0.2, U.Refresh) end)
@@ -528,7 +529,7 @@ V.OnChange(function() if T and T.LayoutTabs then ns.Safe(T.LayoutTabs) end end)
 function U.AuctionButton()
 	if U.ahButton or type(AuctionHouseFrame) ~= "table" or not CreateFrame then return U.ahButton end
 	local b = CreateFrame("Button", "AzerothCapitalVendorButton", AuctionHouseFrame, "UIPanelButtonTemplate")
-	b:SetSize(170, 22)
+	b:SetSize(220, 22)
 	-- Over the window's top edge, above the shopping strip (NativeAuction.lua),
 	-- so it covers none of the game's own controls.
 	b:SetPoint("BOTTOMRIGHT", AuctionHouseFrame, "TOPRIGHT", -6, 30)
@@ -536,7 +537,7 @@ function U.AuctionButton()
 	b:SetScript("OnEnter", function(self)
 		if not GameTooltip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-		GameTooltip:AddLine("Vendor Flipping", 0.85, 0.72, 0.4)
+		GameTooltip:AddLine(ns.T("Sotto il prezzo del mercante", "Under merchant price"), 0.85, 0.72, 0.4)
 		GameTooltip:AddLine(ns.T("Inserzioni che costano meno di quanto paga un mercante. Clic: apri la lista.", "Listings that cost less than a merchant pays. Click: open the list."), 1, 1, 1, true)
 		GameTooltip:Show()
 	end)
@@ -551,9 +552,9 @@ function U.PaintAuctionButton()
 	if not b then return end
 	local n, profit = V.FreshCount()
 	if n > 0 then
-		b:SetText(string.format("Vendor: %d |cff66db80+%s|r", n, ns.Coins(profit)))
+		b:SetText(string.format(ns.T("Sotto il mercante: %d", "Under merchant: %d"), n) .. " |cff66db80+" .. ns.Coins(profit) .. "|r")
 	else
-		b:SetText(ns.T("Vendor: nessuna", "Vendor: none"))
+		b:SetText(string.format(ns.T("Sotto il mercante: %d", "Under merchant: %d"), 0))
 	end
 end
 

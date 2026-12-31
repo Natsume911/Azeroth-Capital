@@ -12,7 +12,7 @@ mod backup;
 mod kept;
 mod schema;
 
-pub use backup::{backup_dir, list as backups_of, peek_schema, peek_setting, restore_file, BackupInfo, BackupKind, BACKUPS_KEPT, BACKUP_DIR};
+pub use backup::{backup_dir, is_damage, list as backups_of, newest_whole, peek_schema, put_back_over_damaged, peek_setting, restore_file, BackupInfo, BackupKind, BACKUPS_KEPT, BACKUP_DIR};
 
 /// The schema version this build writes: an older app reads only up to its
 /// own.

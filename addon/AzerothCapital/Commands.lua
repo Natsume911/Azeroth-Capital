@@ -47,8 +47,8 @@ local function help(all)
 		"never offered again, to buy, to sell or to make; once more, offered again; with no item, the list"))
 	print("  /ac sound — " .. T("suono degli avvisi on/off", "alert sound on/off") .. OPT)
 	print("  /ac rivals [" .. T("nome", "name") .. "] — " .. T("chi vende sotto le tue aste: quante volte, su cosa, quando; con un nome, un sussurro pronto nella chat (lo mandi tu)", "who sells under your auctions: how often, on what, when; with a name, a whisper ready in the chat box (you send it)"))
-	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. T("affari col mercante: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse (avvisi e suono anche nelle Opzioni)",
-		"vendor flipping: the list, the last scan's numbers, alerts on/off, sound on/off, gold reserve, bag limit (alerts and sound also in Options)"))
+	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. T("sotto il prezzo del mercante: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse (avvisi e suono anche nelle Opzioni)",
+		"under merchant price: the list, the last scan's numbers, alerts on/off, sound on/off, gold reserve, bag limit (alerts and sound also in Options)"))
 	print("  /ac notices — " .. T("avvisi dell'app sulle tue aste", "the app's notices on your auctions") .. APP)
 	heading("Professioni", "Professions")
 	print("  /ac level <" .. T("media", "average") .. "|95|99> — " .. T("quanto è sicura la spesa del percorso: la media, o quanto basta 95 o 99 volte su 100", "how sure the path's shopping is: the average, or what is enough 95 or 99 times in 100") .. OPT)
@@ -473,7 +473,7 @@ local function handler(msg)
 		elseif arg == "sound" or arg == "suono" then
 			switch("vendorSound")
 		elseif arg == "reserve" or arg == "riserva" then
-			ns.Print(string.format(ns.T("Riserva di oro: %d%% (non si spende negli affari col mercante).", "Gold reserve: %d%% (not spent on vendor flips)."), V.CycleReserve()))
+			ns.Print(string.format(ns.T("Riserva di oro: %d%% (non si spende sotto il prezzo del mercante).", "Gold reserve: %d%% (not spent under merchant price)."), V.CycleReserve()))
 		elseif arg == "bags" or arg == "borse" then
 			ns.Print(V.ToggleBags() and ns.T("Il piano sta nelle borse libere.", "The plan fits in the free bag slots.") or ns.T("Il piano non guarda le borse (gli acquisti arrivano per posta).", "The plan ignores the bags (purchases arrive by mail)."))
 		elseif not ns.Terminal.ShowTab("vendor") then
@@ -555,16 +555,16 @@ ns.COMMAND_GROUPS = {
 		{ cmd = "sound", option = "sound", label = { "Suono degli avvisi", "Alert sound" } },
 		{ cmd = "notices", label = { "Avvisi dell'app", "The app's notices" },
 			tip = { "Gli avvisi dell'app sulle tue aste, dalla sua ultima esportazione (serve l'app).", "The app's notices on your auctions, from its last export (needs the app)." } },
-		{ cmd = "vendor", label = { "Affari col mercante", "Vendor flip" },
-			tip = { "Compravendita, Affari col mercante: le inserzioni sotto il prezzo del mercante.", "Trade, Vendor flip: listings under the merchant's price." } },
+		{ cmd = "vendor", label = { "Sotto il prezzo del mercante", "Under merchant price" },
+			tip = { "In Compravendita: le inserzioni che costano meno di quanto paga un mercante.", "Under Trade: the listings that cost less than a merchant pays." } },
 		{ cmd = "vendor diag", label = { "Numeri della scansione", "The scan's numbers" },
-			tip = { "Affari col mercante, l'ultima scansione: inserzioni lette, prezzi del mercante noti e mancanti, copertura, richieste ed errori.", "Vendor flipping, the last scan: listings read, merchant prices known and missing, coverage, requests and errors." } },
-		{ cmd = "vendor alerts", option = "vendorAlerts", label = { "Avvisi degli affari", "Flip alerts" } },
-		{ cmd = "vendor sound", option = "vendorSound", label = { "Suono degli affari", "Flip sound" } },
-		{ cmd = "vendor bags", label = { "Affari nelle borse", "Flips fit the bags" }, on = function() return ns.Vendor ~= nil and ns.Vendor.BagsOn() end,
-			tip = { "Il piano degli affari col mercante sta nelle borse libere; spento, gli acquisti arrivano per posta.", "The vendor flip plan fits in the free bag slots; off, purchases arrive by mail." } },
+			tip = { "Sotto il prezzo del mercante, l'ultima scansione: inserzioni lette, prezzi del mercante noti e mancanti, copertura, richieste ed errori.", "Under merchant price, the last scan: listings read, merchant prices known and missing, coverage, requests and errors." } },
+		{ cmd = "vendor alerts", option = "vendorAlerts", label = { "Avvisi sotto il mercante", "Under merchant: alerts" } },
+		{ cmd = "vendor sound", option = "vendorSound", label = { "Suono sotto il mercante", "Under merchant: sound" } },
+		{ cmd = "vendor bags", label = { "Quanto sta nelle borse", "Only what fits the bags" }, on = function() return ns.Vendor ~= nil and ns.Vendor.BagsOn() end,
+			tip = { "Sotto il prezzo del mercante: il piano sta nelle borse libere; spento, gli acquisti arrivano per posta.", "Under merchant price: the plan fits in the free bag slots; off, purchases arrive by mail." } },
 		{ cmd = "vendor reserve", label = { "Riserva di oro", "Gold reserve" }, value = function() return ns.Vendor and (ns.Vendor.ReservePct() .. " %") or "" end,
-			tip = { "Affari col mercante: l'oro che resta da parte (0, 10, 25, 50 %). Un clic passa al successivo.", "Vendor flipping: the gold kept aside (0, 10, 25, 50 %). A click moves to the next." } },
+			tip = { "Sotto il prezzo del mercante: l'oro che resta da parte (0, 10, 25, 50 %). Un clic passa al successivo.", "Under merchant price: the gold kept aside (0, 10, 25, 50 %). A click moves to the next." } },
 		{ cmd = "price", main = true, usage = { "price <oggetto>", "price <item>" }, label = { "Prezzo di un oggetto", "Price of an item" }, arg = { hint = { "nome, link o ID", "name, link or ID" } },
 			tip = { "Il prezzo più basso, il valore di mercato e le vendite al giorno, e da dove vengono (la tua scansione, l'app, Auctionator).", "The lowest price, the market value and sales a day, and where they come from (your scan, the app, Auctionator)." } },
 		{ cmd = "keep", usage = { "keep [oggetto]", "keep [item]" }, label = { "Tieni, non vendere", "Keep, don't sell" }, arg = { hint = { "nome, link o ID", "name, link or ID" }, optional = true },

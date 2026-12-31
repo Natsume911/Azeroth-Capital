@@ -229,7 +229,7 @@ fn drop_words(settings: &Settings, sources: usize, best: f64) -> String {
     }
 }
 
-/// Why a recipe never pays back: "Never: every craft loses 19s 65c."
+/// Why a recipe never pays back: "Never: every craft loses 16s 1c."
 /// Why a craft that pays at today's price only has no figure to count on.
 pub(crate) fn only_today_words(settings: &Settings, usual: Option<i64>) -> String {
     trf(settings, "Rende solo al prezzo di oggi: di solito si vende a {usual}.", "It pays only at today's price: it usually sells at {usual}.", &[("usual", &coins(&settings.language, usual.unwrap_or(0)))])
@@ -891,7 +891,7 @@ mod tests {
         assert!((elixir.crafts_a_day.unwrap() - sold * 0.10).abs() < 1e-9);
         assert_eq!(elixir.daily, Some((profit as f64 * sold * 0.10).round() as i64));
         assert_eq!(elixir.daily, elixir.eval.daily_potential);
-        assert!(elixir.daily_why.starts_with("Your 10 % of 210 sales a day: 21 crafts a day × 6s 41c a craft"), "{}", elixir.daily_why);
+        assert!(elixir.daily_why.starts_with("Your 10 % of 210 sales a day: 21 crafts a day × 6s 68c a craft"), "{}", elixir.daily_why);
         // A week: the share of 7 days' sales less the 15 on auction, whole
         // crafts; not seven days blindly.
         let crafts = (sold * 0.10 * 7.0 - 15.0).floor() as u32;
@@ -926,8 +926,8 @@ mod tests {
         // The transmute: one per cooldown, a batch of one, at a loss today.
         assert!(transmute.cooldown && transmute.batch_crafts == 1);
         assert!(transmute.daily.unwrap() < 0 && transmute.roi.unwrap() < 0.0);
-        assert!(transmute.daily_why.contains("× −19s 65c a craft"), "{}", transmute.daily_why);
-        assert_eq!((transmute.payback_days, transmute.payback_why.as_str()), (None, "Never: every craft loses 19s 65c."), "at a loss the materials' gold never all comes back");
+        assert!(transmute.daily_why.contains("× −16s 1c a craft"), "{}", transmute.daily_why);
+        assert_eq!((transmute.payback_days, transmute.payback_why.as_str()), (None, "Never: every craft loses 16s 1c."), "at a loss the materials' gold never all comes back");
 
         // The faster payback earns less a day: the Draught's batch sells
         // sooner than the Elixir's, the Elixir earns more each day.
