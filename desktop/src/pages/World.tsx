@@ -6,12 +6,11 @@
 // command for TomTom, copied to paste in the game's chat. As the Mac app's
 // WorldViews.swift.
 
-import { useState } from "preact/hooks";
 import { Copy, Fish, Leaf, Pickaxe, Skull, Sword } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { market, store, useLoad } from "../store";
+import { market, store, useKept, useLoad } from "../store";
 import { engine, type FarmIndexDto, type FarmSessionDto, type FarmSpotDto, type WorldDropDto, type WorldMerchantDto, type WorldPlaceDto, type WorldRecipeDto } from "../generated/engine";
 import { Chip, Coins, Disclosure, EmptyLine, HelpTip, Panel, Select, Spinner } from "../components/ui";
 import { gameAction } from "./Connect";
@@ -378,10 +377,10 @@ function SessionRow(p: { s: FarmSessionDto }) {
 
 /** «Dove farmare»: the places that pay the most a kill for the character, at this house's prices. */
 export function WhereToFarm() {
-  const [characterId, setCharacterId] = useState<string | null>(null);
+  const [characterId, setCharacterId] = useKept<string | null>("character", null);
   const characters = useLoad(() => engine.characters(), [], { quiet: true, account: true });
   const farm = useLoad<FarmIndexDto>(() => engine.farmIndex(market(), characterId), [characterId], { quiet: true, keep: `farm_index|${characterId}` });
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useKept<string | null>("open", null);
   const f = farm.data;
   const list = (characters.data ?? []).filter((c) => !c.id.startsWith("bnet-"));
   const options = [{ value: "", label: L("Ultimo giocato", "Played last") }, ...list.map((c) => ({ value: c.id, label: c.name }))];
@@ -389,7 +388,7 @@ export function WhereToFarm() {
     <Panel
       title={L("Dove farmare", "Where to farm")}
       help={f ? f.rules : undefined}
-      trailing={list.length > 1 ? <Select value={characterId ?? ""} options={options} onChange={(v) => setCharacterId(v === "" ? null : v)} width={190} /> : undefined}
+      trailing={list.length > 1 ? <Select value={characterId ?? ""} options={options} onChange={(v) => setCharacterId(v === "" ? null : v)} width={190} title={L("Personaggio", "Character")} /> : undefined}
     >
       {!f ? (
         <div class="empty" style={{ minHeight: "60px" }}>

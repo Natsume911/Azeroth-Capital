@@ -600,7 +600,34 @@ struct WarningChips: View {
     }
 }
 
-/// Text field accepting gold amounts (`250g`, `12g 50s`, `1,5g`). The amount
+/// A page's own value that Back gives back as it was (a tab, a budget, a
+/// filter): as `@State`, with a key of the page's (`PageMemory`). A page
+/// opened any other way starts from the value written here.
+@propertyWrapper
+struct Kept<Value>: DynamicProperty {
+    @State private var value: Value
+    private let key: String
+
+    init(wrappedValue: Value, _ key: String) {
+        self.key = key
+        _value = State(initialValue: PageMemory.value(key, else: wrappedValue))
+    }
+
+    var wrappedValue: Value {
+        get { value }
+        nonmutating set {
+            value = newValue
+            PageMemory.now[key] = newValue as Any
+        }
+    }
+
+    var projectedValue: Binding<Value> {
+        Binding(get: { wrappedValue }, set: { wrappedValue = $0 })
+    }
+}
+
+/// Text field accepting gold amounts (`250g`, `12g 50s`, `1,5g`; a number
+/// alone is gold, and what it was understood as stands in the field). The amount
 /// follows what is typed at every key, so the button beside the field takes
 /// it without Return (a click on a Mac does not end the typing). A text that
 /// is not an amount turns the border red and sets `unreadable`: the button
@@ -632,6 +659,14 @@ struct MoneyField: View {
             .frame(width: width)
             .focused($focused)
             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.loss, lineWidth: 1).opacity(unreadable ? 1 : 0))
+            .overlay(alignment: .trailing) {
+                if focused, let said = understood {
+                    Text("= " + said)
+                        .font(.acCaption).foregroundStyle(Color.muted).lineLimit(1).fixedSize()
+                        .padding(.trailing, 6)
+                        .allowsHitTesting(false)
+                }
+            }
             .onAppear { show() }
             .onChange(of: text) { take() }
             // Changed from outside (the alert saved for the item, just read).
@@ -651,7 +686,13 @@ struct MoneyField: View {
     }
 
     private var entry: MoneyEntry {
-        MoneyEntry.read(text, held: copper, shown: { Fmt.coins($0) }, parse: { Fmt.parseMoney($0) })
+        MoneyEntry.read(text, held: copper, shown: { Fmt.exactCoins($0) }, parse: { Fmt.parseMoney($0) })
+    }
+
+    /// What the amount being typed was understood as, when it does not say
+    /// so itself.
+    private var understood: String? {
+        MoneyEntry.understood(text, short: { Fmt.coins($0) }, long: { Fmt.money($0) }, parse: { Fmt.parseMoney($0) })
     }
 
     private func amount(of entry: MoneyEntry) -> Int64? {
@@ -667,7 +708,7 @@ struct MoneyField: View {
     }
 
     private func show() {
-        text = copper.map { Fmt.coins($0) } ?? ""
+        text = copper.map { Fmt.exactCoins($0) } ?? ""
         if unreadable { unreadable = false }
     }
 }
@@ -680,6 +721,13 @@ struct BudgetField: View {
     @Binding var budget: Int64?
     @State private var typed: Int64?
     @State private var unreadable = false
+
+    init(title: String, budget: Binding<Int64?>) {
+        self.title = title
+        _budget = budget
+        // (A page Back opened again has one already.)
+        _typed = State(initialValue: budget.wrappedValue)
+    }
 
     var body: some View {
         MoneyField(title: title, copper: $typed, unreadable: $unreadable, onCommit: take, onLeave: take)

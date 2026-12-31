@@ -64,6 +64,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* (A figure cut short is another figure.) */
+.mv-table table.data td.num {
+  overflow: visible;
+}
 .mv-table table.data th:first-child,
 .mv-table table.data td:first-child {
   padding-left: 14px;

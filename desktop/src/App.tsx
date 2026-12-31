@@ -152,7 +152,7 @@ function MarketPicker() {
 
 function Toolbar(p: { page: Page; dashboard?: Dashboard }) {
   const { app, nav } = useStore();
-  const previous = nav.back[nav.back.length - 1];
+  const previous = nav.back[nav.back.length - 1]?.page;
   return (
     <header class="toolbar">
       {previous && (
@@ -407,6 +407,17 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
+  }, []);
+  // The ages on screen ("5 min. ago") go on while nothing else changes,
+  // above all when a download fails; at once when the window is seen again.
+  useEffect(() => {
+    const tick = () => document.hidden || store.emit();
+    const t = setInterval(tick, 30_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
   // The first page is on screen: this version started fully (an update
   // that never gets here twice in a row is offered the way back).

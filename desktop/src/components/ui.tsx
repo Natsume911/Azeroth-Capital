@@ -1,14 +1,15 @@
 // Building blocks shared by every page, as the Mac app's Components.swift.
 
-import { Component } from "preact";
+import { Component, createContext } from "preact";
 import type { ComponentChildren, JSX } from "preact";
 import { createPortal } from "preact/compat";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ChevronRight, CircleCheck, CircleDashed, CircleExclamationPoint, CircleQuestionMark, CircleX, Download, Ellipsis, Package } from "lucide-preact";
 import type { LucideIcon } from "lucide-preact";
 import { L, coinLetters, locale } from "../i18n";
 import * as Fmt from "../format";
-import type { OutcomeInfo } from "../generated/engine";
+import { useKept } from "../store";
+import { engine, type ItemPick, type OutcomeInfo } from "../generated/engine";
 import { ILLUSTRATIONS, type Art } from "../assets/illustrations";
 
 /**
@@ -505,15 +506,18 @@ export function WarningChips(p: { codes: string[] }) {
 }
 
 /**
- * A field for gold amounts (`250g`, `12g 50s`, `1,5g`). `onChange` gets the
- * amount once Enter is pressed or the field is left, or at each letter with
- * `live` (a form whose button waits for the amount). A text that is not an
- * amount gives null and `refused`: the last good amount is never kept for it.
+ * A field for gold amounts (`250`, `250g`, `12g 50s`, `1,5g`). `onChange`
+ * gets the amount once Enter is pressed or the field is left, or at each
+ * letter with `live` (a form whose button waits for the amount). A text that
+ * is not an amount gives null and `refused`: the last good amount is never
+ * kept for it. While one is typed the field says what it understood
+ * (`= 250g`); left, it is written that way.
  */
 /** `onEnter`: Enter on an amount that can be read; `onLeave`: the field left with one. */
 export function MoneyField(p: { value: number | null; onChange: (v: number | null, refused: boolean) => void; placeholder?: string; width?: number; onEnter?: () => void; onLeave?: () => void; label?: string; live?: boolean }) {
-  const [text, setText] = useState(p.value !== null ? Fmt.money(p.value) : "");
+  const [text, setText] = useState(p.value !== null ? Fmt.exactCoins(p.value) : "");
   const [bad, setBad] = useState(false);
+  const said = Fmt.understoodAs(text);
   const read = (typed: string): { v: number | null; refused: boolean } => {
     const v = Fmt.parseMoney(typed);
     return { v, refused: v === null && typed.trim() !== "" };
@@ -526,29 +530,38 @@ export function MoneyField(p: { value: number | null; onChange: (v: number | nul
     return !refused;
   };
   return (
-    <input
-      type="text"
-      value={text}
-      placeholder={p.placeholder}
-      style={{ width: `${p.width ?? 140}px`, borderColor: bad ? "var(--loss)" : undefined }}
-      title={L("Esempi: 250g, 12g 50s, 1,5g", "Examples: 250g, 12g 50s, 1.5g")}
-      aria-label={p.label ?? p.placeholder}
-      aria-invalid={bad}
-      onInput={(e) => {
-        const typed = (e.target as HTMLInputElement).value;
-        setText(typed);
-        if (!p.live) return;
-        const { v, refused } = read(typed);
-        if (!refused) setBad(false);
-        p.onChange(v, refused);
-      }}
-      onBlur={() => {
-        if (commit()) p.onLeave?.();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && commit()) p.onEnter?.();
-      }}
-    />
+    <span class="money-field">
+      <input
+        type="text"
+        value={text}
+        placeholder={p.placeholder}
+        // (What was understood stands at the field's end: the text stops before it.)
+        style={{ width: `${p.width ?? 140}px`, borderColor: bad ? "var(--loss)" : undefined, paddingRight: said ? `calc(${said.length + 2} * 0.45rem + 10px)` : undefined }}
+        title={L("Esempi: 250g, 12g 50s, 1,5g", "Examples: 250g, 12g 50s, 1.5g")}
+        aria-label={p.label ?? p.placeholder}
+        aria-invalid={bad}
+        onInput={(e) => {
+          const typed = (e.target as HTMLInputElement).value;
+          setText(typed);
+          if (!p.live) return;
+          const { v, refused } = read(typed);
+          if (!refused) setBad(false);
+          p.onChange(v, refused);
+        }}
+        onBlur={() => {
+          if (!commit()) return;
+          const { v } = read(text);
+          if (v !== null) setText(Fmt.exactCoins(v));
+          p.onLeave?.();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && commit()) p.onEnter?.();
+        }}
+      />
+      <span class="money-said" aria-live="polite">
+        {said && `= ${said}`}
+      </span>
+    </span>
   );
 }
 
@@ -560,8 +573,8 @@ const TYPED_AFTER = 600;
  * (at once on Enter or on leaving the field): no button. An amount that
  * cannot be read changes nothing: none would be all the gold.
  */
-export function BudgetField(p: { onBudget: (v: number | null) => void; placeholder: string; label: string; width?: number }) {
-  const typed = useRef<number | null>(null);
+export function BudgetField(p: { value: number | null; onBudget: (v: number | null) => void; placeholder: string; label: string; width?: number }) {
+  const typed = useRef(p.value);
   const wait = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(wait.current), []);
   const take = () => {
@@ -570,7 +583,7 @@ export function BudgetField(p: { onBudget: (v: number | null) => void; placehold
   };
   return (
     <MoneyField
-      value={null}
+      value={p.value}
       live
       placeholder={p.placeholder}
       label={p.label}
@@ -588,8 +601,9 @@ export function BudgetField(p: { onBudget: (v: number | null) => void; placehold
 }
 
 export function Segmented<T extends string | number>(p: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; title?: string }) {
+  const row = useContext(RowLabel);
   return (
-    <div class="segmented" title={p.title} role="radiogroup">
+    <div class="segmented" title={p.title} role="radiogroup" aria-labelledby={p.title ? undefined : row}>
       {p.options.map((o) => (
         <button key={String(o.value)} class={o.value === p.value ? "on" : ""} role="radio" aria-checked={o.value === p.value} onClick={() => p.onChange(o.value)}>
           {o.label}
@@ -599,20 +613,26 @@ export function Segmented<T extends string | number>(p: { value: T; options: { v
   );
 }
 
+/** The label of the setting a control is for, for the ones that carry none of their own ([SettingRow]). */
+const RowLabel = createContext<string | undefined>(undefined);
+
 export function Toggle(p: { checked: boolean; onChange: (v: boolean) => void; label?: ComponentChildren; disabled?: boolean }) {
+  const row = useContext(RowLabel);
   return (
     <label class="toggle">
-      <input type="checkbox" checked={p.checked} disabled={p.disabled} onChange={(e) => p.onChange((e.target as HTMLInputElement).checked)} />
+      <input type="checkbox" aria-labelledby={p.label ? undefined : row} checked={p.checked} disabled={p.disabled} onChange={(e) => p.onChange((e.target as HTMLInputElement).checked)} />
       {p.label && <span>{p.label}</span>}
     </label>
   );
 }
 
 export function Select<T extends string | number>(p: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; width?: number; title?: string }) {
+  const row = useContext(RowLabel);
   return (
     <select
       value={String(p.value)}
       title={p.title}
+      aria-labelledby={p.title ? undefined : row}
       style={p.width ? { width: `${p.width}px` } : undefined}
       onChange={(e) => {
         const raw = (e.target as HTMLSelectElement).value;
@@ -651,6 +671,94 @@ export function Tabs<T extends string>(p: { value: T; tabs: { value: T; label: s
   );
 }
 
+/**
+ * An item's name, with the items that hold what is typed offered under the
+ * field (the engine's search, asked once typing pauses). `onChange` gets the
+ * text, the item picked and the names found (null: not known yet).
+ */
+export function ItemField(p: { id: string; value: string; maxLength?: number; onChange: (text: string, picked: ItemPick | null) => void; onFound: (found: ItemPick[] | null) => void }) {
+  const [found, setFound] = useState<ItemPick[]>([]);
+  const [open, setOpen] = useState(false);
+  const [on, setOn] = useState(-1);
+  const input = useRef<HTMLInputElement>(null);
+  const picked = useRef<string | null>(null);
+  useEffect(() => input.current?.focus(), []);
+  useEffect(() => {
+    const text = p.value.trim();
+    // (The name just picked is not searched again.)
+    if (picked.current === text && text) return;
+    picked.current = null;
+    p.onFound(null);
+    setOn(-1);
+    if (text.length < 2) return setFound([]);
+    let live = true;
+    const wait = setTimeout(async () => {
+      const rows = await engine.findItems(text, 8).catch(() => null);
+      if (!live) return;
+      setFound(rows ?? []);
+      p.onFound(rows);
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(wait);
+    };
+  }, [p.value]);
+  const pick = (i: ItemPick) => {
+    picked.current = i.name;
+    p.onChange(i.name, i);
+    setOpen(false);
+    setFound([]);
+  };
+  const shown = open && found.length > 0;
+  return (
+    <div class="item-field" onFocusOut={() => setOpen(false)}>
+      <input
+        id={p.id}
+        ref={input}
+        type="text"
+        maxLength={p.maxLength}
+        value={p.value}
+        autocomplete="off"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={shown}
+        aria-controls={`${p.id}-list`}
+        aria-activedescendant={shown && on >= 0 ? `${p.id}-${on}` : undefined}
+        onInput={(e) => {
+          p.onChange((e.target as HTMLInputElement).value, null);
+          setOpen(true);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            if (!found.length) return;
+            e.preventDefault();
+            setOpen(true);
+            const step = e.key === "ArrowDown" ? 1 : -1;
+            setOn((n) => (n < 0 && step < 0 ? found.length - 1 : (n + step + found.length) % found.length));
+          } else if (e.key === "Enter" && shown && on >= 0) {
+            e.preventDefault();
+            pick(found[on]);
+          } else if (e.key === "Escape" && shown) {
+            // (The list closes, the form stays.)
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+      />
+      {shown && (
+        <div class="item-list" id={`${p.id}-list`} role="listbox" aria-label={L("Oggetti", "Items")}>
+          {found.map((i, n) => (
+            <div key={i.item_id} id={`${p.id}-${n}`} class={n === on ? "on" : ""} role="option" aria-selected={n === on} onMouseMove={() => setOn(n)} onMouseDown={(e) => (e.preventDefault(), pick(i))}>
+              <ItemIcon icon={i.icon} quality={i.quality} size={18} />
+              <ItemName name={i.name} quality={i.quality} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Spinner() {
   return <span class="spinner" aria-label={L("Caricamento", "Loading")} />;
 }
@@ -658,9 +766,12 @@ export function Spinner() {
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
 
 let dialogSeq = 0;
+/** The dialogs open now, the one in front last. */
+const openDialogs: string[] = [];
 
 /**
- * A modal dialog; Escape and a click outside close it. The keyboard goes
+ * A modal dialog; Escape and a click outside close it (Escape the one in
+ * front alone: an error over a form leaves the form). The keyboard goes
  * into it when it opens, Tab stays inside it, and it goes back to where it
  * was when it closes; its heading is its name for a screen reader.
  */
@@ -668,8 +779,18 @@ export function Dialog(p: { onClose: () => void; children: ComponentChildren; wi
   const ref = useRef<HTMLDivElement>(null);
   const [id] = useState(() => `dialog-${++dialogSeq}`);
   const [name, setName] = useState<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    openDialogs.push(id);
+    return () => void openDialogs.splice(openDialogs.indexOf(id), 1);
+  }, []);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && p.onClose();
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || openDialogs[openDialogs.length - 1] !== id) return;
+      // (The one behind is in front as soon as this one is gone: the same
+      // Escape is not for it.)
+      e.stopImmediatePropagation();
+      p.onClose();
+    };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [p.onClose]);
@@ -804,7 +925,7 @@ const MORE_ROWS = 110;
  * shows its first rows at once and the others in the next frames.
  */
 export function Table<T>(p: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; onRow?: (r: T) => void; selected?: string | number | null; initialSort?: { key: string; desc?: boolean }; maxHeight?: string; empty?: ComponentChildren }) {
-  const [sort, setSort] = useState<{ key: string; desc: boolean } | null>(p.initialSort ? { key: p.initialSort.key, desc: !!p.initialSort.desc } : null);
+  const [sort, setSort] = useKept<{ key: string; desc: boolean } | null>(`sort:${p.columns.map((c) => c.key).join()}`, p.initialSort ? { key: p.initialSort.key, desc: !!p.initialSort.desc } : null);
   const [at, setAt] = useState<string | number | null>(null);
   let rows = p.rows;
   const col = sort && p.columns.find((c) => c.key === sort.key);
@@ -1131,14 +1252,17 @@ export function SettingsGroup(p: { title?: string; help?: ComponentChildren; tra
   );
 }
 
+let rowSeq = 0;
+
 /** One setting: label (with "?") and a one-line helper on the left, the control on the right. */
 export function SettingRow(p: { label: ComponentChildren; help?: ComponentChildren; helper?: ComponentChildren; helperTone?: "caution"; helperTitle?: string; children?: ComponentChildren; below?: ComponentChildren }) {
+  const [id] = useState(() => `setting-${++rowSeq}`);
   return (
     <div class="set-row-wrap">
       <div class="set-row">
         <div style={{ minWidth: 0 }}>
           <div class="set-label">
-            {p.label}
+            <span id={id}>{p.label}</span>
             {p.help && <HelpTip>{p.help}</HelpTip>}
           </div>
           {p.helper && (
@@ -1147,7 +1271,9 @@ export function SettingRow(p: { label: ComponentChildren; help?: ComponentChildr
             </div>
           )}
         </div>
-        <div class="set-control">{p.children}</div>
+        <div class="set-control">
+          <RowLabel.Provider value={id}>{p.children}</RowLabel.Provider>
+        </div>
       </div>
       {p.below}
     </div>

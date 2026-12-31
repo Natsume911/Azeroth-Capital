@@ -229,8 +229,8 @@ struct WhereToFarmPanel: View {
     @State private var data: FarmIndexDto?
     @State private var failed = false
     @State private var characters: [CharacterSummary] = []
-    @State private var characterId = ""
-    @State private var open: String?
+    @Kept("farm.character") private var characterId = ""
+    @Kept("farm.open") private var open: String? = nil
 
     var body: some View {
         Panel(title: L("Dove farmare", "Where to farm"), help: data?.rules, trailing: picker) {

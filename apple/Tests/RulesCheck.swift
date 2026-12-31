@@ -17,6 +17,8 @@ struct RulesCheck {
         refreshes()
         moments()
         money()
+        memory()
+        entries()
         lists()
         notices()
         folders()
@@ -105,6 +107,45 @@ struct RulesCheck {
         check(read("5 gold coins") == .unreadable && read("-5g") == .unreadable, "not an amount")
         check(read("12g", 123_456) == .amount(123_456), "left as it was: exact")
         check(read("13g", 123_456) == .amount(130_000), "changed: what is written")
+        // A number alone is gold, and the field says so beside it.
+        func long(_ c: Int64) -> String { "\(c)c" }
+        func bare(_ t: String) -> Int64? { Int64(t).map { $0 * 10_000 } ?? parse(t) }
+        func said(_ t: String) -> String? { MoneyEntry.understood(t, short: shown, long: long, parse: bare) }
+        check(said("250") == "250g", "a number alone")
+        check(said("250g") == nil && said("250 G") == nil, "written with its coin: nothing to add")
+        check(said("") == nil && said("abc") == nil, "nothing understood")
+        check(MoneyEntry.exact(120_000, short: shown, long: long, parse: bare) == "12g", "short where it says it all")
+        check(MoneyEntry.exact(123_456, short: shown, long: long, parse: bare) == "123456c", "every coin where the short one leaves some out")
+    }
+
+    static func memory() {
+        PageMemory.now = [:]
+        check(PageMemory.value("a.tab", else: "plan") == "plan", "nothing kept: where the page starts")
+        PageMemory.now["a.tab"] = "stock"
+        PageMemory.now["a.budget"] = Int64?.none as Any
+        check(PageMemory.value("a.tab", else: "plan") == "stock", "the tab left")
+        check(PageMemory.value("a.budget", else: Int64?.some(5)) == nil, "kept as none is none")
+        PageMemory.now["a.budget"] = Int64?.some(7) as Any
+        check(PageMemory.value("a.budget", else: Int64?.none) == 7, "an amount")
+        check(PageMemory.value("a.tab", else: 3) == 3, "a value of another kind is not taken")
+        // Asked again each hour once the prices are old; never before.
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func hours(_ h: Double) -> Int { oldHours(1_000_000 - Int64(h * 3_600), now: now) }
+        check(hours(0) == 0 && hours(2.9) == 0 && hours(-5) == 0, "fresh prices")
+        check(hours(3) == 3 && hours(3.9) == 3 && hours(30.5) == 30, "old prices, by the hour")
+        check(oldHours(nil, now: now) == 0, "no prices")
+    }
+
+    static func entries() {
+        func of(_ t: String, _ picked: (id: UInt32, name: String)?, _ found: [(id: UInt32, exact: Bool)]?) -> EntryItem {
+            EntryItem.of(typed: t, picked: picked, found: found)
+        }
+        check(of("", nil, []) == .unknown && of("Silk Cloth", nil, nil) == .unknown, "nothing known yet")
+        check(of("Silk Cloth", (4306, "Silk Cloth"), nil) == .known(4306), "picked from the list")
+        check(of("Silk", (4306, "Silk Cloth"), []) == .nobody, "changed after the pick")
+        check(of(" silk cloth ", nil, [(4306, true), (14047, false)]) == .known(4306), "the whole name typed")
+        check(of("silk", nil, [(4306, false)]) == .nobody, "a part of a name is no item")
+        check(of("Pattern", nil, [(1, true), (2, true)]) == .several, "two with one name")
     }
 
     static func lists() {

@@ -11,7 +11,7 @@ import { ChevronRight, CircleArrowUp, CircleDashed, CircleDot, Crosshair, Crown,
 import { call } from "../bridge";
 import { L, Lf, locale } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, store, useLoad, useStore } from "../store";
+import { act, market, store, useKept, useLoad, useStore } from "../store";
 import { engine, type CharacterSheetInfo, type SheetSlotInfo, type UpgradeInfo } from "../generated/engine";
 import { Chip, Coins, EmptyState, HelpTip, ItemIcon, MetricTile, MoneyField, Panel, Select, Spinner, TileGrid, iconUrl } from "../components/ui";
 import { NoRows } from "../components/NoRows";
@@ -21,7 +21,7 @@ import "./Character.css";
 
 export function CharacterPage() {
   const { nav } = useStore();
-  const [budget, setBudget] = useState<number | null>(null);
+  const [budget, setBudget] = useKept<number | null>("budget", null);
   const sheet = useLoad(() => engine.characterSheet(market(), nav.sheetCharacter, budget), [nav.sheetCharacter, budget]);
   const s = sheet.data;
   return (

@@ -114,8 +114,19 @@ fn last_played(forever_root: &Path) -> Option<SystemTime> {
 }
 
 /// A `_forever_` folder contains `Interface` or `WTF` (created on first run).
+/// One just installed, never opened, is known by its name and the game's
+/// program in it: the addon can go in before the first run.
 pub fn looks_like_install(path: &Path) -> bool {
-    path.is_dir() && (path.join("Interface").is_dir() || path.join("WTF").is_dir())
+    path.is_dir() && (path.join("Interface").is_dir() || path.join("WTF").is_dir() || (path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("_forever_")) && holds_the_program(path)))
+}
+
+/// Whether the game's program is in `dir`: `Wow….exe`, or an app on the Mac.
+fn holds_the_program(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        name.ends_with(".app") || (name.starts_with("wow") && name.ends_with(".exe"))
+    })
 }
 
 /// Whether `path` is a real directory (`dir`) or regular file, not a
@@ -613,5 +624,24 @@ mod tests {
     fn rejects_bad_folders() {
         let dir = tempfile::tempdir().unwrap();
         assert!(install_addon(dir.path(), dir.path()).is_err());
+    }
+
+    #[test]
+    fn a_game_just_installed_is_known_before_its_first_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("_forever_");
+        std::fs::create_dir_all(root.join("Data")).unwrap();
+        assert!(!looks_like_install(&root), "no program yet");
+        std::fs::write(root.join("WowF.exe"), "x").unwrap();
+        assert!(looks_like_install(&root));
+        // Another folder with a program in it is not the game.
+        let other = dir.path().join("Downloads");
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("wow-setup.exe"), "x").unwrap();
+        assert!(!looks_like_install(&other));
+        // The addon goes in before the game has made its folders.
+        let addon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../addon/AzerothCapital");
+        install_addon(&addon, &root).unwrap();
+        assert_eq!(addon_state(&addon, &root), AddonState::Current);
     }
 }

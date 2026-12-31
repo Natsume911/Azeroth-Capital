@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ArrowLeftRight, Columns2, Package, Search, TriangleExclamationPoint, X } from "lucide-preact";
 import { L, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { market, store, useLoad, useStore } from "../store";
+import { market, store, useKept, useLoad, useStore } from "../store";
 import { NoRows } from "../components/NoRows";
 import { engine, type CrossCategory, type CrossHouse, type CrossHouseItem, type CrossItem, type CrossMarket, type CrossStock, type CrossTrade, type MarketRow } from "../generated/engine";
 import { BandFigure, Chip, Coins, EmptyState, HelpTip, ItemIcon, Money, OutcomeFigure, OutcomeWords, Panel, Select, Spinner, Table, Tabs, Toggle, byNum, byText, rangeScale, type Column } from "../components/ui";
@@ -95,12 +95,12 @@ function ScoreBadge(p: { score: number }) {
 export function MarketsPage() {
   const { nav } = useStore();
   const character = nav.craftingCharacter;
-  const [tab, setTab] = useState<Tab>("plan");
-  const [selected, setSelected] = useState<string | null>(null);
-  const [kind, setKind] = useState("all");
-  const [onlyMine, setOnlyMine] = useState(true);
-  const [itemId, setItemId] = useState<number | null>(null);
-  const [query, setQuery] = useState("");
+  const [tab, setTab] = useKept<Tab>("tab", "plan");
+  const [selected, setSelected] = useKept<string | null>("selected", null);
+  const [kind, setKind] = useKept("kind", "all");
+  const [onlyMine, setOnlyMine] = useKept("mine", true);
+  const [itemId, setItemId] = useKept<number | null>("item", null);
+  const [query, setQuery] = useKept("query", "");
 
   const cross = useLoad(() => engine.crossMarket(market(), character), [character], { quiet: true });
   const item = useLoad(() => (itemId === null ? Promise.resolve(null) : engine.crossItem(market(), itemId, character)), [itemId, character], { quiet: true });

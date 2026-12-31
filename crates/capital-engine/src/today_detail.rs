@@ -18,6 +18,9 @@
 //! * `medium` otherwise: a first estimate (no range yet), a range on few
 //!   cases, a loss 2 times in 10, days to sell unknown.
 //!
+//! Prices over [`FRESH_SECS`] old make it `medium` at most, over
+//! [`STALE_SECS`] `low` ([`aged`]).
+//!
 //! **How good the data are** is one word for the plan, from the age of
 //! this house's prices, the days of the last seven its sales were measured
 //! on, and the age of the player's own data (the addon's last reading of
@@ -120,6 +123,43 @@ pub fn reliability(o: &Outcome, doubt: &[String], sell_days: Option<f64>) -> (Re
     }
 }
 
+/// A line's word once the age of this house's prices is counted
+/// ([`FRESH_SECS`], [`STALE_SECS`]): at most `medium` with prices over 3
+/// hours old (`prices_old`), `low` with prices over a day old
+/// (`prices_stale`), whatever else speaks for it.
+pub fn aged(line: (Reliability, Vec<&'static str>), prices_age: Option<i64>) -> (Reliability, Vec<&'static str>) {
+    let (word, mut reasons) = line;
+    let (most, why) = match prices_age {
+        Some(a) if a > STALE_SECS => (Reliability::Low, "prices_stale"),
+        Some(a) if a > FRESH_SECS => (Reliability::Medium, "prices_old"),
+        _ => return (word, reasons),
+    };
+    match (word, most) {
+        // (What was said for a better word goes with it.)
+        (Reliability::High, _) | (Reliability::Medium, Reliability::Low) => (most, vec![why]),
+        (Reliability::Low, Reliability::Medium) => (word, reasons),
+        _ => {
+            reasons.push(why);
+            (word, reasons)
+        }
+    }
+}
+
+/// What old prices ask before anything else, for the next move and for the
+/// alert: "Prices read 12 days ago: refresh them before you buy."
+pub(crate) fn refresh_words(settings: &Settings, age: i64) -> String {
+    trf(settings, "Prezzi letti {ago}: aggiornali prima di comprare.", "Prices read {ago}: refresh them before you buy.", &[("ago", &ago_words(settings, age))])
+}
+
+/// The reason for the next move, after the age of the prices it rests on
+/// when they are over [`FRESH_SECS`] old.
+pub fn aged_why(settings: &Settings, why: Option<String>, prices_age: Option<i64>) -> Option<String> {
+    match prices_age {
+        Some(a) if a > FRESH_SECS => why.map(|w| format!("{} {w}", refresh_words(settings, a))),
+        _ => why,
+    }
+}
+
 /// The word itself, as the apps show it.
 pub fn reliability_name(settings: &Settings, r: Reliability) -> String {
     match r {
@@ -151,6 +191,8 @@ pub fn reliability_words(settings: &Settings, o: &Outcome, doubt_text: Option<&s
             "first_estimate" => t("stima iniziale dagli ultimi prezzi", "a first estimate from the latest prices"),
             "few_cases" => t("misurata su pochi casi passati", "measured on few past cases"),
             "days_unknown" => t("giorni per vendere sconosciuti", "days to sell unknown"),
+            "prices_old" => t("prezzi di più di 3 ore fa", "prices over 3 hours old"),
+            "prices_stale" => t("prezzi di più di un giorno fa", "prices over a day old"),
             "measured" => {
                 let n = o.cases;
                 let lose = loses();
@@ -677,6 +719,17 @@ mod tests {
         assert_eq!(reliability(&ranged(412, 0.25), &none, Some(1.0)).0, Reliability::Low, "0.25 rounds to 3 in 10");
         assert_eq!(reliability(&Outcome::point(5_000, Evidence::CannotEstimate), &none, Some(1.0)), (Reliability::Low, vec!["cannot_estimate"]));
         assert_eq!(reliability(&Outcome::point(5_000, Evidence::NotMeasured), &none, None), (Reliability::Low, vec!["not_measured"]));
+        // Prices over 3 hours old: medium at most; over a day: low.
+        let high = || reliability(&ranged(412, 0.05), &none, Some(1.0));
+        let first = || reliability(&Outcome::point(5_000, Evidence::FirstEstimate), &none, Some(1.0));
+        let low = || reliability(&ranged(412, 0.05), &["bag".to_string()], Some(1.0));
+        assert_eq!((aged(high(), None), aged(high(), Some(FRESH_SECS))), (high(), high()));
+        assert_eq!(aged(high(), Some(FRESH_SECS + 1)), (Reliability::Medium, vec!["prices_old"]));
+        assert_eq!(aged(first(), Some(DAY)), (Reliability::Medium, vec!["first_estimate", "prices_old"]));
+        assert_eq!(aged(first(), Some(30 * 3_600)), (Reliability::Low, vec!["prices_stale"]));
+        assert_eq!(aged(low(), Some(5 * 3_600)), low());
+        assert_eq!(aged(low(), Some(30 * 3_600)), (Reliability::Low, vec!["doubt", "prices_stale"]));
+        assert_eq!(reliability_words(&Settings::default(), &ranged(412, 0.05), None, &["prices_stale"]), "Prices over a day old");
         // In words, the digits only where the sample carries them.
         let en = Settings::default();
         let it = Settings { language: "it".into(), ..Settings::default() };

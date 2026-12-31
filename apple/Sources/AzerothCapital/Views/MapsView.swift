@@ -15,8 +15,8 @@ import CapitalCore
 struct MapsView: View {
     @EnvironmentObject var model: AppModel
     @State private var zones: [String] = []
-    @State private var zone: String?
-    @State private var kind: String?
+    @Kept("maps.zone") private var zone: String? = nil
+    @Kept("maps.kind") private var kind: String? = nil
     @State private var route: Route?
     /// The loop being read, and the one that did not load.
     @State private var routeLoading = false
@@ -28,7 +28,7 @@ struct MapsView: View {
     @State private var loadingMap = false
     @State private var hasGameRoot = GameRoot.resolve() != nil
     /// On the loop (default) or the whole zone.
-    @State private var wholeZone = false
+    @Kept("maps.whole") private var wholeZone = false
     /// The node picked in the list, shown larger on the map.
     @State private var selected: Int?
 
@@ -382,7 +382,8 @@ struct NodeBadge: View {
             }
             Text(verbatim: "\(number)")
                 .font(.system(size: size * 0.48, weight: .bold).monospacedDigit())
-                .foregroundStyle(.white)
+                // (Dark digits: white on the green is 2.8:1. The gold is itself dark in light.)
+                .foregroundStyle(["herb", "ore", "fish"].contains(kind) ? Color(nsColor: NSColor(hex: 0x1D1B17)) : Color.surface)
         }
     }
 }

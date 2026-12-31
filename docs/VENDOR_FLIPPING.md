@@ -6,9 +6,10 @@ difference at once. Nothing here depends on price history, sales a day,
 liquidity or a forecast: profit is what the merchant pays minus what the
 listing costs, in whole copper, on the units the listing really has.
 
-The section is called *Arbitraggio NPC* / *Vendor flip* in the terminal
-(`/ac vendor`), *Arbitraggio NPC* / *Vendor flipping* in the desktop apps
-(a tab of the *Commercio* / *Trade* section).
+The section is called *Sotto il prezzo del mercante* / *Under merchant
+price*, in the terminal (`/ac vendor`, a view of the *Compravendita* /
+*Trade* tab) and in the desktop apps (a tab of the *Commercio* / *Trade*
+section).
 
 ## How it works
 
@@ -114,7 +115,7 @@ The section is called *Arbitraggio NPC* / *Vendor flip* in the terminal
 
 ## Where it shows
 
-- **Terminal, tab *Arbitraggio* / *Vendor flip*** (`/ac vendor`):
+- **Terminal, *Trade*, view *Under merchant price*** (`/ac vendor`):
   - **The table:** item with icon, buy price, merchant price, quantity,
     investment, profit, return, age and how the merchant price was read
     (*verified* this session, *remembered* under this build, *checked
@@ -134,7 +135,7 @@ The section is called *Arbitraggio NPC* / *Vendor flip* in the terminal
   tooltip.
 - **Options:** *Avvisi dell'arbitraggio NPC* / *Vendor flipping alerts*,
   *Suono…* / *…sound*. `/ac vendor alerts|sound|reserve|bags|diag`.
-- **Desktop apps** (*Commercio › Arbitraggio NPC* / *Trade › Vendor flipping*, Mac and Windows):
+- **Desktop apps** (*Commercio › Sotto il prezzo del mercante* / *Trade › Under merchant price*, Mac and Windows):
   - **Opportunities:** the last scan's listings, worked out again with the
     shared Rust engine, and the plan with the gold of the character who
     scanned.

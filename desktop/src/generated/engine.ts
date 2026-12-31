@@ -120,6 +120,16 @@ export interface ImportResult {
   client_build: string | null;
 }
 
+/** An item found by its name, for a form to pick from as one types. */
+export interface ItemPick {
+  item_id: number;
+  name: string;
+  quality: number | null;
+  icon: string | null;
+  /** What was typed is its whole name. */
+  exact: boolean;
+}
+
 export interface MarketRow {
   item_id: number;
   name: string;
@@ -3419,7 +3429,8 @@ export const engine = {
   recipeOffers: (market: MarketId) => call<RecipeOfferInfo[]>("recipe_offers", { market: market }),
   craftResults: (from: number, to: number) => call<CraftResultInfo[]>("craft_results", { from: from, to: to }),
   ledgerEntries: (from: number, to: number) => call<LedgerLine[]>("ledger_entries", { from: from, to: to }),
-  addLedgerEntry: (characterId: string, kind: string, itemName: string, itemId: number | null, quantity: number, amount: number, note: string | null) => call<string>("add_ledger_entry", { character_id: characterId, kind: kind, item_name: itemName, item_id: itemId, quantity: quantity, amount: amount, note: note }),
+  addLedgerEntry: (characterId: string, kind: string, itemName: string, itemId: number | null, quantity: number, amount: number, at: number | null, note: string | null) => call<string>("add_ledger_entry", { character_id: characterId, kind: kind, item_name: itemName, item_id: itemId, quantity: quantity, amount: amount, at: at, note: note }),
+  findItems: (query: string, limit: number) => call<ItemPick[]>("find_items", { query: query, limit: limit }),
   deleteLedgerEntry: (id: string) => call<boolean>("delete_ledger_entry", { id: id }),
   characters: () => call<CharacterSummary[]>("characters", {}),
   deleteCharacter: (id: string) => call<boolean>("delete_character", { id: id }),

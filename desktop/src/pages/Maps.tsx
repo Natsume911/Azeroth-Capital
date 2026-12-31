@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { CircleEllipsis, Hourglass, Leaf, Map as MapIcon, Send, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "../bridge";
 import { L, Lc, Lf } from "../i18n";
-import { act, store, useLoad, useStore, type Loaded } from "../store";
+import { act, store, useKept, useLoad, useStore, type Loaded } from "../store";
 import { NoRows } from "../components/NoRows";
 import { engine, type MapPointRecord, type Route } from "../generated/engine";
 import { EmptyLine, EmptyState, HelpTip, Panel, Segmented, Select } from "../components/ui";
@@ -29,10 +29,10 @@ export function MapsPage() {
   const hasGameRoot = !!app?.wow_folder;
   const zones = useLoad(() => engine.zones(), [], { account: true });
   const all = { title: L("Mostra tutto", "Show all"), run: () => setKind(null) };
-  const [zone, setZone] = useState<string | null>(null);
-  const [kind, setKind] = useState<string | null>(null);
+  const [zone, setZone] = useKept<string | null>("zone", null);
+  const [kind, setKind] = useKept<string | null>("kind", null);
   /** On the loop (default) or the whole zone. */
-  const [wholeZone, setWholeZone] = useState(false);
+  const [wholeZone, setWholeZone] = useKept("whole", false);
   /** The node picked in the list, shown larger on the map. */
   const [selected, setSelected] = useState<number | null>(null);
   /** An image of the user's own, under the loop when the game's map is not there. */

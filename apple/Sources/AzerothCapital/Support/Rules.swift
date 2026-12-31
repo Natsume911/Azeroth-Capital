@@ -104,6 +104,66 @@ enum MoneyEntry: Equatable {
         guard let copper = parse(typed), copper >= 0 else { return .unreadable }
         return .amount(copper)
     }
+
+    /// An amount as a field holds it, or beside one: the coins' words
+    /// (`short`), with every coin (`long`) where they leave the small ones
+    /// out. It reads back the same.
+    static func exact(_ copper: Int64, short: (Int64) -> String, long: (Int64) -> String, parse: (String) -> Int64?) -> String {
+        parse(short(copper)) == copper ? short(copper) : long(copper)
+    }
+
+    /// What an amount being typed was understood as (`250` is `250g`); nil
+    /// when it already says so itself: not an amount yet, or written with its
+    /// coins.
+    static func understood(_ text: String, short: (Int64) -> String, long: (Int64) -> String, parse: (String) -> Int64?) -> String? {
+        guard case .amount(let copper) = read(text, held: nil, shown: short, parse: parse) else { return nil }
+        let said = exact(copper, short: short, long: long, parse: parse)
+        func plain(_ s: String) -> String { s.lowercased().filter { !$0.isWhitespace } }
+        return [said, long(copper)].map(plain).contains(plain(text)) ? nil : said
+    }
+}
+
+/// What a page keeps while a link is followed (its tab, budget, filters):
+/// Back gives it back, a page opened any other way starts afresh
+/// (`AppModel.go`, `@Kept`).
+enum PageMemory {
+    /// The values of the page shown, by their keys (`trading.budget`).
+    static var now: [String: Any] = [:]
+
+    /// The value kept, else `start`. (A value kept as "none" is none, not
+    /// `start`.)
+    static func value<Value>(_ key: String, else start: Value) -> Value {
+        guard let held = now[key], let value = held as? Value else { return start }
+        return value
+    }
+}
+
+/// How old the prices are, in whole hours, once over three: the plan says so
+/// itself, and is asked again as they age (0: fresh, or none).
+func oldHours(_ at: Int64?, now: Date) -> Int {
+    guard let at else { return 0 }
+    let hours = Int((now.timeIntervalSince1970 - Double(at)) / 3_600)
+    return hours >= 3 ? hours : 0
+}
+
+/// The item an entry is for: the one picked from the list, or the only one
+/// with the whole name typed.
+enum EntryItem: Equatable {
+    /// The names are still being asked for, or nothing is typed.
+    case unknown
+    case known(UInt32)
+    /// No item, or more than one, has this name: the entry's units will not
+    /// meet the item's others.
+    case nobody, several
+
+    static func of(typed: String, picked: (id: UInt32, name: String)?, found: [(id: UInt32, exact: Bool)]?) -> EntryItem {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let picked, picked.name == text { return .known(picked.id) }
+        guard !text.isEmpty, let found else { return .unknown }
+        let same = found.filter { $0.exact }
+        if same.count == 1 { return .known(same[0].id) }
+        return same.isEmpty ? .nobody : .several
+    }
 }
 
 /// Why a list has no rows. "Nothing to do" is said only for the last one:

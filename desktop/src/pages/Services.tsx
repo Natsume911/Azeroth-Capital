@@ -3,11 +3,10 @@
 // price and the verdict on buying it. Port of the Mac app's ServicesView.
 
 import "./Services.css";
-import { useState } from "preact/hooks";
 import { Clock, Coins as CoinsIcon, HandCoins, WandSparkles } from "lucide-preact";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { market, useLoad } from "../store";
+import { market, useKept, useLoad } from "../store";
 import { NoRows } from "../components/NoRows";
 import { engine, type FormulaSourceDto, type ServiceDemandDto, type ServiceLineDto, type ServicesDto } from "../generated/engine";
 import { Chip, Coins, EmptyLine, EmptyState, MetricTile, Money, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
@@ -71,7 +70,7 @@ function Formula(p: { r: ServiceDemandDto }) {
 const formulaPrice = (r: ServiceDemandDto) => (r.known_by.length > 0 ? null : (r.formula?.price ?? null));
 
 export function ServicesPage() {
-  const [characterId, setCharacterId] = useState<string | null>(null);
+  const [characterId, setCharacterId] = useKept<string | null>("character", null);
   const load = useLoad<ServicesDto>(() => engine.servicesView(market(), characterId), [characterId]);
   const v = load.data;
   if (!v) {
@@ -102,7 +101,7 @@ export function ServicesPage() {
     <div class="page sv-page">
       {v.characters.length > 1 && (
         <div class="row">
-          <Select value={characterId ?? ""} options={options} onChange={(x) => setCharacterId(x === "" ? null : x)} width={220} />
+          <Select value={characterId ?? ""} options={options} onChange={(x) => setCharacterId(x === "" ? null : x)} width={220} title={L("Personaggio", "Character")} />
         </div>
       )}
       <Tiles v={v} />

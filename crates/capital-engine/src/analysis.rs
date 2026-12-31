@@ -99,12 +99,12 @@ const REFERENCE_MIN_DAYS: usize = 5;
 pub(crate) fn still_words(settings: &Settings, secs: i64) -> String {
     let hours = secs.max(0) as f64 / 3_600.0;
     let n = ((still_there_of_all(hours) * 10.0).round() as i64).clamp(1, 9);
-    let h = hours.floor() as i64;
-    match h {
-        0 => trf(settings, "Prezzi letti meno di un'ora fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read less than an hour ago: at this age about {n} bargains in 10 are still there.", &[("n", &n)]),
+    // (Rounded as every other age: `ago_words`.)
+    match hours.round() as i64 {
+        _ if hours < 1.0 => trf(settings, "Prezzi letti meno di un'ora fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read less than an hour ago: at this age about {n} bargains in 10 are still there.", &[("n", &n)]),
         1 => trf(settings, "Prezzi letti un'ora fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read an hour ago: at this age about {n} bargains in 10 are still there.", &[("n", &n)]),
-        2..=47 => trf(settings, "Prezzi letti {h} ore fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read {h} hours ago: at this age about {n} bargains in 10 are still there.", &[("h", &h), ("n", &n)]),
-        _ => trf(settings, "Prezzi letti {d} giorni fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read {d} days ago: at this age about {n} bargains in 10 are still there.", &[("d", &(h / 24)), ("n", &n)]),
+        h if hours < 48.0 => trf(settings, "Prezzi letti {h} ore fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read {h} hours ago: at this age about {n} bargains in 10 are still there.", &[("h", &h), ("n", &n)]),
+        _ => trf(settings, "Prezzi letti {d} giorni fa: a quest'età circa {n} affari su 10 ci sono ancora.", "Prices read {d} days ago: at this age about {n} bargains in 10 are still there.", &[("d", &(secs / DAY)), ("n", &n)]),
     }
 }
 
@@ -1333,17 +1333,31 @@ impl Engine {
         Ok(self.db().ledger(from, to)?)
     }
 
-    /// Records a manual ledger entry. Positive `amount` = income.
+    /// Records a manual ledger entry. Positive `amount` = income. Without
+    /// an `item_id`, the item whose whole name was typed: the entry meets
+    /// the item's other purchases and sales only by its id. A name of no
+    /// item, or of more than one, stays a name.
     pub fn add_ledger_entry(&self, character_id: &str, kind: EntryKind, item_name: &str, item_id: Option<ItemId>, quantity: u64, amount: i64, at: Timestamp, note: Option<String>) -> Result<String> {
-        if item_name.chars().count() > 120 || note.as_ref().map(|n| n.chars().count() > 500).unwrap_or(false) {
-            return Err(EngineError::Invalid("text too long".into()));
+        let settings = self.settings()?;
+        let t = |it: &str, en: &str| tr(&settings, it, en);
+        if item_name.chars().count() > 120 {
+            return Err(EngineError::Invalid(t("Il nome dell'oggetto è troppo lungo: al massimo 120 lettere.", "The item's name is too long: 120 letters at most.")));
+        }
+        if note.as_ref().is_some_and(|n| n.chars().count() > 500) {
+            return Err(EngineError::Invalid(t("La nota è troppo lunga: al massimo 500 lettere.", "The note is too long: 500 letters at most.")));
         }
         if amount.abs() > 10_000_000_000 {
-            return Err(EngineError::Invalid("amount out of range".into()));
+            return Err(EngineError::Invalid(t("L'importo è troppo alto: al massimo un milione d'oro.", "The amount is too high: a million gold at most.")));
         }
-        let id = format!("manual-{at}-{:08x}", (amount as u64).wrapping_mul(2654435761) ^ quantity);
-        let entry = LedgerEntry {
-            id: id.clone(),
+        let item_id = match item_id {
+            Some(id) => Some(id),
+            None => match self.find_items(item_name, 50)?.iter().filter(|i| i.exact).collect::<Vec<_>>()[..] {
+                [only] => Some(only.item_id),
+                _ => None,
+            },
+        };
+        let mut entry = LedgerEntry {
+            id: String::new(),
             at,
             character_id: character_id.to_string(),
             kind,
@@ -1355,8 +1369,14 @@ impl Engine {
             counterparty: None,
             note,
         };
-        self.db().insert_ledger(&[entry])?;
-        Ok(id)
+        // (Two alike at the same minute are two entries.)
+        for n in 0u32.. {
+            entry.id = format!("manual-{at}-{:08x}-{n}", (amount as u64).wrapping_mul(2654435761) ^ quantity);
+            if self.db().insert_ledger(std::slice::from_ref(&entry))? > 0 {
+                break;
+            }
+        }
+        Ok(entry.id)
     }
 
     pub fn delete_ledger_entry(&self, id: &str) -> Result<bool> {
@@ -1416,12 +1436,13 @@ impl Engine {
         }
         let db = self.db();
         let Some((snapshot, book)) = book_for(&db, &settings, market)? else { return Ok(out) };
-        if snapshot.age(now) > 6 * 3_600 {
+        // (Not before the next download the player asked for is late.)
+        if snapshot.age(now) > (6 * 3_600).max((settings.refresh_interval_minutes as i64 + 60) * 60) {
             out.push(Alert {
                 kind: AlertKind::StaleMarket,
                 item_id: None,
                 title: tr(&settings, "Prezzi non aggiornati", "Prices are out of date"),
-                detail: trf(&settings, "L'ultimo snapshot ha {hours} ore.", "The latest snapshot is {hours} hours old.", &[("hours", &(snapshot.age(now) / 3_600))]),
+                detail: crate::today_detail::refresh_words(&settings, snapshot.age(now)),
                 price: None,
                 reference: None,
                 severity: 3,

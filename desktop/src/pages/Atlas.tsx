@@ -12,7 +12,7 @@ import { Banknote, Bird, Book, ChevronLeft, DoorOpen, GraduationCap, Landmark, L
 import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, store, useLoad, useStore } from "../store";
+import { act, store, useKept, useLoad, useStore } from "../store";
 import { NoRows } from "../components/NoRows";
 import { engine, type AtlasInstanceDto, type AtlasMapDto, type AtlasPin, type AtlasViewDto, type AtlasZoneDto } from "../generated/engine";
 import { EmptyLine, HelpTip, Panel, Segmented, link } from "../components/ui";
@@ -24,7 +24,7 @@ export function AtlasPage() {
   const { app } = useStore();
   const hasGameRoot = !!app?.wow_folder;
   const atlas = useLoad(() => engine.atlas(), [], { keep: "atlas" });
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useKept<number | null>("zone", null);
   /** Bumped as each drawn map arrives. */
   const [, setDrawn] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -103,8 +103,8 @@ const OTHERS = -1;
 
 function Home(p: { atlas: AtlasViewDto; hasGameRoot: boolean; open: (id: number) => void }) {
   const a = p.atlas;
-  const [query, setQuery] = useState("");
-  const [part, setPart] = useState<number>(0);
+  const [query, setQuery] = useKept("query", "");
+  const [part, setPart] = useKept<number>("part", 0);
   const q = query.trim().toLowerCase();
   const match = (name: string, more?: string | null) => !q || name.toLowerCase().includes(q) || placeName(name).toLowerCase().includes(q) || (!!more && more.toLowerCase().includes(q));
   const zonesOf = (list: AtlasMapDto[]) => list.filter((z) => match(z.name));

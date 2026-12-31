@@ -146,7 +146,8 @@
 .mk-house-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 .mk-house-name {
   font-size: 0.9375rem;
@@ -157,6 +158,12 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+/* A narrow card: an amount whole rather than three side by side. */
+@container (max-width: 270px) {
+  .mk-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .mk-fact {
   min-width: 0;
@@ -179,8 +186,7 @@
   text-align: left;
   font-size: clamp(11.5px, 5.4cqi, 14.5px);
   font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------- bar */

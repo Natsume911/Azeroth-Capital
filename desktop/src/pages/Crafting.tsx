@@ -9,7 +9,7 @@ import { BadgeCheck, CircleExclamationPoint, ClipboardList, Clock, FlagTriangleR
 import { call } from "../bridge";
 import { L, isOne, locale, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, store, useLoad, useStore } from "../store";
+import { act, market, store, useKept, useLoad, useStore } from "../store";
 import { engine, type Craft, type LevelingStepInfo, type LevelingViewInfo, type Plan, type RankedRecipeInfo, type RecipeOfferInfo, type StockAdviceInfo } from "../generated/engine";
 import { BandFigure, BudgetField, byNum, byText, Chip, Coins, EmptyState, Illustration, ItemIcon, MetricTile, Money, OutcomeFigure, Panel, Segmented, Select, Spinner, Table, Tabs, TileGrid, Toggle, WarningChips, rangeScale, type Column, link } from "../components/ui";
 import { NoRows } from "../components/NoRows";
@@ -260,13 +260,13 @@ function learnChip(r: RankedRecipeInfo): { text: string; title: string } {
 
 function Lab(p: { characterId: string | null }) {
   const view = useLoad(() => engine.recipeRanking(market(), p.characterId), [p.characterId]);
-  const [profession, setProfession] = useState("");
-  const [show, setShow] = useState<RankShow>("all");
-  const [by, setBy] = useState<RankSort>("daily");
-  const [rare, setRare] = useState(false);
-  const [cooldown, setCooldown] = useState(false);
-  const [affordable, setAffordable] = useState(false);
-  const [selection, setSelection] = useState<number | null>(null);
+  const [profession, setProfession] = useKept("profession", "");
+  const [show, setShow] = useKept<RankShow>("show", "all");
+  const [by, setBy] = useKept<RankSort>("by", "daily");
+  const [rare, setRare] = useKept("rare", false);
+  const [cooldown, setCooldown] = useKept("cooldown", false);
+  const [affordable, setAffordable] = useKept("affordable", false);
+  const [selection, setSelection] = useKept<number | null>("recipe", null);
   const v = view.data;
   const budget = v?.budget ?? null;
   // Rarity is offered as a filter only where it was measured.
@@ -343,6 +343,7 @@ function Lab(p: { characterId: string | null }) {
         </label>
         <Select<RankShow>
           value={show}
+          title={L("Note o da imparare", "Known or to learn")}
           width={190}
           options={[
             { value: "all", label: L("Note e da imparare", "Known and to learn") },
@@ -544,8 +545,8 @@ function CraftDetail(p: { craft: Craft }) {
 
 function Planner(p: { characterId: string | null }) {
   const { app, nav } = useStore();
-  const [budget, setBudget] = useState<number | null>(null);
-  const [includeBank, setIncludeBank] = useState(true);
+  const [budget, setBudget] = useKept<number | null>("budget", null);
+  const [includeBank, setIncludeBank] = useKept("bank", true);
   // Built again when the data, the character, the budget or the stock it may use change.
   // What fails is said in place of the plan: before the first prices are in
   // there is none to make, and that is no failure to open a dialog for.
@@ -597,7 +598,7 @@ function Planner(p: { characterId: string | null }) {
     <>
       {/* The budget and the stock it may use: the plan follows both. */}
       <div class="row wrap cr-planner-bar">
-        <BudgetField onBudget={setBudget} placeholder={L("Budget (vuoto = tutto l'oro)", "Budget (empty = all gold)")} label={L("Budget", "Budget")} width={230} />
+        <BudgetField value={budget} onBudget={setBudget} placeholder={L("Budget (vuoto = tutto l'oro)", "Budget (empty = all gold)")} label={L("Budget", "Budget")} width={230} />
         <span
           title={L(
             "Conta anche ciò che hai in banca, nella posta e gli acquisti in arrivo, come l'esportazione per il gioco.",
@@ -1281,10 +1282,10 @@ function PathTo300(p: { characterId: string | null }) {
   const paths = useLoad(() => engine.levelingPaths(market(), p.characterId), [p.characterId]);
   const list = paths.data ?? [];
   const { nav } = useStore();
-  const [pick, setPick] = useState<string | null>(null);
+  const [pick, setPick] = useKept<string | null>("path", null);
   // A link's profession (Today's "Level a profession", a profession goal),
   // taken from the store once: the next visit opens on the page's own choice.
-  const [linked, setLinked] = useState<string | null>(() => store.nav.pathProfession);
+  const [linked, setLinked] = useKept<string | null>("linked", () => store.nav.pathProfession);
   useEffect(() => {
     const p = nav.pathProfession;
     if (p === null) return;

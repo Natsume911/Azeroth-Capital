@@ -4,15 +4,15 @@ import CapitalCore
 
 struct MarketView: View {
     @EnvironmentObject var model: AppModel
-    @State private var query = ""
-    @State private var sort = "turnover"
-    @State private var category = ""
-    @State private var liquidOnly = false
+    @Kept("market.query") private var query = ""
+    @Kept("market.sort") private var sort = "turnover"
+    @Kept("market.category") private var category = ""
+    @Kept("market.liquid") private var liquidOnly = false
     @State private var table: MarketTable?
     @State private var failed = false
-    @State private var selection: UInt32?
+    @Kept("market.item") private var selection: UInt32? = nil
     /// Column-header sorting, applied to the loaded rows.
-    @State private var order: [KeyPathComparator<MarketRow>] = []
+    @Kept("market.order") private var order: [KeyPathComparator<MarketRow>] = []
 
     private var rows: [MarketRow] {
         guard let table else { return [] }

@@ -50,10 +50,28 @@ export interface AppState {
   rollback: import("./generated/engine").RollbackInfo | null;
 }
 
+/** A page a link was followed from, as it was: Back opens it again so. */
+export interface Stop {
+  page: Page;
+  /** Its values ([useKept]) by their keys. */
+  kept: Map<string, unknown>;
+  /** What of the store it showed. */
+  nav: Pick<Nav, "item" | "craftingTab" | "settingsTab">;
+  /** How far down each part that scrolls was. */
+  scrolls: Scroll[];
+}
+
+/** A part that scrolls: the nth of the page with these classes. */
+interface Scroll {
+  part: string;
+  nth: number;
+  top: number;
+}
+
 export interface Nav {
   /** The place shown: a section's tab, or Settings (nav.ts). */
   page: Page;
-  back: Page[];
+  back: Stop[];
   /** The item whose detail is open on the market page. */
   item: number | null;
   /** The search the market page opens with (an item's name from a link, else its id). */
@@ -98,8 +116,44 @@ function savedTabs(): Partial<Record<SectionId, Page>> {
   }
 }
 
+/** The parts of the page scrolled down. */
+function scrollsNow(): Scroll[] {
+  const all = typeof document === "undefined" ? [] : [...document.querySelectorAll<HTMLElement>(".content, .content *")];
+  return all.filter((x) => x.scrollTop > 0).map((x) => ({ part: x.className, nth: all.filter((y) => y.className === x.className).indexOf(x), top: x.scrollTop }));
+}
+
+/** How long Back waits for the rows it goes down to. */
+const SCROLL_WAIT_MS = 5_000;
+
+/** Goes back down to where the page was, as its rows arrive; whatever the player does first stops it. */
+function scrollBack(scrolls: Scroll[]): () => void {
+  let left = scrolls;
+  let frame = 0;
+  const until = performance.now() + SCROLL_WAIT_MS;
+  const step = () => {
+    const all = [...document.querySelectorAll<HTMLElement>(".content, .content *")];
+    left = left.filter((s) => {
+      const x = all.filter((y) => y.className === s.part)[s.nth];
+      if (!x || x.scrollHeight - x.clientHeight < s.top) return true;
+      x.scrollTop = s.top;
+      return false;
+    });
+    if (left.length > 0 && performance.now() < until) frame = requestAnimationFrame(step);
+    else stop();
+  };
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    for (const e of ["wheel", "pointerdown", "keydown"]) window.removeEventListener(e, stop);
+  };
+  for (const e of ["wheel", "pointerdown", "keydown"]) window.addEventListener(e, stop, { passive: true });
+  frame = requestAnimationFrame(step);
+  return stop;
+}
+
 class Store {
   app: AppState | null = null;
+  /** The values of the page shown that Back gives back ([useKept]). */
+  kept = new Map<string, unknown>();
   nav: Nav = {
     page: placeNamed(params.get("page")) ?? "today",
     back: [],
@@ -154,11 +208,16 @@ class Store {
   }
 
   /** Every move ends here: the place shown, and the tab its section remembers. */
-  private show(page: Page, back: Page[]) {
-    this.nav = { ...this.nav, page, back };
+  private show(page: Page, back: Stop[], as?: Stop) {
+    this.kept = as?.kept ?? new Map();
+    this.nav = { ...this.nav, ...as?.nav, page, back };
     this.remember(page);
+    this.stopScrolling?.();
+    this.stopScrolling = as?.scrolls.length ? scrollBack(as.scrolls) : null;
     this.emit();
   }
+
+  private stopScrolling: (() => void) | null = null;
 
   /** A place chosen in the sidebar starts afresh. */
   open(page: Page) {
@@ -179,17 +238,20 @@ class Store {
     if (page !== this.nav.page) this.show(page, this.nav.back);
   }
 
-  /** A link to another page: Back returns here. */
-  go(page: Page) {
-    if (page === this.nav.page) return;
-    this.show(page, [...this.nav.back, this.nav.page].slice(-20));
+  /** A link to another page, with what it opens on: Back returns here, as it is now. */
+  go(page: Page, on: Partial<Nav> = {}) {
+    const { item, craftingTab, settingsTab } = this.nav;
+    const from: Stop = { page: this.nav.page, kept: this.kept, nav: { item, craftingTab, settingsTab }, scrolls: page === this.nav.page ? [] : scrollsNow() };
+    this.setNav(on);
+    if (page === from.page) return;
+    this.show(page, [...this.nav.back, from].slice(-20));
   }
 
   goBack() {
     const back = [...this.nav.back];
-    const page = back.pop();
-    if (!page) return;
-    this.show(page, back);
+    const to = back.pop();
+    if (!to) return;
+    this.show(to.page, back, to);
   }
 
   setNav(patch: Partial<Nav>) {
@@ -203,8 +265,7 @@ class Store {
 
   /** Settings on one of its tabs (`gioco`, `battlenet`, …). */
   openSettings(tab: string) {
-    this.setNav({ settingsTab: tab });
-    this.go("settings");
+    this.go("settings", { settingsTab: tab });
   }
 
   /** The settings as shown: the app's, with the changes still on their way. */
@@ -268,25 +329,21 @@ class Store {
    * means nothing to a player), else its id.
    */
   openItem(id: number, name?: string | null) {
-    this.nav = { ...this.nav, item: id, marketQuery: name?.trim() ? name.trim() : String(id) };
-    this.go("market");
+    this.go("market", { item: id, marketQuery: name?.trim() ? name.trim() : String(id) });
   }
 
   /** Production › Plan on one recipe (a craft line's own page): the row shown and marked. */
   openRecipe(spellId: number) {
-    this.setNav({ craftingTab: "planner", craftingFocus: spellId });
-    this.go("crafting");
+    this.go("crafting", { craftingTab: "planner", craftingFocus: spellId });
   }
 
   openProduction(tab: string) {
-    this.setNav({ craftingTab: tab });
-    this.go("crafting");
+    this.go("crafting", { craftingTab: tab });
   }
 
   /** Professions › Path to 300, on one character's profession when the link names it. */
   openPath(characterId: string | null = null, profession: string | null = null) {
-    this.setNav({ craftingTab: "path", pathProfession: profession, ...(characterId ? { craftingCharacter: characterId } : {}) });
-    this.go("crafting");
+    this.go("crafting", { craftingTab: "path", pathProfession: profession, ...(characterId ? { craftingCharacter: characterId } : {}) });
   }
 
   /** A failure for the dialog: `message` in plain words, `detail` the technical text behind its Details (null: none). */
@@ -346,6 +403,19 @@ export function useStore(): { app: AppState | null; nav: Nav } {
   return { app: store.app, nav: store.nav };
 }
 
+/**
+ * A page's own value that Back gives back as it was (a tab, a budget, a
+ * filter): as `useState`, with a key of the page's. A page opened any other
+ * way starts from `initial`.
+ */
+export function useKept<T>(key: string, initial: T | (() => T)): [T, (v: T | ((old: T) => T)) => void] {
+  // (The values of this visit: another page's are in place once it is left.)
+  const [kept] = useState(() => store.kept);
+  const [value, set] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : initial instanceof Function ? initial() : initial));
+  kept.set(key, value);
+  return [value, set];
+}
+
 export interface Loaded<T> {
   data: T | undefined;
   error: string | null;
@@ -354,7 +424,7 @@ export interface Loaded<T> {
 }
 
 /** The last answers of the loads with a `keep`, for a page opened again; none outlives something the player did. */
-const kept = new Map<string, unknown>();
+const answers = new Map<string, unknown>();
 const KEPT_MAX = 60;
 
 /**
@@ -387,8 +457,8 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?
         setAnswer({ value: v, where });
         setEnded({ error: null, where });
         if (keep) {
-          if (kept.size >= KEPT_MAX) kept.clear();
-          kept.set(keep, v);
+          if (answers.size >= KEPT_MAX) answers.clear();
+          answers.set(keep, v);
         }
       })
       .catch((e: Error) => {
@@ -401,7 +471,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [app?.revision, marketKey, app?.demo, tick, ...deps]);
-  const data = answerFor(where, answer, keep ? (kept.get(keep) as T | undefined) : undefined);
+  const data = answerFor(where, answer, keep ? (answers.get(keep) as T | undefined) : undefined);
   const error = ended?.where === where ? ended.error : null;
   // (A house just chosen is loading from its first drawing.)
   const loading = asking || ended?.where !== where;
@@ -412,7 +482,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], opts: { quiet?
 export async function act(fn: () => Promise<unknown>): Promise<boolean> {
   try {
     await fn();
-    kept.clear();
+    answers.clear();
     return true;
   } catch (e) {
     store.failWith(e);

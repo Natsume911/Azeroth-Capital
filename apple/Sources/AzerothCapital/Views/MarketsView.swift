@@ -15,16 +15,18 @@ struct MarketsView: View {
     @EnvironmentObject var model: AppModel
     @State private var data: CrossMarket?
     @State private var failed = false
-    @State private var tab = "plan"
-    @State private var selected: String?
+    @Kept("markets.tab") private var tab = "plan"
+    @Kept("markets.trade") private var selected: String? = nil
     /// Column-header sorting of the trades (both tabs) and of the stock;
     /// empty keeps the engine's order.
-    @State private var tradeOrder: [KeyPathComparator<CrossTrade>] = []
-    @State private var stockOrder: [KeyPathComparator<CrossStock>] = []
-    @State private var kind = "all"
-    @State private var onlyMine = true
+    @Kept("markets.trades") private var tradeOrder: [KeyPathComparator<CrossTrade>] = []
+    @Kept("markets.stock") private var stockOrder: [KeyPathComparator<CrossStock>] = []
+    @Kept("markets.kind") private var kind = "all"
+    @Kept("markets.mine") private var onlyMine = true
     @State private var item: CrossItem?
-    @State private var query = ""
+    /// The item compared, asked again when Back opens the page.
+    @Kept("markets.item") private var compared: UInt32? = nil
+    @Kept("markets.query") private var query = ""
     /// Items whose name matches the search of "Un oggetto", to pick from.
     @State private var matches: [MarketRow] = []
 
@@ -55,10 +57,11 @@ struct MarketsView: View {
         guard !Task.isCancelled else { return }
         failed = answer == nil
         if let answer { data = answer }
-        if let id = item?.itemId { await compare(id) }
+        if let id = compared { await compare(id) }
     }
 
     private func compare(_ id: UInt32) async {
+        compared = id
         let market = model.market
         let character = model.craftingCharacter
         let found = await model.quietCall { try $0.crossItem(market: market, itemId: id, characterId: character) }

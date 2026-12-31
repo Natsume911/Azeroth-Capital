@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Where things are: six sections in the sidebar, each holding its pages as
@@ -43,7 +44,7 @@ enum Page: String, CaseIterable, Identifiable, Hashable {
         case .demand: return L("Domanda", "Demand")
         case .crafting: return L("Produzione", "Production")
         case .trading: return L("Occasioni", "Bargains")
-        case .vendor: return L("Affari col mercante", "Vendor flipping")
+        case .vendor: return L("Sotto il prezzo del mercante", "Under merchant price")
         case .services: return L("Servizi", "Services")
         case .atlas: return L("Atlante", "Atlas")
         case .maps: return L("Mappe", "Maps")
@@ -158,5 +159,60 @@ struct SidebarSearchField: View {
         .buttonStyle(.plain)
         .help(L("Cerca oggetti, ricette, pagine e impostazioni (⌘K)", "Search items, recipes, pages and settings (⌘K)"))
         .disabled(model.showOnboarding)
+    }
+}
+
+/// How far down each list of the window is, noted when a link is followed
+/// and put back by Back. (SwiftUI's pages and tables scroll in an
+/// NSScrollView; its own way to a place needs an id on every row.)
+@MainActor
+enum PageScroll {
+    private static var going: Task<Void, Never>?
+
+    private static func lists() -> [NSScrollView] {
+        guard let root = NSApp.mainWindow?.contentView else { return [] }
+        var found: [NSScrollView] = []
+        var next: [NSView] = [root]
+        while let view = next.popLast() {
+            if let list = view as? NSScrollView { found.append(list) }
+            next.append(contentsOf: view.subviews.reversed())
+        }
+        return found
+    }
+
+    static func now() -> [CGFloat] {
+        lists().map { $0.contentView.bounds.origin.y }
+    }
+
+    /// Goes back down as the page's rows arrive, five seconds at most; a
+    /// list the player has moved already stays where it is.
+    static func putBack(_ offsets: [CGFloat]) {
+        stop()
+        guard offsets.contains(where: { $0 > 0 }) else { return }
+        going = Task { @MainActor in
+            for _ in 0..<50 {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard !Task.isCancelled else { return }
+                let found = lists()
+                guard found.count == offsets.count else { continue }
+                var waiting = false
+                for (list, down) in zip(found, offsets) where down > 0 && list.contentView.bounds.origin.y <= 0 {
+                    let clip = list.contentView
+                    let height = list.documentView?.frame.height ?? 0
+                    if height - clip.bounds.height >= down {
+                        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: down))
+                        list.reflectScrolledClipView(clip)
+                    } else {
+                        waiting = true
+                    }
+                }
+                if !waiting { return }
+            }
+        }
+    }
+
+    static func stop() {
+        going?.cancel()
+        going = nil
     }
 }

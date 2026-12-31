@@ -1,7 +1,8 @@
 //! Sends the alerts that matter away from the Mac (Discord, ntfy), once
-//! each: an alert already sent is not repeated for 12 hours.
+//! each: an alert a channel already had is not sent there again for 12
+//! hours.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +12,7 @@ use capital_sources::notify::{send, Channel, Message};
 
 use crate::analysis::{tr, Alert, AlertKind};
 use crate::i18n::trf;
+use crate::settings::Settings;
 use crate::{Engine, EngineError, Result};
 
 const SENT_KEY: &str = "notify.sent";
@@ -40,6 +42,34 @@ fn key(a: &Alert) -> String {
     format!("{:?}|{}|{}", a.kind, a.item_id.unwrap_or(0), a.title)
 }
 
+/// An alert sent to one channel: the channel by a sum of its address (the
+/// address itself is a secret, and stays in the settings).
+fn channel_key(ch: &Channel, a: &Alert) -> String {
+    let address = match ch {
+        Channel::Discord { url } => url,
+        Channel::Ntfy { topic } => topic,
+    };
+    let sum = address.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    format!("{sum:016x}|{}", key(a))
+}
+
+/// The alerts in one message, the gravest first.
+fn message(settings: &Settings, mut fresh: Vec<&Alert>) -> Message {
+    fresh.sort_by_key(|a| std::cmp::Reverse(a.severity));
+    let shown = &fresh[..fresh.len().min(MAX_PER_MESSAGE)];
+    let mut body: String = shown.iter().map(|a| format!("• {} — {}", a.title, a.detail)).collect::<Vec<_>>().join("\n");
+    if fresh.len() > shown.len() {
+        body.push_str(&trf(settings, "\n…e altri {n}.", "\n…and {n} more.", &[("n", &(fresh.len() - shown.len()))]));
+    }
+    let title = if fresh.len() == 1 {
+        fresh[0].title.clone()
+    } else {
+        trf(settings, "{n} avvisi da Azeroth Capital", "{n} alerts from Azeroth Capital", &[("n", &fresh.len())])
+    };
+    let priority = if fresh.iter().any(|a| a.kind == AlertKind::Undercut || a.severity >= 3) { 4 } else { 3 };
+    Message { title, body, priority }
+}
+
 impl Engine {
     /// Parses and checks channel URLs (Discord webhook, ntfy.sh topic).
     pub fn parse_channels(urls: &[String]) -> Result<Vec<Channel>> {
@@ -57,40 +87,30 @@ impl Engine {
         let alerts: Vec<Alert> = self.alerts(market, now)?.into_iter().filter(worth_pushing).collect();
         let mut sent: BTreeMap<String, Timestamp> = self.db().setting(SENT_KEY)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         sent.retain(|_, at| now - *at < 3 * RESEND_AFTER);
-        let mut fresh: Vec<&Alert> = Vec::new();
-        for a in &alerts {
-            match sent.get(&key(a)) {
-                Some(at) if now - at < RESEND_AFTER => report.skipped += 1,
-                _ => fresh.push(a),
+        // Each channel's own, or one that was down for a while never hears
+        // of what the others got. (An alert kept with no channel is from
+        // before 0.29: it went to all.)
+        let recent = |key: &str| sent.get(key).is_some_and(|at| now - at < RESEND_AFTER);
+        let todo: Vec<Vec<&Alert>> = channels.iter().map(|ch| alerts.iter().filter(|a| !recent(&key(a)) && !recent(&channel_key(ch, a))).collect()).collect();
+        report.skipped = alerts.iter().filter(|a| !todo.iter().any(|t| t.iter().any(|x| std::ptr::eq(*x, *a)))).count() as u32;
+        let mut delivered: BTreeSet<String> = BTreeSet::new();
+        for (ch, fresh) in channels.iter().zip(todo) {
+            if fresh.is_empty() {
+                continue;
             }
-        }
-        if fresh.is_empty() {
-            return Ok(report);
-        }
-        fresh.sort_by_key(|a| std::cmp::Reverse(a.severity));
-        let shown = &fresh[..fresh.len().min(MAX_PER_MESSAGE)];
-        let mut body: String = shown.iter().map(|a| format!("• {} — {}", a.title, a.detail)).collect::<Vec<_>>().join("\n");
-        if fresh.len() > shown.len() {
-            body.push_str(&trf(&settings, "\n…e altri {n}.", "\n…and {n} more.", &[("n", &(fresh.len() - shown.len()))]));
-        }
-        let title = if fresh.len() == 1 {
-            fresh[0].title.clone()
-        } else {
-            trf(&settings, "{n} avvisi da Azeroth Capital", "{n} alerts from Azeroth Capital", &[("n", &fresh.len())])
-        };
-        let priority = if fresh.iter().any(|a| a.kind == AlertKind::Undercut || a.severity >= 3) { 4 } else { 3 };
-        let msg = Message { title, body, priority };
-        for ch in &channels {
-            match send(self.http.as_ref(), ch, &msg) {
-                Ok(()) => report.channels += 1,
+            match send(self.http.as_ref(), ch, &message(&settings, fresh.clone())) {
+                Ok(()) => {
+                    report.channels += 1;
+                    for a in fresh {
+                        delivered.insert(key(a));
+                        sent.insert(channel_key(ch, a), now);
+                    }
+                }
                 Err(e) => report.errors.push(format!("{}: {e}", ch.kind())),
             }
         }
         if report.channels > 0 {
-            for a in &fresh {
-                sent.insert(key(a), now);
-            }
-            report.sent = fresh.len() as u32;
+            report.sent = delivered.len() as u32;
             self.db().set_setting(SENT_KEY, &serde_json::to_string(&sent).unwrap_or_default())?;
         }
         Ok(report)
@@ -162,5 +182,25 @@ mod tests {
         e2.db().upsert_character(&c).unwrap();
         let r = e2.push_alerts(&market, &urls, now).unwrap();
         assert_eq!((r.sent, r.channels, r.errors.len()), (0, 0, 1));
+
+        // One of two channels down: once back it gets what it missed, the
+        // other nothing twice.
+        let both = vec!["https://ntfy.sh/my-topic".to_string(), "https://discord.com/api/webhooks/123456789012345678/secret-token-secret-token".to_string()];
+        let http = Arc::new(MockClient::new());
+        http.route("https://ntfy.sh/", 200, "{}");
+        http.route("https://discord.com/", 500, "");
+        let e3 = Engine::in_memory(http.clone()).unwrap();
+        e3.seed_demo(now).unwrap();
+        e3.db().upsert_character(&c).unwrap();
+        let r = e3.push_alerts(&market, &both, now).unwrap();
+        assert!(r.sent >= 1 && r.channels == 1 && r.errors.len() == 1, "{r:?}");
+        assert!(!e3.db().setting(SENT_KEY).unwrap().unwrap().contains("secret-token"), "no address in what is kept");
+        http.route("https://discord.com/", 204, "");
+        let asked = |to: &str| http.requests.lock().unwrap().iter().filter(|r| r.url.starts_with(to)).count();
+        let ntfy = asked("https://ntfy.sh/");
+        let r = e3.push_alerts(&market, &both, now + 600).unwrap();
+        assert!(r.sent >= 1 && r.channels == 1 && r.errors.is_empty(), "{r:?}");
+        assert_eq!(asked("https://ntfy.sh/"), ntfy, "not twice");
+        assert_eq!(e3.push_alerts(&market, &both, now + 1_200).unwrap().sent, 0);
     }
 }

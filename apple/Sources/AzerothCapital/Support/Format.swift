@@ -33,9 +33,14 @@ enum Fmt {
         return sign + "\(c)" + k.copper
     }
 
-    /// An amount the player typed (`250g`, `12g 50s`, `1,5g`), the
-    /// language's coin letters too (`12po 50pa` in French, `5k` in German),
-    /// as the engine parses it.
+    /// An amount as a gold field writes it (`MoneyEntry.exact`).
+    static func exactCoins(_ copper: Int64) -> String {
+        MoneyEntry.exact(copper, short: { coins($0) }, long: { money($0) }, parse: { parseMoney($0) })
+    }
+
+    /// An amount the player typed (`250g`, `12g 50s`, `1,5g`; a number alone
+    /// is gold), the language's coin letters too (`12po 50pa` in French, `5k`
+    /// in German), as the engine parses it.
     static func parseMoney(_ text: String) -> Int64? {
         let k = Lang.coinLetters
         var t = text.lowercased()
@@ -260,8 +265,10 @@ enum Fmt {
 
     /// `12,5 %` in Italian, `12.5%` in English; a sign before a rise when
     /// `signed`.
-    static func percent(_ value: Double?, signed: Bool = true, digits: Int = 1) -> String {
+    static func percent(_ value: Double?, signed: Bool = true, digits asked: Int? = nil) -> String {
         guard let v = value, v.isFinite else { return "—" }
+        // From 100 on, no decimals unless asked for.
+        let digits = asked ?? (abs(v) >= 100 ? 0 : 1)
         // The sign follows the value as shown: -0.04 at no decimals is "0 %".
         let scale = pow(10.0, Double(max(0, digits)))
         let shown = (v * scale).rounded() / scale
@@ -915,11 +922,11 @@ extension Color {
     /// WoW item quality colours.
     static func quality(_ q: UInt8?) -> Color {
         switch q {
-        case 0: return Color(red: 0.62, green: 0.62, blue: 0.62)
-        case 2: return Color(red: 0.12, green: 0.85, blue: 0.0)
-        case 3: return Color(red: 0.0, green: 0.44, blue: 0.87)
-        case 4: return Color(red: 0.64, green: 0.21, blue: 0.93)
-        case 5: return Color(red: 1.0, green: 0.50, blue: 0.0)
+        case 0: return .quality0
+        case 2: return .quality2
+        case 3: return .quality3
+        case 4: return .quality4
+        case 5: return .quality5
         default: return .primary
         }
     }

@@ -99,7 +99,7 @@ export function tabTitle(page: Page): string {
     case "trading":
       return L("Occasioni", "Bargains");
     case "vendor":
-      return L("Affari col mercante", "Vendor flipping");
+      return L("Sotto il prezzo del mercante", "Under merchant price");
     case "services":
       return L("Servizi", "Services");
     case "atlas":

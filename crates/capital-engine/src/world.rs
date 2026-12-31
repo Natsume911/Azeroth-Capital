@@ -1236,16 +1236,9 @@ pub(crate) fn kept_sessions(sessions: Vec<(FarmSession, String)>) -> Vec<(FarmSe
 }
 
 /// A character's rank in a gathering profession (`herbalism`, `mining`,
-/// `skinning`, `fishing`), by the profession's name in either language.
+/// `skinning`, `fishing`), by the profession's name in any client's language.
 pub(crate) fn gathering_rank(c: &Character, slug: &str) -> Option<u32> {
-    let names: &[&str] = match slug {
-        "herbalism" => &["herbalism", "erbalismo"],
-        "mining" => &["mining", "estrazione", "estrazione mineraria"],
-        "skinning" => &["skinning", "scuoiatura"],
-        "fishing" => &["fishing", "pesca"],
-        _ => return None,
-    };
-    c.professions.iter().find(|p| names.contains(&p.name.trim().to_lowercase().as_str())).map(|p| p.rank)
+    c.professions.iter().find(|p| crate::leveling::gathering_slug(&p.name) == Some(slug)).map(|p| p.rank)
 }
 
 fn unit_words(settings: &Settings, kind: &str) -> (String, String) {

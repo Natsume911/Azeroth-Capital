@@ -71,7 +71,7 @@ extension Color {
     }
 
     // Brand
-    static let gold = adaptive(light: NSColor(hex: 0x8A6A2E), dark: NSColor(hex: 0xD9B866))
+    static let gold = adaptive(light: NSColor(hex: 0x7D5F26), dark: NSColor(hex: 0xD9B866))
     static let goldBright = adaptive(light: NSColor(hex: 0xA8823A), dark: NSColor(hex: 0xF0D592))
     static let emerald = adaptive(light: NSColor(hex: 0x17704F), dark: NSColor(hex: 0x3CC48F))
 
@@ -105,6 +105,13 @@ extension Color {
     static let coinGold = adaptive(light: NSColor(hex: 0x9C7A1C), dark: NSColor(hex: 0xF2C94C))
     static let coinSilver = adaptive(light: NSColor(hex: 0x7A7F87), dark: NSColor(hex: 0xC7CDD6))
     static let coinCopper = adaptive(light: NSColor(hex: 0x9A5A2C), dark: NSColor(hex: 0xD08A55))
+
+    // Item qualities: the game's hues, at 4.5:1 as text on every surface.
+    static let quality0 = adaptive(light: NSColor(hex: 0x666666), dark: NSColor(hex: 0x9D9D9D))
+    static let quality2 = adaptive(light: NSColor(hex: 0x157600), dark: NSColor(hex: 0x1EFF00))
+    static let quality3 = adaptive(light: NSColor(hex: 0x0066C9), dark: NSColor(hex: 0x3D95F0))
+    static let quality4 = adaptive(light: NSColor(hex: 0x952BDA), dark: NSColor(hex: 0xB95CF2))
+    static let quality5 = adaptive(light: NSColor(hex: 0xAD4500), dark: NSColor(hex: 0xFF8000))
 
     static let panel = surface
 

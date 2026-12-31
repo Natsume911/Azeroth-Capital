@@ -169,7 +169,8 @@ export function NodeBadge(p: { kind: string; number: number; size?: number; high
       style={{ width: `${size + 4}px`, height: `${size + 4}px`, "--node": nodeColour(p.kind), fontSize: `${Math.round(size * 0.48)}px` }}
       aria-hidden="true"
     >
-      <span class="disc" style={{ width: `${size}px`, height: `${size}px` }}>
+      {/* (Dark digits: white on the green is 2.8:1. The gold is itself dark in light.) */}
+      <span class="disc" style={{ width: `${size}px`, height: `${size}px`, color: nodeColour(p.kind).startsWith("var") ? "var(--surface)" : undefined }}>
         {p.number}
       </span>
     </span>

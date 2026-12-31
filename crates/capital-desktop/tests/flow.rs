@@ -559,6 +559,69 @@ fn failures_in_plain_words_and_the_addon_notice() {
     assert!(d.state().addon_ready_at.is_some() && d.state().status.ends_with(" routes. /reload in game."));
 }
 
+/// Any setting saved leaves the next download where it is, unless the
+/// interval chosen asks for a sooner one; a new language leaves no status
+/// line behind in the old one.
+#[test]
+fn a_setting_saved_does_not_put_the_download_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let d = Desktop::open(Arc::new(TestHost {
+        data: tmp.path().join("data"),
+        addon: root().join("addon/AzerothCapital"),
+        credentials: Mutex::new(None),
+        notified: Mutex::new(Vec::new()),
+        channels: Vec::new(),
+        save_to: None,
+    }))
+    .unwrap();
+    let save = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut s = serde_json::to_value(d.state().settings.unwrap()).unwrap();
+        change(&mut s);
+        d.call("app.save_settings", &json!({ "settings": s })).unwrap();
+        d.state()
+    };
+    let at = save(&|s| s["language"] = json!("en")).next_refresh_at.unwrap();
+    std::thread::sleep(Duration::from_millis(2_100));
+    assert_eq!(save(&|s| s["planner_reserve"] = json!(0.3)).next_refresh_at, Some(at), "another setting");
+    assert_eq!(save(&|s| s["refresh_interval_minutes"] = json!(720)).next_refresh_at, Some(at), "never later");
+    let sooner = save(&|s| s["refresh_interval_minutes"] = json!(15)).next_refresh_at.unwrap();
+    assert!(sooner < at - 30 * 60, "sooner when asked: {sooner} {at}");
+    // A folder that is not the game's: what to do next, in the status line's
+    // language too.
+    let e = d.call("app.set_game_folder", &json!({ "path": tmp.path().to_string_lossy() })).unwrap_err();
+    assert!(e.message.contains("open it once"), "{}", e.message);
+    d.call("app.set_demo", &json!({ "on": true })).unwrap();
+    d.call("app.refresh", &json!({ "force": true })).unwrap();
+    assert_eq!(d.state().status, "Demo mode: fictional data, no downloads.");
+    assert_eq!(save(&|s| s["risk_profile"] = json!("balanced")).status, "Demo mode: fictional data, no downloads.");
+    assert_eq!(save(&|s| s["language"] = json!("it")).status, "");
+}
+
+/// A game installed and never opened has no Interface nor WTF yet: its
+/// folder is taken all the same, and the addon goes in.
+#[test]
+fn a_game_never_opened_is_connected() {
+    let tmp = tempfile::tempdir().unwrap();
+    let wow = tmp.path().join("World of Warcraft");
+    std::fs::create_dir_all(wow.join("_forever_").join("Data")).unwrap();
+    std::fs::write(wow.join("_forever_").join("WowForever.exe"), "x").unwrap();
+    let d = Desktop::open(Arc::new(TestHost {
+        data: tmp.path().join("data"),
+        addon: root().join("addon/AzerothCapital"),
+        credentials: Mutex::new(None),
+        notified: Mutex::new(Vec::new()),
+        channels: Vec::new(),
+        save_to: None,
+    }))
+    .unwrap();
+    d.call("app.set_game_folder", &json!({ "path": wow.to_string_lossy() })).unwrap();
+    assert!(d.state().wow_folder.is_some_and(|p| p.ends_with("_forever_")));
+    if d.state().addon_status != "current" {
+        d.call("app.install_addon", &json!({})).unwrap();
+    }
+    assert_eq!(d.state().addon_status, "current");
+}
+
 /// The automatic sync after the computer's clock was ahead (the last sync
 /// is still to come), and after a copy older than the game's save is put
 /// back: the save on disk is read.

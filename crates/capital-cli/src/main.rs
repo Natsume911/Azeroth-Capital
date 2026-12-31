@@ -478,16 +478,13 @@ fn credentials_from(id: Option<String>, secret: Option<String>) -> Option<Creden
     Some(Credentials { client_id: clean(id?)?, client_secret: clean(secret?)? })
 }
 
-/// An amount of gold: a plain number is gold (`300`), else as `money_arg`.
+/// An amount of gold: a plain number is gold (`300`), as everywhere.
 fn gold_arg(s: &str) -> Result<i64, String> {
-    match s.trim().parse::<u64>() {
-        Ok(g) => Ok(g as i64 * 10_000),
-        Err(_) => money_arg(&Some(s.to_string())).map(|v| v.unwrap_or(0)),
-    }
+    parse_money(s).ok_or_else(|| format!("invalid amount `{s}` (use e.g. 250, 250g, 12g 50s, 1.5g)"))
 }
 
 fn money_arg(s: &Option<String>) -> Result<Option<i64>, String> {
-    s.as_ref().map(|v| parse_money(v).ok_or_else(|| format!("invalid amount `{v}` (use e.g. 250g, 12g 50s, 1.5g)"))).transpose()
+    s.as_deref().map(gold_arg).transpose()
 }
 
 /// `YYYY-MM-DD` (UTC) to the timestamp of its midnight.
@@ -2292,6 +2289,15 @@ mod tests {
         assert_eq!((c.client_id.as_str(), c.client_secret.as_str()), ("abc123", "s3cret"));
         assert!(credentials_from(Some("abc".into()), Some("\r\n".into())).is_none());
         assert!(credentials_from(None, Some("s".into())).is_none());
+    }
+
+    #[test]
+    fn a_plain_number_is_gold_in_every_option() {
+        assert_eq!(gold_arg("300"), Ok(3_000_000));
+        assert_eq!(money_arg(&Some("250".into())), Ok(Some(2_500_000)));
+        assert_eq!(money_arg(&Some("12g 50s".into())), Ok(Some(125_000)));
+        assert_eq!(money_arg(&None), Ok(None));
+        assert!(money_arg(&Some("12x".into())).is_err());
     }
 
     #[test]

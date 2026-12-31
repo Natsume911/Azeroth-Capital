@@ -6,10 +6,10 @@
 //
 //   (cd desktop && npx vite build --ssr ../scripts/desktop-start-check.ts --outDir /tmp/start-check)
 //   node /tmp/start-check/desktop-start-check.js
-import { answerFor, asksToShare, bigMoves, connectStep, emptyList, hasCharacter, keptKey, listGoesByItself, pricesStep, regionGuess, setupNeed, stage, todayCards, tradesIn, type StartFacts } from "../desktop/src/start";
+import { answerFor, asksToShare, bigMoves, connectStep, emptyList, hasCharacter, keptKey, listGoesByItself, oldHours, pricesStep, regionGuess, setupNeed, stage, todayCards, tradesIn, type StartFacts } from "../desktop/src/start";
 import { clockStretches } from "../desktop/src/clock";
-import { coins, farmRate, gold, money, parseMoney, staleNames } from "../desktop/src/format";
-import { deadlineToEdit, endOfDay, entryNeeds, goalNeeds } from "../desktop/src/forms";
+import { coins, exactCoins, farmRate, gold, money, parseMoney, percent, staleNames, understoodAs } from "../desktop/src/format";
+import { deadlineToEdit, endOfDay, entryItem, entryNeeds, goalNeeds, momentField, momentTyped } from "../desktop/src/forms";
 import { languages, setLang } from "../desktop/src/i18n";
 import amounts from "../fixtures/money.tsv?raw";
 
@@ -281,8 +281,15 @@ eq(staleNames(["Liraen: auctions", "Liraen: bags", "Dara: bank", "Liraen: mail"]
     for (const copper of [9_990_000, 10_000_000, 12_345_670_000])
       for (const write of [money, coins, gold]) eq(parseMoney(write(copper)), copper, `${code}: ${write.name} writes "${write(copper)}"`);
     eq(parseMoney(money(12_345_678)), 12_345_678, `${code}: gold, silver and copper`);
+    // A gold field left holds every coin, and what a number alone was
+    // understood as reads back the same.
+    for (const copper of [75, 5_000, 25_000, 2_500_000, 12_345_678]) eq(parseMoney(exactCoins(copper)), copper, `${code}: a field holds "${exactCoins(copper)}"`);
+    eq(parseMoney(understoodAs("250") ?? ""), 2_500_000, `${code}: "250" is ${understoodAs("250")}`);
   }
   setLang("en");
+  eq([understoodAs("250"), understoodAs("1.5"), understoodAs("1,5"), understoodAs(" 0 ")], ["250g", "1g 50s", "1g 50s", "0c"], "what a number alone was understood as");
+  eq([understoodAs("250g"), understoodAs("1g50s"), understoodAs("50s"), understoodAs(""), understoodAs("abc"), understoodAs("5.")], [null, null, null, null, null, null], "nothing to add to an amount with its coins, or to none");
+  eq([percent(12.34), percent(99.94), percent(251.3), percent(-120.7)], ["+12.3%", "+99.9%", "+251%", "−121%"], "no decimals from 100%");
 }
 
 // ---- a list without rows says "nothing to do" only when it is known
@@ -307,10 +314,25 @@ eq(staleNames(["Liraen: auctions", "Liraen: bags", "Dara: bank", "Liraen: mail"]
   eq(answerFor("true|eu/normal/alliance", alliance, undefined), undefined, "the demo's house is another one");
 }
 
+// ---- old prices are said by the plan, asked again each hour once they are
+{
+  const now = 1_798_000_000;
+  eq([0, 2.9, 3, 3.9, 30.5, -5].map((h) => oldHours(now - h * 3_600, now)), [0, 0, 3, 3, 30, 0], "whole hours, once over three");
+  eq([oldHours(null, now), oldHours(undefined, now)], [0, 0], "no prices");
+}
+
 // ---- a form's button waits for what is missing, and says it
 {
   const now = Date.UTC(2026, 11, 24, 12) / 1000;
   eq([entryNeeds("", 100) !== null, entryNeeds("  ", 100) !== null, entryNeeds("Wool Cloth", null) !== null, entryNeeds("Wool Cloth", 0) !== null, entryNeeds("Wool Cloth", 100)], [true, true, true, true, null], "an entry: an item and an amount");
+  eq([entryNeeds("Wool Cloth", 100, now - 60, now), entryNeeds("Wool Cloth", 100, now + 60, now) !== null], [null, true], "an entry: not a moment to come");
+  eq([momentTyped(momentField(now)), momentTyped(momentField(now + 59)), momentTyped("")], [now, now, null], "the moment typed, to the minute; none is now");
+  const silk = { item_id: 4306, name: "Silk Cloth" };
+  eq(entryItem("Silk Cloth ", silk, null).id, 4306, "the item picked from the list");
+  eq(entryItem("silk cloth", null, [{ item_id: 4306, exact: true }, { item_id: 14047, exact: false }]), { id: 4306, note: null }, "the whole name typed");
+  const [unknown, two] = [entryItem("Silk", silk, [{ item_id: 4306, exact: false }]), entryItem("Pattern", null, [{ item_id: 1, exact: true }, { item_id: 2, exact: true }])];
+  eq([unknown.id, unknown.note !== null, two.id, two.note !== null, unknown.note !== two.note], [null, true, null, true, true], "no item with this name, or two: said");
+  eq([entryItem("Silk", null, null), entryItem(" ", null, [])], [{ id: null, note: null }, { id: null, note: null }], "nothing known yet: nothing said");
   const goal = { kind: "gold" as const, amount: 60_000_000, profession: false, date: "2026-12-24", now };
   eq(goalNeeds(goal), null, "a goal by the end of today");
   eq([goalNeeds({ ...goal, amount: null }), goalNeeds({ ...goal, date: "2026-12-22" }), goalNeeds({ ...goal, date: "" }), goalNeeds({ ...goal, kind: "profession" })].map((x) => x !== null), [true, true, true, true], "a goal: an amount or a profession, a day not over");

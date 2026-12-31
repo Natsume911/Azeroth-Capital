@@ -9,7 +9,7 @@ struct CharacterView: View {
     @State private var sheet: CharacterSheetInfo?
     @State private var loaded = false
     @State private var failed = false
-    @State private var budget: Int64?
+    @Kept("character.budget") private var budget: Int64? = nil
     @State private var budgetUnreadable = false
     /// The reload a budget being typed waits for.
     @State private var typing: Task<Void, Never>?

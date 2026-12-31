@@ -217,7 +217,51 @@ pub struct Dashboard {
     pub history_days: f64,
 }
 
+/// An item found by its name, for a form to pick from as one types.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ItemPick {
+    pub item_id: ItemId,
+    /// In the app's language, where the store has it.
+    pub name: String,
+    pub quality: Option<u8>,
+    pub icon: Option<String>,
+    /// What was typed is its whole name.
+    pub exact: bool,
+}
+
 impl Engine {
+    /// The items whose name holds `query`, in the app's language or in
+    /// English (a number is an id): the whole name first, then those that
+    /// begin with it, the shortest first. Every item known, also one that
+    /// nobody sells today.
+    pub fn find_items(&self, query: &str, limit: usize) -> Result<Vec<ItemPick>> {
+        let q = fold(query.trim());
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+        let settings = self.settings()?;
+        let db = self.db();
+        let local: HashMap<ItemId, String> = db.item_names(&settings.language)?;
+        let rank = |name: &str| {
+            let name = fold(name);
+            (name != q, !name.starts_with(&q), name.len())
+        };
+        let mut found: HashMap<ItemId, (bool, bool, usize)> = HashMap::new();
+        let names = db.search_items(query, 200)?.into_iter().map(|i| (i.id, i.name)).chain(local.iter().filter(|(_, n)| fold(n).contains(&q)).map(|(id, n)| (*id, n.clone())));
+        for (id, name) in names {
+            let r = if q == id.to_string() { (false, false, 0) } else { rank(&name) };
+            found.entry(id).and_modify(|best| *best = r.min(*best)).or_insert(r);
+        }
+        let mut found: Vec<_> = found.into_iter().map(|(id, r)| (r, id)).collect();
+        found.sort_unstable();
+        let mut out = Vec::new();
+        for ((other, _, _), id) in found.into_iter().take(limit) {
+            let Some(i) = db.item(id)? else { continue };
+            out.push(ItemPick { item_id: id, name: local.get(&id).cloned().unwrap_or(i.name), quality: i.quality.map(|q| q.index()), icon: i.icon, exact: !other });
+        }
+        Ok(out)
+    }
+
     /// The market table, filtered by `query` (name or id) and sorted.
     pub fn market_table(&self, market: &MarketKey, query: &str, sort: MarketSort, limit: u32, now: Timestamp) -> Result<MarketTable> {
         self.market_table_filtered(market, query, &MarketFilter::default(), sort, limit, now)
@@ -434,6 +478,7 @@ impl Engine {
     }
 
     pub fn character_summaries(&self) -> Result<Vec<CharacterSummary>> {
+        let settings = self.settings()?;
         Ok(self
             .db()
             .characters()?
@@ -444,7 +489,9 @@ impl Engine {
                 known_recipes: c.known_recipe_set().len() as u32,
                 profile_synced_at: c.observed.get("battlenet").copied(),
                 market: c.home_market().map(|m| m.id()),
-                professions: c.professions.iter().map(|p| format!("{} {}/{}", p.name, p.rank, p.max_rank)).collect(),
+                // In the app's language: Battle.net names them in English,
+                // the addon as the game's client does.
+                professions: c.professions.iter().map(|p| format!("{} {}/{}", crate::leveling::profession_in_words(&settings, &p.name), p.rank, p.max_rank)).collect(),
                 id: c.id,
                 name: c.name,
                 level: c.level,

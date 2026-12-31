@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { Search, Star } from "lucide-preact";
 import { L, Lc, Lf, lang } from "../i18n";
 import * as Fmt from "../format";
-import { market, store, useLoad, useStore } from "../store";
+import { market, store, useKept, useLoad, useStore } from "../store";
 import { engine, type MarketRow } from "../generated/engine";
 import { byNum, byText, Chip, Coins, EmptyState, ItemIcon, ItemName, Select, Sparkline, Spinner, Table, Toggle, type Column } from "../components/ui";
 import { MarketDetail } from "./MarketDetail";
@@ -37,8 +37,8 @@ function columns(): Column<MarketRow>[] {
         </div>
       ),
     },
-    { key: "min", title: L("Minimo", "Min"), num: true, width: 78, sort: byNum((r) => r.min_buyout), render: (r) => <Coins copper={r.min_buyout} /> },
-    { key: "market", title: L("Mercato", "Market"), num: true, width: 78, sort: byNum((r) => r.market_value), render: (r) => <Coins copper={r.market_value} /> },
+    { key: "min", title: L("Minimo", "Min"), num: true, width: 94, sort: byNum((r) => r.min_buyout), render: (r) => <Coins copper={r.min_buyout} /> },
+    { key: "market", title: L("Mercato", "Market"), num: true, width: 94, sort: byNum((r) => r.market_value), render: (r) => <Coins copper={r.market_value} /> },
     { key: "qty", title: L("Quantità", "Qty"), num: true, width: 72, sort: byNum((r) => r.quantity), render: (r) => Fmt.int(r.quantity) },
     { key: "sold", title: L("Venduti/gg", "Sold/day"), num: true, width: 76, sort: byNum(soldKey), help: L("Venduti al giorno", "Sold per day"), render: (r) => Fmt.sales(r.sold_per_day) },
     {
@@ -73,11 +73,11 @@ function columns(): Column<MarketRow>[] {
 export function MarketPage() {
   const { nav } = useStore();
   // An item opened from another page: the table searches for it.
-  const [query, setQuery] = useState(() => store.nav.marketQuery ?? "");
+  const [query, setQuery] = useKept("query", () => store.nav.marketQuery ?? "");
   const [searched, setSearched] = useState(query);
-  const [sort, setSort] = useState("turnover");
-  const [category, setCategory] = useState("");
-  const [liquidOnly, setLiquidOnly] = useState(false);
+  const [sort, setSort] = useKept("sort", "turnover");
+  const [category, setCategory] = useKept("category", "");
+  const [liquidOnly, setLiquidOnly] = useKept("liquid", false);
 
   useEffect(() => {
     const q = nav.marketQuery;

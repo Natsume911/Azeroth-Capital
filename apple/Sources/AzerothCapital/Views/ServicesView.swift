@@ -9,10 +9,10 @@ struct ServicesView: View {
     @State private var data: ServicesDto?
     @State private var failed = false
     /// The character shown; empty: every character.
-    @State private var characterId = ""
+    @Kept("services.character") private var characterId = ""
     /// Column-header sorting of the two tables; empty keeps the engine's order.
-    @State private var requestOrder: [KeyPathComparator<ServiceDemandDto>] = []
-    @State private var recordOrder: [KeyPathComparator<ServiceLineDto>] = []
+    @Kept("services.requests") private var requestOrder: [KeyPathComparator<ServiceDemandDto>] = []
+    @Kept("services.record") private var recordOrder: [KeyPathComparator<ServiceLineDto>] = []
 
     var body: some View {
         ScrollView {

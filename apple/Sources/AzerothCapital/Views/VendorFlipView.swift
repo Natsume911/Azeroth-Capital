@@ -13,9 +13,9 @@ struct VendorFlipView: View {
     @State private var failed = false
     /// Column-header sorting of the three tables; empty keeps the engine's
     /// order (the most profitable first, the record newest first).
-    @State private var lineOrder: [KeyPathComparator<FlipLineDto>] = []
-    @State private var heldOrder: [KeyPathComparator<FlipHeldDto>] = []
-    @State private var historyOrder: [KeyPathComparator<FlipHistoryDto>] = []
+    @Kept("flips.lines") private var lineOrder: [KeyPathComparator<FlipLineDto>] = []
+    @Kept("flips.held") private var heldOrder: [KeyPathComparator<FlipHeldDto>] = []
+    @Kept("flips.history") private var historyOrder: [KeyPathComparator<FlipHistoryDto>] = []
 
     var body: some View {
         ScrollView {
@@ -233,8 +233,8 @@ struct VendorFlipView: View {
         return Panel(
             title: L("Opportunità", "Opportunities"),
             help: L(
-                "Le inserzioni dell'ultima scansione completa che costano meno di quanto paga un mercante, le più redditizie prima. Una commodity si compra a unità, dalla più economica; un oggetto, un'asta intera. «Piano»: le unità che compra il piano col tuo oro, tolta la riserva. «Prezzo del mercante»: verificato (letto dal client in questa sessione), in memoria (letto con questa versione del gioco: si ricontrolla prima di comprare), controllato ora (cercato di nuovo alla casa d'aste). In gioco sono nella scheda «Affari col mercante» del terminale (/ac vendor): alla casa d'aste un clic su una riga la ricontrolla, poi Compra.",
-                "The listings of the last full scan that cost less than what a merchant pays, the most profitable first. A commodity is bought by the unit, the cheapest first; an item, one whole auction at a time. \"Plan\": the units the plan with your gold buys, less the reserve. \"Merchant price\": verified (read from the client this session), remembered (read under this game version: checked again before buying), checked now (searched again at the auction house). In game they are in the terminal's Vendor flip tab (/ac vendor): at the auction house a click on a row checks it, then Buy."
+                "Le inserzioni dell'ultima scansione completa che costano meno di quanto paga un mercante, le più redditizie prima. Una commodity si compra a unità, dalla più economica; un oggetto, un'asta intera. «Piano»: le unità che compra il piano col tuo oro, tolta la riserva. «Prezzo del mercante»: verificato (letto dal client in questa sessione), in memoria (letto con questa versione del gioco: si ricontrolla prima di comprare), controllato ora (cercato di nuovo alla casa d'aste). In gioco sono nella vista «Sotto il prezzo del mercante» del terminale (/ac vendor): alla casa d'aste un clic su una riga la ricontrolla, poi Compra.",
+                "The listings of the last full scan that cost less than what a merchant pays, the most profitable first. A commodity is bought by the unit, the cheapest first; an item, one whole auction at a time. \"Plan\": the units the plan with your gold buys, less the reserve. \"Merchant price\": verified (read from the client this session), remembered (read under this game version: checked again before buying), checked now (searched again at the auction house). In game they are in the terminal's Under merchant price view (/ac vendor): at the auction house a click on a row checks it, then Buy."
             ),
             trailing: v.scannedAt.map { AnyView(scanStamp($0, v)) }
         ) {

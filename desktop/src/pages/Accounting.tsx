@@ -3,15 +3,15 @@
 // the Mac app's AccountingView and AddEntrySheet.
 
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { BookOpen, Check, Minus, Plus, Share, Trash } from "lucide-preact";
 import { isOne, L, Lc, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { call } from "../bridge";
-import { entryNeeds } from "../forms";
-import { act, useLoad } from "../store";
-import { engine, type AwayAuctionInfo, type CraftResultInfo, type DurationRecordInfo, type LedgerLine, type TrackRecordInfo } from "../generated/engine";
-import { Chip, Coins, Confirm, Dialog, EmptyState, HelpTip, ItemName, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
+import { entryItem, entryNeeds, momentField, momentTyped } from "../forms";
+import { act, useKept, useLoad } from "../store";
+import { engine, type AwayAuctionInfo, type CraftResultInfo, type DurationRecordInfo, type ItemPick, type LedgerLine, type TrackRecordInfo } from "../generated/engine";
+import { Chip, Coins, Confirm, Dialog, EmptyState, HelpTip, ItemField, ItemName, MetricTile, Money, MoneyField, Panel, Select, Table, TileGrid, byNum, byText, type Column } from "../components/ui";
 import { useStage } from "../dashboard";
 import { gameAction } from "./Connect";
 import "./Accounting.css";
@@ -43,7 +43,7 @@ function range(days: number): { from: number; to: number } {
 }
 
 export function AccountingPage() {
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useKept("days", 30);
   const [showAdd, setShowAdd] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<LedgerLine | null>(null);
@@ -604,8 +604,10 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
-  const itemRef = useRef<HTMLInputElement>(null);
-  useEffect(() => itemRef.current?.focus(), []);
+  const [picked, setPicked] = useState<ItemPick | null>(null);
+  const [found, setFound] = useState<ItemPick[] | null>(null);
+  // Empty: now.
+  const [when, setWhen] = useState("");
 
   const setQty = (q: number) => {
     const v = Math.min(10_000, Math.max(1, Math.round(q)));
@@ -614,12 +616,14 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
   };
 
   // What is still missing: said by the button, which waits for it.
-  const needs = entryNeeds(item, amount);
+  const at = momentTyped(when);
+  const needs = entryNeeds(item, amount, at, Date.now() / 1000);
+  const known = entryItem(item, picked, found);
   const save = async () => {
     if (saving || needs || amount === null) return;
     setSaving(true);
     const signed = ["purchase", "vendor_purchase"].includes(kind) ? -amount : amount;
-    const saved = await act(() => engine.addLedgerEntry("manual", kind, item.trim(), null, quantity, signed, note.trim() ? note.trim() : null));
+    const saved = await act(() => engine.addLedgerEntry("manual", kind, item.trim(), known.id, quantity, signed, at, note.trim() ? note.trim() : null));
     setSaving(false);
     // (Not saved: the dialog keeps what was typed, under the error's.)
     if (!saved) return;
@@ -653,7 +657,22 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
         <label class="ac-label" for="ac-item">
           {L("Oggetto", "Item")}
         </label>
-        <input id="ac-item" ref={itemRef} type="text" value={item} onInput={(e) => setItem((e.target as HTMLInputElement).value)} />
+        <div>
+          <ItemField
+            id="ac-item"
+            value={item}
+            maxLength={120}
+            onChange={(text, i) => {
+              setItem(text);
+              setPicked(i);
+            }}
+            onFound={setFound}
+          />
+          {/* (Another kind of entry is often no item at all.) */}
+          <div class="caption" aria-live="polite">
+            {kind !== "manual" && known.note}
+          </div>
+        </div>
 
         <span class="ac-label">{Lf(`Quantità: {quantity}`, `Quantity: {quantity}`, { quantity })}</span>
         <div class="ac-stepper">
@@ -685,10 +704,23 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
           <MoneyField value={null} live label={L("Importo (es. 12g 50s)", "Amount (e.g. 12g 50s)")} onChange={setAmount} />
         </div>
 
+        <label class="ac-label" for="ac-when">
+          {L("Quando", "When")}
+        </label>
+        <div>
+          <input
+            id="ac-when"
+            type="datetime-local"
+            value={when || momentField(Date.now() / 1000)}
+            max={momentField(Date.now() / 1000)}
+            onInput={(e) => setWhen((e.target as HTMLInputElement).value)}
+          />
+        </div>
+
         <label class="ac-label" for="ac-note">
           {L("Nota", "Note")}
         </label>
-        <input id="ac-note" type="text" value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} />
+        <input id="ac-note" type="text" maxLength={500} value={note} onInput={(e) => setNote((e.target as HTMLInputElement).value)} />
 
         <div class="ac-actions">
           <button type="button" class="btn" onClick={p.onClose}>

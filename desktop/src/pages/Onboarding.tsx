@@ -87,16 +87,17 @@ export function Onboarding() {
       <div class="well col" style={{ gap: "10px" }}>
         <div class="row">
           <span class="grow">{L("Regione", "Region")}</span>
-          <Select value={region} width={200} options={Fmt.regions()} onChange={choose(setRegion)} />
+          <Select value={region} title={L("Regione", "Region")} width={200} options={Fmt.regions()} onChange={choose(setRegion)} />
         </div>
         <div class="row">
           <span class="grow">{L("Tipo di reame", "Realm type")}</span>
-          <Select value={ruleset} width={200} options={Fmt.rulesets()} onChange={choose(setRuleset)} />
+          <Select value={ruleset} title={L("Tipo di reame", "Realm type")} width={200} options={Fmt.rulesets()} onChange={choose(setRuleset)} />
         </div>
         <div class="row">
           <span class="grow">{L("Fazione", "Faction")}</span>
           <Select
             value={house}
+            title={L("Fazione", "Faction")}
             width={200}
             options={[
               { value: "alliance", label: L("Alleanza", "Alliance") },

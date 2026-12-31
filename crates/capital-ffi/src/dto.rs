@@ -210,6 +210,23 @@ pub struct ImportResult {
     pub client_build: Option<String>,
 }
 
+/// An item found by its name, for a form to pick from as one types.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
+pub struct ItemPick {
+    pub item_id: u32,
+    pub name: String,
+    pub quality: Option<u8>,
+    pub icon: Option<String>,
+    /// What was typed is its whole name.
+    pub exact: bool,
+}
+
+impl From<capital_engine::ItemPick> for ItemPick {
+    fn from(i: capital_engine::ItemPick) -> Self {
+        Self { item_id: i.item_id, name: i.name, quality: i.quality, icon: i.icon, exact: i.exact }
+    }
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]
 pub struct MarketRow {
     pub item_id: u32,

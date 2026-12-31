@@ -162,6 +162,9 @@ pub struct Desktop {
     followed_note: Mutex<Option<String>>,
     /// Downloads failed in a row: the next is tried sooner.
     failures: AtomicU32,
+    /// The error a failed download put up, while it is up: the next one that
+    /// works takes away that one alone.
+    refresh_error: Mutex<Option<PlainErrorInfo>>,
     /// The market shown last and when its prices are from (the icon's
     /// text).
     prices: Mutex<Option<(MarketId, i64)>>,
@@ -465,6 +468,7 @@ impl Desktop {
             asked: Mutex::new(None),
             followed_note: Mutex::new(None),
             failures: AtomicU32::new(0),
+            refresh_error: Mutex::new(None),
             prices: Mutex::new(None),
             exporting: Mutex::new(()),
             export_turn: Mutex::new(()),
@@ -512,8 +516,9 @@ impl Desktop {
                     std::thread::sleep(Duration::from_secs(10));
                     me.host.changed();
                     if Instant::now() >= next_update_check {
-                        next_update_check = Instant::now() + Duration::from_secs(24 * 3600);
-                        let _ = me.check_update();
+                        // No answer (no network yet): asked again in an hour.
+                        let hours = if me.check_update().is_ok() { 24 } else { 1 };
+                        next_update_check = Instant::now() + Duration::from_secs(hours * 3600);
                     }
                     if Instant::now() >= next_maintenance && !me.state().demo {
                         next_maintenance = Instant::now() + Duration::from_secs(24 * 3600);
@@ -765,10 +770,12 @@ impl Desktop {
                         self.tf("Prossimo aggiornamento: tra {mins} min.", "Next update: in {mins} min.", &[("mins", &mins)])
                     }
                 };
+                let ours = self.refresh_error.lock().unwrap().take();
                 self.update(|s| {
                     s.last_refresh = Some(r);
                     s.status = text;
-                    s.error = None;
+                    // (Another error is still being read.)
+                    s.error = s.error.take().filter(|e| Some(e) != ours.as_ref());
                     // New prices show as soon as they are in: what follows
                     // (the other houses, recipes, history) can take a while.
                     if export {
@@ -791,6 +798,9 @@ impl Desktop {
                     self.status(self.t("Aggiornamento non riuscito.", "Refresh failed."));
                 }
                 self.fail(&e.into(), "refresh");
+                if !by_itself() {
+                    *self.refresh_error.lock().unwrap() = self.state().error;
+                }
             }
         }
         match wait {
@@ -884,8 +894,8 @@ impl Desktop {
         let inside = Path::new(&path).join("_forever_").to_string_lossy().into_owned();
         let Some(path) = [inside, path].into_iter().find(|p| looks_like_wow_install(p.clone())) else {
             return Err(ApiError::invalid(self.t(
-                "Questa cartella non sembra _forever_ di WoW Forever: scegli la cartella _forever_ dentro World of Warcraft.",
-                "This folder does not look like WoW Forever's _forever_: choose the _forever_ folder inside World of Warcraft.",
+                "Questa non è la cartella di WoW Forever: scegli World of Warcraft, o _forever_ al suo interno. Se il gioco è appena installato, aprilo una volta.",
+                "This is not WoW Forever's folder: choose World of Warcraft, or _forever_ inside it. If the game was just installed, open it once.",
             )));
         };
         let engine = self.engine();
@@ -1314,10 +1324,23 @@ impl Desktop {
     // ---------------------------------------------------------- settings
 
     pub fn save_settings(&self, new: AppSettings) -> Result<(), ApiError> {
+        let spoken = self.lang();
         self.engine().save_settings(new)?;
         self.load_settings();
-        self.schedule_refresh();
-        self.update(|s| s.revision += 1);
+        // Sooner when the interval chosen asks for it, never later: another
+        // setting does not put the download off.
+        let soonest = now() + i64::from(self.minutes_to_refresh()) * 60;
+        if self.state().next_refresh_at.map_or(true, |at| at > soonest) {
+            self.schedule_refresh();
+        }
+        // What the status line said is in the language before.
+        let words = if self.lang() == spoken { None } else { Some(self.t("Aggiornamento del mercato…", "Refreshing the market…")) };
+        self.update(|s| {
+            s.revision += 1;
+            if let Some(refreshing) = words {
+                s.status = if s.busy { refreshing } else { String::new() };
+            }
+        });
         Ok(())
     }
 
@@ -1742,7 +1765,7 @@ impl Desktop {
                 // The folder picker opens on the game where it usually is.
                 let st = self.state();
                 let current = st.wow_folder.or(st.folder_away).or_else(detect_wow_install);
-                let title = self.t("Scegli la cartella _forever_ di World of Warcraft", "Choose World of Warcraft's _forever_ folder");
+                let title = self.t("Scegli la cartella World of Warcraft (o _forever_ al suo interno)", "Choose the World of Warcraft folder (or _forever_ inside it)");
                 match self.host.pick_folder(&title, current.as_deref().map(Path::new)) {
                     Some(p) => {
                         self.set_game_folder(&p.to_string_lossy())?;

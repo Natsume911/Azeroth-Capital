@@ -63,8 +63,8 @@ fn group_thousands(n: u64) -> String {
 /// Parses user input into copper.
 ///
 /// Accepted forms: `12g 34s 56c`, `12g`, `34s`, `5c`, `12.5g` (decimal gold),
-/// `12,5g` (Italian decimal comma) and a bare integer, interpreted as copper.
-/// What the apps write reads back: spaces of any kind between digits group
+/// `12,5g` (Italian decimal comma) and a number with no coin, which is gold:
+/// a player who types `250` means 250g. What the apps write reads back: spaces of any kind between digits group
 /// them, and so does a separator followed by exactly three digits
 /// (`1,234g` and `1.234g` are 1 234 gold).
 /// Returns `None` for anything ambiguous, negative or overflowing. The
@@ -72,8 +72,8 @@ fn group_thousands(n: u64) -> String {
 /// both are checked on is fixtures/money.tsv.
 pub fn parse_money(input: &str) -> Option<Copper> {
     let s: String = input.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
-    if !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()) {
-        return s.parse::<Copper>().ok();
+    if s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',')) {
+        return parse_units(&s, COPPER_PER_GOLD);
     }
     let mut total: Copper = 0;
     let mut number = String::new();
@@ -178,11 +178,12 @@ mod tests {
         assert_eq!(parse_money("1.5g"), Some(15_000));
         assert_eq!(parse_money("1,5g"), Some(15_000));
         assert_eq!(parse_money("34s5c"), Some(3_405));
-        assert_eq!(parse_money("250"), Some(250));
+        assert_eq!(parse_money("250"), Some(2_500_000));
+        assert_eq!(parse_money("1,5"), Some(15_000));
         assert_eq!(parse_money(""), None);
         assert_eq!(parse_money("12x"), None);
         assert_eq!(parse_money("1g 2g"), None);
-        assert_eq!(parse_money("12"), Some(12));
+        assert_eq!(parse_money("12"), Some(120_000));
         assert_eq!(parse_money("g"), None);
         assert_eq!(parse_money("-5g"), None);
     }

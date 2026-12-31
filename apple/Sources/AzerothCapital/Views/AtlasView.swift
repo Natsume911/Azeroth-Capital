@@ -12,7 +12,7 @@ import CapitalCore
 struct AtlasView: View {
     @EnvironmentObject var model: AppModel
     @State private var atlas: AtlasViewDto?
-    @State private var selected: UInt32?
+    @Kept("atlas.zone") private var selected: UInt32? = nil
     @State private var zone: AtlasZoneDto?
     /// What did not load: the world, the zone opened.
     @State private var failed = false
@@ -24,8 +24,8 @@ struct AtlasView: View {
     @State private var drawing = false
     /// The zones shown: a name to find, and a continent (`all`, a
     /// continent's map id, or `others` for battlegrounds and the rest).
-    @State private var search = ""
-    @State private var region = "all"
+    @Kept("atlas.search") private var search = ""
+    @Kept("atlas.region") private var region = "all"
 
     var body: some View {
         Group {

@@ -208,3 +208,9 @@ export function bigMoves<T extends { change_24h: number | null; auctions: number
 export function keptKey(app: { demo: boolean; revision: number; market: { region: string; ruleset: string; house: string } }, asked: string): string {
   return `${asked}|${app.demo}|${app.revision}|${app.market.region}/${app.market.ruleset}/${app.market.house}`;
 }
+
+/** How old the prices are, in whole hours, once over three: the plan says so itself, and is asked again as they age (0: fresh, or none). */
+export function oldHours(at: number | null | undefined, now = Date.now() / 1000): number {
+  const hours = at ? Math.floor((now - at) / 3_600) : 0;
+  return hours >= 3 ? hours : 0;
+}

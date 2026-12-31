@@ -65,7 +65,7 @@ enum SearchIndex {
         case .demand: return ("Domanda", "Demand")
         case .crafting: return ("Produzione", "Production")
         case .trading: return ("Occasioni", "Bargains")
-        case .vendor: return ("Affari col mercante", "Vendor flipping")
+        case .vendor: return ("Sotto il prezzo del mercante", "Under merchant price")
         case .services: return ("Servizi", "Services")
         case .atlas: return ("Atlante", "Atlas")
         case .maps: return ("Mappe", "Maps")
@@ -85,7 +85,7 @@ enum SearchIndex {
         case .demand: return "domanda per livello demand by level livello level livellamento leveling richiesta"
         case .crafting: return "piano di produzione production plan crafting craft ricette recipes"
         case .trading: return "affari deals flip flipping sconto discount sotto il prezzo below price aste auctions all'asta at auction rivendita resale disincantare disenchant favore favor"
-        case .vendor: return "arbitraggio npc vendor flip mercante merchant rivendere al mercante sell to vendor vendere al npc"
+        case .vendor: return "arbitraggio npc affari col mercante vendor flip flipping mercante merchant rivendere al mercante sell to vendor vendere al npc"
         case .services: return "incantamenti incantamento enchanting enchant enchants incantatore enchanter richieste requests clienti customers formule formulas mance tips"
         case .atlas: return "dove farmare where to farm farming farm farmare creature creatures mob mostri dungeon dungeons incursioni raids istanze instances zone zones continenti erbe herbs vene veins minerali mining pesca fishing addestratori trainers"
         case .maps: return "mappa map raccolta gathering nodi nodes erbe herbs minerali ore giro loop percorso route tomtom way mercanti merchants punti points"

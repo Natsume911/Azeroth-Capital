@@ -60,6 +60,38 @@ pub fn profession_slug(name: &str) -> Option<&'static str> {
         .or_else(|| CLIENT_NAMES.iter().find(|(_, names)| names.iter().any(|x| x.to_lowercase() == n)).map(|p| p.0))
 }
 
+/// The gathering professions with no recipes, as game clients name them:
+/// Italian, English, German, French, Spanish (mining is in [`PROFESSIONS`]).
+const GATHERING_NAMES: [(&str, [&str; 5]); 3] = [
+    ("herbalism", ["Erbalismo", "Herbalism", "Kräuterkunde", "Herboristerie", "Herboristería"]),
+    ("skinning", ["Scuoiatura", "Skinning", "Kürschnerei", "Dépeçage", "Desuello"]),
+    ("fishing", ["Pesca", "Fishing", "Angeln", "Pêche", "Pesca"]),
+];
+
+/// The slug of a gathering profession from its name in any of the five
+/// languages.
+pub(crate) fn gathering_slug(name: &str) -> Option<&'static str> {
+    let n = name.trim().to_lowercase();
+    // (Italian has two names for it.)
+    if n == "estrazione mineraria" {
+        return Some("mining");
+    }
+    let other = GATHERING_NAMES.iter().find(|(_, names)| names.iter().any(|x| x.to_lowercase() == n)).map(|p| p.0);
+    other.or_else(|| profession_slug(&n).filter(|s| *s == "mining"))
+}
+
+/// A character's profession, however it was read, in the settings'
+/// language; one unknown as it is.
+pub(crate) fn profession_in_words(settings: &Settings, name: &str) -> String {
+    match profession_slug(name).or_else(|| gathering_slug(name)) {
+        Some("herbalism") => tr(settings, "Erbalismo", "Herbalism"),
+        Some("skinning") => tr(settings, "Scuoiatura", "Skinning"),
+        Some("fishing") => tr(settings, "Pesca", "Fishing"),
+        Some(slug) => profession_name(settings, slug),
+        None => name.to_string(),
+    }
+}
+
 /// A profession's name in the settings' language ([`PROFESSIONS`]).
 pub(crate) fn profession_name(settings: &Settings, slug: &str) -> String {
     match slug {

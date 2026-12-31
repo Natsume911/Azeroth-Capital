@@ -25,7 +25,7 @@ struct TodayView: View {
     /// Today's plan (`today_plan`): loaded beside the rest of the page.
     @State private var today: TodayPlanInfo?
     @State private var todayLoaded = false
-    @State private var leftOutOpen = false
+    @Kept("today.left_out") private var leftOutOpen = false
     /// The plan's groups opened past their first rows.
     @State private var openKinds: Set<String> = []
     /// The stock for the next weekly reset (`reset_stock`), loaded on its
@@ -38,9 +38,9 @@ struct TodayView: View {
     @State private var professions: [GoalChoiceInfo] = []
     /// "More for today" opened (simple), the lines whose "Why?" is open (by
     /// key; the next move's with `next:` before it), every card shown.
-    @State private var moreOpen = false
+    @Kept("today.more") private var moreOpen = false
     @State private var openWhy: Set<String> = []
-    @State private var allCards = false
+    @Kept("today.all") private var allCards = false
     /// The goal from the presets is set (nil: not answered yet), a
     /// profession's goal is set, the form of the player's own goal was asked
     /// for, and the card just set, which moves over the plan with the page
@@ -138,7 +138,8 @@ struct TodayView: View {
         }
         .onAppear { restore() }
         .task(id: "\(model.revision)|\(model.market.house)") { await load() }
-        .task(id: "\(model.revision)|\(model.market.house)") { await loadToday() }
+        // (Old prices are said on the next move: asked again as they age.)
+        .task(id: "\(model.revision)|\(model.market.house)|\(oldHours(model.dashboard?.snapshotAt, now: Date()))") { await loadToday() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadReset() }
         .task(id: "\(model.revision)|\(model.market.house)") { await loadProfessions() }
         .task(id: model.revision) { await loadOther() }

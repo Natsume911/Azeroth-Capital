@@ -5,18 +5,18 @@ struct TradingView: View {
     @EnvironmentObject var model: AppModel
     @State private var data: CapitalCore.TradingView?
     @State private var failed = false
-    @State private var budget: Int64?
+    @Kept("trading.budget") private var budget: Int64? = nil
     /// Asked for and not in yet.
     @State private var working = false
     /// The tab the player chose; until then, the first one with rows.
-    @State private var chosen: String?
+    @Kept("trading.tab") private var chosen: String? = nil
     /// Column-header sorting of each tab's table; empty keeps the engine's order.
-    @State private var flipOrder: [KeyPathComparator<Flip>] = []
-    @State private var spotOrder: [KeyPathComparator<SpotInfo>] = []
-    @State private var resaleOrder: [KeyPathComparator<MerchantResaleInfo>] = []
-    @State private var disenchantOrder: [KeyPathComparator<DisenchantDealInfo>] = []
-    @State private var vendorOrder: [KeyPathComparator<VendorFlipInfo>] = []
-    @State private var favorOrder: [KeyPathComparator<FavorValueInfo>] = []
+    @Kept("trading.flips") private var flipOrder: [KeyPathComparator<Flip>] = []
+    @Kept("trading.spots") private var spotOrder: [KeyPathComparator<SpotInfo>] = []
+    @Kept("trading.resale") private var resaleOrder: [KeyPathComparator<MerchantResaleInfo>] = []
+    @Kept("trading.disenchant") private var disenchantOrder: [KeyPathComparator<DisenchantDealInfo>] = []
+    @Kept("trading.vendor") private var vendorOrder: [KeyPathComparator<VendorFlipInfo>] = []
+    @Kept("trading.favor") private var favorOrder: [KeyPathComparator<FavorValueInfo>] = []
 
     /// The tab shown: the one chosen, else the first with rows in the tabs'
     /// order (the sure profit first): the page never opens on an empty
@@ -193,7 +193,7 @@ struct TradingView: View {
                         // ahead; else much more on sale than usual. In
                         // words, on hover.)
                         HStack(spacing: 6) {
-                            Text(f.name).lineLimit(1)
+                            itemLink(f.itemId, f.name)
                             if let warning = f.warning {
                                 if let paid = f.paidInTen {
                                     Chip(text: Lf("{n} su 10", "{n} in 10", ["n": "\(paid)"]), color: .muted).help(warning)
@@ -375,7 +375,7 @@ struct TradingView: View {
             if let rows = data?.vendorFlips, !rows.isEmpty {
                 let shown = vendorOrder.isEmpty ? rows : rows.sorted(using: vendorOrder)
                 Table(shown, sortOrder: $vendorOrder) {
-                    TableColumn(L("Oggetto", "Item"), value: \.name) { f in Text(f.name).lineLimit(1) }.width(min: 160, ideal: 240)
+                    TableColumn(L("Oggetto", "Item"), value: \.name) { f in itemLink(f.itemId, f.name) }.width(min: 160, ideal: 240)
                     TableColumn(L("Il mercante paga", "Vendor pays"), value: \.vendorSell) { f in Text(coins: f.vendorSell).numeric() }
                     TableColumn(L("Prezzo massimo", "Price ceiling"), value: \.maxUnit) { f in Text(coins: f.maxUnit).numeric().help(Fmt.glossary("prezzo_massimo")) }
                     TableColumn(L("Quantità", "Qty"), value: \.quantity) { f in Text(Fmt.int(f.quantity)).numeric() }.width(70)

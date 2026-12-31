@@ -9,16 +9,16 @@ struct CraftingView: View {
     @State private var ranking: RecipeRankingInfo?
     @State private var failed = false
     private var characterId: String? { model.craftingCharacter }
-    @State private var profession = ""
-    @State private var selection: UInt32?
-    @State private var tab = UserDefaults.standard.string(forKey: "AzerothCapitalCraftingTab") ?? "path"
+    @Kept("crafting.profession") private var profession = ""
+    @Kept("crafting.recipe") private var selection: UInt32? = nil
+    @Kept("crafting.tab") private var tab = UserDefaults.standard.string(forKey: "AzerothCapitalCraftingTab") ?? "path"
     /// What the list sorts by (`RecipeRank.sorts`), which recipes it shows
     /// (`all`, `known`, `learn`) and its filters.
-    @State private var sortBy = "daily"
-    @State private var show = "all"
-    @State private var rareOnly = false
-    @State private var cooldownOnly = false
-    @State private var affordable = false
+    @Kept("crafting.sort") private var sortBy = "daily"
+    @Kept("crafting.show") private var show = "all"
+    @Kept("crafting.rare") private var rareOnly = false
+    @Kept("crafting.cooldown") private var cooldownOnly = false
+    @Kept("crafting.affordable") private var affordable = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,6 +45,8 @@ struct CraftingView: View {
             }
         }
         .task(id: "\(model.revision)|\(characterId ?? "")|\(model.market.house)") { await load() }
+        // (Back returns to it, whatever tab the links in between opened.)
+        .onAppear { PageMemory.now["crafting.tab"] = tab }
     }
 
     private static var tabs: [PageTab] {
@@ -486,10 +488,10 @@ struct CraftDetail: View {
 struct PlannerView: View {
     @EnvironmentObject var model: AppModel
     let characterId: String?
-    @State private var budget: Int64?
+    @Kept("plan.budget") private var budget: Int64? = nil
     /// Asked for and not in yet.
     @State private var working = false
-    @State private var includeBank = true
+    @Kept("plan.bank") private var includeBank = true
     @State private var plan: Plan?
     @State private var failed = false
     /// When the plan on screen was worked out.
@@ -821,7 +823,7 @@ struct StockAdviceView: View {
     @State private var loaded = false
     @State private var failed = false
     /// Column-header sorting; empty keeps the engine's order.
-    @State private var adviceOrder: [KeyPathComparator<StockAdviceInfo>] = []
+    @Kept("stock.order") private var adviceOrder: [KeyPathComparator<StockAdviceInfo>] = []
 
     private var adviceRows: [StockAdviceInfo] {
         adviceOrder.isEmpty ? advice : advice.sorted(using: adviceOrder)
@@ -1120,7 +1122,7 @@ struct RecipesToBuyView: View {
     @State private var loaded = false
     @State private var failed = false
     /// Column-header sorting; empty keeps the engine's order.
-    @State private var offerOrder: [KeyPathComparator<RecipeOfferInfo>] = []
+    @Kept("recipes.order") private var offerOrder: [KeyPathComparator<RecipeOfferInfo>] = []
 
     private var rows: [RecipeOfferInfo] { offers.filter { all || $0.verdict == "good" || $0.verdict == "slow" } }
 
@@ -1265,11 +1267,11 @@ struct PathTo300View: View {
     @EnvironmentObject var model: AppModel
     let characterId: String?
     @State private var paths: [LevelingViewInfo] = []
-    @State private var pick: String?
+    @Kept("path.pick") private var pick: String? = nil
     /// The profession a link opened the page on (Today's "Level a
     /// profession", a profession goal), taken from the model once: the
     /// next visit opens on the page's own choice.
-    @State private var linked: String?
+    @Kept("path.linked") private var linked: String? = nil
     @State private var loaded = false
     @State private var failed = false
 

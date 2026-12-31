@@ -23,9 +23,9 @@ import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
 import { deadlineToEdit, endOfDay, goalNeeds } from "../forms";
-import { act, market, store, useLoad, useStore, type DetailMode, type Loaded } from "../store";
+import { act, market, store, useKept, useLoad, useStore, type DetailMode, type Loaded } from "../store";
 import { startFacts, useDashboard, useStage } from "../dashboard";
-import { setupNeed, todayCards, type SetupNeed } from "../start";
+import { oldHours, setupNeed, todayCards, type SetupNeed } from "../start";
 import { engine, type DataQualityInfo, type GameEventInfo, type GoalLogInfo, type GoldGoalInfo, type GoldTodayInfo, type OutcomeInfo, type PlanLineInfo, type ResetStockInfo, type ResetStockLineInfo, type StockAdviceInfo, type TodayPlanInfo, type TradingView } from "../generated/engine";
 import { Chip, Disclosure, EmptyLine, HelpTip, Money, MoneyField, OutcomeFigure, Panel, Segmented, Spinner, TipLines, rangeScale, useTip, type RangeScale, link } from "../components/ui";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -53,14 +53,14 @@ export function TodayPage() {
 function DayPage() {
   const { app, nav } = useStore();
   const character = nav.craftingCharacter;
+  const { data: dashboard, loading: dashboardLoading } = useDashboard();
   // As the Mac's quietCall: a call that fails says nothing, the block says
   // in place what is missing. Each block shows as soon as its data is in.
-  const today = useLoad(() => engine.todayPlan(market(), character), [character], { quiet: true, keep: `today_plan|${character}` });
+  const today = useLoad(() => engine.todayPlan(market(), character), [character, oldHours(dashboard?.snapshot_at)], { quiet: true, keep: `today_plan|${character}` });
   const stock = useLoad(() => engine.stockAdvice(market()), [], { quiet: true, keep: "stock_advice" });
   const deals = useLoad(() => engine.trading(market(), null), [], { quiet: true, keep: "trading" });
   const events = useLoad(() => engine.upcomingEvents(market()), [], { quiet: true, keep: "upcoming_events" });
   const goldToday = useLoad(() => engine.goldToday(dayStart()), [], { quiet: true, keep: "gold_today", account: true });
-  const { data: dashboard, loading: dashboardLoading } = useDashboard();
   const reset = useLoad(() => engine.resetStock(market()), [], { quiet: true, keep: "reset_stock" });
   /** Loaded once (a reload keeps the last answer on screen). */
   const done = (l: { loading: boolean; data: unknown }) => !l.loading || l.data !== undefined;
@@ -72,7 +72,7 @@ function DayPage() {
   const stockForReset = reset.data && reset.data.lines.length > 0 ? reset.data : null;
   const simple = store.simple();
   const plan = today.data ?? null;
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useKept("more", false);
   // The goal from the presets (its Monte Carlo: when the page opens, the
   // data are refreshed or the goal changes) and the one of the player's own:
   // set, the cards are over the plan; not set, under it.
@@ -384,7 +384,7 @@ function profitWords(l: PlanLineInfo): string {
  */
 function SimplePlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; reload: () => void; gold: GoldTodayInfo | null; quotes: number | null | undefined }) {
   const t = p.plan;
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useKept("all", false);
   let body;
   // An empty plan waits for the prices' count before it says why it is empty.
   if (t && (t.lines.length > 0 || p.quotes !== undefined)) {
@@ -635,7 +635,7 @@ function emptyPlanText(t: TodayPlanInfo, quotes: number | null | undefined): str
 /** Today's plan: one labelled number with its range, then every line by kind, what was left out. */
 function PlanPanel(p: { plan: TodayPlanInfo | null; loaded: boolean; reload: () => void; gold: GoldTodayInfo | null; quotes: number | null | undefined }) {
   const t = p.plan;
-  const [leftOut, setLeftOut] = useState(false);
+  const [leftOut, setLeftOut] = useKept("left_out", false);
   let body;
   // An empty plan waits for the prices' count before it says why it is empty.
   if (t && (t.lines.length > 0 || p.quotes !== undefined)) {

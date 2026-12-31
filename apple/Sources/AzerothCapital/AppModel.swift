@@ -66,11 +66,24 @@ final class AppModel: ObservableObject {
     @Published var page: Page? = .today {
         didSet {
             if !following, oldValue != page { backStack.removeAll() }
+            if oldValue != page {
+                PageMemory.now = [:]
+                PageScroll.stop()
+            }
             if let page { rememberTab(page) }
         }
     }
+    /// A page a link was followed from, as it was: Back opens it again so.
+    struct Stop {
+        let page: Page
+        /// Its values (`@Kept`), and how far down each of its lists was.
+        let kept: [String: Any]
+        let scrolls: [CGFloat]
+        /// The Settings tab it showed.
+        let settingsTab: String
+    }
     /// Pages left through a link, the latest last: the toolbar's Back.
-    @Published private(set) var backStack: [Page] = []
+    @Published private(set) var backStack: [Stop] = []
     private var following = false
     /// Bumped when the search opens the page already shown, so it is drawn
     /// again on the tab it asked for (a page reads its tab when it appears).
@@ -359,7 +372,11 @@ final class AppModel: ObservableObject {
         change(&s)
         guard s != settings else { return }
         settings = s
-        Lang.current = Lang.of(s)
+        if Lang.current != Lang.of(s) {
+            Lang.current = Lang.of(s)
+            // (What it said is in the language before.)
+            status = busy ? L("Aggiornamento del mercato…", "Refreshing the market…") : ""
+        }
         market = MarketId(region: s.region, ruleset: s.ruleset, house: s.house)
         if refresh { settingsRefreshPending = true }
         let previous = settingsWrite
@@ -527,6 +544,9 @@ final class AppModel: ObservableObject {
     /// housekeeping and the look for a newer version, and the game's folder
     /// when it could not be reached. What fails is said in the status line.
     private func tick() async {
+        // The ages on screen ("5 min ago") go on while nothing else changes,
+        // above all when a download fails.
+        objectWillChange.send()
         guard client != nil, !demoMode, !busy else { return }
         await EngineClient.$background.withValue(true) {
             if self.folderAway { await self.checkGame() }
@@ -706,21 +726,28 @@ final class AppModel: ObservableObject {
     func go(to target: Page) {
         guard target != page else { return }
         following = true
-        if let current = page { backStack.append(current) }
+        if let current = page { backStack.append(Stop(page: current, kept: PageMemory.now, scrolls: PageScroll.now(), settingsTab: settingsTab)) }
         if backStack.count > 20 { backStack.removeFirst() }
         page = target
         following = false
     }
 
+    /// The page a link came from, on the tab, budget, filters and rows it
+    /// was left on.
     func goBack() {
         guard let previous = backStack.popLast() else { return }
+        if previous.page == .settings { settingsTab = previous.settingsTab }
+        if previous.page == page { redraw() }
         following = true
-        page = previous
+        page = previous.page
         following = false
+        PageMemory.now = previous.kept
+        PageScroll.putBack(previous.scrolls)
     }
 
-    /// Draws the page shown again (`visit`).
+    /// Draws the page shown again, afresh (`visit`).
     func redraw() {
+        PageMemory.now = [:]
         visit += 1
     }
 

@@ -4,10 +4,43 @@
 
 import { L } from "./i18n";
 
-/** Accounting › Add entry: an item and an amount. */
-export function entryNeeds(item: string, amount: number | null): string | null {
+/** Accounting › Add entry: an item, an amount, and a moment not to come (`at`: null for now). */
+export function entryNeeds(item: string, amount: number | null, at: number | null = null, now = 0): string | null {
   if (!item.trim()) return L("Scrivi l'oggetto.", "Type the item.");
-  return amountNeeds(amount);
+  const missing = amountNeeds(amount);
+  if (missing) return missing;
+  return at === null || at <= now ? null : L("Scegli un momento già passato.", "Pick a moment already past.");
+}
+
+/**
+ * The item an entry is for: the one picked from the list, or the only one
+ * with the whole name typed. Without it, why its units will not meet the
+ * item's others (null while the names are still being asked for).
+ */
+export function entryItem(typed: string, picked: { item_id: number; name: string } | null, found: { item_id: number; exact: boolean }[] | null): { id: number | null; note: string | null } {
+  const text = typed.trim();
+  if (picked && picked.name === text) return { id: picked.item_id, note: null };
+  if (!text || !found) return { id: null, note: null };
+  const same = found.filter((i) => i.exact);
+  if (same.length === 1) return { id: same[0].item_id, note: null };
+  return {
+    id: null,
+    note: same.length
+      ? L("Più oggetti si chiamano così: scegli quello giusto dalla lista.", "More than one item has this name: pick the right one from the list.")
+      : L("Nessun oggetto si chiama così: il movimento resta separato dagli altri acquisti e vendite dell'oggetto.", "No item has this name: the entry stays apart from the item's other purchases and sales."),
+  };
+}
+
+/** A moment as the date and time field writes it (`2026-12-24T18:30`), local time. */
+export function momentField(unix: number): string {
+  const d = new Date(unix * 1000);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+/** The moment the field holds; null when it is empty (now). */
+export function momentTyped(field: string): number | null {
+  const at = Math.floor(new Date(field).getTime() / 1000);
+  return Number.isFinite(at) ? at : null;
 }
 
 function amountNeeds(amount: number | null): string | null {

@@ -4,13 +4,12 @@
 // own page (Cross-market), linked from the tabs row. As the Mac app's
 // TradingView.swift.
 
-import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Badge, BadgeCheck, Clock, History, ShoppingCart, Sparkles, Store as StoreIcon, Tag, TriangleExclamationPoint } from "lucide-preact";
 import { call } from "../bridge";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
-import { act, market, store, useLoad } from "../store";
+import { act, market, store, useKept, useLoad } from "../store";
 import { engine, type DisenchantDealInfo, type FavorValueInfo, type Flip, type MerchantResaleInfo, type SpotInfo, type TradingView, type VendorFlipInfo } from "../generated/engine";
 import { BudgetField, byNum, byText, Chip, Coins, EmptyState, Money, OutcomeFigure, Spinner, Table, Tabs, rangeScale, type Column, type RangeScale, link } from "../components/ui";
 import { NoRows } from "../components/NoRows";
@@ -272,7 +271,7 @@ function flipColumns(scale: RangeScale | null, simple: boolean): Column<Flip>[] 
       render: (f) =>
         f.warning ? (
           <span class="row" style={{ gap: "6px" }}>
-            {name(f.name)}
+            {itemLink(f.item_id, f.name)}
             {f.paid_in_ten != null ? (
               <Chip text={Lf("{n} su 10", "{n} in 10", { n: f.paid_in_ten })} color="var(--secondary)" title={f.warning} />
             ) : (
@@ -280,7 +279,7 @@ function flipColumns(scale: RangeScale | null, simple: boolean): Column<Flip>[] 
             )}
           </span>
         ) : (
-          name(f.name)
+          itemLink(f.item_id, f.name)
         ),
     },
     { key: "buy", title: L("Prezzo l'uno", "Price each"), num: true, sort: byNum((f) => f.buy_unit), render: (f) => <Coins copper={f.buy_unit} />, help: L("Quanto paghi un'unità all'asta oggi.", "What one unit costs at auction today.") },
@@ -351,7 +350,7 @@ function spotColumns(): Column<SpotInfo>[] {
 
 function vendorColumns(): Column<VendorFlipInfo>[] {
   return [
-    { key: "name", title: L("Oggetto", "Item"), sort: byText((f) => f.name), render: (f) => name(f.name) },
+    { key: "name", title: L("Oggetto", "Item"), sort: byText((f) => f.name), render: (f) => itemLink(f.item_id, f.name) },
     { key: "vendor", title: L("Il mercante paga", "Vendor pays"), num: true, sort: byNum((f) => f.vendor_sell), render: (f) => <Coins copper={f.vendor_sell} /> },
     { key: "max", title: L("Prezzo massimo", "Price ceiling"), num: true, sort: byNum((f) => f.max_unit), render: (f) => <Coins copper={f.max_unit} />, help: Fmt.GLOSSARY.prezzo_massimo() },
     { key: "qty", title: L("Quantità", "Qty"), num: true, width: 80, sort: byNum((f) => f.quantity), render: (f) => Fmt.int(f.quantity) },
@@ -406,8 +405,8 @@ export function TradingPage() {
   // The simple level of detail: no range bars, no line of evidence.
   const simple = store.simple();
   // Until a tab is chosen, the first one with rows.
-  const [chosen, setTab] = useState<Tab | null>(null);
-  const [budget, setBudget] = useState<number | null>(null);
+  const [chosen, setTab] = useKept<Tab | null>("tab", null);
+  const [budget, setBudget] = useKept<number | null>("budget", null);
   const loaded = useLoad(() => engine.trading(market(), budget), [budget]);
   const data = loaded.data;
   const tab: Tab = chosen ?? firstWithRows(data);
@@ -558,7 +557,7 @@ export function TradingPage() {
           <>
             <label class="row tr-budget">
               <span class="muted">{L("Budget", "Budget")}</span>
-              <BudgetField placeholder={L("tutto l'oro", "all gold")} label={L("Budget", "Budget")} onBudget={setBudget} />
+              <BudgetField value={budget} placeholder={L("tutto l'oro", "all gold")} label={L("Budget", "Budget")} onBudget={setBudget} />
             </label>
             {loaded.loading && data && <Spinner />}
           </>

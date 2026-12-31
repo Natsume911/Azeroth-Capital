@@ -103,7 +103,7 @@ pub fn format_gold_compact(copper: i64) -> String {
     capital_core::money::format_gold_compact(copper)
 }
 
-/// Parses `12g 34s 56c`, `1.5g`, `1,5g` or a copper integer.
+/// Parses `12g 34s 56c`, `1.5g`, `1,5g`; a number with no coin is gold.
 #[uniffi::export]
 pub fn parse_money(text: String) -> Option<i64> {
     capital_core::money::parse_money(&text)
@@ -1330,10 +1330,18 @@ impl AzerothEngine {
 
     /// `kind`: `sale`, `purchase`, `deposit_lost`, `vendor_purchase`,
     /// `vendor_sale`, `manual` (also `service`, an enchanting service, as
-    /// the addon's import writes it). Positive amount = income.
-    pub fn add_ledger_entry(&self, character_id: String, kind: String, item_name: String, item_id: Option<u32>, quantity: u64, amount: i64, note: Option<String>) -> Result<String> {
+    /// the addon's import writes it). Positive amount = income. `at`: when
+    /// it happened (none, or a moment to come: now).
+    pub fn add_ledger_entry(&self, character_id: String, kind: String, item_name: String, item_id: Option<u32>, quantity: u64, amount: i64, at: Option<i64>, note: Option<String>) -> Result<String> {
         let kind = EntryKind::parse(&kind).ok_or_else(|| invalid("unknown entry kind"))?;
-        Ok(self.inner.add_ledger_entry(&character_id, kind, &item_name, item_id, quantity, amount, now(), note)?)
+        let at = at.unwrap_or(i64::MAX).clamp(0, now());
+        Ok(self.inner.add_ledger_entry(&character_id, kind, &item_name, item_id, quantity, amount, at, note)?)
+    }
+
+    /// The items whose name holds `query` (in the app's language or in
+    /// English), the closest first: what a form offers as one types.
+    pub fn find_items(&self, query: String, limit: u32) -> Result<Vec<ItemPick>> {
+        Ok(self.inner.find_items(&query, limit.min(50) as usize)?.into_iter().map(ItemPick::from).collect())
     }
 
     pub fn delete_ledger_entry(&self, id: String) -> Result<bool> {

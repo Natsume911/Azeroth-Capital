@@ -7,9 +7,9 @@ struct DemandView: View {
     @State private var demand: DemandInfo?
     @State private var failed = false
     /// Column-header sorting of the two tables; empty keeps the engine's order.
-    @State private var materialsOrder: [KeyPathComparator<DemandItemInfo>] = []
-    @State private var risingOrder: [KeyPathComparator<DemandItemInfo>] = []
-    @State private var questOrder: [KeyPathComparator<QuestGoodInfo>] = []
+    @Kept("demand.materials") private var materialsOrder: [KeyPathComparator<DemandItemInfo>] = []
+    @Kept("demand.rising") private var risingOrder: [KeyPathComparator<DemandItemInfo>] = []
+    @Kept("demand.quests") private var questOrder: [KeyPathComparator<QuestGoodInfo>] = []
 
     var body: some View {
         ScrollView {

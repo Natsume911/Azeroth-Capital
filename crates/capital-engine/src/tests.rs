@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use capital_core::auctions::SourceKind;
+use capital_core::item::ItemInfo;
 use capital_core::ledger::EntryKind;
 use capital_core::market::{House, MarketKey, Region};
 use capital_sources::blizzard::Credentials;
@@ -299,6 +300,123 @@ fn manual_ledger_and_pnl() {
     assert_eq!(r.realized_profit, 2_000);
     assert!(e.delete_ledger_entry(&id).unwrap());
     assert!(e.add_ledger_entry("c", EntryKind::Manual, &"x".repeat(500), None, 1, 1, NOW, None).is_err());
+}
+
+/// Typed by hand, a name is the item's: the entry's units meet those the
+/// addon recorded. A name of no item stays a name.
+#[test]
+fn an_entry_typed_by_hand_meets_the_items_own_entries() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let named = |id, name: &str| ItemInfo::named(id, name);
+    e.db().upsert_items(&[named(1, "Fine Herb"), named(2, "Fine Herb Pouch"), named(3, "Twin"), named(4, "Twin")], NOW).unwrap();
+    e.db().put_item_names(&[(1, "it", "Erba Più Fine".to_string())], NOW).unwrap();
+    e.add_ledger_entry("c", EntryKind::Purchase, "Fine Herb", Some(1), 10, -1_000, NOW - 100, None).unwrap();
+    e.add_ledger_entry("manual", EntryKind::Sale, " fine herb", None, 10, 3_000, NOW, None).unwrap();
+    let r = e.profit_and_loss(NOW - 1_000, NOW).unwrap();
+    assert_eq!((r.realized_profit, r.items.iter().map(|i| i.units_without_cost).sum::<u64>()), (2_000, 0));
+    // Two items of one name, or none: only the name is kept.
+    for name in ["Twin", "Fine", "Nothing Known"] {
+        e.add_ledger_entry("manual", EntryKind::Sale, name, None, 1, 100, NOW, None).unwrap();
+    }
+    assert_eq!(e.ledger_entries(0, NOW).unwrap().iter().filter(|x| x.item_id.is_none()).count(), 3);
+    // The same entry twice is two entries.
+    let one = e.add_ledger_entry("manual", EntryKind::Sale, "Fine Herb", None, 1, 100, NOW, None).unwrap();
+    assert_ne!(one, e.add_ledger_entry("manual", EntryKind::Sale, "Fine Herb", None, 1, 100, NOW, None).unwrap());
+    // What is refused says which field, in the app's language.
+    let mut s = e.settings().unwrap();
+    s.language = "it".into();
+    s.language_auto = false;
+    e.save_settings(&s).unwrap();
+    let said = e.add_ledger_entry("manual", EntryKind::Sale, &"x".repeat(121), None, 1, 1, NOW, None).unwrap_err().to_string();
+    assert!(said.contains("Il nome dell'oggetto è troppo lungo"), "{said}");
+    let said = e.add_ledger_entry("manual", EntryKind::Sale, "x", None, 1, 1, NOW, Some("x".repeat(501))).unwrap_err().to_string();
+    assert!(said.contains("La nota è troppo lunga"), "{said}");
+    let said = e.add_ledger_entry("manual", EntryKind::Sale, "x", None, 1, 10_000_000_001, NOW, None).unwrap_err().to_string();
+    assert!(said.contains("L'importo è troppo alto"), "{said}");
+}
+
+/// The names a form offers: the whole one first, then those that begin with
+/// it, in the app's language and in English, whoever sells them.
+#[test]
+fn items_are_found_by_name_the_closest_first() {
+    let e = engine_with(Arc::new(MockClient::new()));
+    let named = |id, name: &str| ItemInfo::named(id, name);
+    e.db().upsert_items(&[named(11, "Wool Cloth"), named(12, "Bolt of Wool Cloth"), named(13, "Wool Cloth Bag"), named(14, "Linen")], NOW).unwrap();
+    e.db().put_item_names(&[(11, "it", "Stoffa di Lana".to_string()), (12, "it", "Rotolo di Stoffa di Lana".to_string())], NOW).unwrap();
+    let ids = |q: &str| e.find_items(q, 8).unwrap().into_iter().map(|i| (i.item_id, i.exact)).collect::<Vec<_>>();
+    assert_eq!(ids("wool cloth"), [(11, true), (13, false), (12, false)]);
+    assert_eq!((ids("  "), ids("stoffa")), (vec![], vec![]), "not Italian yet");
+    let mut s = e.settings().unwrap();
+    s.language = "it".into();
+    s.language_auto = false;
+    e.save_settings(&s).unwrap();
+    assert_eq!(ids("stoffa di lana"), [(11, true), (12, false)]);
+    assert_eq!(ids("WOOL CLOTH")[0], (11, true), "English as well");
+    assert_eq!(e.find_items("wool", 1).unwrap()[0].name, "Stoffa di Lana");
+    assert_eq!(ids("14"), [(14, true)], "an id");
+}
+
+/// Battle.net names the professions in English, the addon as the client
+/// does: the app says them in its own language.
+#[test]
+fn professions_are_said_in_the_apps_language() {
+    let (e, _) = demo();
+    let mut c = e.characters().unwrap().remove(0);
+    let skill = |name: &str, rank| capital_core::character::ProfessionSkill { name: name.into(), rank, max_rank: 225, not_levelled: false };
+    c.professions = vec![skill("Alchimie", 165), skill("Herbalism", 200), skill("Mining", 90), skill("Kürschnerei", 80), skill("Pesca", 10), skill("Cucito", 1)];
+    c.updated_at += 1;
+    e.db().upsert_character(&c).unwrap();
+    let said = |lang: &str| {
+        let mut s = e.settings().unwrap();
+        s.language = lang.into();
+        s.language_auto = false;
+        e.save_settings(&s).unwrap();
+        e.character_summaries().unwrap().into_iter().find(|x| x.id == c.id).unwrap().professions
+    };
+    assert_eq!(said("en"), ["Alchemy 165/225", "Herbalism 200/225", "Mining 90/225", "Skinning 80/225", "Fishing 10/225", "Cucito 1/225"]);
+    assert_eq!(said("it")[..2], ["Alchimia 165/225", "Erbalismo 200/225"]);
+    assert_eq!(crate::world::gathering_rank(&c, "skinning"), Some(80), "read in German");
+}
+
+/// "Out of date" comes after the download the player asked for is late, and
+/// says the age as every other page.
+#[test]
+fn prices_are_out_of_date_only_once_a_download_is_late() {
+    let (e, m) = demo();
+    let stale = |after: i64| e.alerts(&m, NOW + after).unwrap().into_iter().find(|a| a.kind == AlertKind::StaleMarket).map(|a| a.detail);
+    assert_eq!(stale(6 * 3_600), None);
+    assert_eq!(stale(7 * 3_600).as_deref(), Some("Prices read 7 hours ago: refresh them before you buy."));
+    let mut s = e.settings().unwrap();
+    s.refresh_interval_minutes = 12 * 60;
+    e.save_settings(&s).unwrap();
+    assert_eq!(stale(12 * 3_600), None, "asked for every 12 hours");
+    assert_eq!(stale(12 * 86_400).as_deref(), Some("Prices read 12 days ago: refresh them before you buy."));
+}
+
+/// Prices hours old lower how far every line can be trusted, and the next
+/// move says their age itself.
+#[test]
+fn old_prices_are_said_on_the_next_move() {
+    let (e, m, _) = arbitrage_demo();
+    set_enchanting(&e, "demo-liraen", Some(300));
+    let day = |after: i64| {
+        let t = e.today(&m, Some("demo-liraen"), NOW + after).unwrap();
+        let next = t.next.map(|i| t.lines[i].clone());
+        (t, next)
+    };
+    let (t, _) = day(0);
+    assert!(t.next.is_some() && !t.next_why.as_deref().unwrap().contains("Prices read"), "{:?}", t.next_why);
+    let (t, next) = day(5 * 3_600);
+    assert!(t.lines.iter().all(|l| l.reliability != "high"), "3 hours old: medium at most");
+    let why = t.next_why.clone().unwrap();
+    assert!(next.is_some() && why.starts_with("Prices read 5 hours ago: refresh them before you buy. "), "{why}");
+    let (t, next) = day(3 * 86_400 + 3_600);
+    assert!(!t.lines.is_empty() && t.lines.iter().all(|l| l.reliability == "low"), "a day old: low");
+    if let Some(l) = next {
+        assert!(l.reliability_text.to_lowercase().contains("prices over a day old"), "{}", l.reliability_text);
+        let why = t.next_why.unwrap();
+        assert!(why.starts_with("Prices read 3 days ago: "), "{why}");
+    }
 }
 
 #[test]

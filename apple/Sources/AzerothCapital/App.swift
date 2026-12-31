@@ -177,7 +177,7 @@ struct RootView: View {
         ToolbarItem(placement: .navigation) {
             if let previous = model.backStack.last {
                 Button { model.goBack() } label: {
-                    Label(Lf("Torna a {place_title}", "Back to {place_title}", ["place_title": "\(previous.placeTitle)"]), systemImage: "chevron.left")
+                    Label(Lf("Torna a {place_title}", "Back to {place_title}", ["place_title": "\(previous.page.placeTitle)"]), systemImage: "chevron.left")
                         .labelStyle(.titleAndIcon)
                 }
                 .keyboardShortcut("[", modifiers: .command)

@@ -17,8 +17,13 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: with no profession yet, the Professions page says which pays most here,** with the way to its trainer.
 - **Addon: at a merchant with grey items in the bags,** the step is to sell them, with what they bring.
 - **Addon: an item's page says when its price is a normal one,** not only when it is off.
+- **App: a number alone in a gold field is gold.** *250* as a budget, a goal or a price alert was read as 250 copper, and nothing said so. It is 250g now; the field shows what it understood (*= 250g*) while you type. In the command line too.
+- **App: *Back* gives the page back as you left it:** the tab, the budget, the filters, the order and the row you were at. Opening a bargain to check it and coming back lost them all. Names in *At auction* and *To a vendor* open the item.
+- **App: old prices are said where the advice is.** Over 3 hours old they lower how far each line of *Today* can be trusted, over a day more, and the next move starts with their age. The ages on screen now move while the app stays open.
+- **App: *Vendor flipping* is now *Under merchant price*,** as in game.
 
 ### Added
+- **App: *Add entry* finds the item as you type and asks when it happened.** An entry typed by hand now meets the purchases and sales the addon recorded of the same item, so the profit counts what it cost; it stayed apart, and the profit came out too high.
 - **Damaged data can be put back.** When the app cannot open its data (a power cut, a full disk), it says so and offers the last good copy, or a fresh start when there is none; the damaged file stays beside it. On Windows the app closed at every launch, and *Put back a copy* failed on both. The app also says when the day's copy does not work.
 
 ### Fixed
@@ -42,6 +47,12 @@ The addon's section is also its release notes on CurseForge.
 - **The app and its automatic sync no longer trip over each other** when they write at the same moment.
 - **Faster pages for who sells a lot:** with thousands of auctions on record, preparing the data for the addon takes 3 seconds and not 19.
 - **Linking Battle.net speaks your language when it fails,** and cancelling it is not an error.
+- **App: the game just installed and never opened is recognised,** and the message for a wrong folder says what to do.
+- **App: professions are named in your language,** not in the one Battle.net or the game's client uses.
+- **App: *Prices are out of date* waits for the interval you chose.** With a download every 12 hours it came every day.
+- **App: an alert lost on Discord or ntfy is sent there again;** when one of the two worked, the other never heard of it.
+- **Windows: changing a setting no longer puts the next download off, Escape closes only the window in front, and with no network at start the look for updates is tried again after an hour.**
+- **App: easier to read in the light theme,** item names and gold above all; every control of the Windows settings has its name for a screen reader, and no amount is cut at the smallest window.
 - **The privacy page names every address the app talks to,** and a test now checks it against the code.
 
 ## 0.28.0

@@ -49,6 +49,27 @@ export function coins(copper: number | null | undefined): string {
   return `${sign}${c}${k.copper}`;
 }
 
+/**
+ * An amount as a field holds it, or beside one: the coins' words, with every
+ * coin where they leave the small ones out. It reads back the same.
+ */
+export function exactCoins(copper: number): string {
+  const short = coins(copper);
+  return parseMoney(short) === copper ? short : money(copper);
+}
+
+/**
+ * What an amount being typed was understood as (`250` is `250g`), or null
+ * when it already says so itself: not an amount yet, or written with its coins.
+ */
+export function understoodAs(typed: string): string | null {
+  const copper = parseMoney(typed);
+  if (copper === null) return null;
+  const said = exactCoins(copper);
+  const plain = (s: string) => s.toLowerCase().replace(/\s+/g, "");
+  return plain(typed) === plain(said) || plain(typed) === plain(money(copper)) ? null : said;
+}
+
 /** `+5g 81s`: coins with the sign always written. */
 export function signedCoins(copper: number | null | undefined): string {
   if (copper === null || copper === undefined || !Number.isFinite(copper)) return "—";
@@ -271,8 +292,9 @@ export function timesInTen(n: number, verb: string): string {
 }
 
 /**
- * Parses `250g`, `12g 50s`, `1,5g`, `34s`, `5c` or plain copper; the
- * language's coin letters too (`12po 50pa` in French, `5k` in German). What
+ * Parses `250g`, `12g 50s`, `1,5g`, `34s`, `5c`; a number with no coin is
+ * gold (`250`); the language's coin letters too (`12po 50pa` in French,
+ * `5k` in German). What
  * the app writes reads back: spaces of any kind between digits group them,
  * and so does a separator followed by exactly three digits (`1,234g` and
  * `1.234g` are 1 234 gold). Null: not an amount. The engine reads the same
@@ -293,7 +315,7 @@ export function parseMoney(text: string): number | null {
     const alternatives = [...swap.keys()].sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     t = t.replace(new RegExp(`(\\d)(${alternatives.join("|")})(?![a-z])`, "g"), (_, d: string, l: string) => d + (swap.get(l) ?? l));
   }
-  if (/^\d+$/.test(t)) return copperOf(parseInt(t, 10));
+  if (/^[\d.,]+$/.test(t)) t += "g";
   if (!/^(?:[\d.,]+[gsc])+$/.test(t)) return null;
   const factors: Record<string, number> = { g: 10_000, s: 100, c: 1 };
   let total = 0;
@@ -384,9 +406,10 @@ export function signed(v: number | null | undefined, digits = 1): string {
 
 /**
  * The one percentage format: `12 %` in Italian, `12%` in English; `signed`
- * writes the `+` of a rise. `v` is already in percent (12 for 12 %).
+ * writes the `+` of a rise. `v` is already in percent (12 for 12 %). From
+ * 100 on, no decimals unless asked for.
  */
-export function percent(v: number | null | undefined, signed = true, digits = 1): string {
+export function percent(v: number | null | undefined, signed = true, digits = Math.abs(v ?? 0) >= 100 ? 0 : 1): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   const r = Number(v.toFixed(digits));
   const n = number(Math.abs(v), digits);
@@ -423,7 +446,8 @@ function relative(seconds: number): string {
   if (abs < 60) return f.format(Math.round(seconds), "second");
   if (abs < 3600) return f.format(Math.round(seconds / 60), "minute");
   if (abs < 86_400) return f.format(Math.round(seconds / 3600), "hour");
-  return f.format(Math.round(seconds / 86_400), "day");
+  // (Whole days gone by, as the engine and the Mac count them.)
+  return f.format(Math.trunc(seconds / 86_400), "day");
 }
 
 /** How long ago: "5 min ago". */

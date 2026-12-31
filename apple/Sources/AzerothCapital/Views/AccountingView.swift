@@ -3,7 +3,7 @@ import CapitalCore
 
 struct AccountingView: View {
     @EnvironmentObject var model: AppModel
-    @State private var days = 30
+    @Kept("accounting.days") private var days = 30
     @State private var report: ProfitAndLoss?
     @State private var entries: [LedgerLine] = []
     @State private var crafts: [CraftResultInfo] = []
@@ -19,7 +19,7 @@ struct AccountingView: View {
     /// The ledger entry whose deletion is being confirmed.
     @State private var deleting: LedgerLine?
     /// Column-header sorting of the ledger; empty keeps the engine's order.
-    @State private var ledgerOrder: [KeyPathComparator<LedgerLine>] = []
+    @Kept("accounting.ledger") private var ledgerOrder: [KeyPathComparator<LedgerLine>] = []
 
     private var none: Bool { loaded && entries.isEmpty }
 
@@ -448,6 +448,13 @@ struct AddEntrySheet: View {
     @State private var amountUnreadable = false
     @State private var note = ""
     @State private var saving = false
+    /// The items whose name holds what is typed, what they were asked for,
+    /// and the one picked among them.
+    @State private var found: [ItemPick] = []
+    @State private var answered: String?
+    @State private var picked: ItemPick?
+    /// When it happened; nil: now.
+    @State private var when: Date?
 
     var body: some View {
         Form {
@@ -459,9 +466,34 @@ struct AddEntrySheet: View {
                 Text(L("Altro", "Other")).tag("manual")
             }
             TextField(L("Oggetto", "Item"), text: $item)
+                .task(id: itemName) { await find() }
+                .onChange(of: item) { if item.count > 120 { item = String(item.prefix(120)) } }
+            if !offered.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(offered, id: \.itemId) { i in
+                        Button {
+                            picked = i
+                            item = i.name
+                        } label: {
+                            HStack(spacing: 6) {
+                                ItemIcon(icon: i.icon, quality: i.quality, size: 18)
+                                ItemName(name: i.name, quality: i.quality)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            // (Another kind of entry is often no item at all.)
+            if kind != "manual", let apart {
+                Text(apart).font(.acCaption).foregroundStyle(Color.muted).fixedSize(horizontal: false, vertical: true)
+            }
             Stepper(Lf("Quantità: {quantity}", "Quantity: {quantity}", ["quantity": "\(quantity)"]), value: $quantity, in: 1...10_000)
             MoneyField(title: L("Importo (es. 12g 50s)", "Amount (e.g. 12g 50s)"), copper: $amount, unreadable: $amountUnreadable)
+            DatePicker(L("Quando", "When"), selection: Binding(get: { when ?? Date() }, set: { when = $0 }), in: ...Date(), displayedComponents: [.date, .hourAndMinute])
             TextField(L("Nota", "Note"), text: $note)
+                .onChange(of: note) { if note.count > 500 { note = String(note.prefix(500)) } }
             HStack {
                 Spacer()
                 Button(L("Annulla", "Cancel")) { dismiss() }
@@ -477,6 +509,43 @@ struct AddEntrySheet: View {
 
     private var itemName: String { item.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    /// The item the entry is for.
+    private var known: EntryItem {
+        EntryItem.of(typed: item, picked: picked.map { (id: $0.itemId, name: $0.name) },
+                     found: answered == itemName ? found.map { (id: $0.itemId, exact: $0.exact) } : nil)
+    }
+
+    /// The list under the name, until one is picked.
+    private var offered: [ItemPick] {
+        picked?.name == itemName ? [] : found
+    }
+
+    /// Why its units will not meet the item's others.
+    private var apart: String? {
+        switch known {
+        case .unknown, .known: return nil
+        case .several: return L("Più oggetti si chiamano così: scegli quello giusto dalla lista.", "More than one item has this name: pick the right one from the list.")
+        case .nobody: return L("Nessun oggetto si chiama così: il movimento resta separato dagli altri acquisti e vendite dell'oggetto.", "No item has this name: the entry stays apart from the item's other purchases and sales.")
+        }
+    }
+
+    /// The items for the name typed, a moment after the last key.
+    private func find() async {
+        let name = itemName
+        guard picked?.name != name else { return }
+        picked = nil
+        guard name.count >= 2 else {
+            found = []
+            return
+        }
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        guard !Task.isCancelled else { return }
+        let rows = await model.quietCall { try $0.findItems(query: name, limit: 8) }
+        guard !Task.isCancelled else { return }
+        found = rows ?? []
+        answered = rows == nil ? nil : name
+    }
+
     private var canSave: Bool {
         guard let a = amount, !amountUnreadable else { return false }
         return a > 0 && !itemName.isEmpty
@@ -489,8 +558,12 @@ struct AddEntrySheet: View {
         let signed = ["purchase", "vendor_purchase"].contains(kind) ? -a : a
         let k = kind, name = itemName, q = UInt64(quantity)
         let n: String? = note.isEmpty ? nil : note
+        let at: Int64? = when.map { Int64($0.timeIntervalSince1970) }
+        var id: UInt32?
+        if case .known(let i) = known { id = i }
+        let itemId = id
         // Not written: the sheet stays, with what was typed.
-        guard await model.call({ try $0.addLedgerEntry(characterId: "manual", kind: k, itemName: name, itemId: nil, quantity: q, amount: signed, note: n) }) != nil else { return }
+        guard await model.call({ try $0.addLedgerEntry(characterId: "manual", kind: k, itemName: name, itemId: itemId, quantity: q, amount: signed, at: at, note: n) }) != nil else { return }
         await onSave()
         dismiss()
     }

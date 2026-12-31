@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The apps' text colours against their surfaces: WCAG AA (4.5:1) for the
-secondary, faint and caution text of both themes, measured on the values
+secondary, faint, caution, gold and item-quality text of both themes, measured on the values
 the apps use (desktop/src/theme.css, apple/Sources/.../Theme.swift). A
 colour with an alpha is blended over each surface first, as the screen
 shows it.
@@ -17,7 +17,7 @@ CSS = os.path.join(ROOT, "desktop", "src", "theme.css")
 SWIFT = os.path.join(ROOT, "apple", "Sources", "AzerothCapital", "Support", "Theme.swift")
 AA = 4.5
 SURFACES = ("canvas", "surface", "well", "sidebar")
-TEXT = ("secondary", "faint-text", "caution", "loss", "profit")
+TEXT = ("secondary", "faint-text", "caution", "loss", "profit", "gold", "q0", "q2", "q3", "q4", "q5")
 
 
 def lin(c):
@@ -99,7 +99,7 @@ def main():
         # desktop's sidebar value standing for the system sidebar.
         bgs = {s: sw[theme][s][:3] for s in ("canvas", "surface", "well")}
         bgs["sidebar"] = value(theme, "sidebar")[:3]
-        for t in ("muted", "faint", "caution", "loss", "profit"):
+        for t in ("muted", "faint", "caution", "loss", "profit", "gold", "quality0", "quality2", "quality3", "quality4", "quality5"):
             c = sw[theme][t if t != "profit" else "emerald"]
             worst = min((ratio(blend(c, bg), bg), s) for s, bg in bgs.items())
             line = f"mac     {theme:5s} {t:11s} {worst[0]:.2f}:1 at worst (on {worst[1]})"

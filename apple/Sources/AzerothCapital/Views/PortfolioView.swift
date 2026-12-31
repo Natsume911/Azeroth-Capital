@@ -10,8 +10,8 @@ struct PortfolioView: View {
     /// The character whose removal is being confirmed.
     @State private var removing: CharacterSummary?
     /// Column-header sorting of the two tables; empty keeps the engine's order.
-    @State private var positionOrder: [KeyPathComparator<Position>] = []
-    @State private var auctionOrder: [KeyPathComparator<OwnAuctionInfo>] = []
+    @Kept("portfolio.positions") private var positionOrder: [KeyPathComparator<Position>] = []
+    @Kept("portfolio.auctions") private var auctionOrder: [KeyPathComparator<OwnAuctionInfo>] = []
 
     private var auctionRows: [OwnAuctionInfo] {
         auctionOrder.isEmpty ? auctions ?? [] : (auctions ?? []).sorted(using: auctionOrder)

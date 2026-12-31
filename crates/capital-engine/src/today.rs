@@ -644,6 +644,8 @@ impl Engine {
         // Where the sales a day come from, as the batches say it.
         let origin = self.sales_origin(market, now)?;
         let source = crate::analysis::origin_words(&settings, &origin);
+        // How old the prices behind every figure are.
+        let prices_age = self.db().latest_snapshot_info(market)?.map(|i| (now - i.taken_at).max(0));
         // The player's own units to sell (bags, bank, mail, on auction): a
         // listing waits behind them too, as a batch does in the plan.
         let own: BTreeMap<ItemId, u64> = character
@@ -1088,7 +1090,7 @@ impl Engine {
             } else {
                 (None, Some(t("nessun oro impegnato: i materiali li hai già", "no gold tied up: you already have the materials")))
             };
-            let (trust, reasons) = reliability(&line_outcome, &doubt, sell_days);
+            let (trust, reasons) = crate::today_detail::aged(reliability(&line_outcome, &doubt, sell_days), prices_age);
             let reliability_text = reliability_words(&settings, &line_outcome, doubt_text.as_deref(), &reasons);
             trusts.push(trust);
             lines.push(TodayLine {
@@ -1216,6 +1218,7 @@ impl Engine {
         let next_text = next.map(|i| move_words(&settings, &lines[i]));
         let next_facts = next.map(|i| move_facts(&settings, &lines[i]));
         let next_why = next_why(&settings, &lines, next, &skipped);
+        let next_why = if next.is_some() { crate::today_detail::aged_why(&settings, next_why, prices_age) } else { next_why };
         // How good the data are, and the panel behind every line.
         let sold_items: Vec<ItemId> = lines.iter().filter(|l| l.sold_per_day.is_some()).map(|l| l.item_id).collect();
         let data = self.data_quality(&settings, market, character.as_ref(), &origin, book.as_deref(), &sold_items, now)?;
