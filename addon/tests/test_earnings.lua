@@ -25,11 +25,20 @@ local function has(text, part) return type(text) == "string" and text:find(part,
 
 -- What the client gives for repairs, flights and letters sent.
 local fixing, sending = false, 0
+local asks = 900 -- the deposit of a post, as the client says it
 RepairAllItems = function() end
 TakeTaxiNode = function() end
 InRepairMode = function() return fixing end
 SendMail = function() end
 GetSendMailMoney = function() return sending end
+-- (`slow`: a letter stays as it was until the server answers.)
+local GOODS = {} -- what is posted: goods the client knows
+local itemAt = C_Item.GetItemID
+C_Item.GetItemID = function(where) return where == GOODS and 777001 or itemAt(where) end
+local slow, takeAtOnce = false, TakeInboxMoney
+TakeInboxMoney = function(i) if not slow then takeAtOnce(i) end end
+C_AuctionHouse.CalculateItemDeposit = function() return asks end
+C_AuctionHouse.CalculateCommodityDeposit = function() return asks end
 
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
@@ -130,7 +139,7 @@ do
 	mock.fire("AUCTION_HOUSE_SHOW")
 	money(-6000)
 	eq(today().o.b, 6000, "a purchase")
-	C_AuctionHouse.PostCommodity({}, 2, 5, 9000)
+	C_AuctionHouse.PostCommodity(GOODS, 2, 5, 9000)
 	money(-900)
 	eq(today().o.d, 900, "a deposit")
 	mock.fire("AUCTION_HOUSE_CLOSED")
@@ -368,7 +377,8 @@ do
 	local d
 	-- Several goods with one click: a deposit each, all of them deposits.
 	mock.fire("AUCTION_HOUSE_SHOW")
-	C_AuctionHouse.PostItem({}, 2, 5, nil, 90000)
+	asks = 22500
+	C_AuctionHouse.PostItem(GOODS, 2, 5, nil, 90000)
 	mock.fire("AUCTION_MULTISELL_START", 5)
 	for i = 1, 5 do wait(1) money(-4500) mock.fire("AUCTION_MULTISELL_UPDATE", i, 5) end
 	d = today()
@@ -377,19 +387,50 @@ do
 	wait(3)
 	money(-700)
 	eq(d.o.b, 700, "a purchase right after is one")
+	asks = 500
 	-- A post refused, or asked about: the next purchase is a purchase; the
 	-- deposit of the one confirmed is a deposit however late.
-	C_AuctionHouse.PostItem({}, 2, 1, nil, 90000)
+	C_AuctionHouse.PostItem(GOODS, 2, 1, nil, 90000)
 	mock.fire("AUCTION_HOUSE_POST_ERROR")
 	wait(2)
 	money(-300)
 	eq(d.o.b, 1000, "a post refused takes no purchase")
-	C_AuctionHouse.PostItem({}, 2, 1, nil, 90000)
+	C_AuctionHouse.PostItem(GOODS, 2, 1, nil, 90000)
 	mock.fire("AUCTION_HOUSE_POST_WARNING", 1)
 	wait(20)
-	C_AuctionHouse.ConfirmPostItem({}, 2, 1, nil, 90000)
+	C_AuctionHouse.ConfirmPostItem(GOODS, 2, 1, nil, 90000)
 	money(-500)
 	eq(d.o.d, 23000, "one confirmed later has its deposit")
+	-- Two waiting and one refused: the other's deposit is still one. Goods
+	-- that ask none leave nothing waiting.
+	C_AuctionHouse.PostItem(GOODS, 2, 1, nil, 90000)
+	C_AuctionHouse.PostItem(GOODS, 2, 1, nil, 90000)
+	mock.fire("AUCTION_HOUSE_POST_ERROR")
+	money(-500)
+	eq(d.o.d, 23500, "one of two refused: the other's deposit")
+	asks = 0
+	for _ = 1, 3 do C_AuctionHouse.PostItem(GOODS, 2, 1, nil, 90000) end
+	money(-400)
+	eq(d.o.b, 1400, "goods with no deposit: the purchase after is one")
+	local sells = ns.Guard.VendorPrice
+	ns.Guard.VendorPrice = function() return 100 end
+	C_AuctionHouse.PostItem(GOODS, 2, 1, nil, 90000)
+	money(-500)
+	eq(d.o.d, 24000, "none said of goods a merchant buys: a deposit all the same")
+	ns.Guard.VendorPrice = sells
+	-- A purchase while several are posted, and long after the game stopped
+	-- posting without a word.
+	asks = 2500
+	C_AuctionHouse.PostItem(GOODS, 2, 5, nil, 90000)
+	mock.fire("AUCTION_MULTISELL_START", 5)
+	money(-500)
+	mock.fire("AUCTION_MULTISELL_UPDATE", 1, 5)
+	money(-250000)
+	eq(d.o.d, 24500, "five being posted: one deposit so far")
+	eq(d.o.b, 251400, "and the purchase meanwhile is one")
+	wait(600)
+	money(-600)
+	eq(d.o.b, 252000, "nor is what goes ten minutes later a deposit")
 	mock.fire("AUCTION_HOUSE_CLOSED")
 	-- An own character with a surname, as the mailbox writes it; the game
 	-- asking first for ten seconds.
@@ -454,7 +495,8 @@ do
 	c.purse = nil
 	E.Start()
 	mock.fire("AUCTION_HOUSE_SHOW")
-	C_AuctionHouse.PostCommodity({}, 2, 5, 9000)
+	asks = 9000
+	C_AuctionHouse.PostCommodity(GOODS, 2, 5, 9000)
 	money(-9000)
 	money(-2000)
 	mock.fire("AUCTION_HOUSE_CLOSED")
@@ -573,6 +615,47 @@ do
 	eq(ns.NativeCraft.Remembered().crafts, e and e.n, "the list has what the button said")
 	ns.Follow.Stop()
 	c.shopRecipes = nil
+	-- Two recipes of the same herbs, held for one: the list buys the other's.
+	local B = 3390
+	world({ prices = { [A] = { 9000, 9000, 900 }, [B] = { 8000, 8000, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Potion", A, { { M, 2 } } }, [2] = { "Tonic", B, { { M, 2 } } } }, sold = { A, B }, held = { [M] = 20 } })
+	eq(#E.Again(), 2, "both pay")
+	eq(E.MakeAgain(), 2, "both started")
+	moved()
+	local function toBuy()
+		local set = ns.NativeAuction.RecipeSet(ns.NativeCraft.Remembered())
+		return set and set.lines[1] and set.lines[1].need
+	end
+	eq(toBuy(), 20, "the herbs held go once: the list buys twenty")
+	ns.Follow.Stop()
+	c.shopRecipes = nil
+	moved()
+	-- One after the other: the first had all it takes and was not listed.
+	eq(E.MakeAgain(1), 1, "the first alone")
+	eq((ns.NativeCraft.OnList()), 0, "nothing to buy: not listed")
+	moved()
+	eq(E.MakeAgain(2), 1, "then the second")
+	moved()
+	eq(toBuy(), 20, "and the list knows what the first takes")
+	ns.Follow.Stop()
+	c.shopRecipes = nil
+	-- What pays asks more gold than there is to spend: said so.
+	world({ prices = { [A] = { 9000, 9000, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Potion", A, { { M, 2 } } } }, sold = { A }, money = 1500 })
+	do
+		local flash, was = nil, ns.Flash
+		ns.Flash = function(x) flash = x return was(x) end
+		eq(E.MakeAgain(), nil, "too little gold")
+		check(has(flash, "your gold does not pay"), "and it says why: " .. tostring(flash))
+		ns.Flash = was
+	end
+	-- Two transmutes, one followed already: the other waits its cooldown.
+	world({ prices = { [A] = { 90000, 90000, 900 }, [B] = { 80000, 80000, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [17565] = { "One", A, { { M, 2 } } }, [17561] = { "Two", B, { { M, 2 } } } }, sold = { A, B } })
+	eq(#E.Again(), 1, "one transmute to make")
+	ns.Follow.Craft(ns.Sets.ForRecipe(17561, 1))
+	moved()
+	eq(#E.Again(), 0, "one followed: not the other")
+	check(ns.Home.Turn(17561) and not ns.Home.Turn(17565), "its turn everywhere")
+	ns.Follow.Stop()
+	c.shopRecipes = nil
 	-- Two recipes of one thing, the better one on its cooldown: the other.
 	world({ prices = { [A] = { 9000, 9000, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Fast", A, { { M, 1 } } }, [2] = { "Slow", A, { { M, 2 } } } }, sold = { A } })
 	eq(E.Again()[1] and E.Again()[1].spell, 1, "the one that earns most")
@@ -611,6 +694,66 @@ do
 	E.Start()
 	setUp()
 	c.invoices[1].got = mock.now - DAY
+end
+
+-- Letters: one asked for twice comes once; the item's name that comes later;
+-- gold refused by the mailbox is not on its way. Two characters with one
+-- first name.
+do
+	wait(DAY)
+	local function letters(...) mock.mail = { ... } mock.fire("MAIL_SHOW") mock.fire("MAIL_INBOX_UPDATE") end
+	local function sale(name) return { money = 19000, daysLeft = 29, items = {}, invoice = { "seller", name, "Somebuyer", 20000, 20000, 0, 1000, 0, 0, 0, 5 } } end
+	local take = TakeInboxMoney
+	slow = true
+	letters(sale("Item C"), { money = 15000, daysLeft = 20, items = {}, player = true, sender = "Varek Stone" })
+	take(1)
+	mock.fire("MAIL_INBOX_UPDATE")
+	take(1)
+	money(19000)
+	table.remove(mock.mail, 1)
+	mock.fire("MAIL_INBOX_UPDATE")
+	take(1)
+	money(15000)
+	local d = today()
+	eq(d.i.a, 19000, "a sale asked for twice counts once")
+	eq(d.i.p, 15000, "the player's letter is one")
+	mock.fire("MAIL_CLOSED")
+	wait(60)
+	local late = sale("")
+	letters(late)
+	late.invoice[2] = "Item D"
+	c.invoices = { { kind = "sale", item = "Item D", itemId = 2454, n = 5, amount = 19000, at = mock.now - 60 } }
+	take(1)
+	money(19000)
+	eq(c.invoices[1].got, mock.now, "a name that comes later: its sale is dated")
+	slow, mock.mail = false, {}
+	mock.fire("MAIL_CLOSED")
+	wait(60)
+	db.characters.alt = { name = "Altra", surname = "Stonefield", money = 2000000, guid = guid .. "1", realm = c.realm, faction = c.faction }
+	db.characters.alt2 = { name = "Altra", surname = "Dusk", money = 1000000, guid = guid .. "2", realm = c.realm, faction = c.faction }
+	sending = 400000
+	mock.fire("MAIL_SHOW")
+	SendMail("Altra", "x", "")
+	mock.fire("MAIL_FAILED")
+	mock.fire("MAIL_CLOSED")
+	wait(40)
+	mock.fire("MERCHANT_SHOW")
+	money(-3000)
+	mock.fire("MERCHANT_CLOSED")
+	eq(today().o.o, nil, "a letter refused moves nothing")
+	eq(today().o.m, 3000, "the purchase after is one")
+	U.View("chars")
+	local names = {}
+	for _, p in ipairs(E.Characters()) do names[#names + 1] = p.name end
+	eq(table.concat(names, ", "), "Liraen, Altra Stonefield, Altra Dusk", "one first name: with the surname")
+	U.Choose("alt")
+	eq(T.panes.gold.name:GetText(), "Altra Stonefield", "the one chosen")
+	U.Choose("alt2")
+	eq(T.panes.gold.name:GetText(), "Altra Dusk", "and the other")
+	db.characters.alt.name = "\195\137lise"
+	check(ns.Rivals.Mine("\195\169lise") and ns.Rivals.Mine("\195\137LISE"), "an accent in either case")
+	check(not ns.Rivals.Mine("elise"), "and not without it")
+	db.characters.alt, db.characters.alt2 = nil, nil
 end
 
 -- A character with nothing yet.

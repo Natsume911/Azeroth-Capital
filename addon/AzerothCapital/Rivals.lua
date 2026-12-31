@@ -79,6 +79,14 @@ function R.Realm()
 	return r
 end
 
+-- A name in small letters, those with an accent too ("É" is two bytes that
+-- string.lower leaves as they are).
+local function small(s)
+	s = s:lower()
+	if not s:find("\195", 1, true) then return s end
+	return (s:gsub("\195([\128-\158])", function(x) return x ~= "\151" and "\195" .. string.char(x:byte() + 32) or nil end))
+end
+
 local HERE = {} -- the player's own realm, whether or not its name is known
 
 -- Where a character of the account plays: its realm's key, HERE for the
@@ -102,7 +110,7 @@ function R.Mine(owner)
 	local chars = db and type(db.characters) == "table" and db.characters or nil
 	if not chars then return false, false end
 	local name, realm = owner:match("^([^%-]+)%-(.+)$")
-	name = (name or owner):lower()
+	name = small(name or owner)
 	local here = realmKey(R.Realm())
 	local me = UnitGUID and UnitGUID("player")
 	local server = serverOf(me)
@@ -114,7 +122,7 @@ function R.Mine(owner)
 	if not want then return false, false end
 	local full = name:find(" ", 1, true) ~= nil
 	for guid, c in pairs(chars) do
-		if type(c) == "table" and type(c.name) == "string" and (c.name:lower() == name or full and type(c.surname) == "string" and (c.name .. " " .. c.surname):lower() == name)
+		if type(c) == "table" and type(c.name) == "string" and (small(c.name) == name or full and type(c.surname) == "string" and small(c.name .. " " .. c.surname) == name)
 			and charRealm(guid, c, here, server) == want then
 			return true, (c.guid or guid) == me
 		end

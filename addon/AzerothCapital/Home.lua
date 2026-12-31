@@ -694,14 +694,22 @@ end
 -- make, as making one leaves the others for later: the app's plan's, else
 -- the one that earns the most for each day the cooldown takes (the app's
 -- rule, planner.rs), of those the gold pays, at a price to count on, that
--- are not made or on sale already. { [group] = spell }.
+-- are not made or on sale already; one already followed on screen stays the
+-- one. { [group] = spell }.
 local function pickShared(plan, money, held)
 	local shared, T = ns.Planner and ns.Planner.SHARED or {}, ns.Terminal
 	local out, best, mine = {}, {}, H.Made()
-	for spell in pairs(plan or {}) do if shared[spell] then out[shared[spell]] = spell end end
+	local fixed, F = {}, ns.Follow
+	local kind, f = nil, nil
+	if F and F.Get then kind, f = F.Get() end
+	for _, x in ipairs(kind == "craft" and type(f.r) == "table" and f.r or {}) do
+		local g = shared[x.s]
+		if g and num(F.Left(x.s)) > 0 then out[g], fixed[g] = x.s, true end
+	end
+	for spell in pairs(plan or {}) do if shared[spell] then out[shared[spell]], fixed[shared[spell]] = spell, true end end
 	for _, v in ipairs(T and T.Recipes and T.Recipes(nil, true) or {}) do
 		local g = shared[v.spell]
-		if g and not (plan and out[g] and plan[out[g]]) then
+		if g and not fixed[g] then
 			local n, sale = H.CraftCount(v, mine, nil, true)
 			local one = n > 0 and asksFor(v, 1, held)
 			if one then

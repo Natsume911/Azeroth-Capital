@@ -136,7 +136,7 @@ end
 
 local function charLines()
 	local lines = {}
-	for _, p in ipairs(E.Characters()) do lines[#lines + 1] = { p.name, coins(p.gold), false, nil, function() U.Choose(p.name) end, key = p.name } end
+	for _, p in ipairs(E.Characters()) do lines[#lines + 1] = { p.name, coins(p.gold), false, nil, function() U.Choose(p.key) end, key = p.key } end
 	return lines, ns.T("Personaggi a cui puoi spedire oro", "Characters you can mail gold to")
 end
 
@@ -253,11 +253,11 @@ end
 local function charView(_, pick)
 	local all = E.Characters()
 	local p = all[1]
-	for _, x in ipairs(all) do if x.name == pick then p = x end end
+	for _, x in ipairs(all) do if x.key == pick then p = x end end
 	if not p then return nil end
 	local week, month = E.Total({ p.c, }, 7), E.Total({ p.c, }, 30)
 	local coming, n = E.Coming(p.c)
-	local v = { id = p.name, name = p.name, first = coins(p.gold), second = p.me and ns.T("Il personaggio con cui stai giocando.", "The character you are playing.") or p.seen and ns.News and string.format(ns.T("Visto %s fa.", "Seen %s ago."), ns.News.Age(p.seen)) or "", title = ns.T("In breve", "In short"), rows = {} }
+	local v = { id = p.key, name = p.name, first = coins(p.gold), second = p.me and ns.T("Il personaggio con cui stai giocando.", "The character you are playing.") or p.seen and ns.News and string.format(ns.T("Visto %s fa.", "Seen %s ago."), ns.News.Age(p.seen)) or "", title = ns.T("In breve", "In short"), rows = {} }
 	v.rows[1] = { ns.T("In vendita e alla cassetta", "On sale and at the mailbox"), coins(coming) }
 	v.rows[2] = { ns.T("Aste aperte", "Open auctions"), tostring(n) }
 	v.rows[3] = { ns.T("Ultimi 7 giorni", "Last 7 days"), signed(week.net) }
