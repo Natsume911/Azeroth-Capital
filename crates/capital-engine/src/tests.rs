@@ -3495,7 +3495,7 @@ fn stock_is_crafted_at_the_players_own_pace_as_in_the_plan() {
     use capital_core::character::{Holding, Location};
     let (e, m, _) = quest_crafts();
     let mut who = e.characters().unwrap().remove(0);
-    who.holdings = vec![Holding { item_id: 990_801, variant: String::new(), quantity: 500, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None }];
+    who.holdings = vec![Holding { item_id: 990_801, variant: String::new(), quantity: 500, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None }];
     e.db().upsert_character(&who).unwrap();
     let crafts = || e.stock_advice(&m, NOW).unwrap().into_iter().find(|a| a.item_id == 990_801).unwrap().craft.expect("worth crafting").crafts;
     let window = capital_core::planner::SELL_WINDOW_DAYS;

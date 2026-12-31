@@ -329,8 +329,9 @@ impl Engine {
     /// The units of an item the player's own auctions of the last 30 days
     /// sold and posted.
     pub(crate) fn own_sales(&self, item: ItemId, now: Timestamp) -> Result<(u64, u64)> {
-        let records = self.db().own_auction_records(now - crate::advice_log::TRACK_DAYS * DAY)?;
-        Ok(records.iter().filter(|r| r.closed() && r.item_id == item).fold((0, 0), |a, r| (a.0 + r.sold, a.1 + r.quantity)))
+        // (Every item of a page asks: the record is read once for them all.)
+        let by_item = self.shared("own_sales", now, || self.own_sales_by_item(now))?;
+        Ok(by_item.get(&item).copied().unwrap_or_default())
     }
 
     /// The liquidity of an item at a house (`quantity`: the lot to sell;

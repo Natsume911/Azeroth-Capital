@@ -252,6 +252,10 @@ impl Store {
         conn.pragma_update(None, "cache_size", -32_768)?;
         let mut store = Store { conn, path, usual: std::cell::RefCell::new(None), kept: Default::default(), aside: Default::default() };
         store.migrate_safely(migrations)?;
+        // A transaction asks to write from its start, and waits its turn:
+        // one that read first and wrote after failed at once ("database is
+        // locked") when the other program of the app had written meanwhile.
+        store.conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
         Ok(store)
     }
 
@@ -1152,7 +1156,8 @@ impl Store {
 
     /// Stores the player's auctions. One already known keeps what it had
     /// unless the new row says more: an outcome where it had none, the
-    /// game's id, units sold, the advice it answers.
+    /// game's id, units sold, the advice it answers. A stack that sold in
+    /// part stays sold when a later save only knows the rest came back.
     pub fn upsert_own_auctions(&mut self, rows: &[capital_core::record::OwnAuctionRecord]) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let mut n = 0;
@@ -1166,7 +1171,7 @@ impl Store {
                     deposit = MAX(own_auction.deposit, excluded.deposit),
                     ahead = COALESCE(own_auction.ahead, excluded.ahead),
                     lowest = COALESCE(own_auction.lowest, excluded.lowest),
-                    outcome = COALESCE(excluded.outcome, own_auction.outcome),
+                    outcome = CASE WHEN own_auction.sold > 0 AND own_auction.sold < own_auction.quantity THEN 'sold' ELSE COALESCE(excluded.outcome, own_auction.outcome) END,
                     ended_at = COALESCE(excluded.ended_at, own_auction.ended_at),
                     sold = MAX(own_auction.sold, excluded.sold),
                     source = COALESCE(excluded.source, own_auction.source),
@@ -3060,7 +3065,23 @@ impl Store {
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         let mut out = Vec::new();
         for row in rows {
-            out.push(serde_json::from_str(&row?)?);
+            // (One that cannot be read hides itself, not the others.)
+            out.extend(serde_json::from_str::<Character>(&row?).ok());
+        }
+        Ok(out)
+    }
+
+    /// The characters whose record cannot be read, and why: their id and the
+    /// error ([`Store::characters`] leaves them out).
+    pub fn unreadable_characters(&self) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare_cached("SELECT id, data FROM characters")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, data) = row?;
+            if let Err(e) = serde_json::from_str::<Character>(&data) {
+                out.push((id, e.to_string()));
+            }
         }
         Ok(out)
     }

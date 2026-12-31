@@ -227,9 +227,11 @@ impl AuctionLife {
         }
     }
 
-    /// The cell it falls in; `None` without the item's sales a day.
+    /// The cell it falls in; `None` without the item's sales a day, or with
+    /// none of it sold (as the measure on every house's auctions counts:
+    /// there is no chance to tell of what nobody buys).
     pub fn cell(&self) -> Option<Cell> {
-        let sales = self.day_sales?;
+        let sales = self.day_sales.filter(|s| *s > 0.0)?;
         Some(Cell::of(sales, self.rel_permille, self.ahead as f64 + self.quantity as f64, hour_of(self.first_seen)))
     }
 }
@@ -857,6 +859,31 @@ mod tests {
         // A 2-hour listing tells nothing.
         assert!(HORIZONS.iter().all(|h| life(TimeLeft::Medium, LifeEnd::GoneLate, 1, Some(2)).outcome(*h).is_none()));
         assert_eq!(contributions(&life(TimeLeft::VeryLong, LifeEnd::GoneEarly, 0, Some(1))).len(), 2);
+    }
+
+    /// An item with no sale in the week is left out, as in the measure on
+    /// every house's auctions the chances are held against.
+    #[test]
+    fn an_item_nobody_buys_is_in_no_cell() {
+        let life = |sales| AuctionLife {
+            auction_id: 1,
+            item_id: 1,
+            quantity: 1,
+            left: 1,
+            unit_price: 100,
+            first_seen: T0,
+            last_seen: T0 + 23 * 3_600,
+            band_first: TimeLeft::VeryLong,
+            band_last: TimeLeft::Short,
+            rel_permille: 1_000,
+            ahead: 0,
+            day_sales: sales,
+            end: LifeEnd::GoneLate,
+            ended_at: Some(T0 + 24 * 3_600),
+        };
+        assert_eq!((life(Some(0.0)).cell(), contributions(&life(Some(0.0))).len()), (None, 0));
+        assert_eq!(contributions(&life(Some(0.2))).len(), 2, "one sale in five days counts");
+        assert_eq!(life(None).cell(), None);
     }
 
     #[test]

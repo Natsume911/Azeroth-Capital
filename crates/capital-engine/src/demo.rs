@@ -527,11 +527,11 @@ impl Engine {
             level: 42,
             money: 1_250_000,
             holdings: vec![
-                Holding { item_id: 900_001, variant: String::new(), quantity: 64, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None },
-                Holding { item_id: 900_002, variant: String::new(), quantity: 40, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None },
-                Holding { item_id: 900_003, variant: String::new(), quantity: 20, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None },
-                Holding { item_id: 900_010, variant: String::new(), quantity: 6, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None },
-                Holding { item_id: 900_004, variant: String::new(), quantity: 15, location: Location::Auctions, bound: false, listed_unit_price: Some(1_190), expires_at: None, listed_house: None },
+                Holding { item_id: 900_001, variant: String::new(), quantity: 64, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None },
+                Holding { item_id: 900_002, variant: String::new(), quantity: 40, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None },
+                Holding { item_id: 900_003, variant: String::new(), quantity: 20, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None },
+                Holding { item_id: 900_010, variant: String::new(), quantity: 6, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None },
+                Holding { item_id: 900_004, variant: String::new(), quantity: 15, location: Location::Auctions, bound: false, listed_unit_price: Some(1_190), expires_at: None, listed_house: None, auction_id: None },
             ],
             professions: vec![
                 ProfessionSkill { name: "Alchemy".into(), rank: 210, max_rank: 225, not_levelled: false },
@@ -578,6 +578,7 @@ impl Engine {
                 .map(|(k, v)| (k.to_string(), v))
                 .collect(),
             purchases: Vec::new(),
+            sold_waiting: Vec::new(),
             updated_at: now - 3_600,
         };
         db.upsert_character(&character)?;

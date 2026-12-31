@@ -135,6 +135,8 @@
  "Auction lives: the first scan came at {last_scan}; the lives start from the comparison with the next one, usually within the hour.": "Vies des enchères : le premier scan est arrivé à {last_scan} ; les vies partent de la comparaison avec le suivant, en général dans l'heure.",
  "Auction lives: {days} days of scans of {days_needed}. Until there are enough, the chance of selling is the one measured at every house.": "Vies des enchères : {days} jours de scans sur {days_needed}. Tant qu'il n'y en a pas assez, la probabilité de vente est celle mesurée dans tous les hôtels.",
  "Auction undercut: {name}": "Enchère passée dessous : {name}",
+ "Auctions sold: {n}. To collect from the mail: up to {net} net.": "Enchères vendues : {n}. À récupérer au courrier : jusqu'à {net} net.",
+ "Auctions sold: {n}. To collect from the mail: {net} net.": "Enchères vendues : {n}. À récupérer au courrier : {net} net.",
  "Aug": "août",
  "August": "août",
  "Automatic update not available here.": "Mise à jour automatique non disponible ici.",

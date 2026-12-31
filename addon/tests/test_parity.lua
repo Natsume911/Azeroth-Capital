@@ -811,5 +811,15 @@ do
 	check(#Parity.goal_chip >= 10, "goal_chip cases")
 end
 
+-- The gold waiting at the mailbox.
+for i, c in ipairs(Parity.waiting) do
+	local was = mock.now
+	mock.now = 1007200
+	local w = ns.Auctions.Waiting({ seen = { mail = 1000000 }, posts = Parity.waiting_posts, ends = c.ends or {}, mailSales = c.letters })
+	mock.now = was
+	check(w.n == c.expect[1] and w.gold == c.expect[2] and w.upTo == c.expect[3], string.format("waiting %d: %s %s %s", i, tostring(w.n), tostring(w.gold), tostring(w.upTo)))
+end
+check(#Parity.waiting >= 7, "waiting cases")
+
 io.write(string.format("parity tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

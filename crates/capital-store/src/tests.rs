@@ -550,6 +550,79 @@ fn the_record_of_own_auctions_advice_and_play_is_kept_and_completed() {
     assert!(s.own_auction_records(0).unwrap().is_empty(), "posted over 400 days before");
 }
 
+/// The addon keeps its last ends only: a save can hold the return of what
+/// was left of a stack and no longer the sale before it.
+#[test]
+fn a_stack_sold_in_part_stays_sold_when_a_later_save_has_only_its_return() {
+    use capital_core::record::{Outcome, OwnAuctionRecord};
+    let mut s = Store::open_in_memory().unwrap();
+    let sold = OwnAuctionRecord {
+        id: "C1:77".into(),
+        character_id: "C1".into(),
+        market: "eu/normal/alliance".into(),
+        auction_id: Some(77),
+        item_id: 118,
+        quantity: 20,
+        unit_price: 4_500,
+        duration: 24,
+        deposit: 100,
+        ahead: None,
+        lowest: None,
+        posted_at: 1_000,
+        outcome: Some(Outcome::Sold),
+        ended_at: Some(9_000),
+        sold: 12,
+        source: Some("mail".into()),
+        advice_id: None,
+        previous: None,
+    };
+    s.upsert_own_auctions(std::slice::from_ref(&sold)).unwrap();
+    s.upsert_own_auctions(&[OwnAuctionRecord { outcome: Some(Outcome::Expired), ended_at: Some(90_000), sold: 0, ..sold.clone() }]).unwrap();
+    let rows = s.own_auction_records(0).unwrap();
+    assert_eq!((rows[0].outcome, rows[0].sold, rows[0].ended_at), (Some(Outcome::Sold), 12, Some(90_000)));
+    assert_eq!(rows[0].deposit_lost(), 40, "the deposit of the eight returned");
+    // One that sold nothing did expire.
+    let none = OwnAuctionRecord { id: "C1:78".into(), auction_id: Some(78), outcome: None, ended_at: None, sold: 0, source: None, ..sold };
+    s.upsert_own_auctions(std::slice::from_ref(&none)).unwrap();
+    s.upsert_own_auctions(&[OwnAuctionRecord { outcome: Some(Outcome::Expired), ended_at: Some(90_000), ..none }]).unwrap();
+    assert_eq!(s.own_auction_records(0).unwrap()[1].outcome, Some(Outcome::Expired));
+}
+
+/// One record nobody can read hides that character, not every one.
+#[test]
+fn a_character_that_cannot_be_read_does_not_hide_the_others() {
+    let s = Store::open_in_memory().unwrap();
+    let c = capital_savedvars::decode_file(include_str!("../../../fixtures/AzerothCapital.sample.lua")).unwrap().characters.remove(0);
+    for id in ["C1", "C2"] {
+        s.upsert_character(&Character { id: id.into(), ..c.clone() }).unwrap();
+    }
+    s.conn.execute("UPDATE characters SET data = '{\"id\":7}' WHERE id = 'C1'", []).unwrap();
+    assert_eq!(s.characters().unwrap().iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["C2"]);
+    let bad = s.unreadable_characters().unwrap();
+    assert_eq!(bad.len(), 1);
+    assert_eq!(bad[0].0, "C1");
+}
+
+/// The app and `capital sync` on one database: who reads before writing
+/// waits for the other's write, it does not fail at once.
+#[test]
+fn two_connections_that_write_wait_for_each_other() {
+    use capital_core::item::ItemInfo;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capital.sqlite");
+    let mut stores = [Store::open(&path).unwrap(), Store::open(&path).unwrap()];
+    std::thread::scope(|s| {
+        for (k, db) in stores.iter_mut().enumerate() {
+            s.spawn(move || {
+                for n in 0..150u32 {
+                    let items: Vec<ItemInfo> = (0..20).map(|i| ItemInfo::named(1 + i, format!("{k} {n}"))).collect();
+                    db.upsert_items(&items, i64::from(n)).unwrap();
+                }
+            });
+        }
+    });
+}
+
 #[test]
 fn the_goals_memory_and_what_an_advice_realised_are_kept() {
     use capital_core::record::{AdviceForecast, AdviceOutcome, AdviceRecord};

@@ -257,7 +257,11 @@ impl Engine {
         if removed > 10_000 {
             db.vacuum()?;
         }
+        let unreadable = db.unreadable_characters()?;
         drop(db);
+        for (id, why) in unreadable {
+            let _ = self.log_error(&format!("character {id} cannot be read: {why}"), now);
+        }
         Ok(removed + self.expire_profile_data(now)?)
     }
 

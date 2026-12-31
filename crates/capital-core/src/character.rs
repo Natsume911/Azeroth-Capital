@@ -76,6 +76,21 @@ pub struct Holding {
     /// For own auctions: `neutral` when listed at a Blackwater house.
     #[serde(default)]
     pub listed_house: Option<String>,
+    /// For own auctions: the game's id of the auction, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auction_id: Option<i64>,
+}
+
+/// Auctions sold whose gold waits at the mailbox, as far as the game told.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct WaitingSales {
+    /// When it was known: the mailbox's last read, or the game's notice.
+    pub at: Timestamp,
+    pub sales: u64,
+    /// The house's cut taken. A stack that sold nobody knows how much of
+    /// counts one unit here, all of it in `up_to`.
+    pub gold: Copper,
+    pub up_to: Copper,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -177,6 +192,10 @@ pub struct Character {
     /// by mail, so until the mailbox is seen again they are in no holding.
     #[serde(default)]
     pub purchases: Vec<Purchase>,
+    /// Sales not collected ([`Character::waiting`]): the letters at the
+    /// mailbox when it was last read, then each sale told of since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sold_waiting: Vec<WaitingSales>,
     /// Last time anything about the character was updated.
     pub updated_at: Timestamp,
 }
@@ -294,6 +313,17 @@ impl Character {
         self.observed.get(section).copied()
     }
 
+    /// The sales whose gold waits at the mailbox, together (Auctions.lua
+    /// `A.Waiting`): the game keeps a letter 30 days.
+    pub fn waiting(&self, now: Timestamp) -> WaitingSales {
+        self.sold_waiting.iter().filter(|w| w.at > now - 30 * crate::DAY).fold(WaitingSales { at: now, ..Default::default() }, |a, w| WaitingSales {
+            at: now,
+            sales: a.sales + w.sales,
+            gold: a.gold.saturating_add(w.gold),
+            up_to: a.up_to.saturating_add(w.up_to),
+        })
+    }
+
     pub fn currency(&self, id: u32) -> Option<u64> {
         self.currencies.iter().find(|c| c.id == id).map(|c| c.quantity)
     }
@@ -315,9 +345,9 @@ pub(crate) mod fixtures {
             level: 38,
             money: 30_000,
             holdings: vec![
-                Holding { item_id: 1, variant: String::new(), quantity: 12, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None },
-                Holding { item_id: 2, variant: String::new(), quantity: 20, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None },
-                Holding { item_id: 3, variant: String::new(), quantity: 1, location: Location::Equipped, bound: true, listed_unit_price: None, expires_at: None, listed_house: None },
+                Holding { item_id: 1, variant: String::new(), quantity: 12, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None },
+                Holding { item_id: 2, variant: String::new(), quantity: 20, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None },
+                Holding { item_id: 3, variant: String::new(), quantity: 1, location: Location::Equipped, bound: true, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None },
             ],
             professions: vec![ProfessionSkill { name: "Alchemy".into(), rank: 150, max_rank: 225, not_levelled: false }],
             known_recipes: vec![11],
@@ -335,6 +365,7 @@ pub(crate) mod fixtures {
             spec: None,
             stats: Default::default(),
             purchases: Vec::new(),
+            sold_waiting: Vec::new(),
             updated_at: 0,
         }
     }

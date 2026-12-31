@@ -17,7 +17,7 @@ use capital_core::{ItemId, Timestamp};
 use crate::addon_data::Notice;
 use crate::analysis::{book_for, tr, Alert, AlertKind};
 use crate::{Engine, Result};
-use capital_core::record::Outcome;
+use capital_core::record::{Outcome, OwnAuctionRecord};
 use crate::settings::Settings;
 use crate::i18n::trf;
 
@@ -51,6 +51,13 @@ pub struct OwnAuctionView {
     /// player's auctions, an invoice, the game's message), not an estimate.
     #[serde(default)]
     pub sold_known: bool,
+    /// Its letter was read: the gold is taken, or counted at the mailbox
+    /// ([`Character::waiting`]), and what it did not sell is still on sale.
+    #[serde(default)]
+    pub letter_read: bool,
+    /// Its gold is still to collect, as far as the mailbox was seen.
+    #[serde(default)]
+    pub to_collect: bool,
     /// When the hourly scans of the house saw it go with time left after
     /// the game's last look (probably sold): the last scan it was there,
     /// the first it was missing from, and how it was found in them (`id`
@@ -191,27 +198,63 @@ pub(crate) fn own_listings(characters: &[Character], now: Timestamp) -> HashMap<
     own
 }
 
+/// The auctions listed that the record says sold since the game last listed
+/// them, by character and place among its holdings: the record, and the units
+/// that went. A sale is one auction's, not every equal one's: its own by the
+/// game's id; when either has none, the oldest at its price not given yet, of
+/// the same units (of others when no auction listed has them). Several posted
+/// at once are one record without an id: as many auctions as it sold units.
+fn recorded_sales<'a>(characters: &'a [Character], recorded: &'a [OwnAuctionRecord], now: Timestamp) -> HashMap<(&'a str, usize), (&'a OwnAuctionRecord, u64)> {
+    let mut out = HashMap::new();
+    let mut given: HashMap<&str, u64> = HashMap::new();
+    for c in characters {
+        let (Some(home), Some(seen)) = (c.home_market(), c.observed_at(Location::Auctions.as_str())) else { continue };
+        let listed = || c.holdings.iter().enumerate().filter(|(_, h)| h.location == Location::Auctions && h.variant.is_empty() && h.expires_at.map_or(true, |e| e > now));
+        for (n, h) in listed() {
+            let Some(price) = h.listed_unit_price else { continue };
+            let market = if h.listed_house.as_deref() == Some("neutral") { home.with_house(House::Neutral).id() } else { home.id() };
+            let sales = || recorded.iter().filter(|r| r.character_id == c.id && r.market == market && r.item_id == h.item_id && r.outcome == Some(Outcome::Sold) && r.ended_at.is_some_and(|e| e >= seen));
+            let own = sales().find(|r| r.auction_id.is_some() && r.auction_id == h.auction_id).or_else(|| {
+                sales()
+                    .filter(|r| (r.auction_id.is_none() || h.auction_id.is_none()) && r.unit_price == price)
+                    .filter(|r| given.get(r.id.as_str()).map_or(true, |n| r.auction_id.is_none() && *n < r.sold))
+                    .filter(|r| r.auction_id.is_none() || r.quantity == h.quantity || !listed().any(|(_, o)| o.item_id == h.item_id && o.listed_unit_price == Some(price) && o.quantity == r.quantity))
+                    .min_by_key(|r| (r.quantity != h.quantity, r.posted_at))
+            });
+            let Some(r) = own else { continue };
+            let before = given.entry(r.id.as_str()).or_default();
+            // (Of a stack, the house may have listed less than was posted.)
+            let units = if r.auction_id.is_none() { r.sold.saturating_sub(*before).min(h.quantity) } else { h.quantity.saturating_sub(r.quantity.saturating_sub(r.sold)).min(r.sold) };
+            *before += h.quantity;
+            out.insert((c.id.as_str(), n), (r, units));
+        }
+    }
+    out
+}
+
 /// Past this many times an item's value, one of the player's auctions
 /// counts for nothing in what is on its way ([`Engine::coming_from_auctions`]).
 const DEAR: f64 = 1.25;
 
 impl Engine {
     /// What a character's auctions should still bring (copper, the house's
-    /// cut taken), at either house of its realm: the units on sale and
-    /// those sold whose gold the game has not shown yet. One priced over
-    /// [`DEAR`] times the item's value, or with no value known, counts for
-    /// nothing unless its sale is a fact (how often such a lot sells was
-    /// never measured: capital-core ladder.rs `LOTS`).
+    /// cut taken), at either house of its realm: the units on sale, and the
+    /// sales whose gold waits at the mailbox ([`Character::waiting`]). One
+    /// on sale priced over [`DEAR`] times the item's value, or with no value
+    /// known, counts for nothing (how often such a lot sells was never
+    /// measured: capital-core ladder.rs `LOTS`). The addon counts the same
+    /// (Auctions.lua `A.Coming`).
     pub(crate) fn coming_from_auctions(&self, c: &capital_core::character::Character, now: Timestamp) -> Result<Copper> {
         let Some(home) = c.home_market() else { return Ok(0) };
         let houses = [home.id(), home.with_house(House::Neutral).id()];
-        let mut sum: Copper = 0;
-        for a in self.own_auctions(now)?.iter().filter(|a| a.character == c.name && houses.contains(&a.market)) {
-            if a.sold_known {
-                sum = sum.saturating_add(a.sold_net.unwrap_or(0));
-            } else if a.market_value.is_some_and(|v| a.unit_price as f64 <= v as f64 * DEAR) {
+        let mut sum = c.waiting(now).gold;
+        // (Told sold, its letter not read: counted there, and what may be
+        // left of it is not sure.)
+        for a in self.own_auctions(now)?.iter().filter(|a| a.character == c.name && houses.contains(&a.market) && (!a.sold_known || a.letter_read)) {
+            if a.market_value.is_some_and(|v| a.unit_price as f64 <= v as f64 * DEAR) {
+                let left = if a.sold_known { a.quantity.saturating_sub(a.sold_units.unwrap_or(0)) } else { a.quantity };
                 let house = if a.market == houses[1] { House::Neutral } else { home.house };
-                sum = sum.saturating_add(FeeSchedule::for_house(house).net_of_cut(a.unit_price.saturating_mul(a.quantity as i64)));
+                sum = sum.saturating_add(FeeSchedule::for_house(house).net_of_cut(a.unit_price.saturating_mul(left as i64)));
             }
         }
         Ok(sum)
@@ -226,6 +269,7 @@ impl Engine {
         // Outcomes the addon recorded: a sale it saw is a fact, and replaces
         // the estimate from the prices.
         let recorded = db.own_auction_records(now - 3 * capital_core::DAY)?;
+        let facts = recorded_sales(&characters, &recorded, now);
         let tries = expired_tries(&db, now)?;
         // What the hourly scans saw of the auctions not ended yet: surer
         // than the prices, short of the addon's own record.
@@ -244,8 +288,9 @@ impl Engine {
         let own = own_listings(&characters, now);
         for c in &characters {
             let Some(home) = c.home_market() else { continue };
-            for h in c.holdings.iter().filter(|h| h.location == Location::Auctions && h.variant.is_empty()) {
+            for (n, h) in c.holdings.iter().enumerate().filter(|(_, h)| h.location == Location::Auctions && h.variant.is_empty()) {
                 let Some(unit_price) = h.listed_unit_price else { continue };
+                let fact = facts.get(&(c.id.as_str(), n)).copied();
                 if h.expires_at.map(|e| e <= now).unwrap_or(false) {
                     continue; // expired since the capture
                 }
@@ -263,11 +308,14 @@ impl Engine {
                 let seen = c.observed_at(Location::Auctions.as_str());
                 let after = priced_at.zip(seen).filter(|(at, seen)| *at > *seen + SOLD_MARGIN && h.expires_at.map(|e| e > *at).unwrap_or(true));
                 let sold_units = match (after, book) {
-                    (Some(_), Some(b)) if b.quotes().next().is_some() => {
+                    (Some((at, _)), Some(b)) if fact.is_none() && b.quotes().next().is_some() => {
+                        // (Not those whose sale is recorded: told, at the
+                        // latest, by a letter that comes within the hour.)
+                        let told: u64 = facts.values().filter(|(r, _)| r.market == key && r.item_id == h.item_id && r.unit_price == unit_price && r.ended_at.is_some_and(|e| e <= at + 3_600)).map(|(_, n)| n).sum();
                         let ours: u64 = own.get(&(key.clone(), h.item_id)).map(|v| v.iter().filter(|(p, _)| *p == unit_price).map(|(_, n)| *n).sum()).unwrap_or(h.quantity);
                         gone_at(b.quote(h.item_id), unit_price, ours).map(|gone| {
                             let used = counted.entry((key.clone(), h.item_id, unit_price)).or_insert(0);
-                            let mine = gone.saturating_sub(*used).min(h.quantity);
+                            let mine = gone.saturating_sub(told + *used).min(h.quantity);
                             *used += mine;
                             mine
                         })
@@ -277,8 +325,14 @@ impl Engine {
                 // The scans: gone with time left after the game's look
                 // (probably sold), gone in its last hours (not sold), or
                 // still on sale in a scan after it, with what went of it.
-                let scan = scans.iter().find(|r| {
-                    !used_scans.contains(&r.id) && r.character_id == c.id && r.market == key && r.item_id == h.item_id && (r.unit_price - unit_price).abs() <= 1 && r.quantity >= h.quantity
+                let scan = scans.iter().filter(|_| fact.is_none()).find(|r| {
+                    !used_scans.contains(&r.id)
+                        && r.character_id == c.id
+                        && r.market == key
+                        && r.item_id == h.item_id
+                        && (r.unit_price - unit_price).abs() <= 1
+                        && r.quantity >= h.quantity
+                        && (r.auction_id == h.auction_id || r.auction_id.is_none() || h.auction_id.is_none())
                 });
                 let mut gone = (None, None, None);
                 let sold_units = match scan {
@@ -297,11 +351,14 @@ impl Engine {
                     }
                     _ => sold_units,
                 };
-                let fact = recorded.iter().find(|r| {
-                    r.character_id == c.id && r.item_id == h.item_id && r.unit_price == unit_price && r.outcome == Some(capital_core::record::Outcome::Sold) && r.ended_at.zip(seen).is_some_and(|(e, s)| e >= s)
-                });
                 let sold_known = fact.is_some();
-                let sold_units = fact.map(|r| Some(r.sold.min(h.quantity))).unwrap_or(sold_units);
+                let sold_units = fact.map_or(sold_units, |(_, units)| Some(units));
+                let fact = fact.map(|(r, _)| r);
+                let letter_read = fact.is_some_and(|r| r.source.as_deref() == Some("mail"));
+                // (The letter comes within the hour: a mailbox read after
+                // that has shown it.)
+                let mailbox = c.observed_at(Location::Mail.as_str());
+                let to_collect = !letter_read && fact.is_some_and(|r| r.ended_at.map_or(true, |e| mailbox.map_or(true, |m| e + 3_600 > m)));
                 let sold_net = sold_units.filter(|n| *n > 0).and_then(|n| book.map(|b| b.fees.net_of_cut(unit_price.saturating_mul(n as i64))));
                 let hours_left = h.expires_at.map(|e| (e - now).max(0) as f64 / 3_600.0);
                 let auction = OwnAuction { item_id: h.item_id, quantity: h.quantity, unit_price, hours_left };
@@ -358,6 +415,8 @@ impl Engine {
                     sold_units,
                     sold_net,
                     sold_known,
+                    letter_read,
+                    to_collect,
                     gone_after: gone.0.filter(|_| !sold_known),
                     gone_by: gone.1.filter(|_| !sold_known),
                     gone_match: gone.2.filter(|_| !sold_known),
@@ -444,11 +503,11 @@ impl Engine {
             .collect())
     }
 
-    /// Auctions listed in `market` that are probably sold: one alert each,
-    /// the largest sale first.
+    /// Auctions listed in `market` that sold, or probably did, and whose
+    /// gold is still to collect: one alert each, the largest sale first.
     pub(crate) fn sold_alerts(&self, market: &MarketKey, now: Timestamp) -> Result<Vec<Alert>> {
         let settings = self.settings()?;
-        let mut sold: Vec<OwnAuctionView> = self.own_auctions(now)?.into_iter().filter(|a| a.market == market.id() && a.sold_units.unwrap_or(0) > 0).collect();
+        let mut sold: Vec<OwnAuctionView> = self.own_auctions(now)?.into_iter().filter(|a| a.market == market.id() && a.sold_units.unwrap_or(0) > 0 && (!a.sold_known || a.to_collect)).collect();
         sold.sort_by_key(|a| std::cmp::Reverse(a.sold_net.unwrap_or(0)));
         Ok(sold
             .into_iter()
@@ -492,35 +551,45 @@ impl Engine {
             .collect())
     }
 
-    /// The same in one sentence, for the addon's login notices: how many
-    /// auctions and how much gold is probably waiting in the mail.
+    /// The same in one sentence, for the addon's login notices: the sales
+    /// the game told of whose gold waits at the mailbox, then how many
+    /// auctions and how much gold are probably there too.
     pub(crate) fn sold_notice(&self, market: &MarketKey, now: Timestamp) -> Result<Option<Notice>> {
         let settings = self.settings()?;
-        let sold: Vec<OwnAuctionView> = self.own_auctions(now)?.into_iter().filter(|a| a.market == market.id() && a.sold_units.unwrap_or(0) > 0).collect();
-        if sold.is_empty() {
-            return Ok(None);
+        let money = |c: Copper| crate::i18n::money(&settings.language, c);
+        let mut said = Vec::new();
+        let (sales, gold, up_to) = self
+            .characters()?
+            .iter()
+            .filter(|c| c.trades_in(market))
+            .map(|c| c.waiting(now))
+            .fold((0, 0, 0), |a: (u64, Copper, Copper), w| (a.0 + w.sales, a.1.saturating_add(w.gold), a.2.saturating_add(w.up_to)));
+        if up_to > gold {
+            said.push(trf(&settings, "Aste vendute: {n}. Da ritirare alla posta: fino a {net} netti.", "Auctions sold: {n}. To collect from the mail: up to {net} net.", &[("n", &sales), ("net", &money(up_to))]));
+        } else if gold > 0 {
+            said.push(trf(&settings, "Aste vendute: {n}. Da ritirare alla posta: {net} netti.", "Auctions sold: {n}. To collect from the mail: {net} net.", &[("n", &sales), ("net", &money(gold))]));
         }
-        let net = crate::i18n::money(&settings.language, sold.iter().map(|a| a.sold_net.unwrap_or(0)).sum());
-        let n = sold.len();
+        let sold: Vec<OwnAuctionView> = self.own_auctions(now)?.into_iter().filter(|a| a.market == market.id() && a.sold_units.unwrap_or(0) > 0 && !a.sold_known).collect();
         let first = sold.iter().max_by_key(|a| a.sold_net.unwrap_or(0)).map(|a| a.item_id);
-        let scanned = sold.iter().filter(|a| a.gone_by.is_some()).count();
-        let from = if scanned == n {
-            tr(&settings, "dalle scansioni orarie della casa", "from the hourly scans of the house")
-        } else if scanned > 0 {
-            tr(&settings, "dalle scansioni orarie e dai prezzi dell'ultima ora", "from the hourly scans and the latest prices")
-        } else {
-            tr(&settings, "stima dai prezzi dell'ultima ora", "an estimate from the latest prices")
-        };
-        Ok(Some(Notice {
-            kind: "sold".into(),
-            item_id: first,
-            text: trf(
+        if !sold.is_empty() {
+            let net = money(sold.iter().map(|a| a.sold_net.unwrap_or(0)).sum());
+            let n = sold.len();
+            let scanned = sold.iter().filter(|a| a.gone_by.is_some()).count();
+            let from = if scanned == n {
+                tr(&settings, "dalle scansioni orarie della casa", "from the hourly scans of the house")
+            } else if scanned > 0 {
+                tr(&settings, "dalle scansioni orarie e dai prezzi dell'ultima ora", "from the hourly scans and the latest prices")
+            } else {
+                tr(&settings, "stima dai prezzi dell'ultima ora", "an estimate from the latest prices")
+            };
+            said.push(trf(
                 &settings,
                 "Mentre eri via: {n} aste probabilmente vendute, circa {net} netti da ritirare alla posta ({from}).",
                 "While you were away: {n} auctions probably sold, about {net} net to collect from the mail ({from}).",
                 &[("n", &n), ("net", &net), ("from", &from)],
-            ),
-        }))
+            ));
+        }
+        Ok((!said.is_empty()).then(|| Notice { kind: "sold".into(), item_id: first, text: said.join(" ") }))
     }
 
     /// The same, as messages the addon shows at login.
@@ -563,6 +632,7 @@ mod tests {
             listed_unit_price: Some(price),
             expires_at: Some(now + 36_000),
             listed_house: house.map(str::to_string),
+            auction_id: None,
         };
         c.holdings.retain(|h| h.location != Location::Auctions);
         let coming = |holdings: Vec<Holding>| {
@@ -576,6 +646,136 @@ mod tests {
         assert_eq!(coming(vec![post(value * 2, None)]), 0, "a price out of the market");
         assert_eq!(coming(vec![post(value, Some("neutral"))]), FeeSchedule::for_house(House::Neutral).net_of_cut(value * 3), "Blackwater, with its own cut");
         assert_eq!(coming(vec![post(value, None), post(value, None)]), 2 * FeeSchedule::for_house(market.house).net_of_cut(value * 3));
+    }
+
+    const NOW: Timestamp = 1_796_400_000;
+
+    /// The demo with a character read from a save: `lots` on sale at 11s 50c
+    /// (`(id, units)`; no id: as saves without it), posted 14 hours ago and
+    /// seen at the house an hour ago; how some ended; when the mailbox was
+    /// read and what waits there.
+    fn with_save(posts: &[(i64, u64)], lots: &[(i64, u64)], ends: &[&str], mail: Timestamp, waiting: &str) -> (Engine, MarketKey, Character) {
+        let e = Engine::in_memory(Arc::new(MockClient::new())).unwrap();
+        e.seed_demo(NOW).unwrap();
+        e.db().delete_character("demo-liraen").unwrap();
+        let posts: Vec<String> = posts.iter().map(|(id, n)| format!("\"{id}:900004:{n}:1150:{}:24:600::::f\"", NOW - 14 * 3_600)).collect();
+        let lots: Vec<String> = lots.iter().map(|(id, n)| format!("{{ i = 900004, n = {n}, p = 1150, t = 36000{} }}", if *id > 0 { format!(", a = {id}") } else { String::new() })).collect();
+        let ends: Vec<String> = ends.iter().map(|x| format!("\"{x}\"")).collect();
+        let text = format!(
+            r#"AzerothCapitalDB = {{ schema = 2, client = {{ region = "eu" }}, characters = {{ ["Player-1-0A"] = {{ guid = "Player-1-0A", name = "Testa", region = "eu", ruleset = "normal",
+                faction = "Alliance", updated = {NOW}, money = 5000, seen = {{ auctions = {}, mail = {mail} }}, posts = {{ {} }}, auctions = {{ {} }}, ends = {{ {} }}, {waiting} }} }} }}"#,
+            NOW - 3_600,
+            posts.join(", "),
+            lots.join(", "),
+            ends.join(", ")
+        );
+        e.import_saved_variables(&text, NOW).unwrap();
+        let market = e.active_market().unwrap();
+        let c = e.characters().unwrap().into_iter().find(|c| c.id == "Player-1-0A").unwrap();
+        assert_eq!(c.home_market(), Some(market.clone()));
+        (e, market, c)
+    }
+
+    /// The units of each auction the record says sold.
+    fn known(e: &Engine) -> Vec<u64> {
+        let mut v: Vec<u64> = e.own_auctions(NOW).unwrap().iter().filter(|a| a.sold_known).map(|a| a.quantity).collect();
+        v.sort_unstable();
+        v
+    }
+
+    #[test]
+    fn one_recorded_sale_is_one_auction() {
+        let sold = format!("100:900004:4:s:{}:y", NOW - 1_800);
+        let posts = [(101, 10), (100, 4), (102, 10), (103, 4)];
+        // By the game's id: of the two of four units, one.
+        let (e, _, _) = with_save(&posts, &posts, &[&sold], 0, "");
+        assert_eq!(known(&e), [4]);
+        // Saves without the ids: one all the same, of its size.
+        let (e, _, _) = with_save(&posts, &[(0, 10), (0, 4), (0, 10), (0, 4)], &[&sold], 0, "");
+        assert_eq!(known(&e), [4]);
+        // An auction no longer in the list says nothing of the others.
+        let (e, _, _) = with_save(&posts, &[(101, 10), (102, 10), (103, 4)], &[&sold], 0, "");
+        assert_eq!(known(&e), [0; 0]);
+        // Five posted at once are one record: as many as it sold.
+        let two = [format!("0:900004:1:s:{}:y", NOW - 1_800), format!("0:900004:1:s:{}:y", NOW - 1_200)];
+        let (e, _, _) = with_save(&[(0, 5)], &[(201, 1), (202, 1), (203, 1), (204, 1), (205, 1)], &[&two[0], &two[1]], 0, "");
+        assert_eq!(known(&e), [1, 1]);
+    }
+
+    /// What the prices or the hourly scans saw go is not a second sale
+    /// beside the one the record knows.
+    #[test]
+    fn a_recorded_sale_is_not_guessed_again_on_an_equal_auction() {
+        let posts = [(100, 10), (101, 10), (102, 10)];
+        // (The last one listed is the one that sold.)
+        let sold = format!("102:900004:10:s:{}:y", NOW - 1_800);
+        let (e, market, mut c) = with_save(&posts, &posts, &[&sold], 0, "");
+        c.observed.insert(Location::Auctions.as_str().into(), NOW - 5 * 3_600);
+        e.db().upsert_character(&c).unwrap();
+        // Prices taken now: 20 of the 30 are still there.
+        let mut snap = e.db().latest_snapshot(&market).unwrap().unwrap();
+        snap.taken_at += 1;
+        let q = snap.quotes.iter_mut().find(|q| q.item_id == 900_004).unwrap();
+        q.depth = vec![capital_core::auctions::PriceLevel { price: 1_150, quantity: 20 }];
+        (q.quantity, q.min_buyout) = (20, 1_150);
+        e.db().insert_snapshot(&snap, NOW).unwrap();
+        let units = |e: &Engine| {
+            let mut v: Vec<(bool, u64)> = e.own_auctions(NOW).unwrap().iter().map(|a| (a.sold_known, a.sold_units.unwrap_or(0))).collect();
+            v.sort_unstable();
+            v
+        };
+        assert_eq!(units(&e), [(false, 0), (false, 0), (true, 10)]);
+        // The scans saw auction 100 still there and 101 gone early: each its
+        // own trace, by the game's id.
+        let trace = |id, gone: bool| capital_store::ScanTrace {
+            scan_id: Some(id),
+            matched: Some("id".into()),
+            seen: Some(NOW - 7_200),
+            left: Some(10),
+            gone: gone.then(|| "early".into()),
+            after: gone.then_some(NOW - 7_200),
+            gone_at: gone.then_some(NOW - 3_600),
+        };
+        e.db().set_own_scan("Player-1-0A:100", &trace(100, false)).unwrap();
+        e.db().set_own_scan("Player-1-0A:101", &trace(101, true)).unwrap();
+        assert_eq!(units(&e), [(false, 0), (false, 10), (true, 10)]);
+        let gone: Vec<bool> = e.own_auctions(NOW).unwrap().iter().filter(|a| a.sold_known).map(|a| a.gone_by.is_some()).collect();
+        assert_eq!(gone, [false]);
+    }
+
+    /// The addon counts the same (Auctions.lua `A.Coming`): a sale is gold
+    /// on its way until its letter is emptied, once.
+    #[test]
+    fn a_sale_whose_letter_was_read_is_no_gold_on_its_way() {
+        let lots = [(100, 10), (101, 10), (102, 10)];
+        let net = FeeSchedule::for_house(House::Alliance).net_of_cut(11_500);
+        let told = format!("100:900004:10:s:{}:y", NOW - 1_800);
+        let letter = format!("100:900004:10:s:{}:m", NOW - 1_200);
+        let read = |ends: &[&str], mail: Timestamp, waiting: &str| {
+            let (e, market, c) = with_save(&lots, &lots, ends, mail, waiting);
+            let alerts = e.sold_alerts(&market, NOW).unwrap().len();
+            (e.coming_from_auctions(&c, NOW).unwrap(), alerts, e.sold_notice(&market, NOW).unwrap().map(|n| n.text))
+        };
+        let say = |n: u64| Some(format!("Auctions sold: {n}. To collect from the mail: {} net.", crate::i18n::money("en", net * n as i64)));
+        // Told by the game, its letter not read.
+        assert_eq!(read(&[&told], NOW - 7_200, ""), (3 * net, 1, say(1)));
+        // Its letter read, the gold still in it.
+        let left = format!("mailSales = {{ n = 1, gold = {net} }}");
+        assert_eq!(read(&[&told, &letter], NOW - 600, &left), (3 * net, 0, say(1)));
+        // Taken: in the purse, no more on its way, nothing to collect.
+        assert_eq!(read(&[&told, &letter], NOW - 600, ""), (2 * net, 0, None));
+        // Sold in part, the letter read: what is left is still on sale.
+        let part = format!("100:900004:4:s:{}:m", NOW - 1_200);
+        assert_eq!(read(&[&part], NOW - 600, "").0, 2 * net + FeeSchedule::for_house(House::Alliance).net_of_cut(6 * 1_150));
+        // How much of a stack sold is not said: one unit is sure, the
+        // notice says up to all of it.
+        let some = format!("100:900004:0:s:{}:y", NOW - 1_800);
+        let (coming, alerts, notice) = read(&[&some], NOW - 7_200, "");
+        assert_eq!((coming, alerts), (2 * net + FeeSchedule::for_house(House::Alliance).net_of_cut(1_150), 0));
+        assert_eq!(notice, Some(format!("Auctions sold: 1. To collect from the mail: up to {} net.", crate::i18n::money("en", net))));
+        // The mailbox is the character's, not a house's: said at Blackwater too.
+        let (e, market, _) = with_save(&lots, &lots, &[&told], NOW - 7_200, "");
+        assert_eq!(e.sold_notice(&market.with_house(House::Neutral), NOW).unwrap().map(|n| n.text), say(1));
     }
 
     #[test]
@@ -599,6 +799,7 @@ mod tests {
             listed_unit_price: Some(1_000_000),
             expires_at: Some(now + 3_600),
             listed_house: None,
+            auction_id: None,
         });
         c.holdings.push(Holding {
             item_id: 900_005,
@@ -609,6 +810,7 @@ mod tests {
             listed_unit_price: Some(1),
             expires_at: Some(now - 10),
             listed_house: None,
+            auction_id: None,
         });
         c.updated_at += 1;
         e.db().upsert_character(&c).unwrap();
@@ -649,6 +851,7 @@ mod tests {
             listed_unit_price: Some(1_900),
             expires_at: Some(now + 3_600),
             listed_house: None,
+            auction_id: None,
         });
         c.updated_at += 1;
         e.db().upsert_character(&c).unwrap();
@@ -738,6 +941,7 @@ mod sold_tests {
             listed_unit_price: Some(usual),
             expires_at: Some(now + 20 * 3_600),
             listed_house: None,
+            auction_id: None,
         });
         c.updated_at += 1;
         e.db().upsert_character(&c).unwrap();
@@ -824,6 +1028,7 @@ mod sold_tests {
             listed_unit_price: Some(usual),
             expires_at: Some(now + 20 * 3_600),
             listed_house: None,
+            auction_id: None,
         });
         c.updated_at += 1;
         e.db().upsert_character(&c).unwrap();
@@ -875,6 +1080,7 @@ mod sold_tests {
             listed_unit_price: Some(price),
             expires_at: Some(expires_at),
             listed_house: None,
+            auction_id: None,
         };
         // The demo's own auction is cheaper than everything on sale, and so
         // are these: two of one item at one price, one far above the market,

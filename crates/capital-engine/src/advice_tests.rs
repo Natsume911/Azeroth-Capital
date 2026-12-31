@@ -34,7 +34,7 @@ fn save(e: &Engine, c: &mut Character) {
 }
 
 fn hold(item: u32, n: u64, location: Location) -> Holding {
-    Holding { item_id: item, variant: String::new(), quantity: n, location, bound: false, listed_unit_price: None, expires_at: None, listed_house: None }
+    Holding { item_id: item, variant: String::new(), quantity: n, location, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None }
 }
 
 fn listed(m: &MarketKey, item: u32, n: u64, price: i64) -> Holding {

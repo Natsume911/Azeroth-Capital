@@ -1901,7 +1901,7 @@ mod tests {
     #[test]
     fn what_a_character_wears_or_a_recipe_needs_is_never_disenchanted() {
         let (e, m, mut crafter) = helm_engine(Binding::OnEquip, Some(150), None);
-        crafter.holdings.push(Holding { item_id: HELM, variant: String::new(), quantity: 1, location: Location::Equipped, bound: true, listed_unit_price: None, expires_at: None, listed_house: None });
+        crafter.holdings.push(Holding { item_id: HELM, variant: String::new(), quantity: 1, location: Location::Equipped, bound: true, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None });
         e.db().upsert_character(&crafter).unwrap();
         let v = e.crafting(&m, Some(&crafter.id)).unwrap();
         let v = v.evaluations.iter().find(|v| v.spell_id == PATTERN).unwrap();

@@ -1866,4 +1866,18 @@ Parity = {
 		{ now = { 0, 0, 0, 0, 0, 50, 70 }, median = 60, later = { 0, 0, 0, 0, 0, 4167, 5833 }, total = 10000, grow = { { 58 } } },
 		{ now = { 0, 0, 0, 0, 0, 10, 0 }, median = 55, before = { 0, 0, 0, 0, 0, 100, 0 }, was = 55, days = 3, ahead = 14, later = { 0, 0, 0, 0, 0, 10000, 0 }, total = 5000, to = 5500 },
 	},
+	-- The gold of your sales not collected, the mailbox last read at 1000000
+	-- and the time 1007200: the letters there then, how auctions ended, and
+	-- { sales, gold, gold at most }. Auctions.lua `A.Waiting`, export.rs
+	-- `waiting_sales` (capital-savedvars) with character.rs `waiting`.
+	waiting = {
+		{ expect = { 0, 0, 0 } },
+		{ letters = { n = 3, gold = 1200 }, expect = { 3, 1200, 1200 } },
+		{ letters = { n = 1, gold = 500 }, ends = { "7:118:0:s:1000060:y", "8:118:1:s:1000070:y" }, expect = { 3, 1445, 3250 } },
+		{ ends = { "8:118:1:s:1000060:y", "8:118:1:s:1000070:m" }, expect = { 0, 0, 0 } },
+		{ ends = { "7:118:0:s:999400:y", "7:118:4:s:999500:m", "7:118:0:s:1000060:y" }, expect = { 1, 95, 1900 } },
+		{ ends = { "0:119:1:s:1000060:y", "0:119:1:s:1000070:y", "0:119:1:s:1000080:m" }, expect = { 1, 190, 190 } },
+		{ ends = { "8:118:1:s:996300:y" }, expect = { 0, 0, 0 } }, -- read over an hour after
+	},
+	waiting_posts = { "7:118:20:100:992800:24:60::::f", "8:118:1:1000:992800:24:60::::n", "0:119:5:200:992800:24:60::::f" },
 }

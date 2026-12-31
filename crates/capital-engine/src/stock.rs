@@ -677,7 +677,7 @@ mod tests {
             snapshot.source = SourceKind::Demo;
             db.insert_snapshot(&snapshot, now + 60).unwrap();
             let mut c = db.characters().unwrap().remove(0);
-            c.holdings.push(Holding { item_id: LESSER_ETERNAL, variant: String::new(), quantity: 7, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None });
+            c.holdings.push(Holding { item_id: LESSER_ETERNAL, variant: String::new(), quantity: 7, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None });
             db.upsert_character(&c).unwrap();
         }
         let advice = e.stock_advice(&market, now + 120).unwrap();
@@ -728,7 +728,7 @@ mod tests {
             snapshot.source = SourceKind::Demo;
             db.insert_snapshot(&snapshot, now + 60).unwrap();
             let mut c = db.characters().unwrap().remove(0);
-            c.holdings.push(Holding { item_id: LESSER_ETERNAL, variant: String::new(), quantity: 7, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None });
+            c.holdings.push(Holding { item_id: LESSER_ETERNAL, variant: String::new(), quantity: 7, location: Location::Bank, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None });
             db.upsert_character(&c).unwrap();
         }
         let advice = e.stock_advice(&market, now + 120).unwrap();
@@ -763,6 +763,7 @@ mod tests {
             listed_unit_price: None,
             expires_at: None,
             listed_house: None,
+            auction_id: None,
         }];
         alt.money_log.clear();
         e.db().upsert_character(&alt).unwrap();

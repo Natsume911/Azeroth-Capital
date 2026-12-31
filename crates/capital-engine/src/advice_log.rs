@@ -580,23 +580,48 @@ pub(crate) fn merge_auctions(export: &capital_savedvars::export::AddonExport, no
         });
     }
     ends.sort_by_key(|e| e.at);
+    // Several posted at once are one record without an id (the game gives
+    // one to each auction): `over`, how many of its units ended; `told`, the
+    // units each end was already heard of with and where they went, or the
+    // game's notice and its letter would be two sales.
+    let mut over: HashMap<usize, u64> = HashMap::new();
+    let mut told: HashMap<(&str, ItemId, Outcome, Option<i64>), (u64, usize)> = HashMap::new();
     for e in &ends {
-        let fits = |r: &OwnAuctionRecord| r.character_id == e.character_id && r.item_id == e.item_id && r.posted_at <= e.at && r.sold < r.quantity && r.outcome.map_or(true, |o| o == Outcome::Sold && r.sold < r.quantity);
-        let target = match e.auction_id {
-            Some(a) => rows.iter().position(|r| r.character_id == e.character_id && r.auction_id == Some(a)),
-            // Without the id: the oldest auction of the item still open
-            // (one that expired cannot have ended before its time was up).
-            None => rows.iter().position(|r| fits(r) && r.outcome.is_none() && (e.outcome != Outcome::Expired || r.posted_at + i64::from(r.duration) * 3_600 <= e.at + 3_600)),
+        let key = (e.character_id.as_str(), e.item_id, e.outcome, e.auction_id);
+        let one = e.quantity.max(1);
+        let (heard, there) = told.get(&key).copied().unwrap_or_default();
+        let more = if e.auction_id.is_some() || e.source == "mail" { one.saturating_sub(heard) } else { one };
+        let named = e.auction_id.and_then(|a| rows.iter().position(|r| r.character_id == e.character_id && r.auction_id == Some(a)));
+        let target = match named {
+            Some(i) => Some(i),
+            None if more == 0 => Some(there),
+            // The oldest of the item still open: a lot with units left, or
+            // an auction with an id when the end has none (one that expired
+            // cannot have ended before its time was up).
+            None => rows.iter().enumerate().position(|(i, r)| {
+                let open = if r.auction_id.is_none() { over.get(&i).copied().unwrap_or(0) + more <= r.quantity } else { e.auction_id.is_none() && r.outcome.is_none() };
+                open && r.character_id == e.character_id && r.item_id == e.item_id && r.posted_at <= e.at && (e.outcome != Outcome::Expired || r.posted_at + i64::from(r.duration) * 3_600 <= e.at + 3_600)
+            }),
         };
         let Some(i) = target else { continue };
         let r = &mut rows[i];
+        let lot = r.auction_id.is_none();
+        if lot {
+            *over.entry(i).or_default() += more;
+            let heard = match e.auction_id {
+                Some(_) => heard.max(one),
+                None if e.source == "mail" => heard.saturating_sub(one),
+                None => heard + one,
+            };
+            told.insert(key, (heard, i));
+        }
         match e.outcome {
             Outcome::Sold => {
                 // A sale without a count (the game's message) says when;
                 // the invoice says how many.
-                let units = if e.quantity == 0 { 0 } else { e.quantity.min(r.quantity - r.sold.min(r.quantity)) };
-                r.sold = (r.sold + units).min(r.quantity);
-                if e.source == "list" {
+                let units = if lot { more } else { e.quantity };
+                r.sold = r.sold.saturating_add(units).min(r.quantity);
+                if e.source == "list" && !lot {
                     r.sold = r.quantity;
                 }
                 r.outcome = Some(Outcome::Sold);
@@ -629,4 +654,78 @@ pub(crate) fn merge_auctions(export: &capital_savedvars::export::AddonExport, no
         }
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const T: Timestamp = 1_796_400_000;
+
+    /// What the record holds of a save with these posts and ends.
+    fn merged(posts: &[String], ends: &[String]) -> Vec<OwnAuctionRecord> {
+        let text = format!(
+            r#"AzerothCapitalDB = {{ schema = 2, characters = {{ ["Player-1-0A"] = {{ guid = "Player-1-0A", name = "Testa", region = "eu", ruleset = "normal", faction = "Alliance",
+                posts = {{ {} }}, ends = {{ {} }} }} }} }}"#,
+            posts.join(", "),
+            ends.join(", ")
+        );
+        merge_auctions(&capital_savedvars::decode_file(&text).unwrap(), T + 3 * DAY)
+    }
+
+    /// Five rings posted at once by the game's own quantity box: one record,
+    /// no id (the game gives one to each auction).
+    fn lot(at: Timestamp) -> String {
+        format!("\"0:11980:5:200000:{at}:24:75::::f\"")
+    }
+
+    fn end(id: i64, outcome: char, at: Timestamp, source: char) -> String {
+        format!("\"{id}:11980:1:{outcome}:{at}:{source}\"")
+    }
+
+    #[test]
+    fn several_posted_at_once_each_count() {
+        let sold = |ends: &[String]| merged(&[lot(T)], ends).iter().map(|r| (r.sold, r.outcome)).collect::<Vec<_>>();
+        let four = vec![(4, Some(Outcome::Sold))];
+        let letters: Vec<String> = (1..=4).map(|k| end(0, 's', T + 1_800 * k, 'm')).collect();
+        assert_eq!(sold(&letters), four, "from their letters, which name no auction");
+        let both: Vec<String> = (1..=4).flat_map(|k| [end(8_000 + k, 's', T + 1_800 * k, 'y'), end(8_000 + k, 's', T + 1_800 * k + 3_600, 'm')]).collect();
+        assert_eq!(sold(&both), four, "the game's notice and its letter are one sale");
+        let plain: Vec<String> = (1..=4).flat_map(|k| [end(0, 's', T + 1_800 * k, 'y'), end(0, 's', T + 1_800 * k + 3_600, 'm')]).collect();
+        assert_eq!(sold(&plain), four, "also when neither names the auction");
+    }
+
+    #[test]
+    fn a_lot_posted_at_once_ends_with_its_last_auction() {
+        // Two lots: what the first one sold is not the second's.
+        let ends: Vec<String> = (1..=4).map(|k| end(0, 's', T + 7_200 + 60 * k, 'm')).collect();
+        let rows = merged(&[lot(T), lot(T + 3_600)], &ends);
+        assert_eq!(rows.iter().map(|r| r.sold).collect::<Vec<_>>(), [4, 0]);
+        assert_eq!(rows[1].outcome, None);
+        // The fifth comes back: four sold, one returned. A sixth end is the
+        // next lot's.
+        let mut all = ends.clone();
+        all.push(end(0, 'e', T + 24 * 3_600 + 600, 'm'));
+        all.push(end(0, 's', T + 24 * 3_600 + 900, 'm'));
+        let rows = merged(&[lot(T), lot(T + 3_600)], &all);
+        assert_eq!(rows.iter().map(|r| (r.sold, r.outcome)).collect::<Vec<_>>(), [(4, Some(Outcome::Sold)), (1, Some(Outcome::Sold))]);
+        assert_eq!(rows[0].deposit_lost(), 15, "a fifth of the deposit");
+        // None sold: expired, once, with nothing sold.
+        let back: Vec<String> = (0..5).map(|_| end(0, 'e', T + 24 * 3_600 + 600, 'm')).collect();
+        let rows = merged(&[lot(T), lot(T + 3_600)], &back);
+        assert_eq!(rows.iter().map(|r| (r.sold, r.outcome)).collect::<Vec<_>>(), [(0, Some(Outcome::Expired)), (0, None)]);
+    }
+
+    #[test]
+    fn an_auction_nobody_recorded_ends_none_of_the_others() {
+        // One of 20 posted before the addon was there: not five rings.
+        let other = format!("\"9001:11980:20:s:{}:l\"", T + 1_800);
+        let rows = merged(&[lot(T)], &[other]);
+        assert_eq!((rows[0].sold, rows[0].outcome), (0, None));
+        // With an id of its own in the record, a stack is as it was.
+        let stack = format!("\"77:11980:20:200000:{T}:24:75::::f\"");
+        let part = [format!("\"77:11980:0:s:{}:y\"", T + 60), format!("\"77:11980:7:s:{}:m\"", T + 3_660), format!("\"77:11980:13:e:{}:m\"", T + 90_000)];
+        let rows = merged(&[stack], &part);
+        assert_eq!((rows[0].sold, rows[0].outcome, rows[0].ended_at), (7, Some(Outcome::Sold), Some(T + 90_000)));
+    }
 }

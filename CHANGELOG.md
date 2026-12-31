@@ -37,6 +37,10 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: small windows.** At the smallest size titles were cut by a button wider than its words, a page of Trade ran over the footer, and the red line of what is missing was cut.
 - **Addon: *Take me to 300* with nothing to do now** says why (*the Artisan rank asks for level 35*) instead of following nothing.
 - **Addon: a recipe nobody says where to learn** comes after the others in *To learn*, and is not said to be missing from the game when its product sells every day.
+- **A sale is counted once, and all of them are.** One sale marked every equal auction of yours as sold; of five rings posted at once and four sold, one was counted; a stack sold in part turned into one that expired. What the app learns from your own auctions starts from the right numbers.
+- **The gold waiting in the mail is the real one.** The app kept announcing gold you had already taken. It now says what the game told, less what you collected, and calls *probably sold* only what it worked out by itself.
+- **The app and its automatic sync no longer trip over each other** when they write at the same moment.
+- **Faster pages for who sells a lot:** with thousands of auctions on record, preparing the data for the addon takes 3 seconds and not 19.
 - **Linking Battle.net speaks your language when it fails,** and cancelling it is not an error.
 - **The privacy page names every address the app talks to,** and a test now checks it against the code.
 

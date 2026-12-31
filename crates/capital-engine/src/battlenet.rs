@@ -475,6 +475,7 @@ impl Engine {
                         spec: None,
                         stats: Default::default(),
                         purchases: Vec::new(),
+                        sold_waiting: Vec::new(),
                         updated_at: 0,
                     }
                 }
@@ -665,6 +666,7 @@ mod tests {
             spec: None,
             stats: Default::default(),
             purchases: Vec::new(),
+            sold_waiting: Vec::new(),
             updated_at: 1,
         };
         e.db().upsert_character(&c).unwrap();

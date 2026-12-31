@@ -8,12 +8,13 @@
 use std::collections::BTreeMap;
 
 use capital_core::character::{
-    Character, CurrencyAmount, Holding, Location, ProfessionSkill, ReputationStanding,
+    Character, CurrencyAmount, Holding, Location, ProfessionSkill, ReputationStanding, WaitingSales,
 };
+use capital_core::fees::FeeSchedule;
 use capital_core::item::{build_number, class_names, Binding, GameFacts, ItemInfo, Quality};
 use capital_core::ledger::{invoice_id, invoice_id_from_key, EntryKind, LedgerEntry};
 use capital_core::merchant::{MerchantOffer, SeenOffer};
-use capital_core::market::{ruleset, Region};
+use capital_core::market::{ruleset, House, Region};
 use capital_core::recipe::{known_cooldown, Reagent, Recipe};
 use capital_core::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -792,6 +793,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             let Some(t) = value.as_table() else { continue };
             let Some(c) = string(t, "guid").and_then(|g| out.characters.iter().find(|c| c.id == g)) else { continue };
             let (id, region, ruleset, faction) = (c.id.clone(), c.region.as_str().to_string(), c.ruleset.clone(), c.faction.clone());
+            let (first_post, first_end) = (out.posts.len(), out.ends.len());
             let market = |neutral: bool| format!("{region}/{ruleset}/{}", if neutral { "neutral" } else if faction.is_empty() { "alliance" } else { faction.as_str() });
             for p in strings(t, "posts", MAX_RECORDS) {
                 if let Some(post) = own_post(&id, p, &market) {
@@ -815,6 +817,10 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                     sold: int(a, "s") == Some(1),
                     seen_at: seen,
                 });
+            }
+            let waiting = waiting_sales(t, &out.posts[first_post..], &out.ends[first_end..]);
+            if let Some(c) = out.characters.iter_mut().find(|c| c.id == id) {
+                c.sold_waiting = waiting;
             }
             if let Some(farm) = t.get("farm").and_then(LuaValue::as_table) {
                 farm_record(&id, farm, &mut out);
@@ -1536,6 +1542,7 @@ fn decode_character(key: &str, t: &LuaTable, default_region: Option<&str>, defau
         spec: string(t, "spec").map(|s| s.chars().take(40).collect()),
         stats,
         purchases: Vec::new(),
+        sold_waiting: Vec::new(),
         updated_at: int(t, "updated").unwrap_or(0),
     };
     Ok((character, ledger, warnings))
@@ -1607,6 +1614,7 @@ fn holding(e: &LuaTable, location: Location, seen_at: Option<Timestamp>) -> Opti
             _ => None,
         },
         listed_house: string(e, "h"),
+        auction_id: int(e, "a").filter(|a| *a > 0),
     })
 }
 
@@ -2025,6 +2033,67 @@ fn own_post(character_id: &str, text: &str, market: &dyn Fn(bool) -> String) -> 
         lowest: get(8).filter(|v| *v > 0),
         advice: get(9).filter(|v| *v > 0),
     })
+}
+
+/// The character's sales whose gold waits at the mailbox, by the addon's own
+/// rule (Auctions.lua `A.Untaken`, `A.Waiting`): the sale letters there when
+/// it was last read (`mailSales`), then each sale the game told of whose
+/// letter was not read, nor could have been.
+fn waiting_sales(t: &LuaTable, posts: &[OwnPost], ends: &[AuctionEnd]) -> Vec<WaitingSales> {
+    /// Seconds within which the letter of an auction comes.
+    const LETTER: Timestamp = 3_600;
+    let read = t.get("seen").and_then(LuaValue::as_table).and_then(|s| int(s, "mail")).unwrap_or(0);
+    let mut out = Vec::new();
+    if let Some(m) = t.get("mailSales").and_then(LuaValue::as_table) {
+        let (sales, gold) = (int(m, "n").unwrap_or(0).clamp(0, 100_000) as u64, int(m, "gold").unwrap_or(0).max(0));
+        if sales > 0 {
+            out.push(WaitingSales { at: read, sales, gold, up_to: gold });
+        }
+    }
+    // A letter takes its units off what was told; one that names no auction,
+    // the oldest of its item.
+    let mut told: Vec<AuctionEnd> = Vec::new();
+    for e in ends.iter().filter(|e| e.outcome == capital_core::record::Outcome::Sold) {
+        let known = told.iter().position(|x| x.auction_id == e.auction_id && (e.auction_id.is_some() || x.item_id == e.item_id));
+        match known {
+            Some(k) if e.source == "mail" => {
+                if e.quantity > 0 && told[k].quantity > e.quantity {
+                    told[k].quantity -= e.quantity;
+                } else {
+                    told.remove(k);
+                }
+            }
+            Some(k) if e.auction_id.is_some() => {
+                if e.quantity > 0 {
+                    told[k].quantity = e.quantity;
+                }
+            }
+            _ if e.source == "mail" => {}
+            _ => told.push(e.clone()),
+        }
+    }
+    for e in told.iter().filter(|e| e.at + LETTER > read) {
+        // Its price and units: the post's (several posted at once have no
+        // id), else the list of the player's auctions.
+        let post = posts
+            .iter()
+            .find(|p| p.auction_id.is_some() && p.auction_id == e.auction_id)
+            .or_else(|| posts.iter().rev().find(|p| p.auction_id.is_none() && p.item_id == e.item_id && p.at <= e.at + 60))
+            .map(|p| (p.unit_price, p.quantity, p.market.ends_with("/neutral")))
+            .or_else(|| {
+                list(t, "auctions")
+                    .find(|a| e.auction_id.is_some() && int(a, "a") == e.auction_id && int(a, "i") == Some(i64::from(e.item_id)))
+                    .and_then(|a| Some((int(a, "p").filter(|p| *p > 0)?, int(a, "n").unwrap_or(1).max(1) as u64, string(a, "h").as_deref() == Some("neutral"))))
+            });
+        let net = |units: u64| {
+            let (price, _, neutral) = post.unwrap_or_default();
+            let house = if neutral { House::Neutral } else { House::Alliance };
+            FeeSchedule::for_house(house).net_of_cut(price.saturating_mul(units as i64))
+        };
+        let units = |unsaid: u64| if e.quantity > 0 { e.quantity } else { unsaid };
+        out.push(WaitingSales { at: e.at, sales: 1, gold: net(units(1)), up_to: net(units(post.map_or(1, |p| p.1))) });
+    }
+    out
 }
 
 /// `id:item:qty:outcome:at:source` (outcome `s`, `e` or `c`; source `l`,
@@ -2460,6 +2529,67 @@ fn parse_scan(t: &crate::lua::LuaTable) -> Option<AuctionScan> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The gold waiting at the mailbox, as the addon counts it (Auctions.lua
+    /// `A.Waiting`).
+    #[test]
+    fn sales_not_collected_are_the_letters_there_and_those_told_of_since() {
+        let t = 1_796_400_000;
+        let waiting = |ends: &str, rest: &str| {
+            let text = format!(
+                r#"AzerothCapitalDB = {{ schema = 2, characters = {{ ["Player-1-0A"] = {{ guid = "Player-1-0A", name = "Testa", region = "eu", ruleset = "normal", faction = "Alliance",
+                    seen = {{ mail = {t} }}, posts = {{ "7:118:20:100:{p}:24:60::::f", "8:118:1:1000:{p}:24:60::::n", "0:119:5:200:{p}:24:60::::f" }}, ends = {{ {ends} }}, {rest} }} }} }}"#,
+                p = t - 7_200
+            );
+            let c = decode_file(&text).unwrap().characters.remove(0);
+            let w = c.waiting(t + 7_200);
+            (w.sales, w.gold, w.up_to)
+        };
+        let end = |id: i64, item: u32, n: u32, at: i64, source: char| format!("\"{id}:{item}:{n}:s:{}:{source}\"", t + at);
+        assert_eq!(waiting("", ""), (0, 0, 0));
+        assert_eq!(waiting("", "mailSales = { n = 3, gold = 1200 }"), (3, 1_200, 1_200));
+        // Told since: a stack of unknown units (one is sure), Blackwater's cut.
+        assert_eq!(waiting(&[end(7, 118, 0, 60, 'y'), end(8, 118, 1, 70, 'y')].join(","), "mailSales = { n = 1, gold = 500 }"), (3, 500 + 95 + 850, 500 + 1_900 + 850));
+        // The letter takes its sale off; one of a stack told twice leaves the rest.
+        assert_eq!(waiting(&[end(8, 118, 1, 60, 'y'), end(8, 118, 1, 70, 'm')].join(","), ""), (0, 0, 0));
+        assert_eq!(waiting(&[end(7, 118, 0, -600, 'y'), end(7, 118, 4, -500, 'm'), end(7, 118, 0, 60, 'y')].join(","), ""), (1, 95, 1_900));
+        // Of several posted at once, one unit each.
+        assert_eq!(waiting(&[end(0, 119, 1, 60, 'y'), end(0, 119, 1, 70, 'y'), end(0, 119, 1, 80, 'm')].join(","), ""), (1, 190, 190));
+        // A mailbox read over an hour after the sale has shown its letter.
+        assert_eq!(waiting(&end(8, 118, 1, -3_700, 'y'), ""), (0, 0, 0));
+        // Posted without the addon: its price is in the list; in neither, it
+        // counts and its gold does not.
+        assert_eq!(waiting(&end(9, 120, 2, 60, 'l'), "auctions = { { i = 120, n = 2, a = 9, p = 300, s = 1 } }"), (1, 570, 570));
+        assert_eq!(waiting(&end(9, 120, 2, 60, 'l'), ""), (1, 0, 0));
+        // A letter is kept 30 days.
+        let old = decode_file(&format!(r#"AzerothCapitalDB = {{ schema = 2, characters = {{ ["Player-1-0A"] = {{ guid = "Player-1-0A", name = "Testa", region = "eu", ruleset = "normal", faction = "Alliance", seen = {{ mail = {t} }}, mailSales = {{ n = 1, gold = 9 }} }} }} }}"#)).unwrap();
+        assert_eq!(old.characters[0].waiting(t + 29 * 86_400).gold, 9);
+        assert_eq!(old.characters[0].waiting(t + 31 * 86_400).gold, 0);
+    }
+
+    /// The same cases as the addon's (`fixtures/parity.lua`'s `waiting`,
+    /// addon/tests/test_parity.lua).
+    #[test]
+    fn the_gold_waiting_at_the_mailbox_is_the_addon_s() {
+        let file = crate::lua::parse_file(include_str!("../../../fixtures/parity.lua")).unwrap();
+        let parity = file.get("Parity").and_then(LuaValue::as_table).unwrap();
+        let market = |neutral: bool| format!("eu/normal/{}", if neutral { "neutral" } else { "alliance" });
+        let posts: Vec<OwnPost> = strings(parity, "waiting_posts", 10).filter_map(|p| own_post("C1", p, &market)).collect();
+        assert_eq!(posts.len(), 3);
+        let mut n = 0;
+        for c in list(parity, "waiting") {
+            let letters = c.get("letters").and_then(LuaValue::as_table).map_or(String::new(), |l| format!("mailSales = {{ n = {}, gold = {} }}", int(l, "n").unwrap(), int(l, "gold").unwrap()));
+            let read = crate::lua::parse_file(&format!("C = {{ seen = {{ mail = 1000000 }}, {letters} }}")).unwrap();
+            let ends: Vec<AuctionEnd> = strings(c, "ends", 10).filter_map(|e| auction_end("C1", e)).collect();
+            let mut who = decode_file(SAMPLE).unwrap().characters.remove(0);
+            who.sold_waiting = waiting_sales(read["C"].as_table().unwrap(), &posts, &ends);
+            let w = who.waiting(1_007_200);
+            let expect: Vec<i64> = c.get("expect").and_then(LuaValue::as_table).unwrap().entries.values().filter_map(LuaValue::as_i64).collect();
+            assert_eq!([w.sales as i64, w.gold, w.up_to], expect[..], "waiting {}", n + 1);
+            n += 1;
+        }
+        assert!(n >= 7);
+    }
 
     const SAMPLE: &str = include_str!("../../../fixtures/AzerothCapital.sample.lua");
 

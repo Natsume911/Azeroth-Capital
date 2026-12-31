@@ -136,6 +136,7 @@ mod tests {
             listed_unit_price: Some(1_000_000),
             expires_at: Some(now + 3_600),
             listed_house: None,
+            auction_id: None,
         });
         c.updated_at += 1;
         e.db().upsert_character(&c).unwrap();

@@ -75,6 +75,9 @@ pub struct Tuning {
     pub personal_price: Guard,
     #[serde(default)]
     pub personal_sale: Guard,
+    /// The rule of the chance it corrects ([`PRIOR_RULE`]; 0 before 0.29).
+    #[serde(default)]
+    pub prior_rule: u32,
 }
 
 impl Tuning {
@@ -207,13 +210,14 @@ impl Engine {
             minutes_craft: minutes.map(|m| m.craft),
             personal_price,
             personal_sale,
+            prior_rule: PRIOR_RULE,
         })
     }
 
     /// The ladder as last worked out (after the last import); worked out
-    /// now when it never was.
+    /// now when it never was, or for a chance the app no longer gives.
     pub fn tuning(&self, now: Timestamp) -> Result<Tuning> {
-        if let Some(t) = self.db().setting(KEY)?.and_then(|j| serde_json::from_str::<Tuning>(&j).ok()) {
+        if let Some(t) = self.db().setting(KEY)?.and_then(|j| serde_json::from_str::<Tuning>(&j).ok()).filter(|t| t.prior_rule == PRIOR_RULE) {
             return Ok(t);
         }
         self.recalibrate(now)
@@ -334,6 +338,17 @@ impl Engine {
         Ok(())
     }
 
+    /// The units each item's own auctions of the last 30 days sold and
+    /// posted.
+    pub(crate) fn own_sales_by_item(&self, now: Timestamp) -> Result<HashMap<ItemId, (u64, u64)>> {
+        let mut out: HashMap<ItemId, (u64, u64)> = HashMap::new();
+        for r in self.db().own_auction_records(now - crate::advice_log::TRACK_DAYS * DAY)?.iter().filter(|r| r.closed()) {
+            let e = out.entry(r.item_id).or_default();
+            *e = (e.0 + r.sold, e.1 + r.quantity);
+        }
+        Ok(out)
+    }
+
     /// The correction of the chance of selling for an item, when the
     /// ladder uses it: the calibration and the item's own units sold and
     /// posted.
@@ -344,5 +359,60 @@ impl Engine {
         }
         let own = self.own_sales(item, now)?;
         Ok(Some((t.sell_calibration, own)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A correction learnt before 0.29 corrects a chance the app no longer
+    /// gives: worked out again, at once.
+    #[test]
+    fn a_correction_of_another_rule_is_not_applied() {
+        let now = 1_796_400_000;
+        let e = Engine::in_memory(std::sync::Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        e.seed_demo(now).unwrap();
+        let mut t = e.tuning(now).unwrap();
+        t.sell.in_use = true;
+        t.sell_calibration = SellCalibration { shift: 1.0, cases: 200 };
+        let mut kept = serde_json::to_value(&t).unwrap();
+        e.db().set_setting(KEY, &kept.to_string()).unwrap();
+        assert_eq!(e.sell_tuning(900_004, now).unwrap().map(|(c, _)| c.shift), Some(1.0), "of this rule: as it was kept");
+        kept.as_object_mut().unwrap().remove("prior_rule");
+        e.db().set_setting(KEY, &kept.to_string()).unwrap();
+        assert_eq!(e.sell_tuning(900_004, now).unwrap(), None);
+        assert!(!e.tuning(now).unwrap().sell.in_use);
+    }
+    /// Read once for a page, and again as soon as a sale is recorded.
+    #[test]
+    fn the_own_sales_of_an_item_follow_the_record() {
+        let now = 1_796_400_000;
+        let e = Engine::in_memory(std::sync::Arc::new(capital_sources::http::MockClient::new())).unwrap();
+        let auction = |id: i64, item: ItemId, sold: u64, outcome: Option<AuctionOutcome>, at: Timestamp| capital_core::record::OwnAuctionRecord {
+            id: format!("C1:{id}"),
+            character_id: "C1".into(),
+            market: "eu/normal/alliance".into(),
+            auction_id: Some(id),
+            item_id: item,
+            quantity: 10,
+            unit_price: 100,
+            duration: 24,
+            deposit: 5,
+            ahead: None,
+            lowest: None,
+            posted_at: at,
+            outcome,
+            ended_at: outcome.map(|_| at + 3_600),
+            sold,
+            source: None,
+            advice_id: None,
+            previous: None,
+        };
+        e.db().upsert_own_auctions(&[auction(1, 7, 4, Some(AuctionOutcome::Sold), now - DAY), auction(2, 7, 0, None, now - DAY), auction(3, 8, 0, Some(AuctionOutcome::Expired), now - DAY), auction(4, 7, 10, Some(AuctionOutcome::Sold), now - 31 * DAY)]).unwrap();
+        let sales = |item| e.own_sales(item, now).unwrap();
+        assert_eq!((sales(7), sales(8), sales(9)), ((4, 10), (0, 10), (0, 0)));
+        e.db().upsert_own_auctions(&[auction(2, 7, 9, Some(AuctionOutcome::Sold), now - DAY)]).unwrap();
+        assert_eq!(sales(7), (13, 20));
     }
 }

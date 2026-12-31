@@ -2693,7 +2693,7 @@ mod tests {
         let mut c = e.characters().unwrap().remove(0);
         c.holdings = [1, 2, 3]
             .into_iter()
-            .map(|item_id| Holding { item_id, variant: String::new(), quantity: 200, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None })
+            .map(|item_id| Holding { item_id, variant: String::new(), quantity: 200, location: Location::Bags, bound: false, listed_unit_price: None, expires_at: None, listed_house: None, auction_id: None })
             .collect();
         let none = Default::default();
         let posts = post_lines(&c, &book, None, &none, &Default::default(), &market);
