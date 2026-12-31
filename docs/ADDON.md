@@ -407,14 +407,14 @@ The app works the figures out: the public recipe catalogue says which items teac
 
 The third view of the **Compravendita** / **Trade** tab, *Il mio oro* / *My gold* (`/ac gold`, or a click on the gold of *Today*; `Earnings.lua` reckons, `EarningsUI.lua` draws). Over it: all your gold, today's, the last seven days', and what is still to take in (open auctions after the cut, and the gold at the mailbox). On the left, four lists:
 
-- ***Da dove* / *Sources***, for today, 7 or 30 days: what came in (auction sales, sold to merchants, quests, loot, trades, other players' letters) and what went out (auction purchases, deposits not returned, merchants, repairs, trainers, flights, letters sent), the most first. Choosing one shows the goods behind it, or its days.
-- ***Giorni* / *Days***: how much your gold changed each day, and why.
+- ***Da dove* / *Sources***, for today, 7 or 30 days: what came in (auction sales, sold to merchants, quests, loot, trades, other players' letters, deposits and bids that came back from before) and what went out (auction purchases, deposits not returned, merchants, repairs, trainers, flights, letters sent, letters paid on delivery), the most first. Choosing one shows its days, or the goods behind it: sales by the day their gold was taken from the mailbox (`got` on the invoice), so that they add up to the figure, and *Other* for what no letter has said yet.
+- ***Giorni* / *Days***: what came in minus what went out each day, and why.
 - ***Venduto* / *Sold***: the last 30 days' sales of this character, with what each cost you and what you gained (the reckoning of [the character's text](#the-character-in-one-text)); the ones worth making again are marked.
 - ***Personaggi* / *Characters***: the gold of each character yours can mail gold to, what it has on sale, its week and its month.
 
-**How a change is given its source.** The game says only that the gold changed. The addon looks at what is open or was just pressed: the auction house (a post's deposit, else a purchase), a merchant (sold, bought, repairs), a trainer, a trade, a flight, a letter (the game's invoice says sale and deposit), a quest handed in; with none of them, gold that comes is loot. What changed with the addon off, and the days before 0.29 (from the points of "gold earned today"), are *No source known*: never guessed. A deposit that comes back with its sale and a bid that comes back lower what was spent. **Gold mailed between your own characters does not count**, neither in nor out. Only copper by day and source is kept: no letter, no name.
+**How a change is given its source.** The game says only that the gold changed. The addon looks at what is open or was just pressed: the auction house (a post's deposit, one for each of the goods the game posts together, else a purchase; a post refused, or not confirmed, leaves none), a merchant (sold, bought, repairs), a trainer, a trade, a flight, a letter (the game's invoice says sale and deposit), a quest handed in; with none of them, gold that comes is loot. What changed with the addon off, and the days before 0.29 (from the points of "gold earned today"), are *No source known*: never guessed. A deposit that comes back with its sale and a bid that comes back lower what was spent. **Gold mailed between your own characters does not count**, neither in nor out: it has a line of its own, *Moved between your characters*. They are known by their first name or by name and surname. Only copper by day and source is kept: no letter, no name.
 
-**Make it again** (*Rifallo*). What this character sold in the last 14 days and has a recipe for, if the recipe still pays: the same crafts and the same price as *Today*, and only what your gold pays all together. One click (*Rifai tutto* / *Make it all again* over the list, one item's own button, the button beside the professions in *To craft and buy*, or `/ac again`) puts the recipes on the shopping list and [follows](#follow-me-the-thing-you-started-stays-on-screen-028) them to the sale. What is on the list already is not offered twice. After the auction mail is collected, one line, once a day, says what it would bring. Buying, crafting and posting stay your clicks.
+**Make it again** (*Rifallo*). What this character sold in the last 14 days and has a recipe for, if the recipe still pays: the same crafts, the same price and the same gain for the whole batch as *Today*, and only what your gold and materials cover once what you have started (the plan, the shopping list, the crafts you are followed on) has taken its part. Of two recipes for one thing, the better one that can be made now. When every material is in your bags it goes straight to being followed. One click (*Rifai tutto* / *Make it all again* over the list, one item's own button, the button beside the professions in *To craft and buy*, or `/ac again`) puts the recipes on the shopping list and [follows](#follow-me-the-thing-you-started-stays-on-screen-028) them to the sale. What is under way already is not offered twice, and with no room left it says so. After the auction mail is collected, one line, once a day, says what it would bring. Buying, crafting and posting stay your clicks.
 
 ## The character in one text
 
@@ -1125,6 +1125,7 @@ AzerothCapitalDB = {
       -- (levelAuto and resetLots, set only by the retired panels, are dropped at load)
       moneyLog = { { <unix>, copper }, … },  -- max 300
       purse = { ["20261231"] = { g = the gold last seen that day, i = { [source] = copper in }, o = { [source] = copper out }, n = change with no source known }, … },  -- by the player's own day, 90 days; the sources are E.IN and E.OUT of Earnings.lua, "o" is gold moved between the player's own characters
+      purseSince = <unix>,  -- when that record began
       againDay = "20261231",  -- the day «Make it again» was last offered after the mail
       playToday = { d = your own day (20261231), s = seconds played in it },  -- `play` turns at midnight UTC
       recap = { d = UTC day, g = copper the day's sessions made, best = the best step taken on the addon's advice, bg = its figure, pending = true,
@@ -1132,7 +1133,7 @@ AzerothCapitalDB = {
                 carry = { at, n = steps, shown, g = the session's gold, best, bg, wait } },  -- the session's summary; pending: a card left for the next login; goal: the session against the goal's plan at the logout; carry: the session at the last logout, read back by a reload
       currencies  = { { id = 3402, name, n }, … },
       reputations = { { id = 2586|2587, name, reaction, value, max }, … },
-      invoices = { { kind = "sale"|"purchase", item, n, amount, cut, dep = deposit back (sales), at, id }, … },  -- max 1000; no other player's name
+      invoices = { { kind = "sale"|"purchase", item, n, amount, cut, dep = deposit back (sales), at, id, got = <unix: a sale's gold taken from the mailbox> }, … },  -- max 1000; no other player's name
     },
   },
   schematics = { [recipeID] = { name, prof, out = itemID, min, max, r = { { itemID, qty }, … } } },

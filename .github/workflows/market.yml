@@ -40,6 +40,8 @@ jobs:
     concurrency:
       group: market
       cancel-in-progress: false
+    outputs:
+      rivals: ${{ steps.rivals.outcome }}
     env:
       MARKET_ID: ${{ secrets.BLIZZARD_MARKET_CLIENT_ID }}
       MARKET_SECRET: ${{ secrets.BLIZZARD_MARKET_CLIENT_SECRET }}
@@ -255,18 +257,24 @@ jobs:
       # The app's bargains against the classical ways of finding them, on
       # the same evenings with the same purses (crates/capital-cli/src/
       # rivals.rs): the comparison page. Nothing is asked of any site. A
-      # failure leaves the last file in place. known.json.gz keeps the sales
-      # a day as each evening knew them, so that no evening is judged with
-      # what came later: it goes up even when the comparison fails.
+      # failure leaves the last file in place, and tells the owner (`alert`
+      # below). known.json.gz keeps the sales a day as they were known at
+      # the end of each day, so that no evening is judged with what came
+      # later: it goes up even when the comparison fails, and in two copies,
+      # one after the other, since a file being replaced is lost when its
+      # upload fails, and this one cannot be made again.
       - if: steps.ready.outputs.ok == 'true' && steps.relations.outputs.due == 'true'
+        id: rivals
         name: Bargains, method against method (daily)
         continue-on-error: true
         run: |
           ok=true
           ./target/release/capital market-data rivals --items-from out --previous previous --out out || ok=false
-          if [ -f out/known.json.gz ]; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/known.json.gz
-          fi
+          for f in known known-copy; do
+            if [ -f "out/$f.json.gz" ]; then
+              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "out/$f.json.gz"
+            fi
+          done
           [ "$ok" = true ] || exit 1
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/rivals.json.gz
       - if: steps.ready.outputs.ok == 'true' && steps.relations.outputs.due == 'true'
@@ -284,14 +292,15 @@ jobs:
   # One message to the owner when a collection fails: to the optional
   # repository secret DISCORD_WEBHOOK_ALERTS, the webhook of a private
   # Discord channel of the owner's (never one of the server's public
-  # channels). It says only that the collection failed and gives this
+  # channels). It says only that the collection failed (or the day's
+  # comparison of bargains, whose days cannot be made again) and gives this
   # run's address. Nothing on success, nothing while the secret is missing;
   # a run cancelled (by hand, or replaced by a newer one) sends nothing
   # either: the website's watchdog (site.yml) notices when the prices then
   # grow old.
   alert:
     needs: collect
-    if: ${{ !cancelled() && needs.collect.result == 'failure' && github.repository == 'Natsume911/Azeroth-Capital' }}
+    if: ${{ !cancelled() && (needs.collect.result == 'failure' || needs.collect.outputs.rivals == 'failure') && github.repository == 'Natsume911/Azeroth-Capital' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -300,13 +309,14 @@ jobs:
         env:
           ALERTS: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WHAT: ${{ needs.collect.result == 'failure' && 'the hourly price collection' || 'the daily comparison of bargains' }}
         run: |
           HOOK=$(printf '%s' "$ALERTS" | tr -d '[:space:]')
           if [ -z "$HOOK" ]; then
             echo "::notice::No alert sent: the secret DISCORD_WEBHOOK_ALERTS is not set."
             exit 0
           fi
-          jq -n --arg c "Azeroth Capital: the hourly price collection failed. $RUN_URL" \
+          jq -n --arg c "Azeroth Capital: $WHAT failed. $RUN_URL" \
             '{content: $c, allowed_mentions: {parse: []}}' \
             | curl -fsS --max-time 30 -o /dev/null -H "Content-Type: application/json" --data @- "$HOOK"
           echo "Alert sent."

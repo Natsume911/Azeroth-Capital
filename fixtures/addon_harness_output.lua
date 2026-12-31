@@ -227,6 +227,7 @@ AzerothCapitalDB = {
 					},
 				},
 			},
+			["purseSince"] = 1765000000,
 			["race"] = "HUMAN",
 			["raid"] = {
 				[1] = {

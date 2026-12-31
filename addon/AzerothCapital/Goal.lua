@@ -2120,14 +2120,15 @@ function G.WhenText(t, lang, now)
 	return string.format(article, a.day, TL(lang, m[1], m[2]))
 end
 
--- A day gone by: «oggi», «ieri», «martedì 30 dicembre» / "Tuesday 30
--- December", by the player's own calendar.
+-- A day gone by: «Oggi», «ieri», «martedì 30 dicembre» / "Tuesday 30
+-- December", by the player's own calendar. (Not the "today" of a day to
+-- come, above: French says «ce soir» there.)
 function G.PastDay(t, lang)
 	local fmt = date or (os and os.date)
 	local ok, a = pcall(fmt, "*t", t)
 	if not (ok and type(a) == "table") then return "?" end
 	local day = ns.Play and ns.Play.LocalDay
-	if day and day(t) == day(ns.Now()) then return TL(lang, "oggi", "today") end
+	if day and day(t) == day(ns.Now()) then return TL(lang, "Oggi", "Today") end
 	if day and day(t + 86400) == day(ns.Now()) then return TL(lang, "ieri", "yesterday") end
 	local w, m = WEEKDAYS[a.wday] or WEEKDAYS[1], MONTHS[a.month] or MONTHS[1]
 	return string.format(TL(lang, "%s %d %s", "%s %d %s"), TL(lang, w[1], w[2]), a.day, TL(lang, m[1], m[2]))

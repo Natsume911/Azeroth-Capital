@@ -92,10 +92,10 @@ local function charRealm(guid, c, here, server)
 end
 
 -- Whether `owner`, a seller's name as the auction house writes it ("Name"
--- on the player's own realm, "Name-Realm" on a connected one), is one of
--- the characters this account logged in with. Second value: the one
--- logged in now. A name alone never matches a character of another realm,
--- nor one whose realm is not known.
+-- or "Name Surname" on the player's own realm, "Name-Realm" on a connected
+-- one), is one of the characters this account logged in with. Second value:
+-- the one logged in now. A name alone never matches a character of another
+-- realm, nor one whose realm is not known.
 function R.Mine(owner)
 	if type(owner) ~= "string" or ns.Secret(owner) or owner == "" then return false, false end
 	local db = ns.db
@@ -112,8 +112,10 @@ function R.Mine(owner)
 		if want and here and want == here then want = HERE end
 	end
 	if not want then return false, false end
+	local full = name:find(" ", 1, true) ~= nil
 	for guid, c in pairs(chars) do
-		if type(c) == "table" and type(c.name) == "string" and c.name:lower() == name and charRealm(guid, c, here, server) == want then
+		if type(c) == "table" and type(c.name) == "string" and (c.name:lower() == name or full and type(c.surname) == "string" and (c.name .. " " .. c.surname):lower() == name)
+			and charRealm(guid, c, here, server) == want then
 			return true, (c.guid or guid) == me
 		end
 	end

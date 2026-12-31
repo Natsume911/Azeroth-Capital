@@ -67,7 +67,7 @@ def _part(p):
             misses.setdefault(r["method"], {})[r["days"]] = math.exp(r["error"]) - 1
     kinds = {r["kind"]: (r["found"], r["paid"]) for r in p.get("kinds") or []
              if isinstance(r, dict) and r.get("kind") in KINDS and _count(r.get("found")) and _count(r.get("paid")) is not None and r["paid"] <= r["found"]}
-    # `known`: judged with the sales a day known each evening, not the latest.
+    # `known`: judged with the sales a day known the day before, not the latest.
     return {"first": p["first"], "last": p["last"], "houses": p["houses"], "evenings": p["evenings"], "known": p.get("known") is True, "purses": purses, "lines": lines,
             "misses": {k: v for k, v in misses.items() if len(v) == 3}, "kinds": kinds}
 
@@ -84,7 +84,11 @@ def check(doc):
     if not part:
         return None
     # The last of the evenings asked for, its three days over, the file made.
+    # (An evening may be lost: never a day already gone by.)
     due = _day(doc["set"]) + datetime.timedelta(days=LEAST_EVENINGS - 1 + 3 + 1)
+    made = _day(doc["updated"][:10])
+    if made and due <= made:
+        due = made + datetime.timedelta(days=1)
     return {"updated": doc["updated"], "set": doc["set"], "tested": tested, "part": part, "from": due.isoformat()}
 
 

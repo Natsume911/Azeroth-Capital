@@ -82,6 +82,13 @@ local function unknownLine(v)
 		ns.T("Oro cambiato prima che l'addon tenesse il conto, o con l'addon spento.", "Gold that changed before the addon kept count, or with the addon off.") } }
 end
 
+-- Gold sent from one of the player's characters to another: neither earned
+-- nor spent.
+local function movedLine(v)
+	return { dim(ns.T("Spostato tra i tuoi personaggi", "Moved between your characters")), signed(v), false, { ns.T("Spostato tra i tuoi personaggi", "Moved between your characters"),
+		ns.T("Spedito da un tuo personaggio a un altro: non conta come entrata né come uscita.", "Mailed from one of your characters to another: it counts neither as in nor as out.") } }
+end
+
 -- The sources of a sum, the most first: { src, out, copper }.
 local function sourcesOf(sum)
 	local out = {}
@@ -103,6 +110,7 @@ local function sourceLines()
 		lines[#lines + 1] = { E.SourceName(e.src, e.out), (e.out and red or green)(e.copper), false, nil, function() U.Choose(keyOf(e)) end, key = keyOf(e) }
 	end
 	if sum.unknown ~= 0 then lines[#lines + 1] = unknownLine(sum.unknown) end
+	if sum.moved ~= 0 then lines[#lines + 1] = movedLine(sum.moved) end
 	if #lines == 0 then return lines, ns.T("Da dove viene il tuo oro", "Where your gold comes from") end
 	return lines, string.format(ns.T("Entrate %s · uscite %s", "In %s · out %s"), ns.Coined(coins(sum.earned)), ns.Coined(coins(sum.spent)))
 end
@@ -112,7 +120,7 @@ local function dayLines()
 	for _, d in ipairs(E.Days(counted(), math.max(7, days))) do
 		lines[#lines + 1] = { dayName(d.at), signed(d.net), false, nil, function() U.Choose(d.key) end, key = d.key }
 	end
-	return lines, ns.T("Quanto è cambiato il tuo oro", "How much your gold changed")
+	return lines, ns.T("Entrate meno uscite, giorno per giorno", "In minus out, day by day")
 end
 
 local function soldLines()
@@ -134,13 +142,19 @@ end
 
 -- ----------------------------------------------------------- what is chosen
 
--- The goods of the letters behind a source, the most copper first.
-local function letterRows(kind)
-	local by, list = {}, {}
+-- The goods of the letters behind a source, the most copper first: sales by
+-- when their gold was taken, purchases by when their letter came, none from
+-- before the record; and what of `all`, the source's copper, they do not say
+-- (a letter not seen yet, a bid still open).
+local function letterRows(kind, all)
+	local by, list, said = {}, {}, 0
 	local from = select(2, E.DayBack(days - 1)) - 12 * 3600
+	E.Settle()
 	for _, c in ipairs(counted()) do
 		for _, e in ipairs(type(c.invoices) == "table" and c.invoices or {}) do
-			if type(e) == "table" and e.kind == kind and num(e.at) >= from and num(e.amount) > 0 then
+			local at = type(e) == "table" and e.kind == kind and num(kind == "sale" and e.got or kind ~= "sale" and e.at) or 0
+			if at >= math.max(from, num(c.purseSince), 1) and num(e.amount) > 0 then
+				said = said + num(e.amount)
 				local id = tonumber(e.itemId) or tostring(e.item)
 				local r = by[id]
 				if not r then
@@ -157,6 +171,7 @@ local function letterRows(kind)
 		local item = type(r.id) == "number" and r.id
 		rows[k] = { string.format("%d× %s", r.n, item and name(item) or ns.Plain(r.item or "?")), coins(r.gold), item or false }
 	end
+	if #rows > 0 and all > said then rows[#rows + 1] = { dim(ns.T("Altro", "Other")), coins(all - said) } end
 	return rows
 end
 
@@ -171,10 +186,10 @@ local function sourceView(_, pick)
 	local v = { id = keyOf(e), name = E.SourceName(e.src, e.out), first = (e.out and red or green)(e.copper) .. " " .. periodText() .. ".",
 		second = string.format(e.out and ns.T("%d%% di quello che hai speso.", "%d%% of what you spent.") or ns.T("%d%% di quello che hai guadagnato.", "%d%% of what you earned."), math.floor(e.copper * 100 / math.max(1, side) + 0.5)), buttons = {} }
 	if e.src == "a" then
-		v.title, v.rows = ns.T("Che cosa hai venduto", "What you sold"), letterRows("sale")
+		v.title, v.rows = ns.T("Che cosa hai venduto", "What you sold"), letterRows("sale", e.copper)
 		v.buttons[1] = { text = ns.T("Vedi il guadagno", "See the gain"), tip = { ns.T("Vedi il guadagno", "See the gain"), ns.T("Quanto ti è costato quello che hai venduto e quanto ci hai guadagnato.", "What the goods you sold cost you and what you gained.") }, click = function() U.View("goods") end }
 	elseif e.src == "b" then
-		v.title, v.rows = ns.T("Che cosa hai comprato", "What you bought"), letterRows("purchase")
+		v.title, v.rows = ns.T("Che cosa hai comprato", "What you bought"), letterRows("purchase", e.copper)
 	end
 	if e.src == "d" then
 		v.third = ns.T("Il deposito torna con la vendita: qui resta quello delle aste scadute, annullate o ancora aperte.", "A deposit comes back with the sale: what stays here is that of auctions expired, cancelled or still open.")
@@ -182,8 +197,10 @@ local function sourceView(_, pick)
 	if not (v.rows and #v.rows > 0) then
 		v.title, v.rows = ns.T("Giorno per giorno", "Day by day"), {}
 		for _, d in ipairs(E.Days(list, days)) do
-			local copper = num((e.out and d.out or d.into)[e.src])
+			local copper, back = num((e.out and d.out or d.into)[e.src]), e.out and num(d.back[e.src]) or 0
 			if copper > 0 then v.rows[#v.rows + 1] = { dayName(d.at), coins(copper) } end
+			-- (More came back that day than went.)
+			if back > 0 then v.rows[#v.rows + 1] = { dayName(d.at), green(back) } end
 		end
 	end
 	return v
@@ -198,6 +215,7 @@ local function dayView(_, pick)
 		title = ns.T("Da dove viene e dove va", "Where it comes from and goes"), rows = {} }
 	for _, e in ipairs(sourcesOf(d)) do v.rows[#v.rows + 1] = { E.SourceName(e.src, e.out), (e.out and red or green)(e.copper) } end
 	if d.unknown ~= 0 then v.rows[#v.rows + 1] = unknownLine(d.unknown) end
+	if d.moved ~= 0 then v.rows[#v.rows + 1] = movedLine(d.moved) end
 	return v
 end
 
@@ -213,16 +231,19 @@ local function soldView(_, pick)
 	for _, x in ipairs(all) do if (x.id or x.name) == pick then r = x end end
 	if not r then return nil end
 	local v = { id = r.id or r.name, name = r.id and name(r.id) or ns.Plain(r.name or "?"), icon = r.id and W().iconOf(r.id), buttons = {}, title = ns.T("In 30 giorni", "In 30 days"), rows = {} }
-	v.first = r.profit and string.format(r.profit >= 0 and ns.T("Ci hai guadagnato %s.", "You gained %s.") or ns.T("Ci hai perso %s.", "You lost %s."), signed(r.profit)) or string.format(ns.T("Ti ha reso %s.", "It brought you %s."), coins(r.gold))
+	v.first = r.profit and string.format(r.profit >= 0 and ns.T("Ci hai guadagnato %s.", "You gained %s.") or ns.T("Ci hai perso %s.", "You lost %s."), r.profit < 0 and W().RED .. coins(-r.profit) .. "|r" or signed(r.profit)) or string.format(ns.T("Ti ha reso %s.", "It brought you %s."), coins(r.gold))
 	v.rows[1] = { ns.T("Pezzi venduti", "Units sold"), tostring(r.n) }
 	v.rows[2] = { ns.T("Incassato, dopo il taglio", "Taken in, after the cut"), coins(r.gold) }
 	v.rows[3] = { ns.T("L'uno", "Each"), coins(r.gold / math.max(1, r.n)) }
-	if r.each then v.rows[4] = { ns.T("Costato l'uno", "Cost each"), coins(r.each) } end
-	v.second = r.how and HOW[r.how] and HOW[r.how]() or ns.T("Non so quanto ti è costato: raccolto, trovato o comprato altrove.", "What it cost you is not known: gathered, found or bought elsewhere.")
+	-- What the cost is, on the line itself too: the words above give way to
+	-- the advice when there is one (small windows have room for one).
+	local how = r.how and HOW[r.how] and HOW[r.how]()
+	if r.each then v.rows[4] = { ns.T("Costato l'uno", "Cost each"), coins(r.each), false, how and { ns.T("Costato l'uno", "Cost each"), how } or false } end
+	v.second = how or ns.T("Non so quanto ti è costato: raccolto, trovato o comprato altrove.", "What it cost you is not known: gathered, found or bought elsewhere.")
 	if num(r.backUnits) > 0 then v.rows[#v.rows + 1] = { ns.T("Tornati invenduti", "Came back unsold"), tostring(r.backUnits) } end
 	local e = r.id and E.AgainOf(r.id)
 	if e then
-		v.third = string.format(ns.T("Conviene rifarlo: %s, circa %s.", "It pays to make again: %s, about %s."), ns.Words(ns.T("%d creazioni", "%d crafts"), e.n), green(e.gain))
+		v.second = string.format(ns.T("Conviene rifarlo: %s, circa %s.", "It pays to make again: %s, about %s."), ns.Words(ns.T("%d creazioni", "%d crafts"), e.n), green(e.gain))
 		v.buttons[1] = { text = ns.T("Rifallo", "Make it again"), tip = { ns.T("Rifallo", "Make it again"), ns.T("Va nella lista della spesa e ti seguo fino alla vendita.", "It goes on the shopping list and I follow you to the sale.") }, click = function() E.MakeAgain(e.spell) end }
 	end
 	if r.id then v.buttons[#v.buttons + 1] = { text = ns.T("Cercalo", "Search it"), tip = { v.name, ns.T("Con la casa d'aste aperta lo cerca lì; altrimenti apre la sua scheda nel Mercato.", "With the auction house open it searches it there; else it opens its page in the Market tab.") }, click = B.ToItem(r.id) } end
@@ -249,7 +270,8 @@ end
 local function inOut(sum) return sum.earned + sum.spent > 0 and string.format("+%s · -%s", B.Round(sum.earned), B.Round(sum.spent)) or "" end
 
 local function cards()
-	local chars, gold, coming, n = E.Characters(), 0, 0, 0
+	local chars, far = E.Characters()
+	local gold, coming, n = 0, 0, 0
 	local list = {}
 	for k, p in ipairs(chars) do
 		list[k] = p.c
@@ -271,6 +293,7 @@ local function cards()
 			tip = function()
 				local tip = { ns.T("Tutto il tuo oro", "All your gold") }
 				for k = 1, math.min(10, #chars) do tip[#tip + 1] = chars[k].name .. "  " .. coins(chars[k].gold) end
+				if far then tip[#tip + 1] = ns.T("Non conta i personaggi dell'altra fazione o di un altro reame.", "Characters of the other faction or of another realm are not counted.") end
 				return tip
 			end, click = function() U.View("chars") end },
 		{ glyph = today.net < 0 and "fall" or "rise", label = ns.T("Oggi", "Today"), figure = figure(today), sub = inOut(today), tip = sumTip(ns.T("Oggi", "Today"), today), click = function() days = 1 U.View("sources") U.Again() end },

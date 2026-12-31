@@ -63,6 +63,12 @@ class Check(unittest.TestCase):
         only["before"] = None
         self.assertTrue(methods.check(only)["tested"])
 
+    def test_the_day_promised_is_never_one_gone_by(self):
+        d = dict(doc(), set="2026-12-31", updated="2027-01-01T04:30:00Z")
+        self.assertEqual(methods.check(d)["from"], "2027-01-06")
+        # An evening lost: on the 6th there are not three yet.
+        self.assertEqual(methods.check(dict(d, updated="2027-01-06T04:30:00Z"))["from"], "2027-01-07")
+
     def test_a_file_that_is_not_right_gives_nothing(self):
         self.assertIsNone(methods.check(dict(doc(), version=2)))
         self.assertIsNone(methods.check(dict(doc(), before=None)))

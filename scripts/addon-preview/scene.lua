@@ -354,6 +354,9 @@ if wants("goldfrom") or wants("golddays") or wants("goldsold") or wants("goldcha
 	ns.Moved()
 	for _, x in ipairs({ { "goldfrom", "sources" }, { "golddays", "days" }, { "goldsold", "goods" }, { "goldchars", "chars" }, }) do
 		ns.EarningsUI.View(x[2])
+		-- (One that pays to make again.)
+		local again = x[2] == "goods" and ns.Earnings.Again()[1]
+		if again then ns.EarningsUI.Choose(again.out) end
 		tab(x[1], "gold")
 	end
 end

@@ -194,7 +194,8 @@ local function player(name, o)
 			if not ok then check(false, name .. ": " .. tostring(err)) end
 		end }, { __index = ns })
 	if o.old then own.Orders = false end -- (0.22: no orders)
-	for _, path in ipairs(o.old and { "Artisans", "Network" } or { "Artisans", "Network", "Orders" }) do
+	-- (Rivals: which names are characters of its own account.)
+	for _, path in ipairs(o.old and { "Rivals", "Artisans", "Network" } or { "Rivals", "Artisans", "Network", "Orders" }) do
 		local chunk = setfenv(assert(loadfile("../AzerothCapital/" .. path .. ".lua")), env)
 		chunk("AzerothCapital", own)
 	end

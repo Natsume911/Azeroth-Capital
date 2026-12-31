@@ -13,7 +13,9 @@
 -- c.purse = { ["20261231"] = { g = the gold at its last change, i = { a =
 -- copper, … } (came in, by source), o = { b = … } (went out), n = net
 -- copper nothing says the source of (before this record, or changed with
--- the addon off) } }, by the player's own calendar, E.DAYS days of it.
+-- the addon off) } }, by the player's own calendar, E.DAYS days of it;
+-- c.purseSince = when it began. The invoice of a sale whose gold was taken
+-- says when (`got`, c.invoices).
 --
 --   E.Book(copper)          the gold changed by that much (signed)
 --   E.Expect(src, copper)   the next change that way is that source's
@@ -33,8 +35,8 @@ local function num(v) return tonumber(v) or 0 end
 E.DAYS = 90
 
 -- The sources, in the order they are listed: what comes in, what goes out.
-E.IN = { "a", "v", "q", "l", "t", "p", "x", }
-E.OUT = { "b", "d", "m", "r", "s", "f", "t", "p", "x", }
+E.IN = { "a", "v", "q", "l", "t", "p", "k", "x", }
+E.OUT = { "b", "d", "m", "r", "s", "f", "c", "t", "p", "x", }
 function E.SourceName(src, out)
 	if src == "a" then return T("Vendite all'asta", "Auction sales") end
 	if src == "v" then return T("Venduto ai mercanti", "Sold to merchants") end
@@ -46,6 +48,8 @@ function E.SourceName(src, out)
 	if src == "r" then return T("Riparazioni", "Repairs") end
 	if src == "s" then return T("Istruttori", "Trainers") end
 	if src == "f" then return T("Voli", "Flights") end
+	if src == "c" then return T("Lettere pagate alla consegna", "Letters paid on delivery") end
+	if src == "k" then return T("Depositi e offerte tornati", "Deposits and bids returned") end
 	if src == "t" then return T("Scambi con altri giocatori", "Trades with other players") end
 	if src == "p" then return out and T("Lettere spedite", "Letters sent") or T("Lettere di altri giocatori", "Letters from other players") end
 	return T("Altro", "Other")
@@ -86,16 +90,22 @@ end
 -- -------------------------------------------------- what is known to come
 
 -- What was just done, for the change of gold that follows: { src, way (true:
--- in), left (copper still to come; nil: all of the next change), at }.
+-- in), left (copper still to come; nil: all of the next change), at, wait
+-- (seconds it is good for) }.
 local due = {}
 E.WAIT = 8
 
 -- `copper`: signed, the amount; or true / false: whatever comes in / goes
--- out next.
-function E.Expect(src, copper)
+-- out next, within `wait` seconds (E.WAIT).
+function E.Expect(src, copper, wait)
 	if copper == 0 or copper == nil then return end
-	if type(copper) == "boolean" then due[#due + 1] = { src = src, way = copper, at = ns.Now() } return end
-	due[#due + 1] = { src = src, way = copper > 0, left = math.abs(copper), at = ns.Now() }
+	local way, left = copper, nil
+	if type(copper) == "number" then way, left = copper > 0, math.abs(copper) end
+	due[#due + 1] = { src = src, way = way, left = left, at = ns.Now(), wait = wait or E.WAIT }
+end
+-- What was to go to a source will not.
+local function forget(src)
+	for k = #due, 1, -1 do if due[k].src == src then table.remove(due, k) end end
 end
 
 -- The windows open, the last one opened last; the one just closed still
@@ -109,6 +119,7 @@ local PLACE = {
 	trade = { "TRADE_SHOW", "TRADE_CLOSED" },
 	taxi = { "TAXIMAP_OPENED", "TAXIMAP_CLOSED" },
 	bank = { "BANKFRAME_OPENED", "BANKFRAME_CLOSED" },
+	guild = { "GUILDBANKFRAME_OPENED", "GUILDBANKFRAME_CLOSED" },
 }
 local AFTER = { trade = 2, taxi = 3, merchant = 1, auction = 1, trainer = 1 }
 local function leave(place)
@@ -122,10 +133,19 @@ for place, events in pairs(PLACE) do
 	end)
 end
 
+-- Several goods put on sale with one click are posted one by one, each with
+-- its deposit: true while the game does it, then the moment it was over.
+local several = nil
+ns.On("AUCTION_MULTISELL_START", function() several = true end)
+ns.On("AUCTION_MULTISELL_UPDATE", function(_, done, total) if num(total) > 0 and num(done) >= num(total) then several = ns.Now() end end)
+ns.On("AUCTION_MULTISELL_FAILURE", function() several = ns.Now() end)
+ns.On("AUCTION_HOUSE_CLOSED", function() if several == true then several = ns.Now() end end)
+
 -- Where the player is, for the gold that no doing explains.
 local function sourceOf(way)
 	local place = open[#open]
 	if not place and closed and ns.Now() - closed.at <= AFTER[closed.place] then place = closed.place end
+	if place == "auction" and not way and (several == true or several and ns.Now() - several <= 2) then return "d" end
 	if place == "auction" then return "b" end
 	if place == "merchant" then
 		if way then return "v" end
@@ -145,7 +165,7 @@ function E.Book(copper)
 	local k = 1
 	while k <= #due do
 		local e = due[k]
-		if now - e.at > E.WAIT then
+		if now - e.at > e.wait then
 			table.remove(due, k)
 		elseif e.way == way and left > 0 then
 			local take = math.min(left, e.left or left)
@@ -189,7 +209,7 @@ function E.Start()
 	local c, day, money = ns.Char(), dayNow(), GetMoney and tonumber((GetMoney()))
 	if not (c and day and money) then return end
 	if type(c.purse) ~= "table" then
-		c.purse = {}
+		c.purse, c.purseSince = {}, ns.Now()
 		fromLog(c)
 	end
 	-- What the gold was when it was last seen, and is not now: changed with
@@ -198,6 +218,9 @@ function E.Start()
 	for k, d in pairs(c.purse) do if type(k) == "string" and type(d) == "table" and tonumber(d.g) and (not latest or k > latest) then latest = k end end
 	local d = record(c, day)
 	if latest and c.purse[latest].g ~= money then d.n = num(d.n) + money - c.purse[latest].g end
+	-- (The computer's clock moved back past midnight: a day ahead of today is
+	-- not the latest again at the next login.)
+	for k, x in pairs(c.purse) do if type(k) == "string" and type(x) == "table" and k > day then x.g = nil end end
 	d.g, held = money, money
 end
 ns.On("PLAYER_LOGIN", function() ns.Safe(E.Start) end)
@@ -220,35 +243,73 @@ end)
 
 -- ------------------------------------------------------------- the letters
 
--- What the money of a letter is: { { src, copper }, … }.
+-- What the money of a letter is: { { src, copper }, …, sale = { item, n,
+-- copper } }, as the mailbox's own record of the sale has them (Capture.lua).
 local function letter(i)
 	local _, _, sender, _, money, _, _, _, _, _, _, canReply = GetInboxHeaderInfo(i)
 	money = num(money)
 	if money <= 0 then return nil end
 	-- (Of the invoice, the kind and the deposit: never the other player's
 	-- name.)
-	local kind, deposit
-	if GetInboxInvoiceInfo then kind, deposit = GetInboxInvoiceInfo(i), select(6, GetInboxInvoiceInfo(i)) end
+	local kind, item, bid, deposit, cut, n
+	if GetInboxInvoiceInfo then
+		local _
+		kind, item, _, bid, _, deposit, cut, _, _, _, n = GetInboxInvoiceInfo(i)
+	end
 	if kind == "seller" then
 		local back = math.min(num(deposit), money)
-		return { { "a", money - back }, { "d", back }, }
+		return { { "a", money - back }, { "d", back }, sale = { item = item, n = tonumber(n) or 1, amount = num(bid) - num(cut) } }
 	end
 	if canReply then return { { ns.Rivals and ns.Rivals.Mine(sender) and "o" or "p", money }, } end
 	-- A letter of the game's own: a bid that lost comes back.
 	return { { "b", money }, }
 end
 
--- The letters as last shown: once its gold is taken a letter may be gone.
-local letters = {}
+-- The letters as last shown, and what is to pay for those paid on delivery:
+-- once taken a letter may be gone.
+local letters, prices = {}, {}
 local function readLetters()
-	letters = {}
-	for i = 1, (GetInboxNumItems and (GetInboxNumItems()) or 0) do letters[i] = letter(i) or false end
+	letters, prices = {}, {}
+	for i = 1, (GetInboxNumItems and (GetInboxNumItems()) or 0) do
+		letters[i], prices[i] = letter(i) or false, num((select(6, GetInboxHeaderInfo(i))))
+	end
 end
+-- The sales whose gold was taken, each with its moment: said on its invoice,
+-- which the mailbox's record may write a moment later. (Letters alike are
+-- worth the same: any of them.)
+local got = {}
+local function settle()
+	local c = ns.Char()
+	if #got == 0 or not c then return end
+	for k = #got, 1, -1 do
+		local s, found = got[k], nil
+		for _, e in ipairs(type(c.invoices) == "table" and c.invoices or {}) do
+			if not found and type(e) == "table" and e.kind == "sale" and not e.got and e.item == s.item and num(e.n) == s.n and num(e.amount) == s.amount then found = e end
+		end
+		if found then found.got = s.at end
+		if found or ns.Now() - s.at > 3600 then table.remove(got, k) end
+	end
+end
+E.Settle = settle
 local function taken(i)
 	local parts = letters[i]
 	if parts == nil then parts = letter(i) end
 	letters[i] = false
 	for _, p in ipairs(parts or {}) do E.Expect(p[1], p[2]) end
+	local s = parts and parts.sale
+	if s and type(s.item) == "string" and s.item ~= "" and s.amount > 0 then
+		s.at = ns.Now()
+		got[#got + 1] = s
+		settle()
+	end
+end
+-- A letter paid on delivery: its goods taken, its price goes.
+local function paid(i)
+	local cod = num(prices[i])
+	if cod > 0 then
+		prices[i] = 0
+		E.Expect("c", -cod)
+	end
 end
 ns.On("MAIL_SHOW", function() ns.Safe(readLetters) end)
 ns.On("MAIL_INBOX_UPDATE", function() ns.Safe(readLetters) end)
@@ -260,19 +321,31 @@ local function after(name, fn)
 end
 after("TakeInboxMoney", taken)
 after("AutoLootMailItem", taken)
-after("RepairAllItems", function(guild) if not guild then E.Expect("r", false) end end)
+after("AutoLootMailItem", paid)
+after("TakeInboxItem", paid)
+-- (Pressed again with nothing left to repair, no gold goes: not for long.)
+after("RepairAllItems", function(guild) if not guild then forget("r") E.Expect("r", false, 3) end end)
 after("TakeTaxiNode", function() E.Expect("f", false) end)
 -- Gold to one of the player's own characters is not spent (its name is
--- compared, never kept); the postage is.
+-- compared, never kept); the postage is. (The game may ask first and keep
+-- its button off for a few seconds: good for a minute, or to the next
+-- letter.)
 after("SendMail", function(to)
 	local gold = GetSendMailMoney and num((GetSendMailMoney())) or 0
-	if gold > 0 and ns.Rivals and ns.Rivals.Mine(to) then E.Expect("o", -gold) end
+	forget("o")
+	if gold > 0 and ns.Rivals and ns.Rivals.Mine(to) then E.Expect("o", -gold, 60) end
 end)
 if hooksecurefunc and C_AuctionHouse then
-	for _, name in ipairs({ "PostItem", "PostCommodity", }) do
+	for _, name in ipairs({ "PostItem", "PostCommodity", "ConfirmPostItem", "ConfirmPostCommodity", }) do
 		if type(C_AuctionHouse[name]) == "function" then hooksecurefunc(C_AuctionHouse, name, function() ns.Safe(E.Expect, "d", false) end) end
 	end
 end
+-- A post the game refused, or asks about first: no deposit goes.
+ns.On("AUCTION_HOUSE_POST_ERROR", function() forget("d") end)
+ns.On("AUCTION_HOUSE_POST_WARNING", function() forget("d") end)
+ns.On("AUCTION_HOUSE_SHOW_ERROR", function(_, code)
+	if ns.Auctions and ns.Auctions.ErrorFits and ns.Auctions.ErrorFits(code, "post") then forget("d") end
+end)
 
 -- ----------------------------------------------------------------- the sums
 
@@ -301,12 +374,13 @@ local function add(sum, d)
 	end
 	sum.unknown = sum.unknown + num(d.n)
 end
-local function empty() return { into = {}, out = {}, moved = 0, unknown = 0, earned = 0, spent = 0, net = 0 } end
--- (More deposits back than paid in these days: they were paid before.)
+local function empty() return { into = {}, out = {}, back = {}, moved = 0, unknown = 0, earned = 0, spent = 0, net = 0 } end
+-- (More deposits back than paid in these days: they were paid before.
+-- `back`: how much of each source.)
 local function close(sum)
 	for src, v in pairs(sum.out) do
 		if v < 0 then
-			sum.into.x, sum.out[src] = num(sum.into.x) - v, nil
+			sum.back[src], sum.into.k, sum.out[src] = -v, num(sum.into.k) - v, nil
 		elseif v == 0 then
 			sum.out[src] = nil
 		end
@@ -318,7 +392,7 @@ local function close(sum)
 end
 
 -- Some characters' days, the latest first, of the last `days`: { key, at,
--- into, out, earned, spent, net, moved, unknown }. Days with nothing are
+-- into, out, back, earned, spent, net, moved, unknown }. Days with nothing are
 -- left out.
 function E.Days(list, days)
 	local out = {}
@@ -355,12 +429,15 @@ function E.Total(list, days)
 end
 
 -- The player's characters whose gold can reach this one, it first, then
--- the most gold: { c, name, gold, seen, me }.
+-- the most gold: { c, name, gold, seen, me }; second value: whether others
+-- with gold are left out (the other faction's, another realm's).
 function E.Characters()
-	local me, out = ns.Char(), {}
-	if not me then return out end
+	local me, out, far = ns.Char(), {}, false
+	if not me then return out, far end
 	for _, c in pairs(ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
-		if type(c) == "table" and (c == me or ns.Alts and ns.Alts.Near and ns.Alts.Near(c, me)) then
+		if type(c) == "table" and c ~= me and not (ns.Alts and ns.Alts.Near and ns.Alts.Near(c, me)) then
+			far = far or num(c.money) > 0
+		elseif type(c) == "table" then
 			local mine = c == me
 			out[#out + 1] = { c = c, name = ns.Plain(c.name or "?"), gold = mine and num(GetMoney and GetMoney() or c.money) or num(c.money), seen = type(c.seen) == "table" and tonumber(c.seen.money) or nil, me = mine }
 		end
@@ -370,16 +447,17 @@ function E.Characters()
 		if a.gold ~= b.gold then return a.gold > b.gold end
 		return a.name < b.name
 	end)
-	return out
+	return out, far
 end
 
 -- What a character has on sale, after the cut, and what waits at its
--- mailbox; second value: how many auctions.
+-- mailbox; second value: how many auctions. (One sold or taken off since
+-- the auction house was last seen is no longer on sale: Export.lua.)
 function E.Coming(c)
-	local seen, worth, n = type(c.seen) == "table" and tonumber(c.seen.auctions), 0, 0
-	for _, a in ipairs(seen and type(c.auctions) == "table" and c.auctions or {}) do
-		if a.s ~= 1 and not (tonumber(a.t) and seen + a.t <= ns.Now()) then
-			worth, n = worth + num(a.p) * (tonumber(a.n) or 1) * (a.h == "neutral" and 0.85 or 0.95), n + 1
+	local worth, n = 0, 0
+	for _, a in ipairs(ns.Export and ns.Export.Auctions and (ns.Export.Auctions(c)) or {}) do
+		if a.status == "on sale" and a.n > 0 then
+			worth, n = worth + num(a.price) * a.n * (a.house == "Blackwater" and 0.85 or 0.95), n + 1
 		end
 	end
 	local waiting = ns.Auctions and ns.Auctions.Waiting and ns.Auctions.Waiting(c)
@@ -391,46 +469,121 @@ end
 -- The days of sales it looks at.
 E.AGAIN_DAYS = 14
 
--- What this character crafted and sold of late that still pays to craft, the
--- most gold first: { spell, out, name, n = crafts, gain }, as many as the
--- shopping list still holds; the crafts are those Today would say (Home.lua
--- H.ToMake), at a price to count on, that the gold pays all together. One
--- already on the list is left out.
+-- The crafts under way, which the gold and the materials are for first: {
+-- { spell, crafts } }, the app's plan's, those followed (Follow.lua) and those
+-- on the shopping list, each once; and which are the plan's, which not.
+local function underWay()
+	local K, F = ns.NativeCraft, ns.Follow
+	local list, plan, own = {}, {}, {}
+	local left = ns.Home.PlanLeft() or {}
+	for _, l in ipairs(next(left) and ns.Lists().crafts or {}) do
+		if num(left[l.spell]) > 0 and not plan[l.spell] then
+			plan[l.spell] = left[l.spell]
+			list[#list + 1] = { spell = l.spell, crafts = left[l.spell] }
+		end
+	end
+	local function add(spell, n, opts)
+		if not (spell and n > 0) or own[spell] then return end
+		own[spell] = n
+		if not plan[spell] then list[#list + 1] = { spell = spell, crafts = n, opts = opts } end
+	end
+	local kind, f = nil, nil
+	if F and F.Get then kind, f = F.Get() end
+	for _, x in ipairs(kind == "craft" and type(f.r) == "table" and f.r or {}) do
+		add(tonumber(x.s), num(x.n) - num(x.made), { ceilings = x.c, vendor = x.v })
+	end
+	local rec = K.Remembered()
+	for _, x in ipairs(rec and (rec.recipes or { rec }) or {}) do
+		-- (On the list and all made: only to be taken off it.)
+		if not (F and F.Left and F.Left(x.spell) == 0) then add(x.spell, x.crafts, x.opts) end
+	end
+	return list, plan, own
+end
+
+-- How many recipes more the shopping list and the bar on screen hold; and
+-- how many the one that is full has.
+local function room()
+	local K, F = ns.NativeCraft, ns.Follow
+	local listed, followed = (K.OnList()), 0
+	local kind, f = nil, nil
+	if F and F.Get then kind, f = F.Get() end
+	if kind == "craft" and not (F.State() or {}).done then followed = #(type(f.r) == "table" and f.r or {}) end
+	return math.max(0, math.min(K.LIST_MAX - listed, (F and F.RECIPES or K.LIST_MAX) - followed)), listed, followed
+end
+
+-- What of the goods this character sold of late still pays to craft, the
+-- most gold first: { spell, out, name, n = crafts, gain, plan }, as many as the
+-- shopping list still holds. The crafts are those Today would say (Home.lua
+-- H.ToMake), as far as the gold pays them beside those under way; the gain is
+-- the batch's own (Crafting.lua C.Value: the materials held cover the first
+-- crafts, the others buy theirs), at a price to count on. Not a thing whose
+-- craft is under way already (`busy`: how many are).
 local function again()
-	local out = {}
+	local out = { busy = 0 }
 	local c, H, K, S, C = ns.Char(), ns.Home, ns.NativeCraft, ns.Sets, ns.CraftQueue
-	if not (c and H and H.ToMake and K and K.OnList and S and S.ForRecipes and C and C.Recipes) then return out end
+	if not (c and H and H.ToMake and H.PlanLeft and K and K.OnList and S and S.ForRecipes and C and C.Recipes) then return out end
 	local sold, from = {}, ns.Now() - E.AGAIN_DAYS * 86400
 	for _, e in ipairs(type(c.invoices) == "table" and c.invoices or {}) do
 		if type(e) == "table" and e.kind == "sale" and tonumber(e.itemId) and num(e.at) >= from then sold[tonumber(e.itemId)] = true end
 	end
 	if not next(sold) then return out end
-	local mine, best = H.Made(), {}
-	for _, v in ipairs(C.Recipes(true)) do
+	local first, plan, own = underWay()
+	-- (One recipe a thing: the plan's, else the one that earns most of those
+	-- that can be made now.)
+	local mine, best, busy = H.Made(), {}, {}
+	local all = C.Recipes(true)
+	for _, v in ipairs(all) do
+		if sold[v.out] and own[v.spell] and not busy[v.out] then busy[v.out], out.busy = true, out.busy + 1 end
+	end
+	for _, v in ipairs(all) do
 		local b = best[v.out]
-		if sold[v.out] and v.outlet == "auction" and num(v.profit) > 0 and not (b and b.profit >= v.profit) and H.Turn(v.spell) and H.Sure(v) then best[v.out] = v end
+		if sold[v.out] and not busy[v.out] and v.outlet == "auction" and num(v.profit) > 0 and H.Turn(v.spell) and H.Sure(v)
+			and not (b and (plan[b.v.spell] or b.v.profit >= v.profit and not plan[v.spell])) then
+			local n = num(H.ToMake(v, mine))
+			if n > 0 then best[v.out] = { v = v, n = n } end
+		end
 	end
-	local list, recs = {}, {}
-	for item, v in pairs(best) do
-		local n = select(2, K.OnList(v.spell)) and 0 or num(H.ToMake(v, mine))
-		if n > 0 then list[#list + 1] = { spell = v.spell, out = item, name = ns.Plain(v.name or ""), n = n, each = v.profit } end
+	local list, memo = {}, {}
+	for item, b in pairs(best) do
+		local v = b.v
+		local w = C.Value(v.spell, memo, b.n)
+		if w and H.Sure(w) then list[#list + 1] = { spell = v.spell, out = item, name = ns.Plain(v.name or ""), n = b.n, gain = w.profit, plan = plan[v.spell] } end
 	end
+	if #list == 0 then return out end
 	table.sort(list, function(a, b)
-		local x, y = a.each * a.n, b.each * b.n
-		if x ~= y then return x > y end
+		if a.gain ~= b.gain then return a.gain > b.gain end
 		return a.spell < b.spell
 	end)
-	local room = K.LIST_MAX - (K.OnList())
-	for k, e in ipairs(list) do if k <= room then recs[k] = { spell = e.spell, crafts = e.n } end end
-	local set = #recs > 0 and S.ForRecipes(recs)
+	local places, by = room(), {}
+	if places == 0 then out.full = true return out end
+	-- The gold, the materials and what is on sale, once: what is under way
+	-- first, then these.
+	local recs = {}
+	for k, r in ipairs(first) do recs[k] = r end
+	for k = 1, math.min(#list, 2 * K.LIST_MAX) do
+		local e = list[k]
+		by[e.spell] = e
+		if not e.plan then recs[#recs + 1] = { spell = e.spell, crafts = e.n } end
+	end
+	local set, holds, taken = S.ForRecipes(recs), S.Holdings(), {}
+	local function held(i) return math.max(0, holds(i) - (taken[i] or 0)) end
 	for _, b in ipairs(set and set.batches or {}) do
-		for _, e in ipairs(list) do
-			if e.spell == b.spell and b.fit > 0 then
-				e.n, e.gain = b.fit, e.each * b.fit
+		local e = by[b.spell]
+		if e and b.fit > 0 and #out < places then
+			local w = C.Value(b.spell, { held = held }, b.fit)
+			-- (The plan's whole batch earns what the app says it does.)
+			local said = e.plan == b.fit and tonumber(K.Info(b.spell).profit) or nil
+			if w and H.Sure(w) then
+				e.n, e.gain = b.fit, said or w.profit
 				out[#out + 1] = e
 			end
 		end
+		for _, g in ipairs(S.Leaves(b)) do taken[g.i] = (taken[g.i] or 0) + num(g.held) end
 	end
+	table.sort(out, function(a, b)
+		if a.gain ~= b.gain then return a.gain > b.gain end
+		return a.spell < b.spell
+	end)
 	return out
 end
 function E.Again() return ns.Memo and ns.Memo("earnings:again", again) or again() end
@@ -460,27 +613,39 @@ end
 -- is on it. Nothing is bought here. How many recipes; nil: none.
 function E.MakeAgain(spell)
 	local K, S, F, A = ns.NativeCraft, ns.Sets, ns.Follow, ns.NativeAuction
-	local n, only, buy = 0, nil, false
-	for _, e in ipairs(E.Again()) do
+	local n, listed, only = 0, 0, nil
+	local all = E.Again()
+	for _, e in ipairs(all) do
 		if not spell or e.spell == spell then
 			local r = S.ForRecipe(e.spell, e.n)
 			if r then
-				r.from = K.Info(e.spell).plan and "plan" or "box"
-				-- (With every material held there is nothing to buy: followed
-				-- alone.)
-				local listed = #r.lines > 0 and K.Remember(r)
-				buy = buy or listed
-				if F and F.Craft(r) or listed then n, only = n + 1, e.name end
+				-- (Followed as the plan's only when it is all of it: the list
+				-- then says the plan's own count.)
+				r.from = e.plan == e.n and "plan" or "box"
+				-- (With nothing to buy at auction there is nothing to list:
+				-- followed alone.)
+				local on = #r.lines > 0 and K.Remember(r)
+				if on then listed = listed + 1 end
+				if F and F.Craft(r) or on then n, only = n + 1, e.name end
 			end
 		end
 	end
 	if n == 0 then
-		ns.Flash(T("Niente di quello che hai venduto conviene rifarlo adesso.", "Nothing you sold pays to make again right now."))
+		local _, l, f = room()
+		ns.Flash(all.full and (l >= K.LIST_MAX and string.format(T("La lista della spesa ha già %d ricette: compra quelle, o togline una.", "The shopping list has %d recipes already: buy those, or take one off."), l)
+				or string.format(T("Seguo già %d ricette: questa non sta nella barra sullo schermo.", "%d recipes are followed already: this one is not on the bar on screen."), f))
+			or all.busy > 0 and T("Quello che conviene rifare l'hai già avviato.", "What pays to make again is under way already.")
+			or T("Niente di quello che hai venduto conviene rifarlo adesso.", "Nothing you sold pays to make again right now."))
 		return nil
 	end
 	ns.Moved()
-	ns.Flash(n == 1 and string.format(T("%s: sulla lista. Ti seguo fino alla vendita.", "%s: on the list. I follow it to its sale."), only)
-		or string.format(T("%d ricette sulla lista. Ti seguo fino alla vendita.", "%d recipes on the list. I follow them to their sale."), n))
-	if buy and A and A.OpenRecipe and ns.Items and ns.Items.AuctionOpen and ns.Items.AuctionOpen() then A.OpenRecipe(K.Remembered()) end
+	if listed == n then
+		ns.Flash(n == 1 and string.format(T("%s: sulla lista. Ti seguo fino alla vendita.", "%s: on the list. I follow it to its sale."), only)
+			or string.format(T("%d ricette sulla lista. Ti seguo fino alla vendita.", "%d recipes on the list. I follow them to their sale."), n))
+	else
+		ns.Flash(n == 1 and string.format(T("%s: niente da comprare all'asta. Ti seguo fino alla vendita.", "%s: nothing to buy at auction. I follow it to its sale."), only)
+			or string.format(T("%d ricette: ti seguo fino alla vendita.", "%d recipes: I follow them to their sale."), n))
+	end
+	if listed > 0 and A and A.OpenRecipe and ns.Items and ns.Items.AuctionOpen and ns.Items.AuctionOpen() then A.OpenRecipe(K.Remembered()) end
 	return n
 end

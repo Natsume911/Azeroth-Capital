@@ -208,7 +208,7 @@ do
 	money(25)
 	eq(today().i.l, 25, "a new day")
 	eq(c.purse["20250101"], nil, "the oldest leave")
-	eq(ns.Goal.PastDay(mock.now), "today", "today in words")
+	eq(ns.Goal.PastDay(mock.now), "Today", "today in words")
 	eq(ns.Goal.PastDay(mock.now - DAY), "yesterday", "yesterday")
 	eq(ns.Goal.PastDay(mock.now - 2 * DAY), "Saturday 19 December", "a day before them")
 end
@@ -303,9 +303,14 @@ do
 	check(find(p.list, "Auction sales") and has(line(find(p.list, "Auction sales")), "4g 27s"), "the sales of the week")
 	check(find(p.list, "Repairs"), "the repairs")
 	check(find(p.list, "No source known"), "what has no source, said so")
+	-- (The sales whose gold was taken: the letters of 10 elixirs were not.)
+	check(find(p.parts, "Yesterday"), "no letter known: day by day")
+	c.invoices[1].got = mock.now - DAY
+	U.Refresh()
 	check(find(p.parts, "10× #2454") and has(line(find(p.parts, "10× #2454")), "8g"), "what was sold, beside it")
 	U.Choose("ob")
 	check(has(p.name:GetText(), "Auction purchases") and find(p.parts, "40× "), "what was bought")
+	check(find(p.parts, "Other") and has(line(find(p.parts, "Other")), "4") or not find(p.parts, "Other"), "and what no letter says")
 	U.Choose("or")
 	check(find(p.parts, "Yesterday"), "repairs, day by day")
 	-- One character or all of them.
@@ -355,6 +360,253 @@ do
 		end
 	end
 	ns.SetLanguage("en")
+end
+
+-- ------------------------------------------------- what an outside read found
+do
+	wait(DAY)
+	local d
+	-- Several goods with one click: a deposit each, all of them deposits.
+	mock.fire("AUCTION_HOUSE_SHOW")
+	C_AuctionHouse.PostItem({}, 2, 5, nil, 90000)
+	mock.fire("AUCTION_MULTISELL_START", 5)
+	for i = 1, 5 do wait(1) money(-4500) mock.fire("AUCTION_MULTISELL_UPDATE", i, 5) end
+	d = today()
+	eq(d.o.d, 22500, "five swords posted: five deposits")
+	eq(d.o.b, nil, "none of them a purchase")
+	wait(3)
+	money(-700)
+	eq(d.o.b, 700, "a purchase right after is one")
+	-- A post refused, or asked about: the next purchase is a purchase; the
+	-- deposit of the one confirmed is a deposit however late.
+	C_AuctionHouse.PostItem({}, 2, 1, nil, 90000)
+	mock.fire("AUCTION_HOUSE_POST_ERROR")
+	wait(2)
+	money(-300)
+	eq(d.o.b, 1000, "a post refused takes no purchase")
+	C_AuctionHouse.PostItem({}, 2, 1, nil, 90000)
+	mock.fire("AUCTION_HOUSE_POST_WARNING", 1)
+	wait(20)
+	C_AuctionHouse.ConfirmPostItem({}, 2, 1, nil, 90000)
+	money(-500)
+	eq(d.o.d, 23000, "one confirmed later has its deposit")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	-- An own character with a surname, as the mailbox writes it; the game
+	-- asking first for ten seconds.
+	db.characters.alt.surname = "Stonefield"
+	mock.mail = { { money = 7000, daysLeft = 20, items = {}, player = true, sender = "Altra Stonefield" }, { money = 0, cod = 50000, daysLeft = 3, items = { { itemID = 2454, count = 5 } }, player = true, sender = "Varek Stone" } }
+	mock.fire("MAIL_SHOW")
+	mock.fire("MAIL_INBOX_UPDATE")
+	TakeInboxMoney(1)
+	money(7000)
+	eq(d.i.o, 7000, "from a character of yours, by its full name")
+	sending = 4000
+	SendMail("altra stonefield", "gold", "")
+	wait(10)
+	money(-4030)
+	eq(d.o.o, 4000, "and to it, though the game asked first")
+	sending = 1000
+	SendMail("Altra Dusk", "gold", "")
+	money(-1030)
+	eq(d.o.p, 1060, "another player with the same first name is another player")
+	sending = 0
+	-- A letter paid on delivery.
+	mock.fire("MAIL_INBOX_UPDATE")
+	TakeInboxItem(1, 1)
+	money(-50000)
+	eq(d.o.c, 50000, "a letter paid on delivery is not one sent")
+	eq(d.o.p, 1060, "and no postage")
+	mock.fire("MAIL_CLOSED")
+	-- The guild's bank is no loot; repairs pressed twice.
+	wait(60)
+	mock.fire("GUILDBANKFRAME_OPENED")
+	money(900)
+	mock.fire("GUILDBANKFRAME_CLOSED")
+	eq(d.i.l, nil, "gold out of the guild's bank is no loot")
+	mock.fire("MERCHANT_SHOW")
+	RepairAllItems()
+	money(-120)
+	RepairAllItems()
+	wait(4)
+	money(-800)
+	eq(d.o.r, 120, "repairs pressed twice")
+	eq(d.o.m, 800, "what is bought after is bought")
+	mock.fire("MERCHANT_CLOSED")
+	db.characters.alt.surname = nil
+	-- The clock moved back past midnight: the difference counts once.
+	local ahead = key(mock.now + DAY)
+	c.purse[ahead] = { g = mock.player.money - 5000, i = {}, o = {} }
+	E.Start()
+	local n = d.n
+	eq(n, 5000, "what the day ahead did not know")
+	E.Start()
+	E.Start()
+	eq(d.n, n, "not again at each login")
+	c.purse[ahead] = nil
+end
+
+-- What is under the figures agrees with them: the sales whose gold was
+-- taken, on the day it was; deposits that came back on another day.
+do
+	local kept = { purse = c.purse, invoices = c.invoices, since = c.purseSince, alt = db.characters.alt }
+	db.characters.alt = nil
+	c.invoices = { { kind = "sale", item = "Elixir", itemId = 2454, n = 60, amount = 3000000, at = mock.now - 3 * DAY } }
+	c.purse = nil
+	E.Start()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	C_AuctionHouse.PostCommodity({}, 2, 5, 9000)
+	money(-9000)
+	money(-2000)
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	wait(DAY)
+	local function sale(name, bid, dep, hours, n) return { money = bid + dep - bid * 0.05, daysLeft = 30 - hours / 24, items = {}, invoice = { "seller", name, "Somebuyer", bid, bid, dep, bid * 0.05, 0, 0, 0, n } } end
+	mock.mail = { sale("Item A", 1000000, 3000, 20, 5), sale("Item B", 100000, 2000, 2, 4) }
+	mock.fire("MAIL_SHOW")
+	mock.fire("MAIL_INBOX_UPDATE")
+	ns.CaptureMail()
+	TakeInboxMoney(1)
+	money(953000)
+	mock.fire("MAIL_INBOX_UPDATE")
+	TakeInboxMoney(1)
+	money(97000)
+	mock.fire("MAIL_CLOSED")
+	ns.Command("gold")
+	local p = T.panes.gold
+	U.Layout(p, 900, 640)
+	U.View("sources")
+	U.Choose("ia")
+	U.Refresh()
+	check(has(p.first:GetText(), "104g 50s"), "the sales taken: " .. tostring(p.first:GetText()))
+	check(not find(p.parts, "60× "), "none from before the record")
+	check(find(p.parts, "5× Item A") and has(line(find(p.parts, "5× Item A")), "95g"), "the letter that came yesterday, taken today")
+	check(find(p.parts, "4× Item B") and has(line(find(p.parts, "4× Item B")), "9g 50s"), "and today's")
+	check(not find(p.parts, "Other"), "they make it all")
+	U.Choose("od")
+	check(has(line(find(p.parts, "Yesterday")), "90s") and has(line(find(p.parts, "Today")), "+"), "deposits, day by day: paid, then back")
+	U.View("days")
+	U.Choose(key(mock.now))
+	check(find(p.parts, "Deposits and bids returned"), "what came back that day has its name")
+	c.purse, c.invoices, c.purseSince, db.characters.alt = kept.purse, kept.invoices, kept.since, kept.alt
+	E.Start()
+end
+
+-- The crafts advised are those Today would say, at the gain Today says, once,
+-- and never at a loss.
+do
+	local HOUSE = ns.Scan.Market()
+	local held = {}
+	local function world(o)
+		setUp()
+		held = o.held or {}
+		C_Item.GetItemCount = function(id) return held[id] or 0 end
+		GetItemCount = C_Item.GetItemCount
+		mock.player.money = o.money or 1000000
+		for k in pairs(prices) do prices[k] = nil end
+		for id, p in pairs(o.prices) do prices[id] = p end
+		db.schematics, c.recipes, c.invoices, c.cooldowns = {}, {}, {}, {}
+		for s, r in pairs(o.recipes) do
+			db.schematics[s] = { name = r[1], prof = "Alchemy", out = r[2], min = 1, max = 1, r = r[3] }
+			c.recipes[s] = { prof = "Alchemy" }
+		end
+		for _, id in ipairs(o.sold) do c.invoices[#c.invoices + 1] = { kind = "sale", item = "i" .. id, itemId = id, n = 10, amount = 80000, at = mock.now - DAY } end
+		AzerothCapitalAppData.market = HOUSE
+		AzerothCapitalAppData.crafts, AzerothCapitalAppData.shopping, AzerothCapitalAppData.plan = o.crafts or {}, o.shopping or {}, o.plan or { gold = o.money or 1000000, reserve = 0 }
+		ns.Touch() ns.Moved()
+		wait(2)
+	end
+	local function moved() ns.Touch() ns.Moved() wait(2) end
+	local function said(spell) for _, k in ipairs(T.OwnCrafts()) do if k.spell == spell and not k.later then return k end end end
+	local A, B2, M = 2454, 3390, 2447
+	-- One craft's herbs held: the first pays, ten lose.
+	world({ prices = { [A] = { 9400, 9400, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Potion", A, { { M, 9 } } } }, sold = { A }, held = { [M] = 9 } })
+	check(ns.CraftQueue.Valued({ { spell = 1 } })[1].profit > 0, "one craft pays")
+	eq(said(1), nil, "Today says none")
+	eq(#E.Again(), 0, "nor does this: ten would lose")
+	-- The gain is the batch's, the one Today says.
+	world({ prices = { [A] = { 5000, 5000, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Potion", A, { { M, 4 } } } }, sold = { A }, held = { [M] = 4 } })
+	local e, k = E.Again()[1], said(1)
+	check(e and k and e.n == k.n and e.gain == k.profit and e.gain < e.n * ns.CraftQueue.Valued({ { spell = 1 } })[1].profit, "the batch's own gain: " .. tostring(e and e.gain) .. " / " .. tostring(k and k.profit))
+	-- Every herb held: nothing to buy, followed, and not offered again.
+	world({ prices = { [A] = { 9000, 9000, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Potion", A, { { M, 2 } } } }, sold = { A }, held = { [M] = 100 } })
+	eq(E.MakeAgain(), 1, "nothing to buy: followed")
+	eq((ns.NativeCraft.OnList()), 0, "nothing on the list")
+	moved()
+	eq(#E.Again(), 0, "not offered again")
+	eq(E.MakeAgain(), nil, "nor started again")
+	eq(ns.Follow.Left(1), 10, "ten to make")
+	eq(E.Offer(), nil, "nor said again at the mailbox")
+	ns.Follow.Stop()
+	-- Gold for one of two: the second is not offered with the same gold.
+	local two = { prices = { [A] = { 9000, 9000, 900 }, [B2] = { 8000, 8000, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Potion", A, { { M, 2 } } }, [2] = { "Tonic", B2, { { M, 2 } } } }, sold = { A, B2 }, money = 23000 }
+	world(two)
+	eq(#E.Again(), 1, "gold for one of them")
+	eq(E.MakeAgain(), 1, "that one")
+	moved()
+	eq(#E.Again(), 0, "the gold is spoken for")
+	eq((ns.NativeCraft.OnList()), 1, "and the list has one")
+	ns.Follow.Stop()
+	c.shopRecipes = nil
+	-- The app's plan has the gold first; what it plans goes at its own count.
+	two.sold, two.money = { B2 }, 45000
+	two.crafts = { { spell = 1, n = 20, profit = 130000, name = "Potion", outlet = "auction", r = { { i = M, n = 2 } } } }
+	two.shopping = { { i = M, n = 40, cost = 40000, max = 1100, vendor = false, u = { { s = 1, n = 40 } }, name = "Herb" } }
+	two.plan = { profit = 130000, cash = 40000, gold = 45000, reserve = 0, who = mock.player.guid }
+	world(two)
+	eq(#E.Again(), 0, "the plan's materials come first")
+	two.sold, two.money, two.plan.gold = { A }, 1000000, 1000000
+	world(two)
+	e = E.Again()[1]
+	check(e and e.n == 20 and e.gain == 130000, "what the plan makes: its count and its profit")
+	E.MakeAgain()
+	eq(ns.NativeCraft.Remembered().crafts, 20, "and that on the list")
+	ns.Follow.Stop()
+	c.shopRecipes = nil
+	two.money, two.plan.gold = 20000, 20000
+	world(two)
+	e = E.Again()[1]
+	check(e and e.n < 20 and e.n > 0, "fewer with little gold: " .. tostring(e and e.n))
+	E.MakeAgain()
+	eq(ns.NativeCraft.Remembered().crafts, e and e.n, "the list has what the button said")
+	ns.Follow.Stop()
+	c.shopRecipes = nil
+	-- Two recipes of one thing, the better one on its cooldown: the other.
+	world({ prices = { [A] = { 9000, 9000, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Fast", A, { { M, 1 } } }, [2] = { "Slow", A, { { M, 2 } } } }, sold = { A } })
+	eq(E.Again()[1] and E.Again()[1].spell, 1, "the one that earns most")
+	eq(#E.Again(), 1, "alone")
+	c.cooldowns[1] = mock.now + 80000
+	moved()
+	eq(E.Again()[1] and E.Again()[1].spell, 2, "on its cooldown: the other")
+	-- The list full: said so, not that nothing pays.
+	local many = { prices = { [M] = { 100, 100, 9000 } }, recipes = {}, sold = {} }
+	for n = 1, 10 do many.prices[20000 + n], many.recipes[n], many.sold[n] = { 9000 - 100 * n, 9000 - 100 * n, 900 }, { "Rec" .. n, 20000 + n, { { M, 2 } } }, 20000 + n end
+	world(many)
+	eq(#E.Again(), 8, "as many as the list holds")
+	eq(E.MakeAgain(), 8, "all on it")
+	moved()
+	local flash, was = nil, ns.Flash
+	ns.Flash = function(t) flash = t return was(t) end
+	eq(E.MakeAgain(), nil, "no room for more")
+	check(has(flash, "8 recipes already"), "and it says why: " .. tostring(flash))
+	ns.Flash = was
+	ns.Follow.Stop()
+	c.shopRecipes = nil
+	-- An auction sold since the house was last seen is not still to take in.
+	local function post(id) return table.concat({ id, A, 5, 10000, mock.now - 7200, 24, "" }, ":") end
+	c.seen = c.seen or {}
+	c.seen.auctions, c.auctions = mock.now - 3600, { { i = A, n = 5, a = 71, p = 10000, t = 86400 }, { i = A, n = 5, a = 72, p = 10000, t = 86400 } }
+	c.posts, c.ends = { post(71), post(72) }, {}
+	moved()
+	local _, open = E.Coming(c)
+	eq(open, 2, "two on sale")
+	ns.Auctions.RecordEnd(71, A, 0, "s", "y", mock.now - 600)
+	moved()
+	_, open = E.Coming(c)
+	eq(open, 1, "one of them sold")
+	c.posts, c.ends, c.auctions = {}, {}, {}
+	mock.player.money = 1000000
+	E.Start()
+	setUp()
+	c.invoices[1].got = mock.now - DAY
 end
 
 -- A character with nothing yet.

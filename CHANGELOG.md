@@ -30,7 +30,7 @@ The addon's section is also its release notes on CurseForge.
 - **App: *Back* gives the page back as you left it:** the tab, the budget, the filters, the order and the row you were at. Opening a bargain to check it and coming back lost them all. Names in *At auction* and *To a vendor* open the item.
 - **App: old prices are said where the advice is.** Over 3 hours old they lower how far each line of *Today* can be trusted, over a day more, and the next move starts with their age. The ages on screen now move while the app stays open.
 - **App: *Vendor flipping* is now *Under merchant price*,** as in game.
-- **The comparison of bargain methods no longer knows the days after.** From 31 December each evening is judged with the sales a day known that evening, for our rule and for the classical ones. The evenings before counted today's figures, which favoured ours: tried again on what was known on 23 December, it earned 8 to 11% less and the best of the others 2 to 6% less. The page says so.
+- **The comparison of bargain methods no longer knows the days after.** From 31 December each evening is judged with the sales a day known at the end of the day before, for our rule and for the classical ones. The evenings before counted today's figures, which favoured ours: tried again on what was known on 23 December, it earned 8 to 11% less and the best of the others 2 to 6% less. The page says so.
 
 ### Fixed
 - **Addon: *not worth posting* went up for 24 hours,** the length that loses most. It now takes the one that loses least.

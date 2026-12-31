@@ -330,7 +330,7 @@ with fewer than `min_cases` (200) cases is shown as too few.
 
 The app's bargains against the classical ways of finding them, worked out
 once a day (with the relations) by `capital market-data rivals --items-from
-out --out out` on the files above: see [method against
+out --previous previous --out out` on the files above: see [method against
 method](#method-against-method). `before` has the evenings the app's rule
 was measured on, `since` those from `set` on (`null` while there are none);
 each has `first`, `last`, `houses`, `evenings`, and
@@ -347,17 +347,22 @@ each has `first`, `last`, `houses`, `evenings`, and
 - `kinds`: the app's bargains found with the middle purse, by what they
   count on (`sure`, `comeback`, `risen`), and how many paid.
 
-`known` says whether its evenings were judged with the sales a day known on
-each of them (`since`), or with the latest (`before`).
+`known` says whether its evenings were judged with the sales a day known at
+the end of the day before each of them (`since`), or with the latest
+(`before`).
 
-### `known.json.gz` (daily; not published on the site)
+### `known.json.gz`, `known-copy.json.gz` (daily; not published on the site)
 
-The sales a day as each evening knew them, so that no evening is ever judged
-with what came later: `days`, by day (from 31 December 2026, the last 35),
-house and item, the median of the seven days up to that one (one decimal),
-for the items that sold five a day or more. Added to once a day by the same
-command, from the state's days; an evening missed is made up while the state
-still holds five days up to it, and otherwise is not counted.
+The sales a day as they were known at the end of each day, so that no evening
+is ever judged with what came later, not even in the hours after it: `days`,
+by day (from 30 December 2026, the last 35), house and item, the median of
+the seven days up to that one (one decimal), for the items that sold five a
+day or more. An evening goes by the day before it. Added to once a day by the
+same command, from the state's days; a day missed is made up while the state
+still holds five days up to it, and otherwise the evening after it is not
+counted. Two copies, uploaded one after the other: they cannot be worked out
+again, and a file whose replacement fails is lost. The next run reads both,
+and one that finds neither readable stops and tells the owner.
 
 ### `state.json.gz` (not published on the site)
 
@@ -621,7 +626,7 @@ With little gold the app's rule earns a little more and fails half as often; wit
 | weighted average | 0.312 | 0.347 | 0.357 |
 | plain average | 0.344 | 0.365 | 0.374 |
 
-What this does not prove. **These are the evenings the app's rule was measured on**, so they favour it: the file counts those from 31 December 2026 on apart, and only they are a test. The collection began on 14 December, so the averages had seven to ten days of prices, not fourteen. On these evenings how many of an item sell a day is what is known now, for all the methods: it was not written down then. That favours the app's rule more than the others. The eight evenings (20 to 27 December) tried again with the sales known on 23 December in place of those of the 31st: the app earned 16.1g instead of 18.0g with 10g, 39.5g instead of 43.0g with 100g, 68.9g instead of 74.9g with 1,000g (8 to 11 % less); the weighted average at its best share 15.7g instead of 16.7g, 40.4g instead of 41.3g, 78.3g instead of 79.9g (2 to 6 % less). So with 10g the app keeps a small lead, with 100g its lead is gone, and with 1,000g the average that buys at 80 % earns more, on twice the gold and with one purchase in five at a loss. **From 31 December each evening is judged with the sales a day known that evening** (`known.json.gz`, above), and one without them is not counted. One unit of each item at the day's lowest price: no whole order books, no deposits lost, nobody else buying the same things.
+What this does not prove. **These are the evenings the app's rule was measured on**, so they favour it: the file counts those from 31 December 2026 on apart, and only they are a test. The collection began on 14 December, so the averages had seven to ten days of prices, not fourteen. On these evenings how many of an item sell a day is what is known now, for all the methods: it was not written down then. That favours the app's rule more than the others. The eight evenings (20 to 27 December) tried again with the sales known on 23 December in place of those of the 31st: the app earned 16.1g instead of 18.0g with 10g, 39.5g instead of 43.0g with 100g, 68.9g instead of 74.9g with 1,000g (8 to 11 % less); the weighted average at its best share 15.7g instead of 16.7g, 40.4g instead of 41.3g, 78.3g instead of 79.9g (2 to 6 % less). So with 10g the app keeps a small lead, with 100g its lead is gone, and with 1,000g the average that buys at 80 % earns more, on twice the gold and with one purchase in five at a loss. **From 31 December each evening is judged with the sales a day known at the end of the day before** (`known.json.gz`, above), and one without them is not counted. One unit of each item at the day's lowest price: no whole order books, no deposits lost, nobody else buying the same things.
 
 ## At the same price, the last one listed sells first
 
