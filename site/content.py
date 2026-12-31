@@ -197,7 +197,7 @@ T = {
         "addon_new": (
             "Portami a 300: un clic su una professione, e una barra resta sullo schermo finché non ci arrivi, un passo alla volta. Cosa comprare e dove, chi insegna il prossimo rango, cosa creare e quante, cosa vendere prima se l'oro non paga il prossimo passo",
             "Conta quello che hai già, e torna dopo un combattimento o un'uscita dal gioco. Allo stesso modo segue una sola ricetta, fino all'ultima creazione",
-            "Ogni ricetta da imparare ha il suo posto sulla mappa: l'istruttore che la insegna davvero, il mercante, la creatura o il dungeon che la lascia cadere",
+            "Le ricette da imparare hanno il loro posto sulla mappa, quando si conosce: l'istruttore che le insegna davvero, il mercante, la creatura o il dungeon che le lascia cadere",
             "Meno clic: comprato un materiale si apre da sola la pagina del prossimo, più pile vanno in vendita in un'asta sola, dal mercante un clic compra tutta la riga. E la barra spaziatrice può mettere in vendita, se la accendi",
             "Un materiale che sai farti da te conta quanto ti costa farlo: quasi una ricetta su quattro costa almeno il 5% in meno",
             "Il contatore del farm resta sullo schermo anche in combattimento, e dice quando le borse sono quasi piene. Prima di un acquisto l'addon ti dice se il materiale ce l'ha già un altro tuo personaggio",
@@ -497,7 +497,7 @@ T = {
         "addon_new": (
             "Take me to 300: one click on a profession, and a bar stays on screen until you are there, one step at a time. What to buy and where, who teaches the next rank, what to craft and how many, what to sell first when your gold does not pay the next craft",
             "It counts what you already hold, and comes back after a fight or a logout. A single recipe is followed the same way, down to the last craft",
-            "Every recipe to learn has its place on the map: the trainer who really teaches it, the merchant, the creature or the dungeon that drops it",
+            "The recipes to learn have their place on the map where it is known: the trainer who really teaches them, the merchant, the creature or the dungeon that drops them",
             "Fewer clicks: buy a material and the page of the next one opens by itself, several stacks go up in one post, at a merchant one click buys the whole line. And the space bar can post, if you turn it on",
             "A material you can make yourself counts at what it costs you: nearly one recipe in four costs at least 5% less",
             "The farming's meter stays on screen in fights too, and says when the bags are almost full. Before you buy, the addon says whether another of your characters already holds the material",

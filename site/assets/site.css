@@ -20,6 +20,9 @@ html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 body { margin: 0; overflow-x: clip; background: var(--bg); color: var(--text); font: 17px/1.65 var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 a { color: var(--gold); text-decoration: none; }
 a:hover { color: var(--gold-hi); }
+/* A link inside a sentence is told by more than its colour. */
+main p > a:not([class]) { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+main p > a:not([class]):hover { text-decoration-color: var(--gold); }
 :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; border-radius: 6px; }
 img { max-width: 100%; height: auto; display: block; }
 svg { flex: none; }
@@ -354,7 +357,7 @@ a.q1:hover, a.q2:hover, a.q3:hover, a.q4:hover, a.q5:hover { text-decoration: un
 .plist-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
 .plist { padding: 22px 22px 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); min-width: 0; }
 .plist h3 { font-size: 17.5px; }
-.plist .hint { margin-top: 4px; }
+.plist .hint { margin-top: 4px; color: var(--muted); }
 .plist ol, .az-list, .related { list-style: none; padding: 0; margin: 14px 0 0; }
 .plist li, .az-list li, .related li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; }
 .plist li:first-child { border-top: 0; }
@@ -367,7 +370,7 @@ a.q1:hover, a.q2:hover, a.q3:hover, a.q4:hover, a.q5:hover { text-decoration: un
 .val { flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14.5px; }
 .val b { font-weight: 600; }
 .vs { color: var(--dim); }
-.none { color: var(--dim); }
+.none { color: var(--muted); }
 .az { display: flex; flex-wrap: wrap; gap: 8px; }
 .az a { min-width: 44px; padding: 8px 12px; text-align: center; border: 1px solid var(--line-2); border-radius: var(--radius); font-weight: 600; }
 .az a:hover { border-color: var(--gold); background: rgba(217, 184, 102, .07); }
