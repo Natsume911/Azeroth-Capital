@@ -2905,7 +2905,7 @@ local NONE = {}
 function S.Catalogue()
 	local db = ns.db
 	local effects = db and type(db.effects) == "table" and db.effects or NONE
-	local d = ns.AppData and ns.AppData()
+	local d = ns.AppFile and ns.AppFile()
 	local recipes = type(d) == "table" and type(d.recipes) == "table" and d.recipes or NONE
 	local c = charRecord()
 	local mine = c and type(c.recipes) == "table" and c.recipes or {}

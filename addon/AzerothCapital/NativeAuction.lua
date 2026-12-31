@@ -1161,6 +1161,10 @@ function A.WritePrice(frame, s, itemID, withDuration, plan)
 		-- (`plan`: A.PlanQuantity already asked, false for none.)
 		if plan == nil then plan = A.PlanQuantity(itemID) end
 		local whole = inOnePost(frame, plan)
+		-- (No more than the gold pays the deposit of: the game refuses the
+		-- whole post.)
+		local paid = whole and ns.Guard and ns.Guard.DepositsPaid({ { i = itemID, need = whole, normal = s.price } })[1]
+		if paid then whole = paid.need end
 		if whole and not (qty and qty <= whole) then qty = whole end
 	end
 	if withDuration and qty and qty >= 1 and type(input) == "table" and type(input.SetQuantity) == "function" then

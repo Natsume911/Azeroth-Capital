@@ -355,6 +355,26 @@ do
 	local task
 	for _, t in ipairs(S.Tasks()) do if t.key == "resale" then task = t end end
 	check(task and task.title:find("^Compra 20 Demo Goods da Demo Vendor") ~= nil and task.spot and task.spot.map == 1429, "the guide: what the gold pays, with the way there: " .. tostring(task and task.title))
+	-- What puts them up for sale is left in the purse.
+	local known = mock.itemInfo[3371]
+	mock.itemInfo[3371] = { "Demo Goods", 1, 1, 0, 20, 9, 7, 0, 0 }
+	local wrong = {}
+	for _, purse in ipairs({ 60, 100, 230, 400, 700, 1000, 1400, 2000, 20000 }) do
+		GetMoney = function() return purse end
+		o = R.List()[1]
+		local left = purse - math.ceil(o.n / 5) * 50
+		if o.short and purse >= 100 or not o.short and left < ns.Guard.Deposit(3371, o.n, o.sell) then wrong[#wrong + 1] = purse .. "c: " .. o.n .. ", " .. left .. "c left" end
+	end
+	check(#wrong == 0, "every purse keeps the deposit of what it buys: " .. table.concat(wrong, "; "))
+	-- Those bought already wait for theirs: the gold left does not go into
+	-- one purchase more, and then one more.
+	local count = C_Item.GetItemCount
+	C_Item.GetItemCount = function(id, ...) if id == 3371 then return 60 end return count(id, ...) end
+	GetMoney = function() return 390 end
+	o = R.List()[1]
+	check(o and o.short and o.asks == 1864, "with 60 in the bags, 3s 90c are their deposit: " .. tostring(o and (o.short and "short" or o.n)))
+	C_Item.GetItemCount = count
+	mock.itemInfo[3371] = known
 	GetMoney = function() return 40 end
 	o = R.List()[1]
 	check(o and o.short and o.n == 100, "no purchase paid for yet: the whole, said to be for later")
@@ -774,6 +794,80 @@ do
 	mock.fire("PLAYER_LOGIN")
 	check(weighed == true, "the login's news waits for it")
 	R.Warm, ns.Later = warm, later
+end
+
+-- -------------------------------- what was bought is not asked for again
+-- (R.List, Errands.lua E.BoughtHere.)
+do
+	local db, E = AzerothCapitalDB, ns.Errands
+	AzerothCapitalAppData = nil
+	mock.player.money = 10000000
+	mock.now = mock.now + 100
+	db.scans, db.purchases, counts = {}, { log = {} }, {}
+	ITEMS[THREAD] = { 200, 60, 10, 200, { 200, 60 } }
+	scan(ITEMS)
+	sales({ [THREAD] = { 200, 60, 400 } })
+	mock.merchant = { { itemID = THREAD, price = 100, stackCount = 5, numAvailable = -1 }, { itemID = SPICE, price = 10, stackCount = 1, numAvailable = -1 } }
+	db.merchants = {}
+	mock.openMerchant()
+	local function moved() mock.now = mock.now + 10 ns.HeldMoved() end
+	local function line()
+		for _, o in ipairs(R.List()) do if o.i == THREAD then return o end end
+	end
+	local function task()
+		for _, t in ipairs(S.Tasks()) do if t.key == "resale" then return t.title end end
+		return nil
+	end
+	local whole = line()
+	check(whole and whole.n >= 40, "a day's share of the thread: " .. tostring(whole and whole.n))
+	-- Part of it in the bags, then all; some of them up for sale.
+	counts = { [THREAD] = 30 }
+	moved()
+	check(line() and line().n == whole.n - 30, "thirty bought: only the rest is asked for: " .. tostring(line() and line().n))
+	counts = { [THREAD] = whole.n }
+	moved()
+	check(line() == nil and task() == nil, "all of it bought: nothing left to buy, no step: " .. tostring(task()))
+	counts = {}
+	local onSale = ns.Auctions.OnSale
+	ns.Auctions.OnSale = function() return { [THREAD] = whole.n } end
+	moved()
+	check(line() == nil, "up for sale: the same")
+	ns.Auctions.OnSale = onSale
+	moved()
+	check(line() and line().n == whole.n, "sold: a day's share again")
+
+	-- Bought in the merchant's own window: recorded with what it cost.
+	local log = ns.Queue.Log().log
+	BuyMerchantItem(1, 20)
+	BuyMerchantItem(1)
+	check(#log == 1 and log[1].i == THREAD and log[1].n == 25 and log[1].s == 500 and log[1].v == true, "goods to resell bought by hand: one line, at the bundle's price: " .. #log .. " " .. tostring(log[1] and log[1].s))
+	BuyMerchantItem(2, 5)
+	check(#log == 1, "what nobody asked for is not recorded")
+	counts = { [THREAD] = 25 }
+	mock.now = mock.now + E.ARRIVES + 1
+	E.Settle()
+	moved()
+	check(log[1].n == 25 and (ns.Paid(THREAD, 25) or {}).unit == 20, "the sale knows what they cost: " .. tostring((ns.Paid(THREAD, 25) or {}).unit))
+	-- A purchase the merchant did not make (bags full): no cost.
+	local gold = mock.player.money
+	BuyMerchantItem(1, 20)
+	mock.player.money = gold
+	mock.now = mock.now + E.ARRIVES + 1
+	E.Settle()
+	check(#ns.Queue.Log().log == 1, "one that did not go through leaves nothing")
+	-- The app's line: less what was bought of it since its data.
+	appData({ generated = mock.now - 600 })
+	AzerothCapitalAppData.chars[guid].resales = { { i = THREAD, name = "Demo Thread", n = 60, buy = 20, sell = 200, net = 185, npc = NPC, m = "Mercante (demo)" } }
+	ns.Touch()
+	check(line() and line().n == 35, "twenty-five of the app's sixty bought: thirty-five left: " .. tostring(line() and line().n))
+	BuyMerchantItem(1, 35)
+	ns.Touch()
+	check(line() == nil and task() == nil, "all sixty: the step is done")
+	AzerothCapitalAppData.generated = mock.now + 1
+	ns.Touch()
+	check(line() and line().n == 60, "new data from the app starts anew")
+	AzerothCapitalAppData = nil
+	mock.fire("MERCHANT_CLOSED")
 end
 
 io.write(string.format("resale tests: %d passed, %d failed\n", passed, failures))

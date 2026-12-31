@@ -95,7 +95,7 @@ end
 -- Whether the welcome is under way: no data from the app, not over, and
 -- begun by itself or on an account with no scan yet.
 function W.Active()
-	if not ns.db or ns.AppData() then return false end
+	if not ns.db or ns.AppFile() then return false end
 	local g = kept()
 	if g and g.done then return false end
 	return (g ~= nil and g.at ~= nil) or not (ns.Scan and ns.Scan.Last())
@@ -297,7 +297,7 @@ end
 -- opens Today).
 function W.FirstScan()
 	local g = kept()
-	if ns.AppData() or (g and g.done) then return end
+	if ns.AppFile() or (g and g.done) then return end
 	-- The login's news of the first time says nothing true any more.
 	local H = ns.Home
 	if ns.News then ns.News.Forget("plan") end

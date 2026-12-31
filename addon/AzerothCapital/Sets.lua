@@ -90,9 +90,13 @@ function S.Budget(lists)
 		local session = ns.Session
 		base = (session and tonumber(session.startMoney)) or money
 	end
-	local reserve = S.Reserve(base, plan.reserve)
+	-- (The share is the player's own setting: it stands when the app's prices
+	-- are too old for its plan.)
+	local file = ns.AppLists().plan
+	local share = plan.reserve or (type(file) == "table" and file.reserve or nil)
+	local reserve = S.Reserve(base, share)
 	-- (Also the base and the share, for the capital rule: Leveling.lua.)
-	return math.max(0, money - reserve), reserve, money, base, plan.reserve
+	return math.max(0, money - reserve), reserve, money, base, share
 end
 
 -- What waits in the mailbox, by item: the mail as last seen and what was

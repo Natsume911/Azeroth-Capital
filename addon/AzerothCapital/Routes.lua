@@ -91,7 +91,7 @@ end
 ns.On("LOOT_OPENED", function() ns.Safe(ns.RecordGathering) end)
 
 local function routes()
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	return d and type(d.routes) == "table" and d.routes or {}
 end
 
@@ -140,7 +140,7 @@ end
 function ns.ShowRoute(zone)
 	local route = findRoute(zone)
 	if not route or type(route.points) ~= "table" or #route.points == 0 then
-		if not ns.AppData() then
+		if not ns.AppFile() then
 			ns.Print(ns.NeedsApp({ "I percorsi di raccolta", "Gathering routes" }, { "/ac mark segna un punto sulla mappa dove sei.", "/ac mark marks a point on the map where you stand." }))
 		else
 			ns.Print(ns.T("Nessun percorso: crealo nell'app (Mappe) ed esportalo, poi Sincronizza (/ac sync).", "No route: plan one in the app (Maps), export it, then Sync (/ac sync)."))
@@ -181,7 +181,7 @@ end
 function ns.ListRoutes()
 	local list = routes()
 	if #list == 0 then
-		ns.Print(ns.AppData() and ns.T("Nessun percorso esportato dall'app.", "No routes exported by the app.") or ns.NeedsApp({ "I percorsi di raccolta", "Gathering routes" }, { "/ac mark segna un punto sulla mappa dove sei.", "/ac mark marks a point on the map where you stand." }))
+		ns.Print(ns.AppFile() and ns.T("Nessun percorso esportato dall'app.", "No routes exported by the app.") or ns.NeedsApp({ "I percorsi di raccolta", "Gathering routes" }, { "/ac mark segna un punto sulla mappa dove sei.", "/ac mark marks a point on the map where you stand." }))
 		return
 	end
 	for _, r in ipairs(list) do

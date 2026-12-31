@@ -117,7 +117,7 @@ local function character(o)
 	profs = o.profs or {}
 	bags(o.bags)
 	counts = o.counts or {}
-	c.goal, c.goalOff, c.play = nil, nil, nil
+	c.goal, c.goalOff, c.play, c.playToday = nil, nil, nil, nil
 	local day = math.floor(mock.now / 86400)
 	if o.played then c.play = { [day] = string.format("%d:0:0:0:0:0:0:0:0", o.played * 60) } end
 	local spot = LEVEL_SPOT[o.level]

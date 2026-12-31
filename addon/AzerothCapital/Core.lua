@@ -155,17 +155,24 @@ end
 -- playing. Exports since version 3 carry one set per character (`chars`);
 -- a character the app has no lists for gets none rather than someone
 -- else's. Older exports: one set for everyone.
+--
+-- ns.Lists() is what to do at the app's prices: none while its advice
+-- stands aside (Market.lua ns.AppAside). ns.AppLists() is the character's
+-- part of the file whatever its age, for what does not age with them: the
+-- goal set in the app, the share of the gold kept in reserve.
 local NO_LISTS = { shopping = {}, posts = {}, crafts = {} }
-function ns.Lists()
-	local d = ns.AppData()
+function ns.AppLists()
+	local d = ns.AppFile()
 	if not d then return NO_LISTS end
-	if type(d.chars) == "table" then
-		local guid = UnitGUID and UnitGUID("player")
-		local mine = guid and d.chars[guid]
-		if type(mine) ~= "table" then return NO_LISTS end
-		return ns.Never and ns.Never.Filter(mine) or mine
-	end
-	return ns.Never and ns.Never.Filter(d) or d
+	if type(d.chars) ~= "table" then return d end
+	local guid = UnitGUID and UnitGUID("player")
+	local mine = guid and d.chars[guid]
+	return type(mine) == "table" and mine or NO_LISTS
+end
+function ns.Lists()
+	local mine = ns.AppData() and ns.AppLists() or NO_LISTS
+	if mine == NO_LISTS then return mine end
+	return ns.Never and ns.Never.Filter(mine) or mine
 end
 
 -- The unit price of one of your own auctions. Forever reports an owned
@@ -550,6 +557,8 @@ end
 -- the in-game alternative ({ it, en }).
 function ns.NeedsApp(what, alt)
 	local text = string.format(ns.T("%s: serve l'app desktop gratuita (facoltativa), %s.", "%s: needs the free desktop app (optional), %s."), ns.T(what[1], what[2]), ns.APP_URL)
+	-- (The player has it: its data is what is missing.)
+	if ns.AppAside() then text = string.format(ns.T("%s: servono dati nuovi dell'app: aprila, poi Sincronizza (/ac sync).", "%s: needs new data from the app: open it, then Sync (/ac sync)."), ns.T(what[1], what[2])) end
 	if alt then text = text .. " " .. ns.T("In gioco: ", "In game: ") .. ns.T(alt[1], alt[2]) end
 	return text
 end
@@ -795,9 +804,10 @@ local function stampNow()
 	local a, b, c = d and d.generated, d and d.prices, d and d.market
 	local at, market = type(scan) == "table" and scan.at or nil, ns.Scan and ns.Scan.Market and db and ns.Scan.Market() or nil
 	local searches, history = ns.Guard and ns.Guard.stamp or 0, db and db.history
+	local aside = d and ns.AppAside() or false
 	local p = priced
-	if p.d ~= d or p.a ~= a or p.b ~= b or p.c ~= c or p.db ~= db or p.scan ~= scan or p.at ~= at or p.market ~= market or p.searches ~= searches or p.history ~= history or p.told ~= told then
-		p.d, p.a, p.b, p.c, p.db, p.scan, p.at, p.market, p.searches, p.history, p.told = d, a, b, c, db, scan, at, market, searches, history, told
+	if p.aside ~= aside or p.d ~= d or p.a ~= a or p.b ~= b or p.c ~= c or p.db ~= db or p.scan ~= scan or p.at ~= at or p.market ~= market or p.searches ~= searches or p.history ~= history or p.told ~= told then
+		p.d, p.a, p.b, p.c, p.db, p.scan, p.at, p.market, p.searches, p.history, p.told, p.aside = d, a, b, c, db, scan, at, market, searches, history, told, aside
 		priceStamp = priceStamp + 1
 	end
 	return priceStamp
@@ -873,6 +883,9 @@ local function look()
 		n = n + 1
 		now[n] = settings and settings[key]
 	end
+	-- (The hour at which the app's prices are too old: nothing announces it.)
+	n = n + 1
+	now[n] = d and ns.AppAside() or false
 	local changed, more = false, false
 	for i = 1, n do
 		if seen[i] ~= now[i] then

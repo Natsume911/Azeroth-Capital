@@ -5438,7 +5438,7 @@ end
 function T.SyncState()
 	local S = ns.Session
 	if S and S.syncReady then return "load" end
-	if data() or (S and S.SyncPending and S.SyncPending()) then return "sync" end
+	if ns.AppFile() or (S and S.SyncPending and S.SyncPending()) then return "sync" end
 	if S and S.syncAsked and ns.Now() - S.syncAsked < 120 then return "installed" end
 	return "app"
 end

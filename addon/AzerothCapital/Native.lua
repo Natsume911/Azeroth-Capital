@@ -539,13 +539,12 @@ N.NeededText = neededText
 
 -- What the planned crafts left make and use, for the verdict.
 local function plannedCrafts(lists)
-	local C = ns.CraftQueue
 	local out = {}
 	for _, line in ipairs(lists.crafts or {}) do
 		local sch = ns.db and ns.db.schematics and ns.db.schematics[line.spell]
 		local n = tonumber(line.n) or 0
-		local left = n - (C and C.Done and C.Done(line.spell) or 0)
-		if sch and left > 0 then
+		local left = sch and ns.Session.CraftLeft(line.spell, n) or 0
+		if left > 0 then
 			out[#out + 1] = { spell = line.spell, sch = sch, left = left, n = n, sells = line.sells, name = ns.Plain(line.name or sch.name or ""),
 				profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil, outlet = line.outlet, by = line.by,
 				usual = tonumber(line.usual) }
@@ -661,6 +660,13 @@ local function readHouse() return (ns.Queue.HouseMatches()) end
 local function readCrafts() return plannedCrafts(ns.Lists()) end
 local function readDeals() return ns.Queue.Deals() end
 local function readHeld() return ns.Disenchant.Held() end
+-- What to buy or sell of the app's list, said at another house than its own:
+-- which one it is.
+local function elsewhere(v)
+	local house = ns.Session.Elsewhere()
+	if house then v.context = v.context and ns.Session.AtHouse(v.context, house) or ns.Queue.HouseName(house) end
+	return v
+end
 
 function N.Verdict(itemID, link, o)
 	if not itemID then return nil end
@@ -714,7 +720,7 @@ function N.Verdict(itemID, link, o)
 		if l.i == itemID and positive(l.n) and positive(l.max) and (l.de or l.vendor or not versioned) then
 			local need = within(l.n - (bought[itemID] or 0), l.max)
 			if need > 0 then
-				return N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID, n = l.n, p = l.p, u = l.u, sold = l.sold, crowd = l.crowd, back = l.back, up = l.up })
+				return elsewhere(N.DealVerdict({ need = need, max = l.max, sell = tonumber(l.sell), de = l.de, vendor = l.vendor, i = itemID, n = l.n, p = l.p, u = l.u, sold = l.sold, crowd = l.crowd, back = l.back, up = l.up }))
 			end
 		end
 	end
@@ -779,11 +785,15 @@ function N.Verdict(itemID, link, o)
 	local noSale = bound or toDisenchant or unread ~= nil or spare <= 0
 	for _, l in ipairs(noSale and {} or lists.posts or {}) do
 		if l.i == itemID and positive(l.normal) then
+			-- (As many as the guide's step says, less those posted: none left
+			-- of them, what follows says what to do with the rest.)
+			local n = bags(itemID) <= 0 and (tonumber(l.n) or 1) or ns.Session.SellLeft(itemID, tonumber(l.n))
+			if n <= 0 then break end
 			-- The least to take, said when it is not the price itself.
 			local least = positive(tonumber(l.min)) and tonumber(l.min) or nil
-			local v = sellAt(itemID, l.normal, math.max(1, math.min(tonumber(l.n) or 1, spare)), least ~= l.normal and least or nil)
+			local v = sellAt(itemID, l.normal, math.max(1, math.min(n, spare)), least ~= l.normal and least or nil)
 			v.floor = least
-			return v
+			return elsewhere(v)
 		end
 	end
 	for _, l in ipairs(noSale and {} or reset) do

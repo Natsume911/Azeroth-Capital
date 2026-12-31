@@ -133,7 +133,7 @@ local function status()
 	print(string.format("  %s: %s", ns.T("Aste", "Auctions"), count(c.auctions) .. " (" .. age(c.seen.auctions) .. ")"))
 	print(string.format("  %s: %d", ns.T("Ricette note", "Known recipes"), recipes))
 	print(string.format("  %s: %d", ns.T("Fatture d'asta", "Auction invoices"), count(c.invoices)))
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	if d then
 		local n = 0
 		for _ in pairs(d.prices) do n = n + 1 end
@@ -386,7 +386,7 @@ local function handler(msg)
 		ns.Windows.Reset()
 		ns.Print(ns.T("Finestre rimesse al loro posto. Ogni pannello si trascina dalla barra del titolo e resta dove lo lasci.", "Windows back in their places. Every panel drags by its title bar and stays where you leave it."))
 	elseif cmd == "notices" then
-		if not ns.AppData() then
+		if not ns.AppFile() then
 			ns.Print(ns.NeedsApp({ "Gli avvisi sulle tue aste a gioco chiuso", "Notices on your auctions while the game is closed" },
 				{ "alla casa d'aste, scheda Aste: un'etichetta rossa dice chi vende sotto di te.", "at the auction house, Auctions tab: a red label says who sells below you." }))
 		elseif ns.ShowNotices() == 0 then

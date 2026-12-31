@@ -210,14 +210,30 @@ local function fromApp(l)
 	return o
 end
 
+-- The units of each item this character bought from a merchant to resell
+-- since the app's lists were made (Errands.lua E.BoughtHere): what is left
+-- of a line is less them.
+local function boughtSince()
+	local out, basis, guid = {}, ns.AppBasis(ns.AppData()) or 0, UnitGUID and UnitGUID("player")
+	for _, e in ipairs(ns.Queue and ns.Queue.Log().log or {}) do
+		if type(e) == "table" and e.rs and (tonumber(e.at) or 0) > basis and (not e.c or not guid or e.c == guid) then out[e.i] = (out[e.i] or 0) + (tonumber(e.n) or 0) end
+	end
+	return out
+end
+
 -- The app's resales for this character: { i, name, n, buy, sell, net, npc,
 -- m, cat, place, lim, lot, per } (never in an auction house list).
 function R.AppLines()
 	local out = {}
 	if not ns.AppData() then return out end
 	local list = ns.Lists().resales
+	local got = ns.Memo("resale:bought", boughtSince)
 	for _, l in ipairs(type(list) == "table" and list or {}) do
-		if type(l) == "table" and tonumber(l.i) and positive(l.buy) and tonumber(l.net) and positive(l.n) and not ns.Bound(tonumber(l.i)) then out[#out + 1] = fromApp(l) end
+		if type(l) == "table" and tonumber(l.i) and positive(l.buy) and tonumber(l.net) and positive(l.n) and not ns.Bound(tonumber(l.i)) then
+			local o = fromApp(l)
+			o.n = o.n - (got[o.i] or 0)
+			if o.n > 0 then out[#out + 1] = o end
+		end
 	end
 	return out
 end
@@ -512,31 +528,72 @@ local function inReach(lines)
 	return out
 end
 
+-- The deposit a unit of these goods asks: the longest auction's, the largest.
+local function depositOf(item)
+	local G = ns.Guard
+	return (G.VendorPrice(item) or 0) * G.DepositRates(G.Cut() > 0.05)[3]
+end
+
 -- The line with as many units as this character's gold pays for, by whole
--- purchases (`most`: as many as the house takes); as it is when the gold
--- pays for all of them, or for none yet (`short`), or when the merchant's
--- price for a purchase is not known.
-local function paidBy(o, money)
+-- purchases (`most`: as many as the house takes), with the deposit that puts
+-- them up for sale; as it is when the gold pays for all of them, or for none
+-- yet (`short`, with what all of them ask, `asks`), or when the merchant's
+-- price for a purchase is not known. `aside`: the gold kept for the deposits
+-- of those bought already.
+local function paidBy(o, money, aside)
 	local lot, n = tonumber(o.lot), math.max(1, tonumber(o.n) or 1)
 	if not (lot and lot > 0) then return o end
-	local pays = math.floor(money / lot) * math.max(1, tonumber(o.per) or 1)
-	if pays >= n then return o end
+	local per, deposit = math.max(1, tonumber(o.per) or 1), depositOf(o.i)
+	local all = math.ceil(n / per)
+	local pays = math.max(0, math.floor((money - aside) / (lot + per * deposit)))
+	if pays >= all then return o end
 	local cut = {}
 	for k, v in pairs(o) do cut[k] = v end
-	cut.most, cut.short = n, pays <= 0 or nil
-	if pays > 0 then cut.n = pays end
+	cut.most, cut.short, cut.asks = n, pays <= 0 or nil, math.ceil(all * lot + n * deposit + aside)
+	if pays > 0 then cut.n = math.min(n, pays * per) end
+	return cut
+end
+
+-- A line with `n` units instead of its own.
+local function withUnits(o, n)
+	local cut = {}
+	for k, v in pairs(o) do cut[k] = v end
+	cut.n = n
 	return cut
 end
 
 -- What to buy from a merchant and resell at auction: the app's list, or
 -- without it the addon's own; at most `limit` (20), the best first, as many
--- of each as the gold in the bags pays for.
+-- of each as the gold in the bags pays for. The addon's own are worked out
+-- once a scan: what the character has of them to sell by now (bought since,
+-- in the bags or up for sale) is taken off its share here (R.ShareLeft).
 function R.List(limit)
-	local list = ns.AppData() and inReach(R.AppLines()) or R.OwnLines()
+	local app, H = ns.AppData() ~= nil, ns.History
+	local list = app and inReach(R.AppLines()) or R.OwnLines()
 	list = ns.Never and ns.Never.Without(list) or list
 	local out, money = {}, (GetMoney and tonumber(GetMoney())) or 0
-	for k = 1, math.min(#list, limit or 20) do out[k] = paidBy(list[k], money) end
+	local waiting = not app and #list > 0 and H and H.WaitingUnits and H.WaitingUnits() or nil
+	-- (Those in the bags wait to be put up for sale: their deposits first.)
+	local aside = 0
+	for _, o in ipairs(list) do aside = aside + (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(o.i) or 0) * depositOf(o.i) end
+	for _, o in ipairs(list) do
+		if #out >= (limit or 20) then break end
+		local left = waiting and tonumber(o.sold) and math.min(o.n, H.ShareLeft(math.floor(o.sold * share()), waiting(o.i))) or o.n
+		if left and left < o.n then o = left > 0 and withUnits(o, left) or nil end
+		if o then out[#out + 1] = paidBy(o, money, aside) end
+	end
 	return out
+end
+
+-- Whether an item is one of the goods worth buying from a merchant to
+-- resell, however many are left to buy.
+function R.Asks(itemID)
+	for _, o in ipairs(R.OwnLines()) do if o.i == itemID then return true end end
+	local list = ns.AppData() and ns.Lists().resales
+	for _, l in ipairs(type(list) == "table" and list or {}) do
+		if type(l) == "table" and tonumber(l.i) == itemID then return true end
+	end
+	return false
 end
 
 -- ------------------------------------------------ the merchant window

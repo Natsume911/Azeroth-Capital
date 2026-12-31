@@ -161,11 +161,18 @@ do
 	ns.Touch()
 	r = row(ns)
 	check(r and r.minutes > 10, "with the way there counted: " .. tostring(r and r.minutes))
-	-- As many as the gold pays for, whole purchases of the merchant's five.
-	ns = merchants(5, 1100)
+	-- As many as the gold pays for, whole purchases of the merchant's five,
+	-- with what puts them up for sale.
+	ns = merchants(5, 1000)
+	only(ns, 60)
+	local deposit = ns.Guard.Deposit(GOODS, 10, 900, { 0.6, 0.6, 0.6 })
+	check(deposit > 0, "ten of them ask a deposit: " .. deposit)
+	r = row(ns)
+	check(r and r.what == "5× Demo Goods: merchant to auction" and r.cost == 500, "10 silver, the price of ten: five, and their deposit: " .. tostring(r and r.what))
+	ns = merchants(5, 1000 + deposit)
 	only(ns, 60)
 	r = row(ns)
-	check(r and r.what == "10× Demo Goods: merchant to auction" and r.cost == 1000, "11 silver: ten of them, not fifteen: " .. tostring(r and r.what))
+	check(r and r.what == "10× Demo Goods: merchant to auction" and r.cost == 1000, "with their deposit too: ten of them, not fifteen: " .. tostring(r and r.what))
 	-- One copper: nothing the player cannot buy as a thing to do.
 	ns, mock = merchants(5, 1)
 	only(ns, 60)

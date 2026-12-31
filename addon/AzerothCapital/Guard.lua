@@ -568,7 +568,7 @@ end
 -- The hours the player lists at: the app's (measured or by region), else
 -- the addon's own week of days at the auction house, else the region's.
 function G.ListHours()
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	if d and type(d.hours) == "table" and #d.hours > 0 then return d.hours end
 	return ns.Once("hours", function()
 		local n = G.Sessions()
@@ -718,19 +718,31 @@ function G.Deposit(itemID, n, normal, rates)
 end
 
 -- The lines of what to post (`list`: i, need or n, normal) the character's
--- gold pays the deposits of, in their order; when it pays for none, second
--- value the smallest deposit asked (copper).
+-- gold pays the deposits of, in their order; of a line it pays in part, as
+-- many units (`need`, with their share of `net`). When it pays for none,
+-- second value the smallest deposit asked (copper).
 function G.DepositsPaid(list)
 	local gold = (GetMoney and GetMoney()) or 0
 	local rates = G.DepositRates(G.Cut() > 0.05)
 	local out, least = {}, nil
 	for _, l in ipairs(list) do
-		local asks = G.Deposit(l.i, tonumber(l.need) or tonumber(l.n) or 1, l.normal, rates)
+		local n = tonumber(l.need) or tonumber(l.n) or 1
+		local asks = G.Deposit(l.i, n, l.normal, rates)
 		if asks <= gold then
 			gold = gold - asks
 			out[#out + 1] = l
-		elseif not least or asks < least then
-			least = asks
+		else
+			if not least or asks < least then least = asks end
+			-- (Fewer units never ask more; as many as this deposit's share.)
+			local k = math.floor(gold / (asks / n))
+			while k > 0 and G.Deposit(l.i, k, l.normal, rates) > gold do k = k - 1 end
+			if k > 0 then
+				local part = {}
+				for key, v in pairs(l) do part[key] = v end
+				part.need, part.net = k, tonumber(l.net) and math.floor(l.net * k / n + 0.5) or nil
+				gold = gold - G.Deposit(l.i, k, l.normal, rates)
+				out[#out + 1] = part
+			end
 		end
 	end
 	return out, #out == 0 and least or nil
@@ -739,7 +751,7 @@ end
 -- Times a day the player lists: what the app measured or was told, else
 -- what the addon saw of its own days, else once.
 function G.Sessions()
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	if d and tonumber(d.sessions) then return math.max(1, math.min(3, d.sessions)) end
 	local n = ns.Play and ns.Play.SessionsPerDay and ns.Play.SessionsPerDay()
 	return n or 1

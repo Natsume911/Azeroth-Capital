@@ -57,11 +57,14 @@ end
 local function take()
 	local d = AzerothCapitalWorldPrices
 	if type(d) ~= "table" then return false end
-	AzerothCapitalWorldPrices = nil
 	if ns.AppData and ns.AppData() then
+		-- (Prices already too old stand aside at the next scan, Market.lua
+		-- ns.AppAside: the starting prices wait for it, P.Load.)
+		if ns.Now() - (ns.AppPriced(ns.AppData()) or 0) <= ns.APP_HOURS * 3600 then AzerothCapitalWorldPrices = nil end
 		P.state = "app"
 		return false
 	end
+	AzerothCapitalWorldPrices = nil
 	if d.format ~= P.FORMAT or type(d.day) ~= "number" or type(d.houses) ~= "table" then
 		P.state = "invalid"
 		return false
@@ -177,6 +180,8 @@ end
 -- Loads the folder when it is needed and can be: not with the app's data,
 -- never in combat (ns.Later waits for its end).
 function P.Load()
+	-- (The app's advice stood aside since.)
+	if P.state == "app" and not (ns.AppData and ns.AppData()) then P.state = nil end
 	if P.state then return P.state == "loaded" end
 	if ns.AppData and ns.AppData() then
 		P.state = "app"

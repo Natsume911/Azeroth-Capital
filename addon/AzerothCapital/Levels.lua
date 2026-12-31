@@ -165,10 +165,13 @@ end
 -- The house's buyers now and in V.AHEAD days: V.Forecast's figures, and
 -- `from`: "app" or "scans", `days` between the two compared. nil: nothing
 -- known yet.
+-- (Who buys hardly moves in some days: while the app's advice stands aside
+-- its levels are still said where the addon's own scans have none.)
 function V.View(market)
-	local d = ns.AppData and ns.AppData()
+	local d = ns.AppFile and ns.AppFile()
 	local app = d and type(d.levels) == "table" and d.levels or nil
-	if app and type(app.now) == "table" and #app.now == V.RANGES then
+	local own = app and ns.AppAside() and record(market or d.market)
+	if app and type(app.now) == "table" and #app.now == V.RANGES and not (own and next(own)) then
 		local out = { share = app.now, later = type(app.later) == "table" and app.later or app.now, was = type(app.was) == "table" and app.was or nil,
 			total = tonumber(app.total) or 1, median = tonumber(app.median), before = tonumber(app.before), ahead = tonumber(app.ahead), days = tonumber(app.days), from = "app" }
 		return out

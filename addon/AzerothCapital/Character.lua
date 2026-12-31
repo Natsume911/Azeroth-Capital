@@ -125,7 +125,7 @@ local function readWanted(id)
 end
 
 function ns.ReadWantedStats()
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	local guid = UnitGUID and UnitGUID("player")
 	local mine = d and type(d.chars) == "table" and guid and d.chars[guid]
 	local want = type(mine) == "table" and mine.want
@@ -416,7 +416,7 @@ local function points(stats, w)
 end
 
 local function weights()
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	local guid = UnitGUID and UnitGUID("player")
 	local mine = d and type(d.chars) == "table" and guid and d.chars[guid]
 	local w = type(mine) == "table" and mine.w

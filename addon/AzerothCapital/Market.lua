@@ -4,12 +4,15 @@
 
 local _, ns = ...
 
-local function appData()
+-- The app's file as it is, whatever its age: for what does not age with
+-- its prices (the goal, the settings, the routes, the recipes known, what
+-- the player paid, …). Advice on the market never reads it: ns.AppData.
+local function appFile()
 	local d = AzerothCapitalAppData
 	if type(d) == "table" and type(d.prices) == "table" then return d end
 	return nil
 end
-ns.AppData = appData
+ns.AppFile = appFile
 
 -- When the app's prices were read at the house: how old they are, and what
 -- is newer than them. (Its file is written again at each /reload, with
@@ -17,6 +20,33 @@ ns.AppData = appData
 function ns.AppPriced(d)
 	return d and (tonumber(d.priced) or tonumber(d.generated)) or nil
 end
+
+-- Whether the app's advice stands aside: its prices are over ns.APP_HOURS
+-- hours old and the player's own scan of that same house is newer. The
+-- market then speaks through the scan, as without the app: what to buy at
+-- the prices of three days ago is no advice beside today's. (A scan is
+-- written whole at its end, so nothing flickers while one runs; new data
+-- from the app undoes it. Looked at once in a piece of work.)
+ns.APP_HOURS = 24
+local function isAside(d)
+	local at = ns.AppPriced(d)
+	if not at or ns.Now() - at <= ns.APP_HOURS * 3600 then return false end
+	local scan = ns.db and type(d.market) == "string" and ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(d.market)
+	return scan and (tonumber(scan.at) or 0) > at or false
+end
+
+-- The app's data, for whatever rests on its prices: nil without the app,
+-- and when its advice stands aside.
+local function appData()
+	local d, pass = AzerothCapitalAppData, ns.Pass()
+	if pass and d ~= nil and pass.appFile == d then return pass.appData end
+	d = appFile()
+	local now = d and not isAside(d) and d or nil
+	if pass and d then pass.appFile, pass.appData = d, now end
+	return now
+end
+function ns.AppAside() return appData() == nil and appFile() ~= nil end
+ns.AppData = appData
 
 -- The moment up to which the app knows what this character did (its last
 -- save read): what it bought, crafted and posted since is not in the
@@ -286,7 +316,7 @@ function ns.SalesNote(itemID)
 	if source == "scans" then return ns.T("stima dalle tue scansioni", "estimate from your scans") end
 	if source == "listed" then return ns.T("stima da quante aste ci sono", "estimate from how many auctions there are") end
 	if source == "pack" then return ns.Pack.WeekText() end
-	local d = appData()
+	local d = appFile()
 	local s = d and type(d.sales) == "table" and d.sales
 	-- "house" is what an app before 0.18 wrote for either of the next two.
 	if s and (s.from == "observed" or s.from == "house") then return ns.T("misurate qui", "measured here") end
@@ -419,7 +449,8 @@ function ns.Paid(itemID, held)
 	if not itemID then return nil end
 	held = held or heldOf(itemID)
 	if held <= 0 then return nil end
-	local d = appData()
+	-- (What was paid does not age.)
+	local d = appFile()
 	local basis = ns.AppBasis(d) or 0
 	local units, cost, made = 0, 0, 0
 	for _, l in ipairs(lotsOf(itemID, basis)) do

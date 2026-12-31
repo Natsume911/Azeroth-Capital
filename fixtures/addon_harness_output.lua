@@ -200,6 +200,10 @@ AzerothCapitalDB = {
 			["play"] = {
 				[20428] = "60:0:0:0:0:0:0:0:32",
 			},
+			["playToday"] = {
+				["d"] = "20251206",
+				["s"] = 60,
+			},
 			["posts"] = {
 			},
 			["professions"] = {

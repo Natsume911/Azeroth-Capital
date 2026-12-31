@@ -621,6 +621,12 @@ local function work()
 		ns.Safe(H.Commit, change)
 		if ns.Perf then ns.Perf.Add("history", clock() - t) end
 	end
+	-- The app's old prices just stood aside for these (Market.lua
+	-- ns.AppAside): the starting prices, let be with the app, are needed.
+	if ns.AppAside() and ns.Pack and ns.Pack.state == "app" then
+		coroutine.yield()
+		ns.Safe(ns.Pack.Load)
+	end
 	-- The walls of a market reset (Anomaly.lua), on the record just written.
 	if ns.Anomaly then
 		coroutine.yield()

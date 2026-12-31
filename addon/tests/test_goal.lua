@@ -589,5 +589,39 @@ do
 	G.Clear()
 end
 
+-- ------------------------------------- today is the player's own day
+-- An evening of play in California (UTC-8) runs past midnight UTC: its time
+-- is that evening's, and the next morning starts from none.
+do
+	local clock, now, P = date, mock.now, ns.Play
+	date = function(fmt, t) return os.date("!" .. fmt, (t or mock.now) - 8 * 3600) end
+	local day = (math.floor(mock.now / 86400) + 3) * 86400 + 8 * 3600 -- a midnight there
+	local c = ns.Char()
+	local function play(hour, minutes)
+		mock.now = day + hour * 3600
+		P.last = mock.now
+		for _ = 1, minutes / 5 do
+			mock.now = mock.now + 300
+			P.Tick()
+		end
+	end
+	G.Set(200 * GOLD, 14, "usual")
+	play(9, 5)
+	check(not select(2, G.Next()), "the morning: time left")
+	play(15.5, 25)
+	play(16.25, 25)
+	check(P.TodaySeconds(c) == 55 * 60 and P.Day(c).seconds < 55 * 60, "across midnight UTC: one day, " .. P.TodaySeconds(c) / 60 .. " min")
+	play(19, 10)
+	check(select(2, G.Next()), "the evening: today's time is used up")
+	day = day + 86400
+	play(9, 5)
+	check(P.TodaySeconds(c) == 300 and not select(2, G.Next()), "the next morning: today's time starts again: " .. P.TodaySeconds(c) / 60 .. " min")
+	-- A record written before this one was kept: the day so far as it says.
+	c.playToday = nil
+	check(P.TodaySeconds(c) == P.Day(c).seconds, "a save of an older version goes on from its own record")
+	G.Clear()
+	date, mock.now, P.last = clock, now, nil
+end
+
 io.write(string.format("goal tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

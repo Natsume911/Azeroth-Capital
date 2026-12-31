@@ -419,6 +419,30 @@ do
 	ns.Char().recipes = recipes
 end
 
+-- ---------------------------------------- the deposits the gold pays
+-- (Of a line it pays in part, the units it pays.)
+do
+	local item, gold = 990101, GetMoney
+	mock.itemInfo[item], mock.cachedItems[item] = { "Demo Wood", 1, 1, 0, 200, 9, 7, 0, 0 }, true
+	local whole = G.Deposit(item, 218, 93)
+	check(whole > 100, "218 of them ask a deposit: " .. whole)
+	local wrong = {}
+	for purse = 0, whole + 40, 7 do
+		GetMoney = function() return purse end
+		local paid, asks = G.DepositsPaid({ { i = item, need = 218, normal = 93, net = 21800 } })
+		local n = paid[1] and paid[1].need or 0
+		if n > 0 and G.Deposit(item, n, 93) > purse or n < 218 and G.Deposit(item, n + 1, 93) <= purse or (n == 0) ~= (asks == whole) or n > 0 and paid[1].net ~= n * 100 then
+			wrong[#wrong + 1] = purse .. "c: " .. n
+		end
+	end
+	check(#wrong == 0, "as many units as each purse pays the deposit of, not all or nothing: " .. table.concat(wrong, ", "))
+	-- The next line gets what the first one leaves.
+	GetMoney = function() return whole + G.Deposit(item, 10, 93) end
+	local paid = G.DepositsPaid({ { i = item, need = 218, normal = 93 }, { i = item, need = 50, normal = 93 } })
+	check(#paid == 2 and paid[1].need == 218 and paid[2].need >= 10 and paid[2].need < 50, "then the next line's: " .. tostring(paid[2] and paid[2].need))
+	GetMoney = gold
+end
+
 check(#ns.MissingFiles() == 0, "every file loaded, the guard's included")
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded")
 check(#mock.violations == 0, "restricted calls only in clicks: " .. table.concat(mock.violations, "; "))

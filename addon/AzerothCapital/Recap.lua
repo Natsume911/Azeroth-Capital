@@ -93,14 +93,7 @@ function R.On() return settings().recap ~= false end
 
 local function today() return math.floor(ns.Now() / 86400) end
 
--- The day of `t` by the player's own calendar (the computer's clock):
--- «20261220». nil where the client gives no date.
-local function localDay(t)
-	local fmt = date or (os and os.date)
-	if not (fmt and tonumber(t)) then return nil end
-	local ok, s = pcall(fmt, "%Y%m%d", t)
-	return ok and s or nil
-end
+local localDay = ns.Play.LocalDay
 
 -- What a click only leads to (a farm spot, the auction house to read, a
 -- goal to choose): the step itself is still to do. `R.did`: another was

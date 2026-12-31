@@ -332,6 +332,9 @@ AzerothCapitalAppData.crafts = {
 }
 AzerothCapitalAppData.basis = mock.now - 60 -- the app counted the stock a minute ago
 mock.fire("TRADE_SKILL_SHOW")
+-- (The elixir's cooldown still runs, as the window says: nothing to make of it.)
+check(#ns.CraftQueue.Entries() == 1 and ns.CraftQueue.Entries()[1].spell == 2330, "a craft whose cooldown runs waits")
+ns.Char().cooldowns = nil
 check(_G.AzerothCapitalCraftPanel == nil, "no panel of the addon's beside the profession window")
 local CQ = ns.CraftQueue
 local entries = CQ.Entries()

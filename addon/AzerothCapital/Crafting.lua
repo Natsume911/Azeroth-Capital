@@ -27,15 +27,16 @@ function C.Log()
 end
 
 function C.Done(spell)
-	local d = ns.AppData()
-	local basis = ns.AppBasis(d) or 0
-	local guid = UnitGUID and UnitGUID("player")
 	local n = 0
 	-- Every craft made since, whatever window started it (the game's own
 	-- profession window too); the older log of the addon's own batches only
 	-- where that record is still empty (a save from before it existed).
 	local produced = type(ns.db.produced) == "table" and ns.db.produced or nil
 	local log = (produced and #produced > 0) and produced or C.Log()
+	if #log == 0 then return 0 end
+	local d = ns.AppData()
+	local basis = ns.AppBasis(d) or 0
+	local guid = UnitGUID and UnitGUID("player")
 	for _, e in ipairs(log) do
 		if type(e) == "table" and e.s == spell and (tonumber(e.at) or 0) > basis and (not e.c or e.c == guid) then
 			n = n + (tonumber(e.n) or 0)
@@ -194,7 +195,7 @@ function C.Entries()
 	for _, line in ipairs(d and ns.Lists().crafts or {}) do
 		local s = ns.db.schematics[line.spell]
 		if s then
-			local left = math.max(0, (line.n or 0) - C.Done(line.spell))
+			local left = ns.Session.CraftLeft(line.spell, line.n)
 			if left > 0 then
 				-- `now`: one craft at the prices known this minute (nil when one is missing).
 				local v = C.Value and C.Value(line.spell)

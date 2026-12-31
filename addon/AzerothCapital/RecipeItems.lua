@@ -149,7 +149,7 @@ end
 
 -- What the app (or the game) knows of the recipe an item teaches.
 function R.Entry(itemID)
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	local r = d and type(d.recipes) == "table" and d.recipes[itemID]
 	if type(r) == "table" and r.o then return r end
 	return byName(itemID)
@@ -238,7 +238,8 @@ end
 function R.Advice(itemID)
 	local r = R.Entry(itemID)
 	if not r then return nil end
-	local a = { level = "unknown", lines = {}, teaches = ns.Plain(r.n or ""), product = r.o, profit = tonumber(r.p), sold = tonumber(r.d), usual = tonumber(r.u) }
+	-- (What a craft earns is at the app's prices: not while they stand aside.)
+	local a = { level = "unknown", lines = {}, teaches = ns.Plain(r.n or ""), product = r.o, profit = not ns.AppAside() and tonumber(r.p) or nil, sold = tonumber(r.d), usual = tonumber(r.u) }
 	local function line(left, right, level) a.lines[#a.lines + 1] = { left, right, level } end
 	line(ns.T("Insegna", "Teaches"), a.teaches)
 

@@ -1901,7 +1901,7 @@ end
 -- The app's world catalogue (AppData's `world`: { v = build, at = day })
 -- when it is newer than the pack loaded: its build and day, else nil.
 function W.AppNewer()
-	local d = ns.AppData and ns.AppData()
+	local d = ns.AppFile and ns.AppFile()
 	local w = d and type(d.world) == "table" and d.world
 	if not (data and w and type(w.v) == "string" and type(w.at) == "string") then return nil end
 	local newer = ns.Resale and ns.Resale.CompareBuilds(w.v, data.build) > 0

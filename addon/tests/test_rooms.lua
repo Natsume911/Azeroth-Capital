@@ -115,7 +115,9 @@ do
 	AzerothCapitalAppData = { generated = mock.now - 47 * 3600, market = S.Market(), prices = {}, deals = {} }
 	check(has(T.PricesText(), "prices from the app, 47 h ago"), "the app's prices the same: " .. T.PricesText())
 	AzerothCapitalAppData.generated = mock.now - 75 * 3600
-	check(has(T.PricesText(), "prices from the app, 3 d ago"), "three days: " .. T.PricesText())
+	check(has(T.PricesText(), "prices from your scan 2 d ago"), "three days, with a newer scan: the scan's: " .. T.PricesText())
+	AzerothCapitalDB.scan = nil
+	check(has(T.PricesText(), "prices from the app, 3 d ago"), "three days, with none: " .. T.PricesText())
 	AzerothCapitalAppData = nil
 	local old = ns.NativeCraft.OldestPrice
 	ns.NativeCraft.OldestPrice = function() return 30 * 3600 end

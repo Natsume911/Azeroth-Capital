@@ -243,6 +243,21 @@ do
 	AzerothCapitalWorldPrices = pack()
 	mock.fire("ADDON_LOADED", "AzerothCapital_World")
 	check(AzerothCapitalWorldPrices == nil and P.Price(HERB, ALLIANCE) == nil, "loaded for its places all the same: the prices are let go")
+	-- The app's prices are already days old: the pack waits, and is taken
+	-- when they stand aside for a scan of the player's own (Scan.lua).
+	P.Reset()
+	AzerothCapitalAppData.generated = mock.now - 3 * DAY
+	AzerothCapitalWorldPrices = pack()
+	mock.fire("ADDON_LOADED", "AzerothCapital_World")
+	check(P.state == "app" and P.Price(HERB, ALLIANCE) == nil and ns.PriceSource(HERB) == "app", "days old: still the app's prices alone")
+	mock.replicate = { { itemID = HERB, count = 5, buyout = 450 } }
+	ns.Scan.atAuctionHouse = true
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	ns.Scan.atAuctionHouse = false
+	mock.replicate = {}
+	check(ns.AppAside() and P.state == "loaded" and P.Price(HERB, ALLIANCE) == 100, "a scan of this house: the starting prices are there, as without the app: " .. tostring(P.state))
+	check(ns.GetPrice(HERB) == 90 and ns.PriceSource(GONE) == "pack", "the scan's price, and the pack's for what nobody sells")
+	AzerothCapitalDB.scan, AzerothCapitalDB.history, AzerothCapitalDB.levels = nil, nil, nil
 	AzerothCapitalAppData = nil
 	P.Reset()
 	AzerothCapitalWorldPrices = pack()

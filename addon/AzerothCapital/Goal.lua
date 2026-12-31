@@ -1127,7 +1127,7 @@ end
 -- the addon's (Sets.lua S.RESERVE).
 local function reserveShare()
 	local S = ns.Sets
-	local plan = ns.Lists and type(ns.Lists().plan) == "table" and ns.Lists().plan or {}
+	local plan = ns.AppLists and type(ns.AppLists().plan) == "table" and ns.AppLists().plan or {}
 	local share = tonumber(plan.reserve)
 	if share and share >= 0 and share < 1 then return share end
 	return (S and S.RESERVE) or 0.25
@@ -1198,7 +1198,7 @@ end
 -- nil (nothing changed).
 function G.FromApp()
 	local c = ns.Char and ns.Char()
-	local lists = c and ns.Lists and ns.Lists()
+	local lists = c and ns.AppLists and ns.AppLists()
 	local a = type(lists) == "table" and type(lists.goal) == "table" and lists.goal or nil
 	if not a then return nil end
 	local own = type(c.goal) == "table" and c.goal or nil
@@ -1594,11 +1594,9 @@ function G.Activities()
 	end)
 end
 
--- Minutes played today (Sessions.lua).
+-- Minutes played today, the player's own day (Session.lua).
 local function playedToday(c)
-	local P = ns.Play
-	local d = P and P.Day and c and P.Day(c, today())
-	return d and d.seconds / 60 or 0
+	return c and ns.Play and ns.Play.TodaySeconds(c) / 60 or 0
 end
 
 -- The goal's input now: the character's gold and what its goods on sale

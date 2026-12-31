@@ -44,7 +44,7 @@ end
 function M.For(mapID)
 	mapID = tonumber(mapID)
 	if not mapID then return { points = {}, places = {} } end
-	local d = ns.AppData and ns.AppData()
+	local d = ns.AppFile and ns.AppFile()
 	for _, r in ipairs(d and type(d.routes) == "table" and d.routes or {}) do
 		if tonumber(r.map) == mapID and type(r.points) == "table" and #r.points > 0 then
 			local out = {}

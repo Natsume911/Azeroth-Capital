@@ -324,7 +324,7 @@ end
 -- (the terminal's Sell tab lists them too). At login they are part of the
 -- day's one chat line (Session.lua).
 function ns.ShowNotices(limit)
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	local list = d and d.notices or {}
 	if #list == 0 then return 0 end
 	ns.Print(string.format(ns.T("dall'app, %s", "from the app, %s"), ns.AgoText(ns.Now() - (d.generated or ns.Now()))) .. ":")
@@ -343,7 +343,7 @@ end
 -- The next game event the app knows of within four days, as a sentence:
 -- "Raids open: …: in 2 d 11 h." (nil when none).
 function ns.NextEvent()
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	local now, best = ns.Now(), nil
 	for _, e in ipairs(d and d.events or {}) do
 		local at = tonumber(e.at)
@@ -368,7 +368,7 @@ end
 -- What a coming event (within two weeks, or started in the last two days)
 -- does to `itemID`: 1 rising, -1 falling, with the event.
 function ns.EventFor(itemID)
-	local d = ns.AppData()
+	local d = ns.AppFile()
 	local now = ns.Now()
 	for _, e in ipairs(d and d.events or {}) do
 		local at = tonumber(e.at)

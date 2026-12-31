@@ -128,7 +128,24 @@ do
 	eq((R.Crafts(R.Get(6695))), n, "the page puts as many on the list")
 	check(has(sheet("Silk Bag"), "; 1100; " .. n .. "; "), "and the sheet says as many: " .. sheet("Silk Bag"))
 	eq(production()[1], n .. "× Silk Bag", "and so does To craft and buy")
+	-- The cloth never takes the deposit that puts the bags up for sale.
+	local bag, wrong = mock.itemInfo[BAG], {}
+	mock.itemInfo[BAG] = { "Silk Bag", 2, 20, 0, 20, 900, 7, 0, 0 }
+	for _, purse in ipairs({ 2500, 5000, 10000, 20000, 40000 }) do
+		mock.player.money = purse
+		moved()
+		local o = own()[1]
+		local left = purse - o.cost
+		if o.later or left < ns.Guard.Deposit(BAG, o.n, 8000) then wrong[#wrong + 1] = purse .. "c: " .. o.n .. ", " .. left .. "c left" end
+	end
+	check(#wrong == 0, "every purse keeps the deposit of what it makes: " .. table.concat(wrong, "; "))
+	-- With the cloth in the bags, making them asks for no gold.
+	held[SILK], mock.player.money = 30, 0
+	moved()
+	check(own()[1] and own()[1].n == 10 and not own()[1].later, "with the cloth held, no gold is asked: " .. tostring(own()[1] and own()[1].what))
+	held[SILK], mock.itemInfo[BAG] = nil, bag
 	mock.player.money = 1000000
+	moved()
 end
 
 -- ------------------------------ a craft's materials stay, however full the bank

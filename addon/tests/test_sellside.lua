@@ -194,6 +194,15 @@ do
 	check(ah.CommoditiesSellFrame.qty == 20, "the most not said: the stack put in: " .. tostring(ah.CommoditiesSellFrame.qty))
 	ah.CommoditiesSellFrame.GetMaxQuantity = most
 	ah.CommoditiesSellFrame.location = nil
+	-- The gold pays the deposit of 7 of the 60: 7 are written, not a post
+	-- the game would refuse.
+	local gold, whole = GetMoney, ns.Guard.Deposit
+	function ns.Guard.Deposit(_, n) return n * 10 end
+	GetMoney = function() return 79 end
+	A.PutToSell(HEALING)
+	check(ah.CommoditiesSellFrame.qty == 7, "as many as the gold pays the deposit of: " .. tostring(ah.CommoditiesSellFrame.qty))
+	GetMoney, ns.Guard.Deposit = gold, whole
+	ah.CommoditiesSellFrame.location = nil
 	-- The guard off: nothing written, the quantity either.
 	AzerothCapitalDB.settings.guard = false
 	A.PutToSell(MINOR)

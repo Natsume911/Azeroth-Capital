@@ -91,7 +91,7 @@ end
 -- "players"); nil when none is newer than this copy.
 function U.Latest()
 	local best, from
-	local d = ns.AppData and ns.AppData()
+	local d = ns.AppFile and ns.AppFile()
 	local app = d and d.latest
 	if U.Newer(ns.version, app) then best, from = app, "app" end
 	local peer = kept().peer
@@ -117,7 +117,7 @@ function U.AgeLine()
 	local now = ns.Now()
 	if now - released < OLD then return nil end
 	-- The app checked lately and found nothing newer: nothing to remind.
-	local d = ns.AppData and ns.AppData()
+	local d = ns.AppFile and ns.AppFile()
 	if d and tonumber(d.generated) and now - tonumber(d.generated) < APP_FRESH then return nil end
 	if tonumber(kept().nag) and now - kept().nag < NAG then return nil end
 	keep().nag = now

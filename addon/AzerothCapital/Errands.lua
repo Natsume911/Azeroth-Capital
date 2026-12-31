@@ -281,6 +281,60 @@ function E.Settle()
 	end
 end
 
+-- `qty` units of an item just asked of the merchant for `cost`: in the
+-- purchases' record (AuctionQueue.lua Q.Record), and followed until the
+-- bags have them (E.Settle). `had`, `paid`: as in `coming`. A second click
+-- before that adds to the line of the first.
+local function bought(id, qty, cost, had, paid)
+	local c = coming[id]
+	if c then
+		c.n, c.paid, c.at = c.n + qty, math.min(c.paid - cost, paid), ns.Clock()
+	else
+		c = { n = qty, had = had, paid = paid, at = ns.Clock(), entries = {} }
+		coming[id] = c
+	end
+	local last = c.entries[#c.entries]
+	if last then
+		last.n, last.s = last.n + qty, last.s + cost
+		ns.Touch()
+	else
+		ns.Queue.Record(id, qty, cost, true)
+		local log = ns.Queue.Log().log
+		c.entries[1] = log[#log]
+	end
+	if C_Timer and C_Timer.After then C_Timer.After(E.ARRIVES + 0.1, function() ns.Safe(E.Settle) end) end
+	return c
+end
+
+-- What the player buys in the merchant's own window, when it is something
+-- the guide asked for (goods to resell, Resale.lua; a craft's reagents,
+-- E.VendorList): recorded with what it costs, as the button's purchases
+-- are, so the guide counts it done and the sale knows what it was paid.
+-- Nothing else is (food, arrows, a tabard): the record holds what is made
+-- or sold again. `pressed`: the moment of the button's own calls, already
+-- recorded.
+local pressed
+function E.BoughtHere(index, qty)
+	if pressed == ns.Clock() or not (ns.db and ns.Queue) then return end
+	local id = GetMerchantItemID and GetMerchantItemID(index)
+	local info = id and C_MerchantFrame and C_MerchantFrame.GetItemInfo and C_MerchantFrame.GetItemInfo(index)
+	local price = type(info) == "table" and tonumber(info.price) or 0
+	if price <= 0 or info.hasExtendedCost or info.numAvailable == 0 then return end
+	-- (The price is a bundle's; without a number, one bundle.)
+	local bundle = math.max(1, tonumber(info.stackCount) or 1)
+	qty = tonumber(qty) or bundle
+	local cost = price * math.ceil(qty / bundle)
+	local reagent = false
+	for _, e in ipairs(E.VendorList()) do reagent = reagent or e.i == id end
+	if qty <= 0 or not (reagent or (ns.Resale and ns.Resale.Asks and ns.Resale.Asks(id))) then return end
+	E.Settle()
+	-- (Bought to resell: `rs`, Resale.lua.)
+	bought(id, qty, cost, count(id), (GetMoney() or 0) - cost).entries[1].rs = not reagent or nil
+end
+if type(BuyMerchantItem) == "function" and hooksecurefunc then
+	hooksecurefunc("BuyMerchantItem", function(index, qty) ns.Safe(E.BoughtHere, index, qty) end)
+end
+
 -- The next line bought, all of it with the one click the button names.
 function E.BuyNext()
 	local e = E.VendorList()[1]
@@ -297,23 +351,14 @@ function E.BuyNext()
 	E.Settle()
 	local had, paid = count(e.i), (GetMoney() or 0) - cost
 	local left = qty
+	pressed = ns.Clock()
 	while left > 0 do
 		local n = math.min(left, per)
 		BuyMerchantItem(e.index, n)
 		left = left - n
 	end
-	ns.Queue.Record(e.i, qty, cost, true)
+	bought(e.i, qty, cost, had, paid)
 	E.merchantStatus = string.format(ns.T("Comprati %d × %s.", "Bought %d × %s."), qty, e.name)
-	local log = ns.Queue.Log().log
-	local c = coming[e.i]
-	if c then
-		c.n, c.paid, c.at = c.n + qty, math.min(c.paid - cost, paid), ns.Clock()
-	else
-		c = { n = qty, had = had, paid = paid, at = ns.Clock(), entries = {} }
-		coming[e.i] = c
-	end
-	c.entries[#c.entries + 1] = log[#log]
-	if C_Timer and C_Timer.After then C_Timer.After(E.ARRIVES + 0.1, function() ns.Safe(E.Settle) end) end
 	return true
 end
 

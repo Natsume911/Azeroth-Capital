@@ -120,6 +120,10 @@ AzerothCapitalDB = {
 			["play"] = {
 				[20428] = "641:3865:0:0:0:4:0:0:96",
 			},
+			["playToday"] = {
+				["d"] = "20251206",
+				["s"] = 641,
+			},
 			["posts"] = {
 			},
 			["professions"] = {
@@ -258,6 +262,10 @@ AzerothCapitalDB = {
 			["name"] = "Liraen",
 			["play"] = {
 				[20428] = "1:0:0:0:0:0:0:0:32",
+			},
+			["playToday"] = {
+				["d"] = "20251206",
+				["s"] = 1,
 			},
 			["race"] = "HUMAN",
 			["region"] = "eu",

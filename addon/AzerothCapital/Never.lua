@@ -45,7 +45,7 @@ end
 -- made in game after the app last took that item in. { [itemID] = true };
 -- shared, read only.
 function N.Items()
-	local mine, d = choices(), ns.AppData and ns.AppData() or nil
+	local mine, d = choices(), ns.AppFile and ns.AppFile() or nil
 	if kept.set and kept.mine == mine and kept.d == d then return kept.set end
 	local set = {}
 	local app = d and type(d.excluded) == "table" and d.excluded or {}
@@ -88,7 +88,7 @@ function N.Set(itemID, on)
 	end
 	if on and count >= MAX_KEPT then return false, "full" end
 	-- (Later than the app's own choice on it, whatever the two clocks say.)
-	local d = ns.AppData and ns.AppData()
+	local d = ns.AppFile and ns.AppFile()
 	local app = d and type(d.excludedAt) == "table" and num(d.excludedAt[itemID]) or 0
 	local at = math.max(ns.Now(), app + 1)
 	all[itemID] = on and at or -at

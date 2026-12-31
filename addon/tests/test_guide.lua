@@ -418,5 +418,283 @@ do
 	check(drawn == 1, "a creature's: left alone")
 end
 
+-- ------------------------------- the app's prices, days old, and a new scan
+-- (Market.lua ns.AppAside.)
+do
+	local HOUR, DAY = 3600, 86400
+	local ELIXIR, FLASK, HERB, ORE = 4368, 4369, 2447, 2770
+	local held, market = {}, nil
+	-- The world: a character with ten elixirs, the app's file made `hours`
+	-- ago, a scan of `house` made `ago` seconds ago with the elixir at five
+	-- times the app's price and the herb no bargain any more.
+	local function world(hours, ago, house, more)
+		held = { [ELIXIR] = 10 }
+		fresh(function()
+			GetLocale = function() return "enUS" end
+			C_Container = C_Container or {}
+		end)
+		mock.player.money = 5000000
+		for id, name in pairs({ [ELIXIR] = "Demo Elixir", [FLASK] = "Demo Flask", [HERB] = "Peacebloom", [ORE] = "Copper Ore" }) do
+			mock.itemInfo[id], mock.cachedItems[id] = { name, 1, 20, 0, 20, 100, 0, 1, 0 }, true
+		end
+		C_Item.GetItemCount = function(id) return held[id] or 0 end
+		C_Container.GetContainerNumSlots = function(bag) return bag == 0 and 4 or 0 end
+		C_Container.GetContainerItemInfo = function(bag, slot)
+			if bag == 0 and slot == 1 and (held[ELIXIR] or 0) > 0 then return { itemID = ELIXIR, stackCount = held[ELIXIR], hyperlink = "|Hitem:4368|h[Demo Elixir]|h", isBound = false } end
+		end
+		ns.db.settings.autoScan = false
+		ns.Char().professions = {}
+		market = ns.Scan.Market()
+		local at = mock.now - hours * HOUR
+		local app = { version = 3, generated = at, basis = at, priced = at, market = market, prices = { [ELIXIR] = { 20000, 19000, 600 }, [HERB] = { 200, 190, 9000 } }, usual = {}, notices = {}, events = {},
+			chars = { [UnitGUID("player")] = {
+				posts = { { i = ELIXIR, n = 10, min = 15000, normal = 19000, max = 30000, name = "Demo Elixir" } },
+				deals = { { i = HERB, n = 5, max = 100, sell = 200, p = 400, u = 5, sold = 60, name = "Peacebloom" } }, shopping = {}, crafts = {},
+			} } }
+		for k, v in pairs(more or {}) do app[k] = v end
+		AzerothCapitalAppData = app
+		if ago then
+			ns.db.scan = { at = mock.now - ago, market = house or market, listings = 6000,
+				items = { [ELIXIR] = { 100000, 300, 60, 100000, { 100000, 300 } }, [FLASK] = { 5000, 340, 60, 5100, { 5000, 40, 5100, 300 } }, [HERB] = { 190, 500, 60, 195, { 190, 500 } } } }
+		end
+		ns.Touch()
+		return app
+	end
+	-- All a player reads, in one text.
+	local function plain(s) return (tostring(s):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+	local function read()
+		ns.Touch()
+		local out = {}
+		local function add(...) for i = 1, select("#", ...) do out[#out + 1] = plain((select(i, ...))) end end
+		local h = ns.Home.Hero()
+		add(h.title, h.detail, h.figures, h.button and h.button.label)
+		for _, t in ipairs(ns.Session.Tasks()) do add(t.key, t.title, t.detail) end
+		for _, r in ipairs(ns.Home.Ranking("all", 12)) do add(r.kind, r.what, r.why, r.gold) end
+		for _, id in ipairs({ ELIXIR, FLASK, HERB }) do
+			local v = ns.Native.Verdict(id)
+			add(id, v and v.text, ns.GetPrice(id))
+			local w = ns.Guard.SellPrice(id, 5)
+			add(w and w.price, ns.Queue.AdvisedDuration(id, 5, w and w.price))
+		end
+		for _, e in ipairs(ns.Queue.BuyList()) do add("buy", e.i, e.need, e.max) end
+		for _, e in ipairs(ns.Queue.PostList()) do add("post", e.i, e.need, e.min, e.normal, e.max) end
+		for _, e in ipairs(ns.Queue.Deals()) do add("deal", e.i, e.n, e.max) end
+		add(ns.Terminal.PricesText(), ns.Terminal.HeaderLine())
+		return table.concat(out, "\n")
+	end
+	local app = world(72, 300)
+	local with = read()
+	check(ns.AppData() == nil and ns.AppAside() and ns.AppFile() == app and #ns.Lists().posts == 0, "three days old, scanned five minutes ago: the app's advice stands aside")
+	AzerothCapitalAppData = nil
+	local alone = read()
+	check(with == alone, "and everything advised is what the addon says without the app:\n" .. with .. "\n-- without:\n" .. alone)
+	AzerothCapitalAppData = app
+	ns.Touch()
+	local w = ns.Guard.SellPrice(ELIXIR, 10)
+	check(w and w.price > 90000, "the elixir is put up at today's price, not at a fifth of it: " .. tostring(w and w.price))
+	local note = plain(ns.Session.Card().note)
+	check(note == "The app's data is 3 days old: the prices are your own scan's. Open the app, then Sync (/ac sync).", "said once, where its age is said: " .. note)
+	check(ns.Terminal.SyncState() == "sync", "the button still syncs, it does not offer the app to one who has it")
+	check(ns.NeedsApp({ "A", "The plan" }) == "The plan: needs new data from the app: open it, then Sync (/ac sync).", "nor does what needs it: " .. ns.NeedsApp({ "A", "The plan" }))
+
+	-- What does not age is still the app's.
+	world(72, 300, nil, { excluded = { [ORE] = true }, paid = { [ELIXIR] = { c = 12000, n = 10 } }, routes = { { zone = "Durotar", map = 1411, points = { { 10, 20, "x" } } } },
+		update = { v = "9.9.9", cur = "0.29.0" }, notices = { { kind = "sold", text = "Sold" } }, events = { { at = mock.now + DAY, title = "Raids open", items = { [HERB] = 1 } } },
+		recipes = { [2555] = { n = "Swiftness Potion", f = "alchemy", o = 2459, p = 500, c = 900, d = 20, w = "Somebody" } } })
+	local mine = AzerothCapitalAppData.chars[UnitGUID("player")]
+	mine.goal, mine.plan = { t = 1000000, d = 30, chip = "usual", at = mock.now }, { reserve = 0.4, gold = 100, who = UnitGUID("player") }
+	ns.Touch()
+	check(ns.AppAside() and ns.Never.Is(ORE), "what the player never wants offered")
+	check((ns.Paid(ELIXIR, 10) or {}).unit == 12000, "what the bags were paid: " .. tostring((ns.Paid(ELIXIR, 10) or {}).unit))
+	check(ns.Goal.FromApp() == "set" and ns.Char().goal.t == 1000000, "the goal set in the app")
+	ns.Session.startMoney = 5000000
+	local _, reserve, _, base, share = ns.Sets.Budget()
+	check(share == 0.4 and base == 5000000 and reserve == 2000000, "the share kept in reserve, of the gold there is, not of the old plan's: " .. tostring(base))
+	check(#ns.MapPins.For(1411).points > 0, "the routes")
+	check(ns.Session.UpdateLine() ~= nil and ns.NextEvent() ~= nil and ns.EventFor(HERB) == 1, "a new version, the events to come")
+	check(ns.ShowNotices() == 1, "its notices, asked for, with their age")
+	local a = ns.RecipeItems.Advice(2555)
+	check(a and a.teaches == "Swiftness Potion" and a.profit == nil, "what an item teaches, not what it earned three days ago")
+
+	-- When it does not stand aside.
+	local function stays(hours, ago, house, why)
+		local d = world(hours, ago, house)
+		check(ns.AppData() == d and not ns.AppAside() and #ns.Lists().posts == 1, why)
+	end
+	stays(72, nil, nil, "days old, with no scan of one's own: the app's, as before")
+	stays(72, 80 * HOUR, nil, "nor with a scan older than it")
+	stays(72, 300, "eu/normal/neutral", "nor with a scan of the other house")
+	stays(20, 300, nil, "nor under a day old")
+
+	-- The hour it turns a day old, with nothing else moving.
+	world(23, 300)
+	local price = ns.Guard.Ask(ELIXIR)
+	local s, wide, p = ns.Stamp(), ns.WideStamp(), ns.PriceStamp()
+	check(ns.Stamp() == s and ns.PriceStamp() == p and ns.Queue.BandFor(ELIXIR).normal == 19000, "23 hours old: its price for the elixir")
+	mock.now = mock.now + 2 * HOUR
+	check(ns.Stamp() ~= s and ns.WideStamp() ~= wide and ns.PriceStamp() ~= p, "the stamps move")
+	check(ns.AppAside() and ns.Queue.BandFor(ELIXIR) == nil and ns.Guard.Ask(ELIXIR) == price, "and what was kept is worked out again")
+	check(ns.Steady(function()
+		local before = ns.AppAside()
+		mock.now = mock.now - 2 * HOUR
+		return before == ns.AppAside()
+	end), "one answer from the start to the end of a piece of work")
+
+	-- Sales a day do not age as prices do: what the app measured here still
+	-- says more than how many are on sale.
+	world(72, 300, nil, { sales = { from = "observed" } })
+	local sold = select(3, ns.GetPrice(ELIXIR))
+	check(sold and math.abs(sold - 60) < 6 and ns.SalesSource(ELIXIR) == "app" and ns.SalesNote(ELIXIR) == "measured here", "the sales measured here: " .. tostring(sold))
+	world(72, 300, nil, { sales = { from = "regional" } })
+	check(ns.SalesSource(ELIXIR) == "listed", "an estimate for the region is not one")
+end
+
+-- ------------------------------- a step of the app's plan: is it still to do
+-- (Session.lua S.StillToDo.) A table of cases for each kind of step: as
+-- the app wrote it, done, done in part, no more there, too poor, on its
+-- cooldown, at another auction house. What the guide says first, its
+-- figure, the tooltip and the key at the auction house say the same.
+do
+	local ELIXIR, HERB, VIAL, BREW, SLOW = 4368, 2447, 3371, 2330, 17187
+	local SCAN = { [ELIXIR] = { 20000, 300, 60, 20000, { 11000, 20, 20000, 280 } }, [HERB] = { 100, 5000, 60, 100, { 100, 5000 } } }
+	local DEAR = { [ELIXIR] = { 19000, 300, 60, 20000, { 19000, 300 } }, [HERB] = { 100, 5000, 60, 100, { 100, 5000 } } }
+	local NOHERB = { [ELIXIR] = { 20000, 300, 60, 20000, { 20000, 300 } }, [HERB] = { 900, 5000, 60, 100, { 900, 5000 } } }
+	local bags, bank, house
+	-- The world of a case: `c.bags`, `c.bank`, `c.money`, `c.house` (where the
+	-- character is), `c.scan` (its own, newer than the app's prices),
+	-- `c.bought`, `c.made`, `c.posted` (units since the plan), `c.running` (a
+	-- cooldown), `c.lists` (the app's), `c.first` (its first step).
+	local function world(c)
+		bags, bank, house = c.bags or {}, c.bank or {}, c.house
+		fresh(function()
+			UnitFactionGroup = function() return "Alliance" end
+			C_Spell = C_Spell or {}
+			C_Spell.GetSpellName = function(id) return ({ [BREW] = "Demo Brew", [SLOW] = "Transmute: Demo" })[id] end
+		end)
+		local market = ns.Scan.Market()
+		ns.CurrentHouse = function() return house or "faction" end
+		mock.player.money = c.money or 5000000
+		for id, name in pairs({ [ELIXIR] = "Demo Elixir", [HERB] = "Peacebloom", [VIAL] = "Empty Vial" }) do
+			mock.itemInfo[id], mock.cachedItems[id], mock.commodities[id] = { name, 1, 20, 0, 20, 100, 7, 1, 0 }, true, true
+		end
+		C_Item.GetItemCount = function(id, all) return (bags[id] or 0) + (all and bank[id] or 0) end
+		C_Container.GetContainerNumSlots = function(bag) return bag == 0 and 4 or 0 end
+		C_Container.GetContainerItemInfo = function(bag, slot)
+			local id = bag == 0 and ({ ELIXIR, HERB, VIAL })[slot]
+			if id and (bags[id] or 0) > 0 then return { itemID = id, stackCount = bags[id], hyperlink = "|Hitem:" .. id .. "|h[x]|h", isBound = false } end
+		end
+		ns.db.settings.autoScan = false
+		local me, guid = ns.Char(), UnitGUID("player")
+		me.professions, me.recipes = { { name = "Alchemy", rank = 300, max = 300 } }, { [BREW] = true, [SLOW] = true }
+		for spell, name in pairs({ [BREW] = "Demo Brew", [SLOW] = "Transmute: Demo" }) do
+			ns.db.schematics[spell] = { name = name, prof = "Alchemy", out = ELIXIR, n = 1, r = { { HERB, 2 } } }
+		end
+		me.cooldowns = c.running and { [SLOW] = mock.now + 36000 } or nil
+		ns.db.produced = c.made and { { at = mock.now - 10, c = guid, s = c.first.s, n = c.made } } or {}
+		me.posts = c.posted and { string.format("9401:%d:%d:19000:%d:24:0::::f", ELIXIR, c.posted, mock.now - 10) } or {}
+		local at = mock.now - 3600
+		AzerothCapitalAppData = { version = 3, generated = at, basis = at, priced = at, market = market, prices = { [ELIXIR] = { 20000, 19000, 60 }, [HERB] = { 100, 95, 900 } }, usual = {}, notices = {}, events = {} }
+		local lists = { posts = {}, deals = {}, shopping = {}, crafts = {}, resales = {}, carry = {}, plan = { gold = c.money or 5000000, reserve = 0 }, today = { lines = 1, mean = 1000, first = c.first } }
+		for k, v in pairs(c.lists or {}) do lists[k] = v end
+		AzerothCapitalAppData.chars = { [guid] = lists }
+		ns.Queue.Ledger()
+		if c.bought then ns.Queue.Record(ELIXIR, c.bought, 11000 * c.bought, c.rs and true or nil) ns.Queue.Log().log[1].rs = c.rs end
+		if c.scan then ns.db.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 6000, items = c.scan } end
+		ns.Touch() ns.Moved()
+	end
+	local FLIP = { k = "flip", i = ELIXIR, s = 0, n = 5, g = 60000, v = 35000, t = "Buy 5× Demo Elixir and post them again" }
+	local DEAL = { deals = { { i = ELIXIR, n = 5, max = 12000, sell = 20000, p = 40000, u = 5, sold = 60, name = "Demo Elixir" } } }
+	local SELL = { k = "sell", i = ELIXIR, s = 0, n = 20, g = 0, v = 100000, t = "Sell 20× Demo Elixir" }
+	local POST = { posts = { { i = ELIXIR, n = 20, min = 15000, normal = 19000, max = 30000, name = "Demo Elixir" } } }
+	local CRAFT = { k = "craft", i = ELIXIR, s = BREW, n = 10, g = 2000, v = 180000, t = "Buy the materials and craft 10× Demo Elixir" }
+	local BATCH = { crafts = { { spell = BREW, n = 10, profit = 180000, name = "Demo Brew", r = { { i = HERB, n = 2 } } } },
+		shopping = { { i = HERB, n = 20, max = 150, name = "Peacebloom", u = { { s = BREW, n = 20 } } } } }
+	local ONCE = { k = "cooldown", i = ELIXIR, s = SLOW, n = 1, g = 0, v = 18000, t = "Craft 1× Transmute: Demo (cooldown ready)" }
+	local SLOWLY = { crafts = { { spell = SLOW, n = 1, profit = 18000, name = "Transmute: Demo", r = { { i = HERB, n = 2 } } } } }
+	local RESALE = { k = "resale", i = ELIXIR, s = 0, n = 8, g = 40000, v = 80000, t = "Buy 8× Demo Elixir from the merchant and sell them at auction" }
+	local GOODS = { resales = { { i = ELIXIR, n = 8, buy = 5000, net = 15000, sell = 20000, sold = 60, m = "Demo Merchant", name = "Demo Elixir" } } }
+	local CARRY = { k = "carry", i = ELIXIR, s = 0, n = 5, g = 60000, v = 35000, t = "Buy 5× Demo Elixir and sell them at the other auction house" }
+	local function trade(at, to) return { carry = { { i = ELIXIR, n = 5, max = 12000, sell = 20000, p = 40000, at = at, to = to, name = "Demo Elixir" } } } end
+
+	-- { what, the world, the units still to do, its place or why none, the
+	-- words of the step }.
+	local cases = {
+		{ "a bargain", { first = FLIP, lists = DEAL, scan = SCAN }, 5, "auction", "Buy 5× Demo Elixir" },
+		{ "3 of 5 bought", { first = FLIP, lists = DEAL, scan = SCAN, bought = 3 }, 2, "auction", "Buy 2× Demo Elixir and post them again" },
+		{ "all of it bought", { first = FLIP, lists = DEAL, scan = SCAN, bought = 5 }, 0, "done" },
+		{ "none left at that price", { first = FLIP, lists = DEAL, scan = DEAR }, 0, "gone" },
+		{ "a bargain and no gold", { first = FLIP, lists = DEAL, scan = SCAN, money = 100 }, 0, "gold" },
+		{ "the gold for two", { first = FLIP, lists = DEAL, scan = SCAN, money = 25000 }, 2, "auction", "Buy 2× " },
+		{ "a bargain, at Blackwater", { first = FLIP, lists = DEAL, house = "neutral" }, 5, "auction", "Buy 5× Demo Elixir and post them again · auction house: Alliance", "alliance" },
+		{ "goods to sell", { first = SELL, lists = POST, bags = { [ELIXIR] = 60 } }, 20, "auction", "Sell 20× Demo Elixir" },
+		{ "5 of 20 posted", { first = SELL, lists = POST, bags = { [ELIXIR] = 55 }, posted = 5 }, 15, "auction", "Sell 15× Demo Elixir" },
+		{ "all 20 posted, 40 left in the bags", { first = SELL, lists = POST, bags = { [ELIXIR] = 40 }, posted = 20 }, 0, "done" },
+		{ "in the bank", { first = SELL, lists = POST, bank = { [ELIXIR] = 20 } }, 20, "bank", "Sell 20× Demo Elixir · take it from the bank first" },
+		{ "no gold for a deposit", { first = SELL, lists = POST, bags = { [ELIXIR] = 20 }, money = 0 }, 0, "gold" },
+		{ "goods to sell, at Blackwater", { first = SELL, lists = POST, bags = { [ELIXIR] = 20 }, house = "neutral" }, 20, "auction", "Sell 20× Demo Elixir · auction house: Alliance", "alliance" },
+		{ "a craft, its materials to buy", { first = CRAFT, lists = BATCH, scan = SCAN }, 10, "auction", "Craft 10 Demo Brew" },
+		{ "a craft, its materials bought", { first = CRAFT, lists = BATCH, scan = SCAN, bags = { [HERB] = 20 } }, 10, "craft", "Craft 10 Demo Brew" },
+		{ "7 of 10 made", { first = CRAFT, lists = BATCH, scan = SCAN, bags = { [HERB] = 6 }, made = 7 }, 3, "craft", "Craft 3 Demo Brew" },
+		{ "all of them made", { first = CRAFT, lists = BATCH, scan = SCAN, made = 10 }, 0, "done" },
+		{ "its materials in the bank", { first = CRAFT, lists = BATCH, scan = SCAN, bank = { [HERB] = 20 } }, 10, "bank", "Craft 10 Demo Brew · take the materials from the bank first" },
+		{ "its materials too dear now", { first = CRAFT, lists = BATCH, scan = NOHERB }, 0, "gone" },
+		{ "a craft and no gold", { first = CRAFT, lists = BATCH, scan = SCAN, money = 100 }, 0, "gold" },
+		{ "the gold for four", { first = CRAFT, lists = BATCH, scan = SCAN, money = 900 }, 4, "auction", "Craft 4 Demo Brew" },
+		{ "its materials to buy, at Blackwater", { first = CRAFT, lists = BATCH, house = "neutral" }, 10, "auction", "Craft 10 Demo Brew · auction house: Alliance", "alliance" },
+		{ "its materials in the bags, at Blackwater", { first = CRAFT, lists = BATCH, house = "neutral", bags = { [HERB] = 20 } }, 10, "craft", "Craft 10 Demo Brew" },
+		{ "a cooldown ready", { first = ONCE, lists = SLOWLY, bags = { [HERB] = 2 } }, 1, "craft", "Craft 1 Transmute: Demo" },
+		{ "a cooldown running", { first = ONCE, lists = SLOWLY, bags = { [HERB] = 2 }, running = true }, 0, "cooldown" },
+		{ "goods of a merchant", { first = RESALE, lists = GOODS }, 8, "merchant", "Buy 8× Demo Elixir from the merchant" },
+		{ "6 of 8 bought and posted", { first = RESALE, lists = GOODS, bought = 6, rs = true, posted = 6 }, 2, "merchant", "Buy 2× Demo Elixir from the merchant" },
+		{ "all 8 bought and posted", { first = RESALE, lists = GOODS, bought = 8, rs = true, posted = 8 }, 0, "done" },
+		{ "to carry from here", { first = CARRY, lists = trade("alliance", "neutral"), scan = SCAN }, 5, "auction", "Buy 5× Demo Elixir" },
+		{ "to carry from the other house", { first = CARRY, lists = trade("neutral", "alliance") }, 5, "auction", "Buy 5× Demo Elixir and sell them at the other auction house · auction house: Blackwater (neutral)", "neutral" },
+	}
+	local function plain(s) return (tostring(s):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+	for _, c in ipairs(cases) do
+		local what, w, n, place, words, elsewhere = c[1], c[2], c[3], c[4], c[5], c[6]
+		world(w)
+		local step = ns.Session.PlanStep()
+		local task = ns.Session.Tasks()[1]
+		task = task and task.key == "plan" and task or nil
+		if n == 0 then
+			check(step == nil and task == nil, what .. ": not said again: " .. tostring(task and task.title))
+			check(ns.Session.StillToDo and select(2, ns.Session.StillToDo(w.first)) == place, what .. ": why: " .. tostring(ns.Session.StillToDo and select(2, ns.Session.StillToDo(w.first))))
+		else
+			check(step and step.n == n and task and task.place == place and task.house == elsewhere, string.format("%s: %d at the %s: %s, %s, %s", what, n, place, tostring(step and step.n), tostring(task and task.place), tostring(task and task.house)))
+			check(task and has(task.title, words), what .. ": its words: " .. tostring(task and task.title))
+			check(step and step.v == math.floor(w.first.v * n / w.first.n + 0.5), what .. ": its share of the gain: " .. tostring(step and step.v))
+		end
+		-- The tooltip of what is sold: the same units.
+		if w.first.k == "sell" and (bags[ELIXIR] or 0) > 0 and (n > 0 or place == "done") then
+			local v = ns.Native.Verdict(ELIXIR)
+			if n == 0 then check(not (v and v.kind == "sell"), what .. ": the tooltip says no more to sell: " .. tostring(v and v.text))
+			else check(v and has(v.text, "Sell " .. n .. " at") and (elsewhere == nil or has(v.context, "auction house: Alliance")), what .. ": the tooltip: " .. tostring(v and v.text) .. " · " .. tostring(v and v.context)) end
+		end
+		-- What to do now: as many as the step says, no row for none.
+		if w.first == CRAFT then
+			local row
+			for _, o in ipairs(ns.Home.Ranking("all", 50)) do if o.key == "craft:" .. BREW then row = o end end
+			check(n == 0 and row == nil or n > 0 and row and has(row.what, "Craft " .. n .. " "), what .. ": the row of what to do now: " .. tostring(row and row.what))
+		end
+		-- The day's crafts: none that cannot be made now.
+		if place == "cooldown" then
+			check(#ns.Session.Today().crafts == 0 and #ns.Session.Crafts() == 0, what .. ": not in the day's words nor in the guide's tasks")
+		end
+		-- With the auction house's window open, the key's button only when the
+		-- key has something to do.
+		mock.installBlizzardFrames():Show()
+		mock.fire("ADDON_LOADED", "Blizzard_AuctionHouseUI")
+		mock.fire("AUCTION_HOUSE_SHOW")
+		ns.Touch()
+		local button = ns.Home.Hero().button
+		local key = button.key and ns.Native.Next()
+		check(not button.key or key ~= nil and key ~= "idle", what .. ": at the auction house, the key does what its button says: " .. plain(ns.Home.Hero().title) .. ": " .. tostring(key))
+		if place == "auction" and not elsewhere then check(button.key, what .. ": at the auction house, the key: " .. plain(ns.Home.Hero().title)) end
+		mock.fire("AUCTION_HOUSE_CLOSED")
+		AuctionHouseFrame = nil
+	end
+end
+
 print(string.format("guide tests: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

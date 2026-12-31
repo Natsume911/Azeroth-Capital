@@ -350,9 +350,9 @@ end
 -- is weighed anew, not after the app's next sync.
 function H.PlanLeft()
 	if not (ns.AppData and ns.AppData()) then return nil end
-	local C, plan = ns.CraftQueue, {}
+	local plan = {}
 	for _, line in ipairs(ns.Lists().crafts or {}) do
-		local left = num(line.profit) > 0 and math.max(0, num(line.n) - num(C and C.Done and C.Done(line.spell))) or 0
+		local left = num(line.profit) > 0 and ns.Session.CraftLeft(line.spell, line.n) or 0
 		if left > 0 or num(line.profit) <= 0 or not H.Cooldown(line.spell) then plan[line.spell] = left end
 	end
 	return plan
@@ -382,7 +382,9 @@ local function crafts(out)
 		for _, line in ipairs(ns.Lists().crafts or {}) do
 			local sch = ns.db.schematics and ns.db.schematics[line.spell]
 			local total = num(line.n)
-			local left = math.max(0, total - num(C.Done and C.Done(line.spell)))
+			-- (As many as the gold and what is on sale make now: Session.lua's
+			-- one answer; none of one the gold does not pay.)
+			local left = ns.Session.StillToDo({ k = "craft", s = line.spell, n = total, g = 1 }) or 0
 			local profit = num(line.profit)
 			if left > 0 and profit > 0 then
 				local ready = num(C.Craftable and C.Craftable(line.spell))
@@ -491,14 +493,25 @@ function toBuy(v, n, held)
 	return math.floor(plain + 0.5), math.floor(other + 0.5)
 end
 
--- How many of `n` crafts the gold pays the materials of, one at least. (More
+-- The gold `n` crafts ask: what is to buy for them and, with it, the deposit
+-- that puts what they make up for sale (the longest auction's, the largest),
+-- so the gold is not all in materials. (With the materials held, crafting asks
+-- for none.) nil when something has no price.
+local function asksFor(v, n, held)
+	local cost, G = toBuy(v, n, held), ns.Guard
+	if not cost or cost <= 0 or v.outlet ~= "auction" or not (v.out and G) then return cost end
+	local function rate() return G.DepositRates(G.Cut() > 0.05)[3] end
+	return cost + math.floor(num(G.VendorPrice(v.out)) * (v.yield or 1) * n * (ns.Once and ns.Once("home:deposit", rate) or rate()))
+end
+
+-- How many of `n` crafts the gold pays for (asksFor), one at least. (More
 -- crafts never cost less: looked for by halves.)
 local function paid(v, n, held, money)
-	if n <= 1 or (toBuy(v, n, held) or math.huge) <= money then return n end
+	if n <= 1 or (asksFor(v, n, held) or math.huge) <= money then return n end
 	local low, high = 1, n
 	while high - low > 1 do
 		local mid = math.floor((low + high) / 2)
-		if (toBuy(v, mid, held) or math.huge) <= money then low = mid else high = mid end
+		if (asksFor(v, mid, held) or math.huge) <= money then low = mid else high = mid end
 	end
 	return low
 end
@@ -670,7 +683,7 @@ local function beside(plan)
 	for spell, left in pairs(plan) do
 		local v = values[spell]
 		if v and left > 0 then
-			money = money - (toBuy(v, left, held) or 0)
+			money = money - (asksFor(v, left, held) or 0)
 			C.Takes(v, left, held, function(i, units) taken[i] = (taken[i] or 0) + units end)
 		end
 	end
@@ -690,7 +703,7 @@ local function pickShared(plan, money, held)
 		local g = shared[v.spell]
 		if g and not (plan and out[g] and plan[out[g]]) then
 			local n, sale = H.CraftCount(v, mine, nil, true)
-			local one = n > 0 and toBuy(v, 1, held)
+			local one = n > 0 and asksFor(v, 1, held)
 			if one then
 				local class = (H.Sure(v) and 0 or 2) + (one > money and 1 or 0)
 				local worth = num(v.profit) * (sale or H.UNKNOWN_SALE) / H.CooldownDays(v.spell)
@@ -747,7 +760,7 @@ function H.OwnCrafts(out, plan)
 		-- (Of those that share a cooldown, the one to make alone.)
 		local g = shared[v.spell]
 		if not (plan and plan[v.spell]) and (not g or pick[g] == v.spell) then n, sale, day = H.CraftCount(v, mine) end
-		local one = n > 0 and toBuy(v, 1, held)
+		local one = n > 0 and asksFor(v, 1, held)
 		if one then
 			local most = n
 			if one > money then n = 1 end
@@ -857,7 +870,7 @@ local function resales(out)
 		local n = math.max(1, num(o.n))
 		-- As many as the gold pays for (R.List); none yet: last in the list,
 		-- with the gold it asks.
-		local later = o.short and roundUp(math.max(o.lot, o.buy * n)) or nil
+		local later = o.short and roundUp(o.asks) or nil
 		local spot = type(o.place) == "table" and o.place or nil
 		local why = {}
 		if tonumber(o.lim) then why[#why + 1] = string.format(ns.T("il mercante ne ha %d", "the merchant has %d"), o.lim) end
@@ -1966,7 +1979,8 @@ H.Hero = ns.Steadily(function()
 			end
 		end
 		if legs or spent > 0 then
-			local minutes = legs and H.Minutes(legs, S and S.at, currentMap()) or spent
+			-- (At another auction house than the plan's: not there yet.)
+			local minutes = legs and H.Minutes(legs, S and not task.house and S.at or nil, currentMap()) or spent
 			hero.gold, hero.minutes = gain, minutes
 			hero.sale = sure and sure / gain or 1
 			hero.rate = H.Rate({ gold = gain, sale = hero.sale, minutes = minutes })

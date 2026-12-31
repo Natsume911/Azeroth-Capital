@@ -790,6 +790,19 @@ local function atHouse(market)
 	return scan and scan.items or {}, type(market) == "string" and market:match("neutral$") ~= nil
 end
 
+-- What the app measured at this house (not its estimate for the region),
+-- while its advice stands aside for the player's own scan (Market.lua
+-- ns.AppAside): sales a day do not age as prices do, and a measure of some
+-- days ago says more than a starting figure. nil otherwise.
+local MEASURED = { observed = true, house = true, inferred = true }
+local function measured(itemID, market)
+	local d = ns.AppAside and ns.AppAside() and ns.AppFile()
+	if not (d and d.market == market and type(d.sales) == "table" and MEASURED[d.sales.from]) then return nil end
+	local p = d.prices[itemID]
+	local sold = type(p) == "table" and tonumber(p[3]) or 0
+	return sold > 0 and sold / 10 or nil
+end
+
 local function salesOf(itemID, market)
 	market = marketOf(market)
 	if not (itemID and market) then return nil end
@@ -798,16 +811,18 @@ local function salesOf(itemID, market)
 	local on, neutral = atHouse(market)
 	local p = on[itemID]
 	local _, sold = packOf(itemID, market)
+	local app = measured(itemID, market)
 	local hours = hoursOf(h)
-	local day, from, start, chance = mixed(gone, hours, weightOf(h), type(p) == "table" and p[3], sold, neutral)
-	return day, hours, from, start, chance
+	local day, from, start, chance = mixed(gone, hours, weightOf(h), type(p) == "table" and p[3], app or sold, neutral)
+	return day, hours, app and from == "pack" and "app" or from, start, chance
 end
 
 -- What an item sells at a house: { day = units a day, chance = the chance
 -- (0 to 1) that one sells within two days, basis = "seen" (the hours
 -- watched outweigh the starting figure) or "about" (it rests on the number
 -- of auctions on sale or on the starting prices: words say "about"), hours =
--- the hours watched, from = "scans", "pack" or "listed" }. nil when nothing
+-- the hours watched, from = "scans", "pack", "listed" or "app" (measured by
+-- the app, some days ago) }. nil when nothing
 -- tells: never on sale at the last scan, never seen going, not in the pack.
 function H.Sales(itemID, market)
 	local day, hours, from, start, chance = salesOf(itemID, market)
@@ -825,13 +840,12 @@ end
 -- going between two scans, sales in the starting prices, the player's own,
 -- or those the app measured there (not its estimate for the region).
 -- Without, its price is only what a seller asks.
-local MEASURED = { observed = true, house = true, inferred = true }
 function H.Bought(itemID, market)
 	market = marketOf(market)
 	if not (itemID and market) then return false end
 	local _, sold = packOf(itemID, market)
 	if (tonumber(sold) or 0) > 0 or ns.OwnSales(itemID, market) > 0 then return true end
-	local d = ns.AppData and ns.AppData()
+	local d = ns.AppFile and ns.AppFile()
 	if d and d.market == market and type(d.sales) == "table" and MEASURED[d.sales.from] and type(d.prices) == "table" then
 		local p = d.prices[itemID]
 		if type(p) == "table" and (tonumber(p[3]) or 0) > 0 then return true end
@@ -864,6 +878,7 @@ local function passOf(market, on)
 	return function(id)
 		local _, usual, gone = read(items[id], fromDay(id, region, day))
 		local price, packSold = packOf(id, market)
+		packSold = measured(id, market) or packSold
 		local source = usual and "own" or "pack"
 		usual = usual or price
 		if not usual then return nil end

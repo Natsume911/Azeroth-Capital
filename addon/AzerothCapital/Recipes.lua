@@ -181,7 +181,7 @@ end
 
 -- What there is to look at now: what changes it.
 local function sources()
-	local scan, d = ns.Scan and ns.Scan.Last and ns.Scan.Last(), ns.AppData and ns.AppData()
+	local scan, d = ns.Scan and ns.Scan.Last and ns.Scan.Last(), ns.AppFile and ns.AppFile()
 	return table.concat({ ns.World and ns.World.Loaded and ns.World.Loaded() and 1 or 0, scan and num(scan.at) or 0,
 		ns.MerchantStamp and ns.MerchantStamp() or 0, d and num(d.generated) or 0 }, ":")
 end
@@ -207,7 +207,7 @@ local function gather(pause)
 	end
 	for id in pairs(d and d.S or NONE) do some(id) end
 	-- The app's prices are what is on sale; it says itself what some teach.
-	local app = ns.AppData and ns.AppData()
+	local app = ns.AppFile and ns.AppFile()
 	for id in pairs(app and type(app.prices) == "table" and app.prices or NONE) do some(id) end
 	for id, r in pairs(app and type(app.recipes) == "table" and app.recipes or NONE) do
 		if type(r) == "table" and r.f and tonumber(r.o) then

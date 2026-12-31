@@ -326,7 +326,7 @@ function A.Push()
 	local shop, deals = A.Lists(api)
 	-- Without the app, the lists are made only when the addon has bargains
 	-- of its own, or emptied when it made them before.
-	if not ns.AppData() and #deals == 0 and not (ns.db.auctionator and (ns.db.auctionator.deals or 0) > 0) then return false, "no app data" end
+	if not ns.AppFile() and #deals == 0 and not (ns.db.auctionator and (ns.db.auctionator.deals or 0) > 0) then return false, "no app data" end
 	local errors = {}
 	for _, l in ipairs({ { A.SHOP, shop }, { A.DEALS, deals } }) do
 		local ok, err = pcall(api.CreateShoppingList, CALLER, ns.T(l[1][1], l[1][2]), l[2])

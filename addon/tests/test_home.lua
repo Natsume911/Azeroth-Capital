@@ -596,6 +596,12 @@ do
 	S.at = "auction"
 	local tasks = S.Tasks
 	S.Tasks = function() return { { key = "sell", place = "auction", count = 1, title = "Metti all'asta 1 oggetto" }, { key = "bank", place = "bank", title = "Prendi 1 oggetto dalla banca" } } end
+	-- (With nothing to post and nothing to buy the key would have nothing to
+	-- do: no button then.)
+	local onSale = ns.NativeAuction.Posts
+	ns.NativeAuction.Posts = function() return {} end
+	check(S.Next().button.kind == "none", "nothing the key would do: no button")
+	ns.NativeAuction.Posts = function() return { { i = 2447, need = 1, net = 0 } } end
 	local n = S.Next()
 	check(n.title == "Metti all'asta 1 oggetto" and n.button.kind == "key" and n.button.label == "Mettilo nella finestra di vendita", "at the auction house: its step, and the key's button")
 	check(S.ButtonFor({ key = "undercut", place = "auction" }).label == "Avanti alla casa d'aste", "a step that neither buys nor sells: the key's own words")
@@ -616,6 +622,7 @@ do
 	n = S.Next()
 	check(n.title == "Metti all'asta 1 oggetto" and n.button.kind ~= "key", "away from it: the step's own button")
 	S.Tasks = tasks
+	ns.NativeAuction.Posts = onSale
 	T.frame:Hide()
 end
 
