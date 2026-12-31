@@ -42,7 +42,7 @@ use crate::fees::{AuctionDuration, FeeSchedule, MAX_LISTINGS};
 use crate::item::ItemInfo;
 use crate::market::House;
 use crate::money::Copper;
-use crate::planner::{plan_with, PlanContext, PlannerParams, SupplyRule};
+use crate::planner::{plan_with, PlanContext, PlannerParams, QuantityRule, SupplyRule};
 use crate::pricing::{NearAsk, SaleRule, NEAR_PRICE};
 use crate::recipe::Recipe;
 use crate::{ItemId, Timestamp, DAY};
@@ -213,17 +213,32 @@ pub struct SupplyVariant {
     pub sales: Sales,
     /// The longest a batch's last unit may wait to sell (the bound).
     pub wait_days: f64,
+    /// Each unit counted at its chance of selling within the listings made
+    /// for it, and at a merchant's price else ([`QuantityRule::Liquidity`],
+    /// within the share of the sales); not: the whole batch as sold.
+    #[serde(default)]
+    pub chances: bool,
 }
 
 impl SupplyVariant {
     pub fn new(name: &str, supply: SupplyRule, near: bool, sales: Sales) -> SupplyVariant {
-        SupplyVariant { name: name.into(), supply, near, sales, wait_days: crate::planner::SELL_WINDOW_DAYS }
+        SupplyVariant { name: name.into(), supply, near, sales, wait_days: crate::planner::SELL_WINDOW_DAYS, chances: false }
     }
 
     /// The same, its batches waiting at most `days` to sell.
     pub fn waiting(mut self, days: f64) -> SupplyVariant {
         self.wait_days = days;
         self
+    }
+
+    /// The same, its units counted at their chances of selling.
+    pub fn by_chances(mut self) -> SupplyVariant {
+        self.chances = true;
+        self
+    }
+
+    fn quantity(&self) -> QuantityRule {
+        if self.chances { QuantityRule::Liquidity } else { QuantityRule::Share }
     }
 
     /// The rule in use before: the share of the sales, ranked by return on
@@ -274,6 +289,7 @@ impl Default for SupplySpec {
                 SupplyVariant::new("bound and ranked, near the ask, 3 days", SupplyRule::Ranked, true, Sales::Week).waiting(3.0),
                 SupplyVariant::new("bound, near the ask, 1 day", SupplyRule::Bound, true, Sales::Week),
                 SupplyVariant::new("bound, near the ask, 3 days", SupplyRule::Bound, true, Sales::Week).waiting(3.0),
+                SupplyVariant::new("bound, near the ask, 3 days, by chances", SupplyRule::Bound, true, Sales::Week).waiting(3.0).by_chances(),
             ],
         }
     }
@@ -577,7 +593,7 @@ pub fn supply(hourly: &HourlyHouse, items: &[ItemInfo], recipes: &[Recipe], spec
             // be scored.
             let evals: Vec<_> = evaluate_all(&book, recipes, &HashSet::new(), &CraftingParams::default()).into_iter().filter(|e| products.contains(&e.product_id)).collect();
             priced.extend(evals.iter().filter(|e| e.complete).map(|e| e.spell_id));
-            let ctx = PlanContext { supply: v.supply, within_share: true, ..Default::default() };
+            let ctx = PlanContext { quantity: v.quantity(), supply: v.supply, within_share: true, ..Default::default() };
             for &budget in &spec.budgets {
                 let open: Vec<_> = evals.iter().filter(|e| !ready.get(&(vi, budget, e.spell_id)).is_some_and(|d| *d > t)).cloned().collect();
                 let p = plan_with(&book, recipes, &open, &no_stock, &PlannerParams { budget, known_only: false, wait_days: Some(v.wait_days), ..PlannerParams::default() }, &ctx);
@@ -760,7 +776,7 @@ fn rolling(
             .collect();
         let own: BTreeMap<ItemId, u64> = pools.iter().map(|(i, p)| (*i, p.units.round() as u64)).filter(|(_, n)| *n > 0).collect();
         let params = PlannerParams { budget: cash.floor().max(0.0) as Copper, known_only: false, own_supply: own, wait_days: Some(v.wait_days), ..PlannerParams::default() };
-        let p = plan_with(&book, recipes, &evals, &BTreeMap::new(), &params, &PlanContext { supply: v.supply, within_share: true, ..Default::default() });
+        let p = plan_with(&book, recipes, &evals, &BTreeMap::new(), &params, &PlanContext { quantity: v.quantity(), supply: v.supply, within_share: true, ..Default::default() });
         for c in &p.crafts {
             if let Some(d) = cooldown.get(&c.spell_id) {
                 ready.insert(c.spell_id, t + d);

@@ -450,7 +450,7 @@ do
 	check(tabs.sell == nil and tabs.vendor == nil and tabs.production == nil, "Sell and Under merchant price are views of Trade, Production one of Professions")
 	check(tabs.hire:IsShown() and not T.TabShown("services") and T.TabShown("crafters"), "no Enchanting: the Services tab has the crafters only")
 	T.Select("trade")
-	check(T.tab == "sell" and not views.sell:IsShown() and not views.vendor:IsShown() and not views.professions:IsShown(), "Trade: Sell, no vendor flip found yet: its one view, no small button")
+	check(T.tab == "sell" and views.sell:IsShown() and views.gold:IsShown() and not views.vendor:IsShown() and not views.professions:IsShown(), "Trade: Sell and My gold, no vendor flip found yet: no small button for it")
 	T.Select("crafting")
 	check(T.tab == "professions" and views.professions:IsShown() and views.production:IsShown(), "Professions: the cards first, then what to craft and buy")
 	views.production:Click()
@@ -478,14 +478,14 @@ do
 	AzerothCapitalDB.flips = { open = {}, log = { { at = mock.now, e = "d", i = 2447 } } }
 	check(ns.VendorUI.Found(), "a flip found before, in the record: the tab stays")
 	AzerothCapitalDB.flips = nil
-	-- The window drawn already, then a scan's first find: the two small
-	-- buttons come, and Trade's pages start under them.
+	-- The window drawn already, then a scan's first find: its small button
+	-- comes beside the two, and Trade's pages stay under them.
 	ns.Vendor.state.groups = nil
 	T.Layout()
 	local alone = T.panes.sell.h
 	ns.Vendor.state.groups = { { i = 2447, k = "", n = 1, c = 10, p = 5, roi = 5000 } }
 	T.LayoutTabs()
-	check(T.panes.sell.h == alone - T.VIEWS_H and T.panes.vendor.h * T.panes.vendor.fit <= T.panes.sell.h + 0.01 and T.panes.vendor.h >= 384, "the pages make room for the two views' buttons: " .. tostring(alone) .. " " .. tostring(T.panes.sell.h))
+	check(T.TabShown("vendor") and T.panes.sell.h == alone and T.panes.sell.h == T.panes.market.h - T.VIEWS_H and T.panes.vendor.h * T.panes.vendor.fit <= T.panes.sell.h + 0.01 and T.panes.vendor.h >= 384, "the pages leave room for the views' buttons: " .. tostring(alone) .. " " .. tostring(T.panes.sell.h))
 	ns.Vendor.state.groups = groups
 	T.LayoutTabs()
 	Svc.Enchanter = enchanter

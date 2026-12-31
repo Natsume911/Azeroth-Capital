@@ -29,6 +29,7 @@ local ADDED = {
 	{ "0.26", { "FavorData.lua", "Favor.lua", "FavorUI.lua" } },
 	{ "0.27", { "Browse.lua", "QuestData.lua", "Levels.lua", "Quests.lua", "QuestsUI.lua", "Recipes.lua", "RecipesUI.lua" } },
 	{ "0.28", { "Follow.lua", "Meter.lua", "Alts.lua", "PostKey.lua" } },
+	{ "0.29", { "Earnings.lua", "EarningsUI.lua" } },
 }
 local FROM = arg and arg[1] or "0.21"
 local NEW = {}

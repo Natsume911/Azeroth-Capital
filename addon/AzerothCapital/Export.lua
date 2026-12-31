@@ -368,13 +368,13 @@ function X.CostEach(c, item, from, today)
 	return nil
 end
 
--- What the character sold at auction in the last X.DAYS days, by item, the
+-- What the character sold at auction in the last `days` (X.DAYS), by item, the
 -- most gold first: { name, times, n, gold (after the cut), last, back and
 -- backUnits (auctions that expired, and the units in them), each and how
 -- (X.CostEach), profit }, then the letters, the gold in all and the sums of
 -- what is known: { known = { gold, cost }, today = { … }, none = gold }.
-function X.Sales(c)
-	local from = ns.Now() - X.DAYS * 86400
+function X.Sales(c, days)
+	local from = ns.Now() - (days or X.DAYS) * 86400
 	local by, out, times, gold = {}, {}, 0, 0
 	-- A letter kept without the item's number is the item of that name.
 	local ids = {}

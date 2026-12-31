@@ -49,10 +49,12 @@ local function help(all)
 	print("  /ac rivals [" .. T("nome", "name") .. "] — " .. T("chi vende sotto le tue aste: quante volte, su cosa, quando; con un nome, un sussurro pronto nella chat (lo mandi tu)", "who sells under your auctions: how often, on what, when; with a name, a whisper ready in the chat box (you send it)"))
 	print("  /ac vendor [diag|alerts|sound|reserve|bags] — " .. T("sotto il prezzo del mercante: la lista, i numeri dell'ultima scansione, avvisi on/off, suono on/off, riserva di oro, limite alle borse (avvisi e suono anche nelle Opzioni)",
 		"under merchant price: the list, the last scan's numbers, alerts on/off, sound on/off, gold reserve, bag limit (alerts and sound also in Options)"))
+	print("  /ac gold — " .. T("il tuo oro: da dove viene e dove va, giorno per giorno, quello che hai venduto e quanto ci hai guadagnato", "your gold: where it comes from and goes, day by day, what you sold and what you gained"))
 	print("  /ac notices — " .. T("avvisi dell'app sulle tue aste", "the app's notices on your auctions") .. APP)
 	heading("Professioni", "Professions")
 	print("  /ac level <" .. T("media", "average") .. "|95|99> — " .. T("quanto è sicura la spesa del percorso: la media, o quanto basta 95 o 99 volte su 100", "how sure the path's shopping is: the average, or what is enough 95 or 99 times in 100") .. OPT)
 	print("  /ac shop — " .. T("lista della spesa del piano", "the plan's shopping list") .. APP)
+	print("  /ac again — " .. T("rifai quello che hai venduto e che rende ancora: le ricette nella lista della spesa, seguite fino alla vendita", "make again what you sold that still pays: its recipes on the shopping list, followed to the sale"))
 	print("  /ac recipes — " .. T("ricette in vendita che si ripagano per le tue professioni", "recipes on sale that pay for themselves for your professions") .. APP)
 	print("  /ac recipes all — " .. T("tutte le ricette del gioco: quanto rendono e dove si imparano; al posto di «tutte», una professione o un nome da cercare",
 		"every recipe of the game: what it earns and where it is learned; instead of \"all\", a profession or a name to search"))
@@ -496,6 +498,12 @@ local function handler(msg)
 		-- Quests and goods: what quests ask for, or the character's own.
 		local word = (rest or ""):lower()
 		if not ns.Waits("QuestsUI") then ns.QuestsUI.Open((word == "mine" or word == "mie") and "mine" or "goods") end
+	elseif cmd == "gold" or cmd == "oro" then
+		-- My gold: where it comes from and goes.
+		if not ns.Waits("EarningsUI") then ns.EarningsUI.Open("sources") end
+	elseif cmd == "again" or cmd == "rifai" then
+		-- What sold and still pays, back on the shopping list.
+		if not ns.Waits("Earnings") then ns.Earnings.MakeAgain() end
 	elseif cmd == "network" or cmd == "rete" then
 		-- The crafters' network: on, off (its switch), or how it is.
 		if ns.Waits("Network") then return end
@@ -573,6 +581,9 @@ ns.COMMAND_GROUPS = {
 		{ cmd = "never", usage = { "never [oggetto]", "never [item]" }, label = { "Mai questo oggetto", "Never this item" }, arg = { hint = { "nome, link o ID", "name, link or ID" }, optional = true },
 			tip = { "Un oggetto che non vuoi più vedere proposto, né da comprare né da vendere né da creare (anche: clic destro su una riga). Senza oggetto, l'elenco, per riproporli.",
 				"An item you never want offered again, to buy, to sell or to craft (also: right-click a row). With no item, the list, to offer them again." } },
+		{ cmd = "gold", label = { "Il mio oro", "My gold" },
+			tip = { "Da dove viene il tuo oro e dove va, giorno per giorno, di tutti i tuoi personaggi: aste, mercanti, missioni, bottino, riparazioni, voli. E quello che hai venduto, con quanto ci hai guadagnato.",
+				"Where your gold comes from and goes, day by day, for all your characters: auctions, merchants, quests, loot, repairs, flights. And what you sold, with what you gained." } },
 		{ cmd = "rivals", usage = { "rivals [nome]", "rivals [name]" }, label = { "Chi ti batte", "Who undercuts you" }, arg = { hint = { "un nome (facoltativo)", "a name (optional)" }, optional = true },
 			tip = { "Chi ha venduto sotto le tue aste negli ultimi 30 giorni: quante volte, su cosa, quando. Con un nome, un sussurro a quel giocatore nella chat: lo scrivi e lo mandi tu.",
 				"Who sold under your auctions in the last 30 days: how often, on what, when. With a name, a whisper to that player in the chat box: you write and send it." } },
@@ -580,6 +591,9 @@ ns.COMMAND_GROUPS = {
 	{ key = "professions", label = { "Professioni", "Professions" }, items = {
 		{ cmd = "shop", main = true, label = { "Lista della spesa", "Shopping list" },
 			tip = { "La spesa del piano per set completi, con la creazione di ogni riga; senza l'app, la lista sopra la ricerca della casa d'aste.", "The plan's shopping by complete sets, each line with its craft; without the app, the list over the auction house's search." } },
+		{ cmd = "again", label = { "Rifai quello che si vende", "Make again what sells" },
+			tip = { "Mette nella lista della spesa le ricette di quello che hai venduto e che rende ancora, quante conviene farne adesso, e ti segue fino alla vendita.",
+				"Puts on the shopping list the recipes of what you sold that still pays, as many as pay now, and follows you to the sale." } },
 		{ cmd = "recipes", label = { "Ricette che rendono", "Recipes that pay" },
 			tip = { "Le ricette in vendita che si ripagano prima, per le tue professioni (serve l'app).", "Recipes on sale that pay for themselves soonest, for your professions (needs the app)." } },
 		{ cmd = "recipes all", usage = { "recipes [tutte|nome]", "recipes [all|name]" }, label = { "Tutte le ricette", "All recipes" },
@@ -721,7 +735,7 @@ local SAME = {
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
 	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errori = "errors", prestazioni = "perf", esporta = "export", dump = "export",
-	casse = "crates", missioni = "quests", ricette = "recipes", tutte = "all", cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
+	oro = "gold", rifai = "again", casse = "crates", missioni = "quests", ricette = "recipes", tutte = "all", cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
 }
 
 -- The name of what a typed command answers, for its result's title: the

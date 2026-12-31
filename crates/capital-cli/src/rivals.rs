@@ -8,11 +8,17 @@
 //! an item on sale far enough under that is bought, one unit, until the
 //! purse or the evening's purchases run out. Everything bought is resold at
 //! the average market value of the three days after, the house's cut taken.
-//! Nobody knows more than that evening did, but for one thing, the same for
-//! all: how many of an item sell a day is what is known now.
+//! Nobody knows more than that evening did.
 //!
 //! The evenings up to [`SET`] are those the app's rule was measured on: it
-//! has an advantage there, so the later ones are counted apart.
+//! has an advantage there, so the later ones are counted apart. The first
+//! ones have another: how many of an item sell a day is what is known now,
+//! for every method, because it was not written down then. That favours the
+//! app's rule more than the others: the eight evenings of December 2026
+//! tried again with the figures of the 23rd gave it 8 to 11 % less, the best
+//! of the others 2 to 6 % less. Since
+//! [`SET`] each evening's own figures are kept ([`Known`]), and an evening
+//! without them is not counted.
 //!
 //! The methods:
 //!
@@ -34,14 +40,15 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use capital_core::fees::FeeSchedule;
 use capital_core::hotfix::day_start;
 use capital_core::trading::{ahead_more, find_flips, purse_worth, FlipParams, Reference, ReferenceKind, AHEAD_MORE};
+use capital_core::velocity::SALES_DAYS;
 use capital_core::{ItemId, DAY};
 use capital_engine::Settings;
-use capital_sources::marketdata::{Current, History, Row};
+use capital_sources::marketdata::{sold_known, Current, History, Row, State};
 
 use crate::guides::{market_key, price_book, Market};
 use crate::replay::{world_moves, WARMUP};
@@ -64,6 +71,43 @@ const AVERAGE_DAYS: usize = 14;
 const LESS_ASKED: f64 = 0.05;
 /// The least a purchase must be expected to earn, as the app's own.
 const LEAST_GAIN: i64 = 100;
+
+/// How many of each item sold a day, as known at the end of each evening:
+/// by day, house and item (known.json.gz, added to once a day from the
+/// collection's state). Only what a method may need: the items that sold at
+/// least as many as the rule asks, the last [`KNOWN_DAYS`] days.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Known {
+    pub days: BTreeMap<String, BTreeMap<String, BTreeMap<ItemId, f64>>>,
+}
+
+/// The days kept (every house's come to a sixth of a megabyte a day).
+const KNOWN_DAYS: usize = 35;
+/// The days of sales an evening's figures need behind them: a run missed for
+/// a day or two is made up from what the state still holds.
+const KNOWN_FROM: usize = 5;
+
+impl Known {
+    /// Adds the evenings over since the last time, those from [`SET`] on
+    /// among the last of `days` (the history's, the one going on the last).
+    pub fn note(&mut self, state: &State, days: &[String], at_least: f64) {
+        for d in days.iter().rev().skip(1).take(SALES_DAYS).filter(|d| d.as_str() >= SET) {
+            let Some(day) = day_start(d).map(|t| t.div_euclid(DAY)) else { continue };
+            let of = self.days.entry(d.clone()).or_default();
+            for (key, house) in state.houses.iter() {
+                if !of.contains_key(key) {
+                    if let Some(sold) = sold_known(house, day, KNOWN_FROM, at_least) {
+                        of.insert(key.clone(), sold);
+                    }
+                }
+            }
+        }
+        self.days.retain(|_, of| !of.is_empty());
+        while self.days.len() > KNOWN_DAYS {
+            self.days.pop_first();
+        }
+    }
+}
 
 /// A way of saying what an item is worth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -156,6 +200,9 @@ pub struct Comparison {
     pub last: String,
     pub houses: usize,
     pub evenings: usize,
+    /// Whether the sales a day were those known each evening ([`Known`]),
+    /// not the latest.
+    pub known: bool,
     pub lines: Vec<Line>,
     pub misses: Vec<Miss>,
     pub kinds: Vec<Kind>,
@@ -234,7 +281,7 @@ struct Sums {
     kinds: [(u32, u32); 3],
 }
 
-fn house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f64>], evenings: Range<usize>) -> Sums {
+fn house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f64>], known: Option<&Known>, evenings: &[usize]) -> Sums {
     let mut sums = Sums::default();
     let Sums { tallies, misses, kinds } = &mut sums;
     let (Some(history), Some(now), Some(market)) = (m.history, m.current.houses.get(key), market_key(key)) else { return sums };
@@ -252,9 +299,17 @@ fn house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f6
             lowest.insert((*id, p.0 as usize), (p.2, p.3));
         }
     }
-    let sold = |id: ItemId| now.get(&id).and_then(Row::sold_per_day).filter(|s| *s >= settings.flip_min_sold_per_day);
-    for t in evenings {
+    for &t in evenings {
         let Some(day) = history.days.get(t).and_then(|d| day_start(d)) else { continue };
+        let then = known.map(|k| history.days.get(t).and_then(|d| k.days.get(d)?.get(key)));
+        if then == Some(None) {
+            continue;
+        }
+        let then = then.flatten();
+        let sold = |id: ItemId| match then {
+            Some(of) => of.get(&id).copied(),
+            None => now.get(&id).and_then(Row::sold_per_day),
+        };
         let after = |id: ItemId, days: usize| -> Option<i64> {
             let v: Vec<i64> = value.get(&id)?[t + 1..=t + days].iter().flatten().copied().collect();
             (!v.is_empty()).then(|| v.iter().sum::<i64>() / v.len() as i64)
@@ -264,10 +319,7 @@ fn house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f6
             .iter()
             .filter_map(|(id, v)| {
                 let (low, units) = *lowest.get(&(*id, t))?;
-                let mut r = Row::new(v[t]?, low, units, now.get(id).map_or(1, |r| r.auctions), None);
-                r.sales = now.get(id).and_then(|r| r.sales);
-                r.sold = now.get(id).and_then(|r| r.sold);
-                Some((*id, r))
+                Some((*id, Row::new(v[t]?, low, units, 1, sold(*id))))
             })
             .collect();
         let current = Current { updated: String::new(), houses: BTreeMap::from([(key.to_string(), rows)]) };
@@ -300,7 +352,7 @@ fn house(settings: &Settings, m: &Market, key: &str, world: &[HashMap<ItemId, f6
         }
         // The classical ones, on the same prices.
         let mut believed: Vec<(Method, ItemId, f64)> = Vec::new();
-        for (id, v) in value.iter().filter(|(id, v)| v[t].is_some() && sold(**id).is_some()) {
+        for (id, v) in value.iter().filter(|(id, v)| v[t].is_some() && sold(**id).is_some_and(|s| s >= settings.flip_min_sold_per_day)) {
             believed.extend(worths(&v[..=t]).into_iter().filter_map(|(m, w)| Some((m, *id, w?))));
             believed.extend(book.expected_price(*id, 1.0).map(|w| (Method::App, *id, w as f64)));
         }
@@ -343,22 +395,25 @@ fn evenings(days: &[String]) -> (Range<usize>, Range<usize>) {
     (WARMUP..set, set..end)
 }
 
-/// All the methods on every evening there is, those before [`SET`] apart.
-pub fn compare(settings: &Settings, m: &Market, updated: String) -> Option<Report> {
-    let (before, since) = evenings(&m.history?.days);
+/// All the methods on every evening there is, those before [`SET`] apart:
+/// the later ones where the sales a day known then are there (`known`).
+pub fn compare(settings: &Settings, m: &Market, known: &Known, updated: String) -> Option<Report> {
+    let days = &m.history?.days;
+    let (before, since) = evenings(days);
+    let since: Vec<usize> = since.filter(|t| known.days.contains_key(&days[*t])).collect();
     let world = world_moves(m);
-    let of = |e: Range<usize>| (!e.is_empty()).then(|| compare_on(settings, m, &world, e));
-    let (before, since) = (of(before), of(since));
+    let of = |e: Vec<usize>, known| (!e.is_empty()).then(|| compare_on(settings, m, &world, known, &e));
+    let (before, since) = (of(before.collect(), None), of(since, Some(known)));
     (before.is_some() || since.is_some()).then_some(Report { version: 1, updated, set: SET, resale_days: RESALE_DAYS, purchases: PURCHASES, before, since })
 }
 
-fn compare_on(settings: &Settings, m: &Market, world: &[HashMap<ItemId, f64>], evenings: Range<usize>) -> Comparison {
+fn compare_on(settings: &Settings, m: &Market, world: &[HashMap<ItemId, f64>], known: Option<&Known>, evenings: &[usize]) -> Comparison {
     let days = m.history.map_or(&[][..], |h| &h.days);
     let keys: Vec<&String> = m.current.houses.keys().collect();
     let Sums { mut tallies, mut misses, mut kinds } = Sums::default();
     for some in keys.chunks(4) {
         std::thread::scope(|s| {
-            let running: Vec<_> = some.iter().map(|k| s.spawn(|| house(settings, m, k, world, evenings.clone()))).collect();
+            let running: Vec<_> = some.iter().map(|k| s.spawn(|| house(settings, m, k, world, known, evenings))).collect();
             for one in running.into_iter().filter_map(|r| r.join().ok()) {
                 for (k, v) in one.tallies {
                     tallies.entry(k).or_default().add(&v);
@@ -376,10 +431,11 @@ fn compare_on(settings: &Settings, m: &Market, world: &[HashMap<ItemId, f64>], e
         });
     }
     Comparison {
-        first: days[evenings.start].clone(),
-        last: days[evenings.end - 1].clone(),
+        first: evenings.first().map_or_else(String::new, |t| days[*t].clone()),
+        last: evenings.last().map_or_else(String::new, |t| days[*t].clone()),
         houses: keys.len(),
         evenings: evenings.len(),
+        known: known.is_some(),
         lines: tallies.into_iter().map(|((method, under, purse), tally)| Line { method, under: (under > 0).then_some(f64::from(under) / 100.0), purse, tally }).collect(),
         misses: misses.into_iter().map(|((method, days), (cases, sum))| Miss { method, days, cases, error: (sum / f64::from(cases.max(1)) * 10_000.0).round() / 10_000.0 }).collect(),
         kinds: KINDS.into_iter().zip(kinds).map(|(kind, (found, paid))| Kind { kind, found, paid }).collect(),
@@ -394,7 +450,8 @@ pub fn report(r: &Report) -> String {
 
 fn table(c: &Comparison) -> String {
     let gold = |v: i64, n: u32| v as f64 / 10_000.0 / f64::from(n.max(1));
-    let mut out = format!("{} evenings ({} to {}) at {} auction houses, resold within {RESALE_DAYS} days\n", c.evenings, c.first, c.last, c.houses);
+    let sales = if c.known { "as known each evening" } else { "as known now" };
+    let mut out = format!("{} evenings ({} to {}) at {} auction houses, resold within {RESALE_DAYS} days, sales a day {sales}\n", c.evenings, c.first, c.last, c.houses);
     for purse in PURSES {
         out.push_str(&format!("purse {}g, at most {PURCHASES} purchases an evening\n", purse / 10_000));
         for l in c.lines.iter().filter(|l| l.purse == purse) {
@@ -455,6 +512,35 @@ mod tests {
         let (before, since) = evenings(&days(32, 30));
         assert_eq!((before.is_empty(), since), (true, WARMUP..26));
         assert!(evenings(&days(1, 5)).0.is_empty() && evenings(&[]).1.is_empty());
+    }
+
+    #[test]
+    fn an_evening_knows_the_sales_of_the_days_before_it_and_no_later_one() {
+        use capital_sources::marketdata::HouseState;
+        let days: Vec<String> = (25..=31).map(|d| format!("2026-12-{d}")).chain((1..=5).map(|d| format!("2027-01-0{d}"))).collect();
+        let day = |d: &str| day_start(d).unwrap().div_euclid(DAY);
+        // Ten a day to the 31st, a hundred after; an item that sells little.
+        let sold = |d: &String| (day(d), 1.0, BTreeMap::from([(7, (if d.as_str() <= "2026-12-31" { 10 } else { 100 }, 3)), (9, (2, 1))]));
+        let state = |to: usize| State {
+            houses: BTreeMap::from([("eu-normal-horde".to_string(), HouseState { taken_at: day_start(&days[to]).unwrap() + 3_600, days: days[to.saturating_sub(7)..=to].iter().map(sold).collect(), ..Default::default() })]),
+            ..Default::default()
+        };
+        let of = |k: &Known, d: &str| k.days.get(d).map(|h| h["eu-normal-horde"].clone());
+        // On the 1st: the 31st is over, by its own seven days; the evenings
+        // before SET are not kept.
+        let mut k = Known::default();
+        k.note(&state(7), &days[..=7], 5.0);
+        assert_eq!((k.days.len(), of(&k, "2026-12-31")), (1, Some(BTreeMap::from([(7, 10.0)]))), "the one that sells two a day is left out");
+        // Three runs missed: the evenings between are made up as far as the
+        // state has five days behind them (not the 1st), each with no day
+        // after it; the one noted is not touched.
+        k.days.get_mut("2026-12-31").unwrap().get_mut("eu-normal-horde").unwrap().insert(7, 11.0);
+        k.note(&state(11), &days, 5.0);
+        assert_eq!(k.days.keys().map(String::as_str).collect::<Vec<_>>(), ["2026-12-31", "2027-01-02", "2027-01-03", "2027-01-04"]);
+        assert_eq!(of(&k, "2026-12-31").unwrap()[&7], 11.0);
+        assert_eq!((of(&k, "2027-01-02").unwrap()[&7], of(&k, "2027-01-04").unwrap()[&7]), (10.0, 100.0), "the median of what was known");
+        // As written and read again.
+        assert_eq!(serde_json::from_str::<Known>(&serde_json::to_string(&k).unwrap()).unwrap(), k);
     }
 
     #[test]

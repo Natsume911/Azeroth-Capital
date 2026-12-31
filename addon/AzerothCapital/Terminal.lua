@@ -1420,7 +1420,7 @@ function T.StatCards()
 	local moved = start and GetMoney and (GetMoney() - start) or 0
 	out[1] = { glyph = "coin", label = ns.T("Il tuo oro", "Your gold"), figure = short((GetMoney and GetMoney()) or 0),
 		sub = moved ~= 0 and string.format(ns.T("%s in sessione", "%s this session"), (moved < 0 and TX.loss .. "-" or TX.gain .. "+") .. short(math.abs(moved)) .. "|r")
-			or ns.T("come a inizio sessione", "as the session began"), tint = "accent", tip = T.HeaderTip }
+			or ns.T("come a inizio sessione", "as the session began"), tint = "accent", tip = T.HeaderTip, click = ns.EarningsUI and function() T.Select("gold") end or nil }
 	-- The day.
 	local today = type(ns.Lists().today) == "table" and ns.Lists().today or nil
 	if today and tonumber(today.lines) ~= 0 then
@@ -3628,6 +3628,18 @@ local function buildProduction(p)
 		b:Hide()
 		p.open[i] = b
 	end
+	-- What sold and still pays, back on the list (Earnings.lua): beside them,
+	-- where there is room for it.
+	p.again = Th.Button(CreateFrame("Button", nil, p, "UIPanelButtonTemplate"))
+	p.again:SetSize(176, 24)
+	p.again:SetScript("OnClick", function()
+		ns.Safe(ns.Earnings.MakeAgain)
+		T.Refresh()
+	end)
+	p.again:SetScript("OnEnter", function(self) ns.Safe(function() if self.tip then showLines(self, self.tip) end end) end)
+	p.again:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	p.again.tip = false
+	p.again:Hide()
 end
 
 -- Two lists side by side at the pane's width, as many rows as fit above
@@ -3647,6 +3659,7 @@ end
 -- the professions along the bottom (out of combat: they are secure).
 function T.LayoutProduction(p, w, h)
 	layoutPair(p.crafts, p.shop, w, h, 46)
+	p.paneW, p.paneH = w, h
 	if InCombatLockdown and InCombatLockdown() then return end
 	local bw = math.min(176, math.floor((w - 24 - (PROFESSION_BUTTONS - 1) * 6) / PROFESSION_BUTTONS))
 	for i, b in ipairs(p.open) do
@@ -3903,6 +3916,26 @@ local function fillProduction(p)
 			end
 		end
 	end
+	T.FillAgain(p)
+end
+
+-- «Rifai quello che si vende» / "Make again what sells": in the place after
+-- the last profession's button, when one is free and something is to make.
+function T.FillAgain(p)
+	local all = ns.Earnings and ns.Earnings.Again() or {}
+	local at = 0
+	for i, b in ipairs(p.open) do if b:IsShown() then at = i end end
+	if #all == 0 or at >= #p.open then p.again:Hide() return end
+	local bw = math.min(176, math.floor(((p.paneW or 760) - 24 - (#p.open - 1) * 6) / #p.open))
+	p.again:ClearAllPoints()
+	p.again:SetSize(bw, 24)
+	p.again:SetPoint("TOPLEFT", p, "TOPLEFT", 12 + at * (bw + 6), -((p.paneH or 386) - 38))
+	p.again:SetText(string.format(ns.T("Rifai i venduti (%d)", "Make sold again (%d)"), #all))
+	local tip = { ns.T("Rifai quello che si vende", "Make again what sells"), ns.T("Mette nella lista della spesa le ricette di quello che hai venduto e che rende ancora, quante conviene farne adesso, e ti segue fino alla vendita.",
+		"Puts on the shopping list the recipes of what you sold that still pays, as many as pay now, and follows you to the sale.") }
+	for _, e in ipairs(all) do tip[#tip + 1] = string.format("%d× %s  +%s", e.n, e.name, money(e.gain)) end
+	p.again.tip = tip
+	p.again:Show()
 end
 
 -- An undercut auction of the app's notices, with who sells under it when
@@ -4733,7 +4766,7 @@ T.TABS = TABS
 
 -- The tabs, one button each: a tab holds one view, or several chosen by
 -- the small buttons under the tabs (Professions: your professions, what to
--- craft and buy, every recipe, crates and writs, quests; Trade: what to sell, the vendor flips). Fewer tabs, every
+-- craft and buy, every recipe, crates and writs, quests; Trade: what to sell, the vendor flips, where the gold comes from). Fewer tabs, every
 -- view still there: a command that opens a view opens its tab on it.
 -- (A list of views ends with a comma: two words in braces would read as a
 -- text and its translation.)
@@ -4741,7 +4774,7 @@ local GROUPS = {
 	{ id = "today", label = { "Oggi", "Today" }, views = { "today" } },
 	{ id = "market", label = { "Mercato", "Market" }, views = { "market" } },
 	{ id = "crafting", label = { "Professioni", "Professions" }, views = { "professions", "production", "recipes", "favor", "quests", } },
-	{ id = "trade", label = { "Compravendita", "Trade" }, views = { "sell", "vendor", } },
+	{ id = "trade", label = { "Compravendita", "Trade" }, views = { "sell", "vendor", "gold", } },
 	-- (An id of its own: «services» is the enchanting requests' view. `alone`:
 	-- with one view to show, for who does not enchant, the tab goes by its
 	-- name and the small button goes: «Crafters», no «Services › Crafters».)

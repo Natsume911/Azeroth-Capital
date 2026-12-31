@@ -88,6 +88,7 @@ Orders.lua
 Learn.lua
 Share.lua
 Export.lua
+Earnings.lua
 Calendar.lua
 Raid.lua
 Home.lua
@@ -104,6 +105,7 @@ ArtisansUI.lua
 FavorUI.lua
 QuestsUI.lua
 RecipesUI.lua
+EarningsUI.lua
 Results.lua
 Welcome.lua
 Minimap.lua

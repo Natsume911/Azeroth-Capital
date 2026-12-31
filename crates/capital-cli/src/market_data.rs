@@ -27,6 +27,8 @@ pub const FILES: [&str; 4] = ["index.json.gz", "current.json.gz", "history.json.
 /// What links the items (`market-data relations`).
 pub const RELATIONS: &str = "relations.json.gz";
 const RIVALS: &str = "rivals.json.gz";
+/// The sales a day known each evening ([`crate::rivals::Known`]).
+const KNOWN: &str = "known.json.gz";
 
 #[derive(Subcommand)]
 pub enum MarketData {
@@ -148,12 +150,18 @@ pub enum MarketData {
     /// weighted two-week average TradeSkillMaster describes, a plain one,
     /// the week's median, today's price): the same evenings of every house,
     /// the same purses, what each would have bought and what it fetched.
-    /// Prints its tables; with --out, writes rivals.json.gz there.
+    /// Prints its tables; with --out, writes rivals.json.gz there, and
+    /// known.json.gz (the sales a day known each evening, one added a day).
     Rivals {
-        /// The market data folder (index, current and history .json.gz).
+        /// The market data folder (index, current, history and state
+        /// .json.gz).
         #[arg(long = "items-from")]
         items_from: PathBuf,
-        /// Where to write rivals.json.gz (the website's comparison page).
+        /// The folder with the last known.json.gz.
+        #[arg(long)]
+        previous: Option<PathBuf>,
+        /// Where to write rivals.json.gz (the website's comparison page)
+        /// and known.json.gz.
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -401,12 +409,27 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
             let m = crate::guides::Market { index: &index, current: &current, history: Some(&history) };
             print!("{}", crate::replay::report(&crate::replay::replay(&capital_engine::Settings::default(), &m)));
         }
-        MarketData::Rivals { items_from, out } => {
+        MarketData::Rivals { items_from, previous, out } => {
             let index: capital_sources::marketdata::Index = read_gz(&items_from.join(FILES[0])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[0]))?;
             let current: capital_sources::marketdata::Current = read_gz(&items_from.join(FILES[1])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[1]))?;
             let history: capital_sources::marketdata::History = read_gz(&items_from.join(FILES[2])).ok_or_else(|| format!("{}: no readable {}", items_from.display(), FILES[2]))?;
             let m = crate::guides::Market { index: &index, current: &current, history: Some(&history) };
-            let r = crate::rivals::compare(&capital_engine::Settings::default(), &m, capital_sources::marketdata::rfc3339(super::now())).ok_or("too few days of prices")?;
+            let settings = capital_engine::Settings::default();
+            // The evenings' own sales a day: those kept, and the ones over
+            // since. A file that is there and cannot be read stops here: it
+            // cannot be made again.
+            let mut known = crate::rivals::Known::default();
+            if let Some(dir) = previous.as_deref().filter(|d| d.join(KNOWN).exists()) {
+                known = read_gz(&dir.join(KNOWN)).ok_or_else(|| format!("{}: {KNOWN} is not readable", dir.display()))?;
+            }
+            match read_gz::<capital_sources::marketdata::State>(&items_from.join(FILES[3])) {
+                Some(state) => known.note(&state, &history.days, settings.flip_min_sold_per_day),
+                None => eprintln!("{}: no readable {}, no evening added", items_from.display(), FILES[3]),
+            }
+            if let Some(out) = out {
+                println!("{KNOWN}: {} evenings, {} bytes", known.days.len(), write_gz(&out.join(KNOWN), &known)?);
+            }
+            let r = crate::rivals::compare(&settings, &m, &known, capital_sources::marketdata::rfc3339(super::now())).ok_or("too few days of prices")?;
             print!("{}", crate::rivals::report(&r));
             if let Some(out) = out {
                 let size = write_gz(&out.join(RIVALS), &r)?;

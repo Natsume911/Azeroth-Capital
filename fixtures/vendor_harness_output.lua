@@ -138,6 +138,15 @@ AzerothCapitalDB = {
 					["rank"] = 170,
 				},
 			},
+			["purse"] = {
+				["20251206"] = {
+					["g"] = 312045,
+					["i"] = {
+					},
+					["o"] = {
+					},
+				},
+			},
 			["race"] = "HUMAN",
 			["region"] = "eu",
 			["reputations"] = {

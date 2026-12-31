@@ -51,6 +51,8 @@ N.ACTIONS = {
 		ns.Vendor.Open(id)
 		return true
 	end,
+	-- What sold and what of it pays to make again (EarningsUI.lua).
+	gold = function() return ns.EarningsUI and ns.EarningsUI.Open("goods") end,
 	services = function() return ns.Terminal and ns.Terminal.ShowTab("services") end,
 	crafters = function() return ns.Terminal and ns.Terminal.ShowTab("crafters") end,
 	-- The same page, on the crafter who is back (Artisans.lua A.Here).
@@ -264,6 +266,7 @@ function N.ActionText(action)
 		production = { "Clic: Professioni, Da creare e comprare.", "Click: Professions, To craft and buy." },
 		market = { "Clic: prezzi e storico dell'oggetto.", "Click: the item's prices and history." },
 		vendor = { "Clic: Sotto il prezzo del mercante, sulla riga.", "Click: Under merchant price, on the line." },
+		gold = { "Clic: Il mio oro, quello che hai venduto.", "Click: My gold, what you sold." },
 		services = { "Clic: la scheda Servizi.", "Click: the Services tab." },
 		crafters = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },
 		back = { "Clic: la pagina Artigiani.", "Click: the Crafters page." },

@@ -555,6 +555,8 @@ local function endMail(why, failed)
 	-- What is left in the mailbox, for the app.
 	if ns.CaptureMail then ns.CaptureMail() end
 	refreshMail()
+	-- What sold and still pays to make again (Earnings.lua).
+	if E.mailResult.gold > 0 and ns.Earnings then ns.Safe(ns.Earnings.Offer) end
 end
 
 local function mailStep()

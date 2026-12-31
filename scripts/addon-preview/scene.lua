@@ -323,6 +323,41 @@ if wants("asked") or wants("mine") then
 	tab("mine", "quests")
 end
 
+-- ------------------------------------------- my gold, where it comes from
+-- (Every figure made up; other characters of the same player.)
+if wants("goldfrom") or wants("golddays") or wants("goldsold") or wants("goldchars") then
+	local c, now = ns.Char(), ns.Now()
+	local function day(back) return (ns.Earnings.DayBack(back)) end
+	c.purse = {}
+	for back = 0, 24 do
+		if back % 6 ~= 5 then
+			local k = 1 + (back * 7 % 5) / 3
+			c.purse[day(back)] = { g = 3120000, i = { a = math.floor(184300 * k), v = math.floor(9400 * k), q = back % 3 == 0 and 21500 or nil, l = math.floor(12800 * k), d = 2100 },
+				o = { b = math.floor(91200 * k), d = 3900, r = back % 2 == 0 and 6100 or nil, f = 420, s = back == 3 and 45000 or nil, m = math.floor(2600 * k) } }
+		end
+	end
+	c.purse[day(24)].n, c.purse[day(24)].i, c.purse[day(24)].o = 41000, {}, {}
+	db.characters.mirella = { name = "Mirella Thorn", guid = "Player-1403-0C0C0C0C", money = 1874000, seen = { money = now - 7200 }, purse = { [day(0)] = { g = 1874000, i = { a = 64000, l = 3100 }, o = { b = 12000 } } } }
+	db.characters.varek = { name = "Varek Stone", guid = "Player-1403-0D0D0D0D", money = 220500, seen = { money = now - 200000 }, purse = {} }
+	local n = 0
+	c.invoices = {}
+	c.recipes = c.recipes or {}
+	for spell, s in pairs(db.schematics) do
+		c.recipes[spell] = true
+		if n < 9 and type(s) == "table" and s.out then
+			n = n + 1
+			local low = ns.GetPrice(s.out) or 4000
+			c.invoices[n] = { kind = "sale", item = s.name, itemId = s.out, n = 4 + n * 3, amount = math.floor(low * 0.95) * (4 + n * 3), at = now - n * 40000 }
+		end
+	end
+	ns.Touch()
+	ns.Moved()
+	for _, x in ipairs({ { "goldfrom", "sources" }, { "golddays", "days" }, { "goldsold", "goods" }, { "goldchars", "chars" }, }) do
+		ns.EarningsUI.View(x[2])
+		tab(x[1], "gold")
+	end
+end
+
 -- ------------------------------------------- every recipe of the game
 -- (AC_RECIPES as above; AC_WORLD: the world catalogue's WorldData.lua.)
 if (wants("recipes") or wants("tolearn") or wants("enchants") or wants("recipesearch")) and RECIPES then

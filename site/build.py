@@ -3410,7 +3410,8 @@ def methods_page():
         rows = [(MT["me_kinds"][k], f"{n:,}", f"{paid / n * 100:.0f}%") for k, (n, paid) in part["kinds"].items()]
         parts.append((MT["me_kinds_title"], [MT["me_kinds_lead"]], (MT["me_kinds_cols"], rows), ""))
     sections, tables_md = score_parts(parts)
-    how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in MT["me_how"])
+    said = [(a, b.replace("{known}", MT["me_known" if part["known"] else "me_known_now"])) for a, b in MT["me_how"]]
+    how = "".join(f'<div class="trust-item"><h3>{esc(a)}</h3><p>{esc(b)}</p></div>' for a, b in said)
     links = (f'<p class="method-links"><a href="{TSM_METHOD}" rel="noopener">{esc(MT["me_source"])}</a> · <a href="{METHODS_DOC}" rel="noopener">{esc(MT["me_repeat"])}</a>'
              + (f' · <a href="{p.href("en", SCORE_KEY)}">{esc(MT["sc_h1"])}</a>' if SCORE else "") + "</p>")
     note = f'<p class="hint">{esc(favour)}</p>' if c["tested"] else f'<p class="hint"><strong>{esc(MT["me_favour_title"])}.</strong> {esc(favour)}</p>'
@@ -3422,7 +3423,7 @@ def methods_page():
 <section class="section alt"><div class="wrap">{section_head(MT['me_how_title'])}<div class="trust-grid two">{how}</div>{links}</div></section>
 <section class="section tight"><div class="wrap narrow">{market_cta(p)}</div></section>
 {market_cfg(p, "methods")}"""
-    md += tables_md + [f"## {MT['me_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in MT["me_how"]),
+    md += tables_md + [f"## {MT['me_how_title']}\n\n" + "\n".join(f"- **{a}**: {b}" for a, b in said),
                        f"- {MT['me_source']}: {TSM_METHOD}\n- {MT['me_repeat']}: {METHODS_DOC}"]
     p.md = "\n\n".join(md)
     return p

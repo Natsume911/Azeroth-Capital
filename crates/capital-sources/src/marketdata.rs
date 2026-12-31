@@ -979,6 +979,20 @@ fn week_of(days: &[SalesDay], today: i64) -> Option<Week<'_>> {
     (!kept.is_empty()).then_some(Week { days: kept })
 }
 
+/// The sales a day of a house's items as they were known at the end of UTC
+/// day `day` (days since 1970-01-01), from the days its state still holds:
+/// the median of the seven up to it, `least` of them at least; only the
+/// items that sold `at_least` a day or more. `None` while that day is not
+/// over in the state, or with too few days before it.
+pub fn sold_known(house: &HouseState, day: i64, least: usize, at_least: f64) -> Option<BTreeMap<ItemId, f64>> {
+    if house.taken_at.div_euclid(DAY) <= day {
+        return None;
+    }
+    let week = week_of(&house.days, day).filter(|w| w.days.len() >= least)?;
+    let items: BTreeSet<ItemId> = week.days.iter().flat_map(|d| d.2.keys().copied()).collect();
+    Some(items.into_iter().filter_map(|id| Some((id, round1(week.of(id)?.median)))).filter(|(_, sold)| *sold >= at_least).collect())
+}
+
 /// Units sold by item over the last day and the share of a day's sales
 /// observed (by the hours' rhythm), when at least [`SALES_MIN_OBSERVED`]
 /// of comparable scans exist.

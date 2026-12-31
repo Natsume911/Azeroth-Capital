@@ -37,7 +37,9 @@ local BUDGET = {
 	["terminal: quests"] = { 1750, 1900 },
 	["auction house opened"] = { 30, 30 },
 	["merchant opened"] = { 90, 30 },
-	["chat: a line of trade talk"] = { 15, 15 },
+	-- (The addon's own part is 3: the rest is the simulated game looking
+	-- through every frame drawn so far, more with each new page.)
+	["chat: a line of trade talk"] = { 22, 22 },
 }
 
 for column, mode in ipairs({ "app", "alone" }) do

@@ -86,6 +86,10 @@ enchanting requests too, if you enchant). Every command is a button under its op
   auction houses, a third more gold for who starts with 10g.
 - **The next step is always one you can do, here and now.** It counts what is left, says what it costs and what for, names
   the auction house, keeps the gold of the deposit aside, and passes on when a thing is gone.
+- **My gold.** Where your gold comes from and where it goes, day by day, for all your characters, and what you gained on
+  everything you sold: `/ac gold`.
+- **Make it again, in one click.** What sold and still pays goes back on the shopping list, as many as pay now, and you
+  are followed to the sale: `/ac again`.
 - **The price check, sharper.** One bait auction no longer spoils the advice, the length written for one item no longer
   stays for the next, and a price that goes up while you buy is said in red before you confirm.
 - **Orders between players stay open until both sides are paid**, and say what is owed.
@@ -94,8 +98,7 @@ enchanting requests too, if you enchant). Every command is a button under its op
 - **Since 0.28**: *Take me to 300*, one click and a bar takes you there one step at a time (`/ac follow alchemy`); recipes
   to learn have their place on the map; the space bar can post, if you turn it on.
 
-From 0.28, `/reload` is enough after the update. From an older version quit the game and start it again: there are new
-files.
+After the update quit the game and start it again: there are new files, and `/reload` does not load them.
 
 ## Start in one minute
 

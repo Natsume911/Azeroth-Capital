@@ -32,6 +32,8 @@
 - **Little gold goes further.** The bargains that bring most for what you have come first: on two evenings of real auction houses, a third more gold for who starts with 10g.
 - **The next step is always one you can do, here and now.** It counts what is left, says what it costs and what for, names the auction house, keeps the gold of the deposit aside, and passes on when a thing is gone.
 - **Your own fresh scan wins.** When the app's prices are over a day old and yours are newer, the advice comes from yours, and says so.
+- **My gold.** Where your gold comes from and where it goes, day by day, for all your characters: sales, merchants, quests, loot, repairs, flights. What you sold, with what it cost and what you gained (`/ac gold`).
+- **Make it again, in one click.** What sold and still pays goes back on the shopping list, as many as pay now, and you are followed to the sale (`/ac again`).
 - **Orders between players stay open until both sides are paid,** and say what is owed.
 - **Your numbers are right.** Each sale counted once and all of them, the gold waiting in the mail exact, and data damaged by a power cut put back from the last good copy.
 - **The two apps are easier to live with.** A number alone is gold, *Back* gives the page back as you left it, prices too old are said where the advice is.
@@ -282,6 +284,8 @@ The addon is on [CurseForge](https://www.curseforge.com/wow/addons/azeroth-capit
 /ac network           the crafters' network between players with the addon, off until you turn it on
 /ac chat              the network's window: the chat of who has it on, and your orders
 /ac crates            Waylaid Crates, Craftsman's Writs and what Favor buys: what they cost today and what they pay
+/ac gold              your gold: where it comes from and goes, day by day, for all your characters
+/ac again             make again what you sold that still pays: on the shopping list, one click
 /ac recipes all       every recipe of the game: what it earns here, where it is learned; or a profession, or a name
 /ac quests            the auction goods quests ask for: what pays to make, or what your own quests still take
 /ac close             closes every window of the addon; again, reopens them

@@ -354,6 +354,11 @@ function B.New(o)
 		p.second:SetText(v and dim(ns.Coined(v.second or "")) or "")
 		p.third:SetText(v and dim(ns.Coined(v.third or "")) or "")
 		if v and v.icon then p.icon:SetTexture(v.icon) p.icon:Show() else p.icon:Hide() end
+		-- (With no icon the name takes its place.)
+		local x = v and not v.icon and 0 or 40
+		p.name:ClearAllPoints()
+		p.name:SetPoint("TOPLEFT", p, "TOPLEFT", P.rx + x, -(p.topH or 0) - 12)
+		p.name:SetWidth(math.max(60, (P.rw or 300) - x))
 		local buttons = v and v.buttons or {}
 		for i, b in ipairs(p.buttons) do
 			b.act = buttons[i] or false

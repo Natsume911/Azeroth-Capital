@@ -67,7 +67,8 @@ def _part(p):
             misses.setdefault(r["method"], {})[r["days"]] = math.exp(r["error"]) - 1
     kinds = {r["kind"]: (r["found"], r["paid"]) for r in p.get("kinds") or []
              if isinstance(r, dict) and r.get("kind") in KINDS and _count(r.get("found")) and _count(r.get("paid")) is not None and r["paid"] <= r["found"]}
-    return {"first": p["first"], "last": p["last"], "houses": p["houses"], "evenings": p["evenings"], "purses": purses, "lines": lines,
+    # `known`: judged with the sales a day known each evening, not the latest.
+    return {"first": p["first"], "last": p["last"], "houses": p["houses"], "evenings": p["evenings"], "known": p.get("known") is True, "purses": purses, "lines": lines,
             "misses": {k: v for k, v in misses.items() if len(v) == 3}, "kinds": kinds}
 
 
