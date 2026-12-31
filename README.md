@@ -26,14 +26,17 @@
 
 ---
 
-## New in 0.28: one click takes you to 300
+## New in 0.29: advice that knows what really sells
 
-- ***Take me to 300*.** One click on a profession and a bar stays on screen until you are there, one step at a time: what to buy and where, who teaches the next rank, what to craft and how many, what to sell first when your gold does not pay the next craft. It counts what you already hold, and it comes back after a fight or a logout. A single recipe can be followed the same way, down to the last craft.
-- **Where to go, on the map.** Recipes to learn show their place: the trainer who really teaches them, the merchant, the creature or the dungeon that drops them.
-- **Fewer clicks.** Buy a material and the page of the next one opens by itself, its quantity written. Sixty potions in three stacks go up in one post. At a merchant one click buys the whole line. And, if you turn it on, the space bar presses *Post*: one press, one post, at a checked price.
-- **A material you can make yourself counts at what it costs you.** Bolts woven from cheap cloth instead of bought: nearly one recipe in four costs at least 5% less this way.
-- **The farming's meter stays on screen, in fights too**, with the gold an hour and whether it beats your best elsewhere. It tells you when the bags are almost full, and the way to the nearest merchant.
-- **Your other characters may already have it.** Before you buy, the addon says who holds the material and where.
+- **How likely your auction is to sell, measured.** 284,000 real auctions at all 36 houses, followed for up to a day. The length to post for, *auction or merchant*, how many to craft: all of it now rests on what happened to them, not on a guess.
+- **Little gold goes further.** The bargains that bring most for what you have come first: on two evenings of real auction houses, a third more gold for who starts with 10g.
+- **The next step is always one you can do, here and now.** It counts what is left, says what it costs and what for, names the auction house, keeps the gold of the deposit aside, and passes on when a thing is gone.
+- **Your own fresh scan wins.** When the app's prices are over a day old and yours are newer, the advice comes from yours, and says so.
+- **Orders between players stay open until both sides are paid,** and say what is owed.
+- **Your numbers are right.** Each sale counted once and all of them, the gold waiting in the mail exact, and data damaged by a power cut put back from the last good copy.
+- **The two apps are easier to live with.** A number alone is gold, *Back* gives the page back as you left it, prices too old are said where the advice is.
+
+Behind it there is a review of the whole program, piece by piece: safety, speed, maths, and what a player sees and clicks.
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 

@@ -336,9 +336,8 @@ was measured on, `since` those from `set` on (`null` while there are none);
 each has `first`, `last`, `houses`, `evenings`, and
 
 - `lines`: a `method` (`app`; `app_alone`, looking at one house only;
-  `app_trial`, a change to the rule waiting for the later evenings, and
-  `app_next`, the rule in the order it has now, neither shown on the site;
-  the classical ones) with a `purse` (copper) and, for the classical ones,
+  `app_trial`, a change to the rule waiting for the later evenings, not
+  shown on the site; the classical ones) with a `purse` (copper) and, for the classical ones,
   the share of its price it buys `under`; over all houses and evenings
   (`evenings`, one a house a day) the purchases `bought` and `paid` (they
   earned), the copper `spent`, `said` (expected to be earned), `earned` and
@@ -586,7 +585,7 @@ In what order: with gold to spare the bargains that earn the most come first, wi
 
 `capital market-data rivals --items-from <dir>` plays the same evenings at the same houses with the same gold for the app's rule and for the classical ones. A buyer reads the lowest price of each item, buys one unit of what the method finds cheap until the purse or thirty purchases run out, and resells everything at the average market value of the three days after, the house's cut taken. A few seconds; the website shows the file made once a day at `/markets/bargain-methods/` (`site/methods.py`), once the version players download has the rule (0.26; `SITE_PREVIEW=1` builds the page before): the later evenings alone as soon as there are three, and until then the first ones with the warning below.
 
-The classical methods say what an item is worth from its own history and buy under a share of it, 60, 70 and 80 % each: the **weighted average of two weeks**, the way [TradeSkillMaster describes its market value](https://support.tradeskillmaster.com/en_US/tsm-addon-documentation/auctiondb-market-value) (the cheapest auctions, outliers out, averaged over 14 days with a half-life of a little over two); the plain average of two weeks; the week's median; today's price. They are written here, on this collection's prices: none of them is that product's own numbers. All go through the same list in the same order and need the same five sales a day, so only the price they believe in differs. That order is the one the app had when its rule was set on 27 December 2026 (`place` in `rivals.rs`), whatever the app does since: a test whose rule changes along the way is no test. A new order is in the file apart (`app_next`) and is judged on the evenings after it.
+The classical methods say what an item is worth from its own history and buy under a share of it, 60, 70 and 80 % each: the **weighted average of two weeks**, the way [TradeSkillMaster describes its market value](https://support.tradeskillmaster.com/en_US/tsm-addon-documentation/auctiondb-market-value) (the cheapest auctions, outliers out, averaged over 14 days with a half-life of a little over two); the plain average of two weeks; the week's median; today's price. They are written here, on this collection's prices: none of them is that product's own numbers. All go through the same list in the same order and need the same five sales a day, so only the price they believe in differs. That order is the app's own (`purse_worth`, above), set on 31 December 2026. When the rule changes, the evenings that judge it start again (`SET` in `rivals.rs`): a test whose rule changes along the way is no test. The figures here are of the order before it.
 
 Four evenings, 20 to 23 December 2026, 36 houses, gold an evening:
 
@@ -610,7 +609,7 @@ With little gold the app's rule earns a little more and fails half as often; wit
 | weighted average | 0.312 | 0.347 | 0.357 |
 | plain average | 0.344 | 0.365 | 0.374 |
 
-What this does not prove. **These are the evenings the app's rule was measured on**, so they favour it: the file counts those from 27 December 2026 on apart, and only they are a test. The collection began on 14 December, so the averages had seven to ten days of prices, not fourteen. How many of an item sell a day is what is known now, for all the methods. One unit of each item at the day's lowest price: no whole order books, no deposits lost, nobody else buying the same things.
+What this does not prove. **These are the evenings the app's rule was measured on**, so they favour it: the file counts those from 31 December 2026 on apart, and only they are a test. The collection began on 14 December, so the averages had seven to ten days of prices, not fourteen. How many of an item sell a day is what is known now, for all the methods. One unit of each item at the day's lowest price: no whole order books, no deposits lost, nobody else buying the same things.
 
 ## At the same price, the last one listed sells first
 

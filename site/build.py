@@ -169,7 +169,7 @@ def version():
 
 
 PROOF_FROM = (0, 25, 0)  # the first version that says a bargain's results beside it
-METHODS_FROM = (0, 26, 0)  # the first version with the rule the comparison of methods is about
+METHODS_FROM = (0, 29, 0)  # the first version with the rule the comparison of methods is about
 SHARE_FROM = (0, 20, 0)  # the first version with /ac share and the app's question
 # Whether the project's owner has set the collection up (site.yml: the read
 # key exists; docs/SHARED-RESULTS.md).

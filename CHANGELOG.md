@@ -3,14 +3,18 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
-## Unreleased
+## 0.29.0
+
+### Added
+- **App: *Add entry* finds the item as you type and asks when it happened.** An entry typed by hand now meets the purchases and sales the addon recorded of the same item, so the profit counts what it cost; it stayed apart, and the profit came out too high.
+- **Damaged data can be put back.** When the app cannot open its data (a power cut, a full disk), it says so and offers the last good copy, or a fresh start when there is none; the damaged file stays beside it. On Windows the app closed at every launch, and *Put back a copy* failed on both. The app also says when the day's copy does not work.
 
 ### Changed
 - **How likely an auction is to sell, and for how long to post it, now come from real auctions.** The chance was worked out from the hours a price stays the lowest; now it is what happened to 284,000 auctions put at the lowest price at all 36 houses, followed for up to 24 hours, and to 124,000 put above it. Tried on auctions it had never seen, it says a chance 2 to 4 points away from what came, where the old one was 11 to 18 away: a small lot with little ahead of it sells more often than it said. The advice changes with it: 24 hours far more often, shorter only where the deposit is heavy for what you earn. The time to sell counts what is ahead of you and is said in days when it takes days. In the app and in game.
 - **Bargains with little gold: first the ones that bring the most.** The same bargains, in a better order: the gold expected at the price of three days from now, over what they cost and a share of your purse. On the whole auction houses of two evenings, resold over the three days after, the evening brings a third more with 10g and a twentieth more with 100g; with 1,000g little changes. In the app and in game.
 - **Auction or merchant: judged on what auctions really do.** What a good brings counts the deposits lost each time it expires, and that count now uses the same measured chance of selling as the length advice, in the app and in game: recipes, bargains, resales, trades between houses, disenchanting. On 70,000 goods with a merchant price, the old rule sent 6% to the merchant that bring more at auction. When a merchant does give more on average, the sell window says how much: *A merchant gives more on average: 9s each at once, against about 7s here, counting the times it expires*.
 - **Addon: your own fresh scan wins over old data from the app.** With prices over a day old in the app and a newer scan of yours, what to buy and sell comes from your scan, as without the app, and the card says so; your goal, your settings and the sales the app measured stay.
-- **Addon: the next step counts what is still to do, here and now.** It could ask for ten crafts with five already made, or for goods gone from the auction house; it now says how many are left, names the auction house when it is another one, and passes on when nothing is.
+- **Addon: the next step counts what is still to do, here and now.** It could ask for ten crafts with five already made, or for goods gone from the auction house; it now says how many are left, names the auction house when it is another one, and passes on when nothing is. A craft whose cooldown is running takes no gold from the others, not even when another recipe started it.
 - **Addon: an order you accepted is a row in Today,** with what is missing for it: their materials, yours, or only the craft. It becomes the next step only when nothing else is.
 - **Addon: a step to buy says what it costs and what for:** *About 2g 12s, to make 20 Major Mana Potion and one more recipe*, on the bar too. Why the rest waits is on hover.
 - **Addon: the auction house button says what the click does:** *Search the next one* or *Put it in the sell window*.
@@ -23,10 +27,6 @@ The addon's section is also its release notes on CurseForge.
 - **App: *Back* gives the page back as you left it:** the tab, the budget, the filters, the order and the row you were at. Opening a bargain to check it and coming back lost them all. Names in *At auction* and *To a vendor* open the item.
 - **App: old prices are said where the advice is.** Over 3 hours old they lower how far each line of *Today* can be trusted, over a day more, and the next move starts with their age. The ages on screen now move while the app stays open.
 - **App: *Vendor flipping* is now *Under merchant price*,** as in game.
-
-### Added
-- **App: *Add entry* finds the item as you type and asks when it happened.** An entry typed by hand now meets the purchases and sales the addon recorded of the same item, so the profit counts what it cost; it stayed apart, and the profit came out too high.
-- **Damaged data can be put back.** When the app cannot open its data (a power cut, a full disk), it says so and offers the last good copy, or a fresh start when there is none; the damaged file stays beside it. On Windows the app closed at every launch, and *Put back a copy* failed on both. The app also says when the day's copy does not work.
 
 ### Fixed
 - **Addon: *not worth posting* went up for 24 hours,** the length that loses most. It now takes the one that loses least.
@@ -48,7 +48,7 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: *Take me to 300* with nothing to do now** says why (*the Artisan rank asks for level 35*) instead of following nothing.
 - **Addon: a recipe nobody says where to learn** comes after the others in *To learn*, and is not said to be missing from the game when its product sells every day.
 - **A sale is counted once, and all of them are.** One sale marked every equal auction of yours as sold; of five rings posted at once and four sold, one was counted; a stack sold in part turned into one that expired. What the app learns from your own auctions starts from the right numbers.
-- **The gold waiting in the mail is the real one.** The app kept announcing gold you had already taken. It now says what the game told, less what you collected, and calls *probably sold* only what it worked out by itself.
+- **The gold waiting in the mail is the real one.** The app kept announcing gold you had already taken. It now says what the game told, less what you collected, and whose mail it is when more than one of your characters trades there; it calls *probably sold* only what it worked out by itself.
 - **The app and its automatic sync no longer trip over each other** when they write at the same moment.
 - **Faster pages for who sells a lot:** with thousands of auctions on record, preparing the data for the addon takes 3 seconds and not 19.
 - **Linking Battle.net speaks your language when it fails,** and cancelling it is not an error.

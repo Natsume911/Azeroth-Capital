@@ -78,26 +78,24 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 *Professions* with *All recipes*, *Crates and writs* and *Quests and goods*, *Trade* and *Crafters* (*Services*, with the
 enchanting requests too, if you enchant). Every command is a button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, with the game's own frames.
 
-## New in 0.28: one click takes you to 300
+## New in 0.29: advice that knows what really sells
 
-- **Take me to 300.** One click on a profession, or `/ac follow alchemy`, and a bar stays on screen until you are there,
-  one step at a time: what to buy and where, who teaches the next rank, what to craft and how many, what to sell first
-  when your gold does not pay the next craft. It counts what you already hold and comes back after a fight or a logout.
-  *Buy the materials* follows a single recipe the same way, down to the last craft.
-- **Where to go, on the map.** Recipes to learn show their place: the trainer who really teaches them, the merchant, the
-  creature or the dungeon that drops them.
-- **Fewer clicks.** Buy a material and the page of the next one opens by itself, its quantity written. Several stacks go
-  up in one post. At a merchant one click buys the whole line.
-- **Post with the space bar.** Off until you turn it on (Options › Advanced). One press, one post, then the next item goes
-  in. It waits for the prices of right now and never posts at a wrong one.
-- **A material you can make yourself counts at what it costs you.** Nearly one recipe in four costs at least 5% less this
-  way.
-- **A farming meter that stays in fights**, with the gold an hour and a word when the bags are almost full.
-- **Your other characters may already have it.** Before you buy, the addon says who holds the material and where.
-- **Since 0.27**: every recipe of the game with what it earns here (`/ac recipes all`), and the goods quests ask for
-  (`/ac quests`).
+- **How likely your auction is to sell, measured.** 284,000 real auctions at all 36 houses, followed for up to a day. The
+  length to post for, auction or merchant, how many to craft: all of it now rests on what happened to them.
+- **Little gold goes further.** The bargains that bring most for what you have come first: on two evenings of real
+  auction houses, a third more gold for who starts with 10g.
+- **The next step is always one you can do, here and now.** It counts what is left, says what it costs and what for, names
+  the auction house, keeps the gold of the deposit aside, and passes on when a thing is gone.
+- **The price check, sharper.** One bait auction no longer spoils the advice, the length written for one item no longer
+  stays for the next, and a price that goes up while you buy is said in red before you confirm.
+- **Orders between players stay open until both sides are paid**, and say what is owed.
+- **With the free app**: your own fresh scan wins over old prices, each sale is counted once, and the gold waiting in the
+  mail is exact.
+- **Since 0.28**: *Take me to 300*, one click and a bar takes you there one step at a time (`/ac follow alchemy`); recipes
+  to learn have their place on the map; the space bar can post, if you turn it on.
 
-After this update quit the game and start it again: there are new files, and `/reload` is not enough.
+From 0.28, `/reload` is enough after the update. From an older version quit the game and start it again: there are new
+files.
 
 ## Start in one minute
 

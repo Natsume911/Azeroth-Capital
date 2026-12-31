@@ -133,8 +133,8 @@ section).
   opens the tab.
 - **Minimap:** a green count on the button's edge, and a line in its
   tooltip.
-- **Options:** *Avvisi dell'arbitraggio NPC* / *Vendor flipping alerts*,
-  *Suono…* / *…sound*. `/ac vendor alerts|sound|reserve|bags|diag`.
+- **Options:** *Avvisi sotto il prezzo del mercante* / *Under merchant price:
+  alerts*, *Suono sotto il prezzo del mercante* / *Under merchant price: sound*. `/ac vendor alerts|sound|reserve|bags|diag`.
 - **Desktop apps** (*Commercio › Sotto il prezzo del mercante* / *Trade › Under merchant price*, Mac and Windows):
   - **Opportunities:** the last scan's listings, worked out again with the
     shared Rust engine, and the plan with the gold of the character who
