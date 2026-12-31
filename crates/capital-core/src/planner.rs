@@ -20,7 +20,7 @@
 //! player's share of a day's sales, the price falling 10 % at that cap
 //! ([`QuantityRule::Share`]). The liquidity rule counts each unit at its
 //! chance of selling within the listings the player makes, from the
-//! product's liquidity card ([`crate::liquidity::FrontCurve`]): the batch
+//! product's liquidity card ([`crate::liquidity::sells_out`]): the batch
 //! stops where one more unit would not pay for itself (`s · M ≥ (1 − s) ·
 //! (C − R) + deposits`), and says so ("12, not 40: the thirteenth sells 6
 //! times in 10"). Which rule plans is the decision test's to say
@@ -77,7 +77,7 @@ use std::collections::{BTreeMap, HashMap};
 use crate::allocate::Risk;
 use crate::calibration::PickBands;
 use crate::crafting::{make_pays, CraftEvaluation, Maker, Makers, Outlet};
-use crate::liquidity::FrontCurve;
+use crate::liquidity::sells_out;
 use crate::money::Copper;
 use crate::outcome::{Draws, Evidence, Outcome, Sample, WORST_SHARE};
 use crate::pricing::{AheadBasis, PriceBook};
@@ -208,8 +208,6 @@ pub struct PlanContext<'a> {
     /// With the liquidity rule, never more than the share's cap: on public
     /// prices the sale of a unit beyond it cannot be checked.
     pub within_share: bool,
-    /// The front curve of each product; the class's for the others.
-    pub curves: HashMap<ItemId, FrontCurve>,
     /// The house's profit bands (used only when they ship).
     pub bands: Option<&'a PickBands>,
     pub risk: Risk,
@@ -646,14 +644,13 @@ pub fn plan_with(
 /// The chance the `j`-th unit of a product (counted from the first of the
 /// player's own, those already held included) sells within the listings
 /// the player makes, and the listings it is expected to lose: on a 24-hour
-/// listing it sells when the hours at the front times the day's sales
-/// reach it, read off the curve, again at each of up to
-/// [`crate::fees::MAX_LISTINGS`] listings.
-pub fn unit_sells(j: f64, sold_per_day: f64, curve: &FrontCurve) -> (f64, f64) {
+/// listing it sells as often as a lot of `j` units does ([`sells_out`]),
+/// again at each of up to [`crate::fees::MAX_LISTINGS`] listings.
+pub fn unit_sells(j: f64, sold_per_day: f64) -> (f64, f64) {
     if !(sold_per_day.is_finite() && sold_per_day > 0.0) {
         return (0.0, crate::fees::MAX_LISTINGS as f64);
     }
-    let p = curve.survival(24.0, (j.max(0.0) / sold_per_day).max(1e-9));
+    let p = sells_out(j.max(0.0) / sold_per_day, sold_per_day, 1.0);
     let miss = (1.0 - p).clamp(0.0, 1.0);
     (1.0 - miss.powi(crate::fees::MAX_LISTINGS), crate::fees::expected_lost_listings(p))
 }
@@ -662,9 +659,9 @@ pub fn unit_sells(j: f64, sold_per_day: f64, curve: &FrontCurve) -> (f64, f64) {
 /// net unit price of a scenario: each unit made sells with its chance at
 /// that price (net of the cut), else it is worth what a merchant pays,
 /// less the deposits of the listings it loses; less the materials.
-fn craft_terms(units_from: f64, y: f64, sold: f64, curve: &FrontCurve, vendor: f64, deposit: f64, cost: f64) -> (f64, f64) {
+fn craft_terms(units_from: f64, y: f64, sold: f64, vendor: f64, deposit: f64, cost: f64) -> (f64, f64) {
     // The units of the craft, at the middle of their positions.
-    let (s, lost) = unit_sells(units_from + y / 2.0, sold, curve);
+    let (s, lost) = unit_sells(units_from + y / 2.0, sold);
     (y * s, y * ((1.0 - s) * vendor - deposit * lost) - cost)
 }
 
@@ -713,7 +710,6 @@ fn plan_once(
         /// The mean of `net`, and of its worst fifth.
         net_mean: f64,
         net_low: f64,
-        curve: FrontCurve,
         sold: f64,
         vendor: f64,
         deposit: f64,
@@ -788,7 +784,6 @@ fn plan_once(
                 net: vec![unit],
                 net_mean: unit,
                 net_low: unit,
-                curve: FrontCurve::CLASS,
                 sold: items as f64,
                 vendor: 0.0,
                 deposit: 0.0,
@@ -876,7 +871,6 @@ fn plan_once(
         };
         let vendor = book.item(e.product_id).and_then(|i| i.vendor_sell).unwrap_or(0).max(0) as f64;
         let deposit = book.item(e.product_id).map_or(0, |i| book.fees.deposit(i.vendor_sell, 1, crate::fees::AuctionDuration::Long)) as f64;
-        let curve = ctx.curves.get(&e.product_id).cloned().unwrap_or(FrontCurve::CLASS);
         candidates.push(Candidate {
             eval: e,
             recipe,
@@ -891,7 +885,6 @@ fn plan_once(
             net_mean: Sample(net.clone()).mean(),
             net_low: Sample(net.clone()).worst_mean(WORST_SHARE),
             net,
-            curve,
             sold,
             vendor,
             deposit,
@@ -1150,7 +1143,7 @@ fn plan_once(
                 // The craft's value is `a · net + b` in every scenario:
                 // its mean and its worst cases follow from the net price's.
                 let y = c.eval.expected_yield.max(1e-9);
-                let (a, b) = craft_terms(c.have + f64::from(c.done) * y, y, c.sold, &c.curve, c.vendor, c.deposit, (cash + opportunity) as f64);
+                let (a, b) = craft_terms(c.have + f64::from(c.done) * y, y, c.sold, c.vendor, c.deposit, (cash + opportunity) as f64);
                 let mean = a * c.net_mean + b;
                 // The prudent value against the plan's worst fifth.
                 let value = if rho > 0.0 && c.net.len() > 1 {
@@ -1277,7 +1270,7 @@ fn plan_once(
     for (idx, c) in candidates.iter_mut().enumerate() {
         let y = c.eval.expected_yield.max(1e-9);
         if liquidity && !c.de {
-            c.next_sells = Some(unit_sells(c.have + f64::from(c.done) * y + y / 2.0, c.sold, &c.curve).0);
+            c.next_sells = Some(unit_sells(c.have + f64::from(c.done) * y + y / 2.0, c.sold).0);
         }
         limits[idx] = Some(if c.done >= c.cap {
             if c.recipe.has_cooldown() && c.cap <= 1 {
@@ -1967,38 +1960,45 @@ mod tests {
         assert_eq!((slow.crafts[0].crafts, slow.crafts[0].limit), (40, Some(QuantityLimit::Share)));
     }
 
-    /// A product rarely at the front of the queue: a tenth of a day's
-    /// sales sells within three listings about one time in four.
-    fn slow_curve() -> FrontCurve {
-        FrontCurve { at_least: [[0.4, 0.1, 0.03, 0.0, 0.0], [0.4, 0.1, 0.03, 0.0, 0.0], [0.4, 0.1, 0.03, 0.0, 0.0]], days: 10.0 }
+    fn run_with(budget: Copper, ctx: &PlanContext) -> ProductionPlan {
+        run_at(950, 400.0, budget, ctx)
     }
 
-    fn run_with(budget: Copper, ctx: &PlanContext) -> ProductionPlan {
-        let book = demo_book();
+    /// The same with the elixir at `price`, `sold` of it a day.
+    fn run_at(price: Copper, sold: f64, budget: Copper, ctx: &PlanContext) -> ProductionPlan {
+        use crate::auctions::{MarketSnapshot, SourceKind};
+        let s = MarketSnapshot {
+            market: crate::market::MarketKey::new(crate::market::Region::Eu, "normal", crate::market::House::Alliance),
+            source: SourceKind::Demo,
+            taken_at: 1_000,
+            quotes: vec![quote(1, 200, 220, 1_000, Some(300.0)), quote(2, 20, 20, 500, Some(500.0)), quote(3, price - price / 19, price, (sold * 0.45) as u64, Some(sold))],
+        };
+        let mut elixir = crate::item::ItemInfo::named(3, "Demo Elixir");
+        elixir.vendor_sell = Some(100);
+        let book = PriceBook::new(&s, &[crate::item::ItemInfo::named(1, "Demo Herb"), crate::item::ItemInfo::named(2, "Demo Vial"), elixir], crate::fees::FeeSchedule::FACTION);
         let recipes = vec![elixir_recipe()];
         let known: HashSet<u32> = [11].into_iter().collect();
         let evals = evaluate_all(&book, &recipes, &known, &CraftingParams::default());
-        // (No floor on a batch's profit: the slow product's twenty crafts
-        // earn 20s.)
+        // (No floor on a batch's profit: the slow product's crafts earn
+        // little.)
         plan_with(&book, &recipes, &evals, &BTreeMap::new(), &PlannerParams { budget, min_batch_profit: 0, ..Default::default() }, ctx)
     }
 
     #[test]
     fn the_liquidity_rule_stops_where_one_more_unit_would_not_pay() {
-        // 40 by the share of the sales; the elixir's units past twenty sell
-        // six times in ten within three listings, and a unit that stays
-        // costs its materials less the merchant's 1s: "20, not 40".
-        let ctx = PlanContext { quantity: QuantityRule::Liquidity, within_share: true, curves: HashMap::from([(3, slow_curve())]), ..Default::default() };
-        let p = run_with(10_000_000, &ctx);
+        // Twenty a day sell: the elixir's units past the day's sales stay
+        // unsold after three listings four times in ten, and a unit that
+        // stays costs its materials less the merchant's 1s.
+        let ctx = PlanContext { quantity: QuantityRule::Liquidity, ..Default::default() };
+        let p = run_at(950, 20.0, 10_000_000, &ctx);
         let c = &p.crafts[0];
-        assert_eq!(c.crafts, 20);
-        assert_eq!((c.limit, c.share_cap), (Some(QuantityLimit::Liquidity), 40));
+        assert_eq!((c.crafts, c.limit, c.share_cap), (23, Some(QuantityLimit::Liquidity), 2));
         let s = c.next_sells.unwrap();
         // The newsvendor's threshold: (C − R + deposits) / (M + C − R).
         assert!((s - 0.6).abs() < 0.01, "{s}");
         assert_eq!(p.quantity_rule, QuantityRule::Liquidity);
-        // With the class's curve a tenth of a day's sales sells almost
-        // surely: the share's cap binds, and no price falls on the way.
+        // At 400 a day a tenth of a day's sales sells almost surely: the
+        // share's cap binds, and no price falls on the way.
         let class = run_with(10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, within_share: true, ..Default::default() });
         assert_eq!((class.crafts[0].crafts, class.crafts[0].limit), (40, Some(QuantityLimit::Share)));
         assert!(class.crafts[0].expected_profit > run(10_000_000, &[], |_| {}).crafts[0].expected_profit, "no fall of the price");
@@ -2014,8 +2014,9 @@ mod tests {
 
     #[test]
     fn a_product_that_would_not_sell_is_left_out_with_its_reason() {
-        let never = FrontCurve { at_least: [[0.0; 5]; 3], days: 10.0 };
-        let p = run_with(10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, within_share: true, curves: HashMap::from([(3, never)]), ..Default::default() });
+        // Two a day sell, and a sale leaves little over the materials: one
+        // left unsold costs more than the sales bring.
+        let p = run_at(560, 2.0, 10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, ..Default::default() });
         assert!(p.crafts.is_empty());
         assert_eq!(p.slow, vec!["Demo Elixir".to_string()]);
     }
@@ -2102,8 +2103,8 @@ mod tests {
     fn the_prudent_profile_values_crafts_by_the_worst_cases_too() {
         let b = bands();
         let bold = run_with(10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, within_share: true, bands: Some(&b), risk: Risk::Bold, ..Default::default() });
-        let prudent = run_with(10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, within_share: true, bands: Some(&b), risk: Risk::Prudent, curves: HashMap::from([(3, slow_curve())]), ..Default::default() });
-        let bold_slow = run_with(10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, within_share: true, bands: Some(&b), risk: Risk::Bold, curves: HashMap::from([(3, slow_curve())]), ..Default::default() });
+        let prudent = run_at(950, 20.0, 10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, bands: Some(&b), risk: Risk::Prudent, ..Default::default() });
+        let bold_slow = run_at(950, 20.0, 10_000_000, &PlanContext { quantity: QuantityRule::Liquidity, bands: Some(&b), risk: Risk::Bold, ..Default::default() });
         assert_eq!(bold.crafts[0].crafts, 40);
         assert!(prudent.crafts[0].crafts <= bold_slow.crafts[0].crafts, "{} {}", prudent.crafts[0].crafts, bold_slow.crafts[0].crafts);
     }

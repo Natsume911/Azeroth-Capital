@@ -16,12 +16,12 @@
 //!   corrects. It never enters the scores of the record;
 //! * once a day (`Engine::lives_gate_if_due`) the auctions of a day two
 //!   days back, never seen by the fit, are predicted by the chances from
-//!   real auctions of the days before and by the reconstruction from the
-//!   hourly lowest price, and scored (Brier, "gone early within the
-//!   length"). The chances are used for a length only while they score
+//!   real auctions of the days before and by the chance measured on the
+//!   auctions of every house ([`sell_chance`]), and scored (Brier, "gone
+//!   early within the length"). The chances are used for a length only while they score
 //!   better over the last 30 days, beyond the noise of the comparison, on
-//!   200 auctions or more, and go back to the reconstruction after two
-//!   worse weeks (gate b); the hours of the day the auctions went in
+//!   200 auctions or more, and go back to every house's after two worse
+//!   weeks (gate b); the hours of the day the auctions went in
 //!   replace the hours of the listings under the same test. The numbers
 //!   are kept in `calibration`, and Settings › Data says why they are on or
 //!   off (`Engine::lives_state`). Seven days of scans come before the first
@@ -41,8 +41,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::liquidity::sales::OddsInUse;
-use capital_core::liquidity::{rhythm_over_with, sell_chance, FrontCurve, RHYTHM};
+use capital_core::liquidity::{rhythm_over_with, sell_chance, RHYTHM};
 use capital_core::lives::{
     gate, hour_of, sale_rhythm, step, AuctionLife, Cell, DayScore, IdCheck, IdEvidence, LifeCurves, LifeEnd, LivesGate, BREAK_SECS, FIT_DAYS, GATE_MIN_CASES, GATE_WINDOW_DAYS,
     HORIZONS, ID_MATCHES_NEEDED, RAW_DAYS,
@@ -64,6 +63,10 @@ const IDS_KEY: &str = "lives.ids";
 const GATE_STAMP: &str = "lives.gate.at";
 const SCORED_KEY: &str = "lives.scored";
 const USABLE_KEY: &str = "lives.usable";
+/// Setting, by house: the first day scored against the chance measured at
+/// every house. (The days before, scored up to 0.28 against another one,
+/// say nothing of it.)
+const SINCE_KEY: &str = "lives.since";
 /// The gate runs at most this often.
 const GATE_EVERY: i64 = 20 * 3_600;
 /// Days of scans before the first day can be scored: the fit's days, the
@@ -94,8 +97,8 @@ pub(crate) struct LivesOdds {
 }
 
 impl LivesOdds {
-    /// The chance of a lot listed for `hours` at hour `at`, given the
-    /// reconstruction's `prior`: the curves' where that length is in use.
+    /// The chance of a lot listed for `hours` at hour `at`, given every
+    /// house's `prior`: the curves' where that length is in use.
     /// With the cases of its cell, when the curves gave it.
     pub fn chance(&self, hours: u32, cell: Cell, prior: f64) -> (f64, Option<u64>) {
         match self.gate.horizon(hours).filter(|h| h.in_use) {
@@ -363,11 +366,13 @@ impl Engine {
     pub fn lives_gate(&self, market: &MarketKey, now: Timestamp) -> Result<Option<LivesGate>> {
         let m = market.id();
         let today = now.div_euclid(DAY);
-        let (counts, scored) = {
+        let (counts, scored, since) = {
             let db = self.db();
-            (db.life_counts(&m)?, db.setting(&format!("{SCORED_KEY}:{m}"))?.and_then(|v| v.parse::<i64>().ok()))
+            let day = |key: &str| Ok::<_, crate::EngineError>(db.setting(&format!("{key}:{m}"))?.and_then(|v| v.parse::<i64>().ok()));
+            (db.life_counts(&m)?, day(SCORED_KEY)?, day(SINCE_KEY)?)
         };
         let Some(first) = counts.first_day else { return Ok(None) };
+        let scored = scored.filter(|_| since.is_some());
         let from = (first + FIT_DAYS).max(scored.map_or(i64::MIN, |d| d + 1)).max(today - RAW_DAYS + 1);
         for day in from..=today - 2 {
             let preds = self.life_predictions(market, day)?;
@@ -389,7 +394,15 @@ impl Engine {
             db.set_setting(&format!("{SCORED_KEY}:{m}"), &day.to_string())?;
         }
         let mut db = self.db();
-        let scores = db.life_scores(&m, today - GATE_WINDOW_DAYS)?;
+        let since = match since {
+            Some(day) => day,
+            None => {
+                db.set_setting(&format!("{SINCE_KEY}:{m}"), &from.to_string())?;
+                db.set_setting(&format!("{USABLE_KEY}:{m}"), "")?;
+                from
+            }
+        };
+        let scores = db.life_scores(&m, since.max(today - GATE_WINDOW_DAYS))?;
         if scores.is_empty() {
             return Ok(None);
         }
@@ -413,13 +426,13 @@ impl Engine {
             rows.push((format!("{key}:in_use"), f64::from(u8::from(h.in_use)), h.cases as i64));
         }
         rows.push((format!("lives:{m}:sale_hours"), f64::from(u8::from(g.sale_hours)), g.cases() as i64));
-        db.put_calibrations(&rows, now, Some("chance of being gone early from real auctions against the reconstruction from the lowest price, Brier on auctions held out of the fit"))?;
+        db.put_calibrations(&rows, now, Some("chance of being gone early from real auctions against the chance measured at every house, Brier on auctions held out of the fit"))?;
         Ok(Some(g))
     }
 
     /// The auctions of a house first seen on `day`, each predicted at every
     /// horizon it is known for by the chances of the days before it (never
-    /// itself) and by the reconstruction from the lowest price. Empty until
+    /// itself) and by every house's. Empty until
     /// [`FIT_DAYS`] days of lives come before it.
     pub fn life_predictions(&self, market: &MarketKey, day: i64) -> Result<Vec<LifePrediction>> {
         let m = market.id();
@@ -434,18 +447,13 @@ impl Engine {
         }
         let curves = LifeCurves::from_rows(&rows);
         let measured = sale_rhythm(&hours);
-        let mut fronts: HashMap<ItemId, FrontCurve> = HashMap::new();
         let mut out = Vec::new();
         for l in &lives {
             let Some(cell) = l.cell() else { continue };
-            if let std::collections::hash_map::Entry::Vacant(e) = fronts.entry(l.item_id) {
-                e.insert(self.front_curve(market, l.item_id)?);
-            }
-            let front = &fronts[&l.item_id];
             for h in HORIZONS {
                 let Some(y) = l.outcome(h) else { continue };
-                let recon = recon_chance(l, h, front, &RHYTHM);
-                let recon_hours = measured.as_ref().map_or(recon, |r| recon_chance(l, h, front, r));
+                let recon = recon_chance(l, h, &RHYTHM);
+                let recon_hours = measured.as_ref().map_or(recon, |r| recon_chance(l, h, r));
                 out.push(LifePrediction {
                     auction_id: l.auction_id,
                     item_id: l.item_id,
@@ -479,14 +487,6 @@ impl Engine {
         let settings = self.settings()?;
         let t = |a: &str, b: &str| tr(&settings, a, b);
         let m = market.id();
-        // Where the chance of selling comes from without the lives (the
-        // house's daily test of it).
-        let odds = self.sales_odds(market)?;
-        let (from, from_short) = match odds.as_ref().map(|o| o.in_use) {
-            Some(OddsInUse::Sales) => (t("dalle vendite orarie di questa casa", "from this house's hourly sales"), t("dalle vendite orarie di questa casa", "from this house's hourly sales")),
-            Some(OddsInUse::Base) => (t("dalla media di questa casa per durata", "from this house's average by length"), t("dalla media di questa casa per durata", "from this house's average by length")),
-            _ => (t("dal prezzo minimo ora per ora", "from the hourly lowest price"), t("dal prezzo minimo", "from the lowest price")),
-        };
         let lang = settings.language.as_str();
         let db = self.db();
         let counts = db.life_counts(&m)?;
@@ -529,29 +529,29 @@ impl Engine {
             ),
             "collecting" => trf(
                 &settings,
-                "Vite delle aste: {days} giorni di scansioni su {days_needed}. Finché non bastano, la probabilità di vendita viene {from}.",
-                "Auction lives: {days} days of scans of {days_needed}. Until there are enough, the chance of selling comes {from}.",
-                &[("days", &counts.days.min(DAYS_NEEDED)), ("days_needed", &DAYS_NEEDED), ("from", &from)],
+                "Vite delle aste: {days} giorni di scansioni su {days_needed}. Finché non bastano, la probabilità di vendita è quella misurata in tutte le case.",
+                "Auction lives: {days} days of scans of {days_needed}. Until there are enough, the chance of selling is the one measured at every house.",
+                &[("days", &counts.days.min(DAYS_NEEDED)), ("days_needed", &DAYS_NEEDED)],
             ),
             "few" => trf(
                 &settings,
-                "Vite delle aste: ancora poche aste tenute da parte per la prova ({cases}; ne servono {min_cases} per durata). La probabilità di vendita resta quella {from}.",
-                "Auction lives: still few auctions held out for the test ({cases}; it takes {min_cases} per length). The chance of selling stays the one {from}.",
-                &[("cases", &count(gate.cases(), lang)), ("min_cases", &GATE_MIN_CASES), ("from", &from_short)],
+                "Vite delle aste: ancora poche aste tenute da parte per la prova ({cases}; ne servono {min_cases} per durata). La probabilità di vendita resta quella misurata in tutte le case.",
+                "Auction lives: still few auctions held out for the test ({cases}; it takes {min_cases} per length). The chance of selling stays the one measured at every house.",
+                &[("cases", &count(gate.cases(), lang)), ("min_cases", &GATE_MIN_CASES)],
             ),
             "reverted" => t(
-                "Vite delle aste: per due settimane hanno fatto peggio della ricostruzione dal prezzo minimo; si torna alla ricostruzione.",
-                "Auction lives: for two weeks they did worse than the reconstruction from the lowest price; back to the reconstruction.",
+                "Vite delle aste: per due settimane hanno fatto peggio della misura di tutte le case; si torna a quella.",
+                "Auction lives: for two weeks they did worse than the measure of every house; back to that one.",
             ),
-            "not_used" => trf(&settings, "Vite delle aste: la probabilità di vendita resta quella {from}.", "Auction lives: the chance of selling stays the one {from}.", &[("from", &from_short)]),
+            "not_used" => t("Vite delle aste: la probabilità di vendita resta quella misurata in tutte le case.", "Auction lives: the chance of selling stays the one measured at every house."),
             "on" => {
                 let on: Vec<&capital_core::lives::HorizonGate> = gate.horizons.iter().filter(|h| h.in_use).collect();
                 let hours: Vec<u32> = on.iter().map(|h| h.hours).collect();
                 let (c, r, n) = pooled(&on);
                 trf(
                     &settings,
-                    "Vite delle aste: la probabilità di vendita a {lengths} viene dalle aste di questa casa: sulle aste tenute da parte fa meglio della ricostruzione dal prezzo minimo (Brier {lives} contro {rebuilt} su {n} aste).",
-                    "Auction lives: the chance of selling at {lengths} comes from this house's auctions: on auctions held out it beats the reconstruction from the lowest price (Brier {lives} against {rebuilt} on {n} auctions).",
+                    "Vite delle aste: la probabilità di vendita a {lengths} viene dalle aste di questa casa: sulle aste tenute da parte fa meglio della misura di tutte le case (Brier {lives} contro {rebuilt} su {n} aste).",
+                    "Auction lives: the chance of selling at {lengths} comes from this house's auctions: on auctions held out it beats the measure of every house (Brier {lives} against {rebuilt} on {n} auctions).",
                     &[("lengths", &lengths(&hours, lang)), ("lives", &score(c, lang)), ("rebuilt", &score(r, lang)), ("n", &count(n, lang))],
                 )
             }
@@ -560,19 +560,19 @@ impl Engine {
                 let (c, r, n) = pooled(&judged);
                 trf(
                     &settings,
-                    "Vite delle aste: sulle aste tenute da parte non fanno meglio della ricostruzione dal prezzo minimo (Brier {lives} contro {rebuilt} su {n} aste): restano spente.",
-                    "Auction lives: on auctions held out they do not beat the reconstruction from the lowest price (Brier {lives} against {rebuilt} on {n} auctions): they stay off.",
+                    "Vite delle aste: sulle aste tenute da parte non fanno meglio della misura di tutte le case (Brier {lives} contro {rebuilt} su {n} aste): restano spente.",
+                    "Auction lives: on auctions held out they do not beat the measure of every house (Brier {lives} against {rebuilt} on {n} auctions): they stay off.",
                     &[("lives", &score(c, lang)), ("rebuilt", &score(r, lang)), ("n", &count(n, lang))],
                 )
             }
         });
-        // Lengths that beat the reconstruction but are never used.
+        // Lengths that beat every house's measure but are never used.
         let not_used: Vec<u32> = gate.horizons.iter().filter(|h| h.state() == "not_used").map(|h| h.hours).collect();
         if !not_used.is_empty() {
             sentences.push(trf(
                 &settings,
-                "A {lengths} fanno meglio della ricostruzione sulle aste tenute da parte, ma non si usano: dopo le prime ore un'asta annullata da un altro giocatore non si distingue da una venduta.",
-                "At {lengths} they beat the reconstruction on auctions held out, but are not used: after the first hours an auction another player cancelled cannot be told from one sold.",
+                "A {lengths} fanno meglio della misura di tutte le case sulle aste tenute da parte, ma non si usano: dopo le prime ore un'asta annullata da un altro giocatore non si distingue da una venduta.",
+                "At {lengths} they beat the measure of every house on auctions held out, but are not used: after the first hours an auction another player cancelled cannot be told from one sold.",
                 &[("lengths", &lengths(&not_used, lang))],
             ));
         }
@@ -596,9 +596,8 @@ impl Engine {
                 t("Ore di vendita: quelle delle inserzioni; le ore misurate sulle aste non fanno meglio.", "Hours of sale: those of the listings; the hours measured on the auctions do not do better.")
             });
         }
-        // Where the chance of selling comes from, and why (the house's daily
-        // test against the rule and the base rate).
-        sentences.push(crate::liquidity::odds_sentence(odds.as_ref(), &settings));
+        // Where the chance of selling comes from.
+        sentences.push(crate::liquidity::odds_sentence(&settings));
         // The 7-day forecast's own check, beside the forecasts' block.
         sentences.push(crate::calibrate::pull_sentence(self.pull_gate(market)?.as_ref(), &settings));
         Ok(LivesState {
@@ -705,13 +704,13 @@ impl Engine {
     }
 }
 
-/// The reconstruction's chance that a life is gone within `hours`: its
-/// units and those ahead of it against the item's sales of those hours
-/// (by `rhythm`) and its hours at the front ([`sell_chance`]).
-pub(crate) fn recon_chance(l: &AuctionLife, hours: u32, front: &FrontCurve, rhythm: &[f64; 24]) -> f64 {
+/// Every house's chance that a life is gone within `hours`: its units and
+/// those ahead of it against the item's sales of those hours, by `rhythm`
+/// ([`sell_chance`]).
+pub(crate) fn recon_chance(l: &AuctionLife, hours: u32, rhythm: &[f64; 24]) -> f64 {
     let sales = l.day_sales.unwrap_or(0.0).max(0.0);
     let per_hour = sales / 24.0 * rhythm_over_with(rhythm, hour_of(l.first_seen), hours);
-    sell_chance(l.quantity, l.ahead as f64, per_hour, front, f64::from(hours))
+    sell_chance(l.quantity, l.ahead as f64, f64::from(l.rel_permille) / 1_000.0, per_hour, f64::from(hours))
 }
 
 #[cfg(test)]
@@ -912,8 +911,7 @@ mod tests {
         e.seed_demo(now).unwrap();
         let market = e.active_market().unwrap();
         let first = e.item_liquidity(&market, 900_004, None, now).unwrap().unwrap().advice.unwrap();
-        assert_ne!(first.odds_source, "auctions");
-        assert!(first.odds_text == "chance: first estimate" || first.odds_text == "chance: from the hourly lowest price", "{}", first.odds_text);
+        assert_eq!((first.odds_source.as_str(), first.odds_text.as_str()), ("houses", "chance: from real auctions followed at every house"));
         // The gate passed at every length, with real auctions in every cell
         // of the lot (nine in ten gone early): the chance comes from them.
         let sold = e.item_liquidity(&market, 900_004, None, now).unwrap().unwrap().sold_per_day.unwrap();
@@ -936,7 +934,7 @@ mod tests {
         let a = l.advice.unwrap();
         assert_eq!((a.odds_source.as_str(), a.odds_cases), ("auctions", 2_000));
         assert_eq!(a.odds_text, "chance: from 2,000 auctions of this house followed hour by hour (a cancelled one counts as gone)");
-        assert!((a.p_prior - (450.0 * 4.0 + 20.0 * 0.0) / 2_020.0).abs() < 0.05, "drawn toward 0.9 from the reconstruction: {a:?}");
+        assert!((a.p_prior - (450.0 * 4.0 + 20.0 * 0.0) / 2_020.0).abs() < 0.05, "drawn toward 0.9 from every house's: {a:?}");
         let st = e.lives_state(&market, now).unwrap();
         assert_eq!(st.state, "on");
         assert!(st.sentences[0].starts_with("Auction lives: the chance of selling at 2, 8 and 24 h comes from this house's auctions"), "{:?}", st.sentences);

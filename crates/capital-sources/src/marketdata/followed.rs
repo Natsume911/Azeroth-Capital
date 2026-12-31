@@ -1,22 +1,21 @@
 //! A sample of the houses' real auctions, followed until they end, to know
 //! how often the chance of selling the product gives comes true.
 //!
-//! The chance comes from the hours a listing stays the cheapest and the
-//! sales of those hours ([`capital_core::liquidity::sell_odds`]). A player
-//! whose app follows the official feed has it tested on the auctions of
-//! their own house ([`capital_core::lives`]); everybody else gets the curve
-//! shared by sixty items ([`FrontCurve::CLASS`]). Here one in [`ONE_IN`] of
-//! the auctions every house's sellers put at the lowest price (what the
-//! product advises) is followed scan after scan with the same
-//! rules ([`step`], [`AuctionLife::outcome`]): gone before it could run
-//! out, or not, within 2, 8 and 24 hours, beside what that curve said when
-//! it was listed. Nobody's name is in it: the feed gives none.
+//! The chance is the one auctions like these had at the end of December 2026
+//! ([`capital_core::liquidity::sells_out`]): the units ahead and its own
+//! against the sales of those hours. Here one in [`ONE_IN`] of the auctions
+//! every house's sellers put at the lowest price (what the product advises)
+//! is followed scan after scan with the rules of the player's own house
+//! ([`step`], [`AuctionLife::outcome`]): gone before it could run out, or
+//! not, within 2, 8 and 24 hours, beside what the formula said when it was
+//! listed. So it is tested again every day on auctions it never saw.
+//! Nobody's name is in it: the feed gives none.
 
 use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use capital_core::liquidity::{rhythm_over, FrontCurve};
+use capital_core::liquidity::{rhythm_over, sells_out};
 use capital_core::lives::{band_code, band_of, hour_of, step, AuctionLife, Cell, LifeEnd, BREAK_SECS, HORIZONS};
 use capital_core::velocity::{RawAuction, TimeLeft};
 use capital_core::{ItemId, Timestamp, DAY};
@@ -26,6 +25,10 @@ use capital_core::{ItemId, Timestamp, DAY};
 pub const ONE_IN: u64 = 32;
 /// Days of counts kept.
 pub const DAYS: i64 = 14;
+/// The first day (since 1970-01-01) whose auctions are all told the chance of
+/// today's formula: 2 January 2027. The counts of the days before hold what
+/// the curve it replaced said.
+pub const SAID_SINCE: i64 = 20_820;
 /// A followed auction still there after this long is let go (none lasts
 /// more than a day).
 const LONGEST: i64 = 30 * 3_600;
@@ -46,13 +49,11 @@ pub fn sampled(id: u64) -> bool {
     (id.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) % ONE_IN == 0
 }
 
-/// The chance the curve everybody starts from gives an auction of selling
-/// within `horizon` hours of `at`, with `load` days of sales ahead of it
-/// and its own.
-pub fn said(load: f64, at: Timestamp, horizon: u32) -> f64 {
-    let h = f64::from(horizon);
-    let sales = h / 24.0 * rhythm_over(hour_of(at), horizon);
-    FrontCurve::CLASS.survival(h, load / sales)
+/// The chance the product gives an auction of selling within `horizon` hours
+/// of `at`, with `load` days of sales ahead of it and its own, of an item
+/// that sells `pace` a day.
+pub fn said(load: f64, pace: f64, at: Timestamp, horizon: u32) -> f64 {
+    sells_out(load / (f64::from(horizon) / 24.0 * rhythm_over(hour_of(at), horizon)), pace, 1.0)
 }
 
 /// By day, hours and class: auctions, those gone early, the chances said
@@ -95,7 +96,7 @@ pub fn follow(open: &[Followed], counts: &[Count], previous: &[RawAuction], prev
     let mut add = |f: &Followed, l: &AuctionLife| {
         for h in HORIZONS {
             let Some(gone) = l.outcome(h) else { continue };
-            let p = said(f.4, f.1, h);
+            let p = said(f.4, Cell::from_code(f.3).pace(), f.1, h);
             let s = sums.entry((f.1.div_euclid(DAY), h, Cell::from_code(f.3).day().code())).or_default();
             s.0 += 1;
             s.1 += u32::from(gone);

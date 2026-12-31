@@ -42,10 +42,10 @@
 //! within the length"), the 2-hour one from 8- and 24-hour listings in
 //! their first two hours (hourly scans cannot tell a sale from an expiry in
 //! a 2-hour listing). Where cases are few, a cell is drawn toward the
-//! reconstruction from the hourly lowest price ([`crate::liquidity`]) with
+//! chance measured on every house's auctions ([`crate::liquidity::sells_out`]) with
 //! the weight of [`N0`] auctions.
 //!
-//! The chances are used only while they beat that reconstruction on Brier,
+//! The chances are used only while they beat that measure on Brier,
 //! on auctions held out of their fit ([`gate`]); the same test decides
 //! whether the hours of the day the auctions go in ([`sale_rhythm`])
 //! replace the hours of the listings ([`crate::liquidity::RHYTHM`]).
@@ -68,14 +68,14 @@ use crate::{ItemId, Timestamp, DAY};
 pub const BREAK_SECS: i64 = 3 * 3_600;
 /// Hours within which the chance of being gone early is measured.
 pub const HORIZONS: [u32; 3] = [2, 8, 24];
-/// The weight of the reconstruction a cell is drawn toward, in auctions.
+/// The weight of every house's measure a cell is drawn toward, in auctions.
 pub const N0: f64 = 20.0;
 /// Raw lives are kept this long (the gate scores lives up to three days
 /// old); what they add up to, 30 days.
 pub const RAW_DAYS: i64 = 4;
 /// The lengths whose chances from real auctions may be used. Past the first
 /// hours an auction another player cancelled cannot be told from one sold,
-/// and on the simulator the curves scored no better than the reconstruction
+/// and on the simulator the curves scored no better than every house's measure
 /// against the true sales at 24 hours (while the gate, which sees only
 /// "gone early", passed them): measured and shown, never used.
 pub const USED_HORIZONS: [u32; 1] = [2];
@@ -85,8 +85,8 @@ pub const FIT_DAYS: i64 = 4;
 pub const GATE_MIN_CASES: u64 = 200;
 /// Days of scores the gate looks at.
 pub const GATE_WINDOW_DAYS: i64 = 30;
-/// Weeks in a row of worse scores that send the chances back to the
-/// reconstruction.
+/// Weeks in a row of worse scores that send the chances back to
+/// every house's measure.
 pub const GUARD_WEEKS: usize = 2;
 /// Seconds an hour of the day needs to be watched (two days) before the
 /// hours of sale are worked out.
@@ -253,6 +253,9 @@ pub struct Cell {
 }
 
 const TIERS: [f64; 3] = [10.0, 100.0, 1_000.0];
+/// The usual sales a day of the items of each tier (the middle one of the
+/// auctions followed at the 36 houses at the end of December 2026).
+const PACES: [f64; 4] = [5.0, 30.0, 300.0, 4_000.0];
 const RELS: [u32; 5] = [1_000, 1_020, 1_050, 1_100, 1_250];
 const AHEADS: [f64; 5] = [0.01, 0.03, 0.10, 0.30, 1.0];
 
@@ -274,6 +277,12 @@ impl Cell {
 
     pub fn from_code(c: i64) -> Cell {
         Cell { tier: (c / 1_000 % 10) as u8, rel: (c / 100 % 10) as u8, ahead: (c / 10 % 10) as u8, quarter: (c % 10) as u8 }
+    }
+
+    /// The usual sales a day of its tier, for a chance worked out from the
+    /// cell alone.
+    pub fn pace(self) -> f64 {
+        PACES[usize::from(self.tier).min(PACES.len() - 1)]
     }
 
     /// The same cell over the whole day.
@@ -427,7 +436,7 @@ impl LifeCurves {
     }
 
     /// The chance of being gone early within `horizon` hours: the cell's
-    /// count drawn toward `prior` (the reconstruction) with the weight of
+    /// count drawn toward `prior` (every house's measure) with the weight of
     /// [`N0`] auctions; with `quarter`, the quarter of the day's count drawn
     /// toward that. With the cases over the whole day.
     pub fn chance(&self, horizon: u32, cell: Cell, prior: f64, quarter: bool) -> (f64, u64) {
@@ -504,10 +513,10 @@ pub fn sale_rhythm<'a>(rows: impl IntoIterator<Item = &'a HourRow>) -> Option<[f
 
 /// One day's auctions held out of the fit, scored at one horizon: the sums
 /// of the squared errors of the chances from real auctions (over the whole
-/// day, and by quarter of the day) and of the reconstruction from the
-/// lowest price (with the hours of the listings, and with the hours of
+/// day, and by quarter of the day) and of every house's measure
+/// (with the hours of the listings, and with the hours of
 /// sale); and the sums of the squares of the auction-by-auction
-/// differences (chances less reconstruction; hours of sale less hours of
+/// differences (chances less every house's measure; hours of sale less hours of
 /// listings), for the noise of the comparison.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DayScore {
@@ -535,19 +544,19 @@ pub struct HorizonGate {
     pub curves_quarter: f64,
     pub recon: f64,
     pub recon_hours: f64,
-    /// The chances' mean Brier less the reconstruction's, and the upper end
-    /// of its 95 % interval.
+    /// The chances' mean Brier less those of every house's measure, and
+    /// the upper end of its 95 % interval.
     #[serde(default)]
     pub diff: f64,
     #[serde(default)]
     pub diff_high: f64,
-    /// The chances from real auctions scored better than the
-    /// reconstruction over the window, beyond the noise of the comparison
+    /// The chances from real auctions scored better than
+    /// every house's measure over the window, beyond the noise of the comparison
     /// (the upper end of the interval below zero), on [`GATE_MIN_CASES`]
     /// or more.
     pub beats: bool,
-    /// They scored worse the last two weeks with scores: back to the
-    /// reconstruction.
+    /// They scored worse the last two weeks with scores: back to
+    /// every house's measure.
     pub reverted: bool,
     pub in_use: bool,
     /// The quarters of the day apart scored better than the whole day.
@@ -582,7 +591,7 @@ impl HorizonGate {
 pub struct LivesGate {
     pub horizons: Vec<HorizonGate>,
     /// The hours of sale scored better than the hours of the listings in
-    /// the reconstruction, over the horizons with enough cases, and are
+    /// every house's measure, over the horizons with enough cases, and are
     /// used.
     pub sale_hours: bool,
 }
@@ -635,7 +644,7 @@ fn worse_weeks(weeks: &BTreeMap<i64, (f64, f64)>) -> bool {
 
 /// The gate over the days scored up to `today` (a day number): each
 /// horizon's chances from real auctions are used while they score better
-/// than the reconstruction over the last [`GATE_WINDOW_DAYS`] days, beyond
+/// than every house's measure over the last [`GATE_WINDOW_DAYS`] days, beyond
 /// the noise of the comparison, on [`GATE_MIN_CASES`] auctions or more,
 /// and go back to it after two weeks in a row of worse scores (the guard
 /// of the tuning on the player's own results). The hours of sale replace
@@ -851,7 +860,7 @@ mod tests {
     }
 
     #[test]
-    fn curves_draw_few_cases_toward_the_reconstruction() {
+    fn curves_draw_few_cases_toward_every_house_s_measure() {
         let cell = Cell { tier: 1, rel: 0, ahead: 2, quarter: 3 };
         let rows = vec![
             CurveRow { day: 1, horizon: 24, cell, cases: 80, gone: 60 },
@@ -863,7 +872,7 @@ mod tests {
         let (p, n) = c.chance(24, cell, 0.5, false);
         assert_eq!(n, 100);
         assert!((p - (65.0 + 20.0 * 0.5) / 120.0).abs() < 1e-12);
-        // No case: the reconstruction.
+        // No case: every house's measure.
         assert_eq!(c.chance(8, cell, 0.3, true).0, 0.3);
         assert_eq!(c.cases(24), 100);
         assert_eq!(LifeCurves::from_rows(&c.to_rows()), c);

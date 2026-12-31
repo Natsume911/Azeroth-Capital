@@ -315,7 +315,7 @@ jobs:
     needs: collect
     if: ${{ !cancelled() && github.repository == 'Natsume911/Azeroth-Capital' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 85
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -329,12 +329,17 @@ jobs:
           sleep "$wait"
       - name: Start the next collection
         run: |
-          mine=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
-          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/market.yml/runs?per_page=20" \
-            --jq "[.workflow_runs[] | select(.created_at > \"$mine\")] | length")
-          if [ "$newer" = "0" ]; then
-            gh workflow run market.yml --repo "$GITHUB_REPOSITORY" --ref main
-            echo "started"
-          else
-            echo "a newer run carries on ($newer)"
-          fi
+          # GitHub answers an error now and then (HTTP 500 on 31 December
+          # 2026 stopped the chain): asked again for ten minutes, each time
+          # looking first whether a run did start.
+          for try in 1 2 3 4 5 6 7; do
+            if mine=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at) &&
+              newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/market.yml/runs?per_page=20" \
+                --jq "[.workflow_runs[] | select(.created_at > \"$mine\")] | length"); then
+              if [ "$newer" != "0" ]; then echo "a newer run carries on ($newer)"; exit 0; fi
+              if gh workflow run market.yml --repo "$GITHUB_REPOSITORY" --ref main; then echo "started"; exit 0; fi
+            fi
+            echo "try $try did not go"
+            sleep $((try * 20))
+          done
+          exit 1

@@ -294,7 +294,11 @@ function G.Assess(a)
 		local alt = G.Outcome(d, d.best == 24 and 8 or 24)
 		local q = tonumber(a.qty) or 1
 		local text = string.format(T("Metti %d h", "Post for %d h"), d.best)
-		if d.hours then text = text .. string.format(T(": vende in circa %d h", ": sells in about %d h"), math.max(1, math.floor(d.hours + 0.5))) end
+		if d.hours and d.hours > 48 then
+			text = text .. string.format(T(": vende in circa %d giorni", ": sells in about %d days"), math.floor(d.hours / 24 + 0.5))
+		elseif d.hours then
+			text = text .. string.format(T(": vende in circa %d h", ": sells in about %d h"), math.max(1, math.floor(d.hours + 0.5)))
+		end
 		if alt and best then
 			local miss = math.floor((1 - alt.p_first) * 10 + 0.5)
 			local diff = math.floor((alt.net - best.net) * q + 0.5)
@@ -467,17 +471,12 @@ local HOURS = { 2, 8, 24 }
 -- the same cases (fixtures/parity.lua). Per unit, for each length:
 -- E = margin × F − rate × merchant price × X, F the chance the lot sells
 -- within three listings, X the listings expected to expire; each listing
--- posted at a session of the player (the first now), selling in its hours
--- at the front (the curve below) at the sales of its hours of the day.
--- The longest wins within 2 % of the margin.
+-- posted at a session of the player (the first now), with the chance real
+-- auctions had against the sales of its hours of the day (G.SellsOut). The
+-- longest wins within 2 % of the margin.
 
 -- How sales spread over the hours of the day (UTC): the engine's RHYTHM.
 G.RHYTHM = { [0] = 1.161, 1.096, 1.032, 0.968, 0.904, 0.839, 0.775, 0.711, 0.749, 0.788, 0.826, 0.865, 0.904, 0.942, 0.981, 1.019, 1.058, 1.096, 1.135, 1.174, 1.212, 1.251, 1.289, 1.225 }
--- The chance a listing one copper under the lowest price is at the front at
--- least 1, 10, 25, 50, 100 % of its hours, over 2, 8 and 24 hours: what 60
--- much-traded items shared on a week of real hours (FrontCurve::CLASS).
-G.SHARES = { 0.01, 0.10, 0.25, 0.50, 1.0 }
-G.CLASS = { { 0.60, 0.60, 0.60, 0.60, 0.12 }, { 0.76, 0.76, 0.65, 0.50, 0.04 }, { 0.90, 0.78, 0.69, 0.51, 0.07 } }
 G.TIE = 0.02
 G.RATES = { faction = { 0.05, 0.20, 0.60 }, neutral = { 0.25, 1.00, 3.00 } }
 
@@ -579,41 +578,39 @@ local function rhythmOver(start, hours)
 	return kept[start]
 end
 
-local function curveRow(curve, d)
-	local function lerp(a, b, w)
-		local out = {}
-		for j = 1, 5 do out[j] = a[j] + (b[j] - a[j]) * w end
-		return out
-	end
-	if d <= 2 then return curve[1] end
-	if d <= 8 then return lerp(curve[1], curve[2], (d - 2) / 6) end
-	if d < 24 then return lerp(curve[2], curve[3], (d - 8) / 16) end
-	return curve[3]
+-- The chance a listing at the front sells whole before its time is up:
+-- `load` the units to sell (those ahead of it and its own) over the sales of
+-- its hours, `sold` the item's sales a day. The engine's `sells_out`
+-- (capital-core liquidity.rs), measured on 284,000 real auctions put at the
+-- lowest price at the 36 houses and followed to their end: an item that
+-- sells 300 a day goes 86 times in 100 with a hundredth of those sales to
+-- wait for, 66 with a tenth, 38 with all of them. `above`: its price over
+-- the lowest one (nil: at it); others go on listing under a dearer one, so
+-- the more there is before it the less it goes.
+G.ODDS, G.ODDS_PACE = 4, 0.155
+local function over(above) return above and above > 1 and math.log(above) or 0 end
+function G.SellsOut(load, sold, above)
+	if load ~= load or sold ~= sold then return 0 end
+	load = math.max(0, load)
+	return 1 / (1 + G.ODDS * math.sqrt(load) * math.max(0.5, sold) ^ -G.ODDS_PACE * (1 + over(above) * load))
 end
 
--- The chance of being at the front at least `share` of a listing's hours.
-function G.Survival(curve, d, share)
-	if share ~= share or share <= 0 then return 1 end
-	if share > 1 + 1e-9 then return 0 end
-	local row = curveRow(curve, d)
-	if share <= G.SHARES[1] then return row[1] end
-	for j = 2, 5 do
-		if share <= G.SHARES[j] then
-			local w = (share - G.SHARES[j - 1]) / (G.SHARES[j] - G.SHARES[j - 1])
-			return math.max(0, math.min(1, row[j - 1] + (row[j] - row[j - 1]) * w))
-		end
-	end
-	return row[5]
+-- The load that sells out half of the times: its root solves
+-- above's y³ + y = m (Newton, from the right of it).
+local function evenLoad(sold, above)
+	local m, c = math.max(0.5, sold) ^ G.ODDS_PACE / G.ODDS, over(above)
+	local y = m
+	if c > 0 then for _ = 1, 30 do y = y - (c * y * y * y + y - m) / (3 * c * y * y + 1) end end
+	return y * y
 end
 
 -- The chance one listing of `d` hours sells the lot (the engine's
 -- `sell_odds(…).p_first`).
-function G.SellOut(q, ahead, perHour, curve, d, correction)
-	local m = (tonumber(correction) and correction > 0) and correction or 1
-	local capacity = math.max(0, perHour) * m * d
+function G.SellOut(q, ahead, perHour, d, correction, above)
+	local rate = math.max(0, perHour) * ((tonumber(correction) and correction > 0) and correction or 1)
 	if q <= 0 then return 1 end
-	if capacity <= 0 then return 0 end
-	return G.Survival(curve, d, (math.max(0, ahead) + q) / capacity)
+	if rate * d <= 0 then return 0 end
+	return G.SellsOut((math.max(0, ahead) + q) / (rate * d), rate * 24, above)
 end
 
 -- The first hour from `at` on that is one of the sessions' (hours of the
@@ -627,18 +624,17 @@ local function nextSession(at, sessions)
 	return at + (wait or 0)
 end
 
--- lot = { margin, vendor, rates = { r2, r8, r24 }, qty, ahead, sold, curve,
+-- lot = { margin, vendor, rates = { r2, r8, r24 }, qty, ahead, above, sold,
 -- sessions = { hours }, hour, correction }. Returns { best, per = { { hours,
 -- p_first, sold, lost, net } × 3 }, reason = "best" | "tie_longer" | "not_worth" }.
 function G.PickDuration(lot)
-	local curve = lot.curve or G.CLASS
 	local perHour = math.max(0, tonumber(lot.sold) or 0) / 24
 	local per = {}
 	for k, d in ipairs(HOURS) do
 		local at = (tonumber(lot.hour) or 21) % 24
 		local unsold, sold, lost, first = 1, 0, 0, 0
 		for listing = 1, 3 do
-			local p = G.SellOut(tonumber(lot.qty) or 1, tonumber(lot.ahead) or 0, perHour * rhythmOver(at % 24, d), curve, d, lot.correction)
+			local p = G.SellOut(tonumber(lot.qty) or 1, tonumber(lot.ahead) or 0, perHour * rhythmOver(at % 24, d), d, lot.correction, lot.above)
 			if listing == 1 then first = p end
 			sold = sold + unsold * p
 			unsold = unsold * (1 - p)
@@ -727,18 +723,21 @@ function G.Duration(itemID, qty, price, book)
 	local vendor = G.VendorPrice(itemID) or 0
 	local net = math.floor(price * (1 - G.Cut()))
 	local ahead = book and G.Ahead(book, price) or 0
+	local low = book and book.levels[1] and book.levels[1][1]
+	local above = low and low > 0 and price / low or 1
 	local hour = math.floor(ns.Now() / 3600) % 24
-	local a = G.PickDuration({ margin = net - vendor, vendor = vendor, rates = G.DepositRates(neutral), qty = qty, ahead = ahead,
+	local a = G.PickDuration({ margin = net - vendor, vendor = vendor, rates = G.DepositRates(neutral), qty = qty, ahead = ahead, above = above,
 		sold = sold, sessions = G.ListHours(), hour = hour })
-	-- The app worked the length out on a week of real hours: its answer
-	-- stands (the outcomes above still say what the other length does).
+	-- The app knows more (the player's hours, what came of his own
+	-- auctions): its answer stands (the outcomes above still say what the
+	-- other length does).
 	local d = not G.ForeignHouse() and ns.AppData()
 	local line = d and type(d.sell) == "table" and d.sell[itemID]
 	local appHours = type(line) == "table" and tonumber(line.d)
 	if appHours and a.reason ~= "not_worth" and G.Outcome(a, appHours) then a.best, a.reason = appHours, "app" end
-	-- Hours to sell: the units before and the lot, at the front about half
-	-- the hours (the curve's mean over a day).
-	a.hours = (ahead + qty) / (0.49 * sold / 24)
+	-- Hours to sell: those by which the units before and the lot are sold
+	-- half of the times.
+	a.hours = (ahead + qty) / (sold / 24 * evenLoad(sold, above))
 	return a
 end
 

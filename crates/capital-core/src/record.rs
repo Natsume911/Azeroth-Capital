@@ -105,6 +105,12 @@ impl OwnAuctionRecord {
     }
 }
 
+/// The rule behind [`AdviceForecast::p_prior`]: 2 is the chance real
+/// auctions had ([`crate::liquidity::sells_out`]), since 0.29. The player's
+/// own correction is learnt against the rule it corrects, never on chances
+/// another one gave.
+pub const PRIOR_RULE: u32 = 2;
+
 /// What the app forecast when it gave an advice.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AdviceForecast {
@@ -141,6 +147,9 @@ pub struct AdviceForecast {
     /// what the tuning is scored against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p_prior: Option<f64>,
+    /// Which rule gave `p_prior` ([`PRIOR_RULE`]); none before 0.29.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior_rule: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper: Option<(Copper, Copper, Copper)>,
 }

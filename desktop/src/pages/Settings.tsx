@@ -908,7 +908,7 @@ function livesStateName(s: string): string {
     case "worse":
       return L("non fa meglio", "not better");
     case "reverted":
-      return L("tornata alla ricostruzione", "back to the reconstruction");
+      return L("tornata alla misura di tutte le case", "back to the measure of every house");
     case "not_used":
       return L("misurata, non usata", "measured, not used");
     default:

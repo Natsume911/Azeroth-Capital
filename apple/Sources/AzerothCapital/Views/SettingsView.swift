@@ -948,7 +948,7 @@ struct SettingsView: View {
 
     /// Behind the "?" of the auction lives: per length, its state, the
     /// auctions held out and scored, the Brier scores of the chances from
-    /// real auctions and of the reconstruction from the lowest price.
+    /// real auctions and of the measure of every house.
     private func livesHorizons(_ horizons: [LivesHorizonInfo]) -> some View {
         Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 6) {
             ForEach(horizons, id: \.hours) { h in
@@ -969,7 +969,7 @@ struct SettingsView: View {
         case "on": return L("in uso", "in use")
         case "few": return L("pochi casi", "few cases")
         case "worse": return L("non fa meglio", "not better")
-        case "reverted": return L("tornata alla ricostruzione", "back to the reconstruction")
+        case "reverted": return L("tornata alla misura di tutte le case", "back to the measure of every house")
         case "not_used": return L("misurata, non usata", "measured, not used")
         default: return state
         }
@@ -977,7 +977,7 @@ struct SettingsView: View {
 
     /// `1.204 casi · Brier 0,198 contro 0,214`: the auctions held out and
     /// scored, then the chances from real auctions against the
-    /// reconstruction (lower is better); no scores without cases.
+    /// measure of every house (lower is better); no scores without cases.
     private static func horizonFigures(_ h: LivesHorizonInfo) -> String {
         let cases = h.cases == 1 ? L("1 caso", "1 case") : Lf("{cases} casi", "{cases} cases", ["cases": "\(Fmt.int(h.cases))"])
         guard h.cases > 0 else { return cases }

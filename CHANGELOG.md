@@ -6,6 +6,7 @@ The addon's section is also its release notes on CurseForge.
 ## Unreleased
 
 ### Changed
+- **How likely an auction is to sell, and for how long to post it, now come from real auctions.** The chance was worked out from the hours a price stays the lowest; now it is what happened to 284,000 auctions put at the lowest price at all 36 houses, followed for up to 24 hours, and to 124,000 put above it. Tried on auctions it had never seen, it says a chance 2 to 4 points away from what came, where the old one was 11 to 18 away: a small lot with little ahead of it sells more often than it said. The advice changes with it: 24 hours far more often, shorter only where the deposit is heavy for what you earn. The time to sell counts what is ahead of you and is said in days when it takes days. In the app and in game.
 - **Bargains with little gold: first the ones that bring the most.** The same bargains, in a better order: the gold expected at the price of three days from now, over what they cost and a share of your purse. On the whole auction houses of two evenings, resold over the three days after, the evening brings a third more with 10g and a twentieth more with 100g; with 1,000g little changes. In the app and in game.
 
 ## 0.28.0

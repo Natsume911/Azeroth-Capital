@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use capital_core::calibration::own::{psi_ladder, sell_ladder, week_of, width_ladder, BandCase, Guard, Ladder, PriceCase, SellCase, WINDOW_DAYS};
 use capital_core::liquidity::SellCalibration;
+use capital_core::record::PRIOR_RULE;
 use capital_core::outcome::{OwnEvidence, OwnLevel};
 use capital_core::record::Outcome as AuctionOutcome;
 use capital_core::{ItemId, Timestamp, DAY};
@@ -142,7 +143,8 @@ impl Engine {
             if let (Some(price), true) = (a.price.filter(|p| *p > 0), x.sold > 0 && a.kind == "sell") {
                 out.prices.push(PriceCase { at: end, log_ratio: (x.unit_price as f64 / price as f64).ln() });
             }
-            if let Some(p) = a.forecast.p_prior.or(a.forecast.p_first) {
+            // (A chance given by another rule says nothing of this one's.)
+            if let (Some(p), Some(PRIOR_RULE)) = (a.forecast.p_prior, a.forecast.prior_rule) {
                 out.sells.push(SellCase { at: end, item_id: x.item_id, prior: p, sold: x.sold, posted: x.quantity });
             }
         }
@@ -340,7 +342,7 @@ impl Engine {
         if !t.sell.in_use {
             return Ok(None);
         }
-        let own = self.sell_calibration(item, now)?.1;
+        let own = self.own_sales(item, now)?;
         Ok(Some((t.sell_calibration, own)))
     }
 }

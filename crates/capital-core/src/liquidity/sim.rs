@@ -181,7 +181,7 @@ fn learning_from_own_auctions_finds_the_chance_of_selling() {
             for (i, (out, _, app)) in sims.iter().enumerate() {
                 for &(day, posted, sold) in out.iter().filter(|o| o.0 == d) {
                     let _ = day;
-                    let odds = sell_odds(posted, 0.0, app / 24.0, &FrontCurve::CLASS, 24.0, 1.0);
+                    let odds = sell_odds(posted, 0.0, app / 24.0, 24.0, 1.0);
                     let prior = odds.frac_sold;
                     let pois = poisson_at_least(*app, posted);
                     let learnt = cal.apply(prior, known[i].0, known[i].1);

@@ -938,7 +938,7 @@ struct ItemDetailView: View {
     /// Where the figures come from, small: the sales, the hours at the
     /// front, the player's own auctions the odds were tuned on, and where
     /// the chance comes from (the engine's words: this house's auctions
-    /// followed hour by hour, the hourly lowest price or a first estimate).
+    /// followed hour by hour, or those followed at every house).
     static func liquiditySources(_ l: LiquidityInfo) -> String {
         var parts = [
             !l.salesText.isEmpty ? l.salesText : (l.salesSource == "house" ? L("vendite: viste in questa casa", "sales: seen at this house") : L("vendite: stima regionale adattata alla casa", "sales: regional estimate sized to the house")),

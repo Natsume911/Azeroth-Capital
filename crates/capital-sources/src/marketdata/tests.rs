@@ -598,7 +598,7 @@ fn a_sample_of_the_auctions_at_the_lowest_price_is_followed_to_its_end() {
     let of = |c: &[Count], h: u32| c.iter().filter(|c| c.0 == day && c.1 == h).fold((0, 0), |a, c| (a.0 + c.3, a.1 + c.4));
     assert_eq!((of(&counts, 2), of(&counts, 8), of(&counts, 24)), ((1, 1), (0, 0), (1, 1)), "a day-long listing says nothing of the 8-hour ones: {counts:?}");
     let two = counts.iter().find(|c| c.1 == 2).unwrap();
-    let p = said(32.0 / 240.0, t0 + hour, 2);
+    let p = said(32.0 / 240.0, 300.0, t0 + hour, 2);
     assert!((two.5 - p).abs() < 1e-3 && (two.6 - (1.0 - p).powi(2)).abs() < 1e-3, "{two:?} {p}");
 
     // The other runs to its last band and is gone there: it ran out.

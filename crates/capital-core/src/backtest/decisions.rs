@@ -790,7 +790,7 @@ pub fn allocation(house: &DailyHouse, items: &[ItemInfo], recipes: &[Recipe], sp
         with_bands += usize::from(bands.ships);
         let mut new_picks = Vec::new();
         for (vi, v) in spec.variants.iter().enumerate() {
-            let ctx = PlanContext { quantity: v.quantity, supply: crate::planner::SupplyRule::default(), within_share: v.within_share, curves: HashMap::new(), bands: (v.bands && bands.ships).then_some(&bands), risk: v.risk, seed: t as u64, makers: None };
+            let ctx = PlanContext { quantity: v.quantity, supply: crate::planner::SupplyRule::default(), within_share: v.within_share, bands: (v.bands && bands.ships).then_some(&bands), risk: v.risk, seed: t as u64, makers: None };
             for &budget in &spec.budgets {
                 let open: Vec<crate::crafting::CraftEvaluation> = evals.iter().filter(|e| !ready.get(&(vi, budget, e.spell_id)).is_some_and(|d| *d > t)).cloned().collect();
                 let p = plan_with(&book, recipes, &open, &no_stock, &PlannerParams { budget, known_only: false, ..PlannerParams::default() }, &ctx);
@@ -1285,7 +1285,7 @@ mod tests {
         let r = allocation(&h, &[], &[recipe(10, 2, &[(1, 2)])], &spec);
         assert_eq!(r.decision_days, 13);
         assert_eq!(r.comparisons.len(), 2 * 2, "two pairs, one budget, two readings");
-        // With the class's curve a tenth of a day's sales sells: the same
+        // A tenth of a day's sales sells within three listings: the same
         // batches as the rule in use, which then ties and passes.
         let (_, c) = r.comparisons.iter().find(|(_, c)| c.reading == Reading::Market).unwrap();
         assert_eq!(c.a.actions, c.b.actions);

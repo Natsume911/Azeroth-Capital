@@ -660,15 +660,9 @@ impl Engine {
         let free = ((wealth as f64 * (1.0 - reserve)).floor() as Copper - today_gold).max(0);
 
         // How many: the planner over the raid week.
-        let mut curves = HashMap::new();
-        if QUANTITY_RULE == capital_core::planner::QuantityRule::Liquidity {
-            for e in &evaluations {
-                curves.entry(e.product_id).or_insert(self.front_curve(market, e.product_id)?);
-            }
-        }
         // Stock for the reset waits for the raid week on purpose: the
         // units on sale today do not bound it.
-        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: capital_core::planner::SupplyRule::Shown, within_share: true, curves, bands: None, risk: applied_risk(&settings), seed: SEED, makers: None };
+        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: capital_core::planner::SupplyRule::Shown, within_share: true, bands: None, risk: applied_risk(&settings), seed: SEED, makers: None };
         let params = PlannerParams {
             budget: free,
             reserve: 0.0,

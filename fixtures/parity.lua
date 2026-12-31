@@ -243,11 +243,12 @@ Parity = {
 	},
 	-- The length of an auction: per unit, margin × the chance the lot sells
 	-- within three listings − deposit × the listings expected to expire,
-	-- each listing posted at a session of the player, selling in its hours
-	-- at the front at the sales of its hours of the day; the longest within
-	-- 2 % of the margin. duration.rs `pick_duration`, Guard.lua
-	-- `G.PickDuration`. `curve`: the class's ("class"), every hour at the
-	-- front ("all"), none ("never"). p: chance the first listing of 2, 8, 24
+	-- each listing posted at a session of the player and as likely to sell
+	-- as real auctions were (1 over 1 + 4 x the root of the units ahead and
+	-- the lot over the sales of its hours x the sales a day to the -0.155,
+	-- x 1 + ln(above) x that load when the price is `above` times the lowest);
+	-- the longest within 2 % of the margin. duration.rs `pick_duration`,
+	-- Guard.lua `G.PickDuration`. p: chance the first listing of 2, 8, 24
 	-- hours sells the lot; net: per unit at 2, 8, 24 hours (copper).
 	-- One craft valued (crafting.rs `craft_value`, Crafting.lua `C.Worth`):
 	-- a unit of the product at the better of what it nets at auction (the
@@ -799,15 +800,19 @@ Parity = {
 		},
 	},
 	duration = {
-		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "class", best = 24, reason = "best", p = { 0.172913386, 0.638673538, 0.780000000 }, net = { 423.828255, 942.045231, 972.609120 } },
-		{ margin = 1000, vendor = 2000, neutral = false, qty = 25, ahead = 0, sold = 400, sessions = 3, hour = 13, correction = 1, curve = "class", best = 8, reason = "best", p = { 0.331170047, 0.705678697, 0.830000000 }, net = { 593.577377, 809.657705, 750.511400 } },
-		{ margin = 1000, vendor = 0, neutral = false, qty = 1, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "all", best = 24, reason = "tie_longer", p = { 1.000000000, 1.000000000, 1.000000000 }, net = { 1000.000000, 1000.000000, 1000.000000 } },
-		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, sold = 400, sessions = 1, hour = 21, correction = 1, curve = "never", best = 24, reason = "not_worth", p = { 0.000000000, 0.000000000, 0.000000000 }, net = { -15.000000, -60.000000, -180.000000 } },
-		{ margin = 1000, vendor = 500, neutral = true, qty = 10, ahead = 0, sold = 100, sessions = 1, hour = 21, correction = 1, curve = "class", best = 8, reason = "best", p = { 0.172913386, 0.638673538, 0.780000000 }, net = { 174.594747, 683.297916, 570.780000 } },
-		{ margin = 1000, vendor = 50, neutral = false, qty = 10, ahead = 30, sold = 200, sessions = 3, hour = 8, correction = 1, curve = "class", best = 24, reason = "best", p = { 0.000000000, 0.335742154, 0.720000000 }, net = { -7.500000, 751.500518, 966.637440 } },
-		{ margin = 100, vendor = 400, neutral = false, qty = 20, ahead = 0, sold = 1000, sessions = 2, hour = 20, correction = 1, curve = "class", best = 2, reason = "best", p = { 0.600000000, 0.760000000, 0.886666667 }, net = { 81.120000, 73.703680, 69.222394 } },
-		{ margin = 1000, vendor = 200, neutral = false, qty = 30, ahead = 0, sold = 300, sessions = 1, hour = 21, correction = 0.5, curve = "class", best = 24, reason = "best", p = { 0.000000000, 0.465265516, 0.720000000 }, net = { -30.000000, 808.154386, 932.405760 } },
-		{ margin = 2500, vendor = 0, neutral = false, qty = 5, ahead = 0, sold = 0, sessions = 1, hour = 21, correction = 1, curve = "class", best = 24, reason = "not_worth", p = { 0.000000000, 0.000000000, 0.000000000 }, net = { 0.000000, 0.000000, 0.000000 } },
+		{ margin = 1000, vendor = 100, neutral = false, qty = 40, ahead = 0, above = 1, sold = 400, sessions = 1, hour = 21, correction = 1, best = 24, reason = "best", p = { 0.403182498, 0.553817986, 0.666783992 }, net = { 781.590951, 896.493091, 934.127246 } },
+		{ margin = 1000, vendor = 1500, neutral = false, qty = 25, ahead = 0, above = 1, sold = 400, sessions = 3, hour = 13, correction = 1, best = 8, reason = "best", p = { 0.415932860, 0.605404200, 0.716806801 }, net = { 722.927978, 750.561860, 629.795460 } },
+		{ margin = 1000, vendor = 0, neutral = false, qty = 1, ahead = 0, above = 1, sold = 400, sessions = 1, hour = 21, correction = 1, best = 24, reason = "best", p = { 0.810339500, 0.887009189, 0.926770995 }, net = { 993.177702, 998.557455, 999.607310 } },
+		{ margin = 1000, vendor = 500, neutral = true, qty = 10, ahead = 0, above = 1, sold = 100, sessions = 1, hour = 21, correction = 1, best = 2, reason = "best", p = { 0.352721538, 0.500308372, 0.617464369 }, net = { 561.630408, 438.155030, 66.751838 } },
+		{ margin = 1000, vendor = 50, neutral = false, qty = 10, ahead = 30, above = 1, sold = 200, sessions = 3, hour = 8, correction = 1, best = 24, reason = "best", p = { 0.235905409, 0.403664948, 0.559630793 }, net = { 601.827426, 789.854386, 893.010599 } },
+		{ margin = 100, vendor = 400, neutral = false, qty = 20, ahead = 0, above = 1, sold = 1000, sessions = 2, hour = 20, correction = 1, best = 2, reason = "best", p = { 0.630499079, 0.765858775, 0.837591971 }, net = { 82.995116, 74.296402, 53.235275 } },
+		{ margin = 1000, vendor = 200, neutral = false, qty = 30, ahead = 0, above = 1, sold = 300, sessions = 1, hour = 21, correction = 0.5, best = 24, reason = "best", p = { 0.290939773, 0.429842688, 0.548614202 }, net = { 627.825155, 771.430304, 818.378004 } },
+		{ margin = 2500, vendor = 0, neutral = false, qty = 5, ahead = 0, above = 1, sold = 0, sessions = 1, hour = 21, correction = 1, best = 24, reason = "not_worth", p = { 0.000000000, 0.000000000, 0.000000000 }, net = { 0.000000, 0.000000, 0.000000 } },
+		{ margin = 1000, vendor = 0, neutral = false, qty = 4, ahead = 0, above = 1, sold = 1, sessions = 1, hour = 21, correction = 1, best = 24, reason = "best", p = { 0.040491123, 0.071957116, 0.111111111 }, net = { 116.621163, 200.710449, 297.668038 } },
+		{ margin = 1000, vendor = 600, neutral = false, qty = 60, ahead = 200, above = 1, sold = 150, sessions = 2, hour = 13, correction = 1, best = 8, reason = "best", p = { 0.104066306, 0.200157275, 0.292211170 }, net = { 223.891985, 257.169702, 82.623279 } },
+		{ margin = 40, vendor = 900, neutral = false, qty = 5, ahead = 0, above = 1, sold = 40, sessions = 1, hour = 21, correction = 1, best = 24, reason = "not_worth", p = { 0.297194259, 0.437241884, 0.556063935 }, net = { -43.360359, -157.511066, -356.892794 } },
+		{ margin = 1000, vendor = 100, neutral = false, qty = 20, ahead = 300, above = 1.25, sold = 400, sessions = 1, hour = 21, correction = 1, best = 24, reason = "best", p = { 0.081639503, 0.228703869, 0.375123056 }, net = { 212.786218, 504.656965, 680.442878 } },
+		{ margin = 1000, vendor = 300, neutral = false, qty = 4, ahead = 60, above = 3, sold = 30, sessions = 2, hour = 13, correction = 1, best = 24, reason = "not_worth", p = { 0.002689686, 0.022816733, 0.079802649 }, net = { -35.151547, -103.698094, -237.496173 } }
 	},
 	-- The skill from which a recipe the character does not know is counted
 	-- on: a trainer's window (`trainer`), else the skill its item asks

@@ -1025,20 +1025,13 @@ impl Engine {
         drop(db);
         let bands = self.bands(market)?;
         let risk = applied_risk(&settings);
-        // The liquidity cards of the products the plan may make.
-        let mut curves = HashMap::new();
-        if QUANTITY_RULE == capital_core::planner::QuantityRule::Liquidity {
-            for e in evaluations.iter().filter(|e| e.complete && e.today_profit > 0) {
-                curves.entry(e.product_id).or_insert(self.front_curve(market, e.product_id)?);
-            }
-        }
         // The profit bands tuned on the player's own results, while the
         // ladder uses them: the plan is the same (the share of the sales
         // does not look at the bands), its ranges move.
         let tuning = self.tuning(now)?;
         let (psi, stretch) = tuning.band_tuning();
         let tuned = bands.picks_ok().filter(|_| psi != 0.0 || stretch != 1.0).map(|b| b.tuned(psi, stretch));
-        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: SUPPLY_RULE, within_share: true, curves, bands: bands.picks_ok(), risk, seed: book.taken_at as u64, makers: Some(&makers) };
+        let ctx = PlanContext { quantity: QUANTITY_RULE, supply: SUPPLY_RULE, within_share: true, bands: bands.picks_ok(), risk, seed: book.taken_at as u64, makers: Some(&makers) };
         let params = PlannerParams {
             budget: budget.unwrap_or_else(|| character.map(|c| c.money).unwrap_or(0)).max(0),
             reserve: settings.planner_reserve,

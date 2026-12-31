@@ -5,11 +5,9 @@
 //! nothing), put in a database of its own as 30 days of hourly overviews
 //! would have left it (the sample is that database's whole market), and the
 //! app's own tests run on it: the forecasts against "the price stays", the
-//! price bands' coverage, the weekly rhythm with its sales by day, the
-//! liquidity's chance of selling (Brier) with the hours' sales measured,
-//! and the chance from the hourly sales against it on held-out days (the
-//! product's daily gate); and the sales a day measured at the house
-//! against the region's estimate sized to it.
+//! price bands' coverage, the weekly rhythm with its sales by day, the hours
+//! of the day the sales fall in against the app's rhythm; and the sales a
+//! day measured at the house against the region's estimate sized to it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -20,8 +18,6 @@ use capital_core::auctions::{MarketSnapshot, PriceQuote, SourceKind};
 use capital_core::backtest::supply::{self, Hour, HourlyHouse, SupplyReport, SupplySpec};
 use capital_core::backtest::{BacktestReport, BacktestSpec};
 use capital_core::item::ItemInfo;
-use capital_core::liquidity::sales::SalesOddsTest;
-use capital_core::liquidity::LiquidityBacktest;
 use capital_core::market::MarketKey;
 use capital_core::recipe::Recipe;
 use capital_core::weekly::{self, RhythmGate, SalesShares};
@@ -135,14 +131,6 @@ pub struct TkValidation {
     pub candle_weeks: usize,
     pub candle_own_shares: usize,
     pub candle_group_shares: Option<SalesShares>,
-    /// The liquidity test with the sales a day measured, and with the
-    /// hours' sales measured in the replays.
-    pub liquidity: LiquidityBacktest,
-    pub liquidity_hourly: Option<LiquidityBacktest>,
-    /// The test of the chance of selling from the hourly sales against the
-    /// rule and the base rate, day by day on held-out days, with the
-    /// duration rule's table under each (the product's daily gate).
-    pub sales_odds: Option<SalesOddsTest>,
     /// The sales of each hour of the day (UTC) measured, as a factor of the
     /// mean, and their correlation with the rhythm the app assumes.
     pub sales_by_hour: Vec<f64>,
@@ -468,10 +456,6 @@ impl Engine {
             v.candle_weeks = scanned.len();
             (v.candle_own_shares, v.candle_group_shares) = shares(&scanned, &by_item);
         }
-        // The liquidity: the sales a day measured, then the hours' sales.
-        v.liquidity = self.backtest_liquidity(market, 30, now)?;
-        v.liquidity_hourly = self.backtest_liquidity_measured(market, 30, now)?;
-        v.sales_odds = self.sales_odds_check(market, crate::liquidity::ODDS_DAYS, now, true)?;
         // The hours of the day the sales fall in, against the app's rhythm.
         let mut by_hour = [0.0f64; 24];
         let mut seen = [0usize; 24];

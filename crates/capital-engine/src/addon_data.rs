@@ -1819,7 +1819,7 @@ impl Engine {
         };
         let sell_forecast = |item: u32| {
             sell.get(&item)
-                .map(|l| AdviceForecast { p_first: Some(f64::from(l.p_tenths) / 10.0), hours_p50: l.hours_p50, speed: Some(l.speed.clone()), p_prior: l.p_prior, ..Default::default() })
+                .map(|l| AdviceForecast { p_first: Some(f64::from(l.p_tenths) / 10.0), hours_p50: l.hours_p50, speed: Some(l.speed.clone()), p_prior: l.p_prior, prior_rule: l.p_prior.map(|_| capital_core::record::PRIOR_RULE), ..Default::default() })
                 .unwrap_or_default()
         };
         let mut lists: Vec<(String, &mut Vec<ShopLine>, &mut Vec<PostLine>, &mut Vec<CraftLine>, Option<&mut Vec<CarryLine>>)> = Vec::new();

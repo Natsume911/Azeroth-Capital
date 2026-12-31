@@ -254,8 +254,8 @@ pub struct LiquidityInfo {
     pub undercut_every_hours: Option<f64>,
     pub undercut_source: Option<String>,
     /// Mean share of a 24-hour listing's hours at the front (nobody
-    /// cheaper), and the hours of the item's own prices behind it (0:
-    /// "first estimate").
+    /// cheaper), and the hours of the item's own prices behind it (0: the
+    /// usual share).
     pub front_share: Option<f64>,
     pub front_hours: u32,
     /// The lot the figures are for and the hours it takes.
@@ -282,8 +282,6 @@ pub struct SellAdviceInfo {
     /// `best`, `tie_longer` (within 2 % of the margin: the longer) or
     /// `not_worth` (no length nets anything).
     pub reason: String,
-    /// Days of the item's own hourly prices behind it (0: first estimate).
-    pub curve_days: f64,
     /// Sessions a day it assumed, and where that comes from: `measured`,
     /// `setting` or `default`.
     pub sessions: u32,
@@ -293,10 +291,7 @@ pub struct SellAdviceInfo {
     pub tuned_on: u32,
     /// Where the chance comes from: `auctions` (this house's own auctions
     /// followed hour by hour by the Battle.net scans, for a length whose
-    /// test they passed), `sales` (the house's sales measured hour by hour,
-    /// once its daily test passed), `hours` (the reconstruction from the
-    /// item's hourly lowest price), `first` (first estimate), `base` (the
-    /// house's average by length, when the reconstruction lost to it); the
+    /// test they passed) or `houses` (real auctions followed at every house); the
     /// auctions of the lot's cell when from auctions; whether the hours of
     /// sale were measured on the house; and the segment of the liquidity
     /// card's source line, joined to the others with " · ", in the app's
@@ -316,7 +311,6 @@ impl From<&engine::SellAdvice> for SellAdviceInfo {
             net_per_unit: a.net_per_unit.to_vec(),
             speed: a.speed.as_str().into(),
             reason: a.reason.as_str().into(),
-            curve_days: a.curve_days,
             sessions: a.sessions,
             tuned_on: a.tuned_on,
             odds_source: a.odds_source.clone(),
@@ -5077,7 +5071,7 @@ pub struct AuctionLivesInfo {
     pub id_contradictions: u32,
     pub id_needed: u32,
     /// `no_scans`, `collecting`, `few`, `worse`, `on`, `reverted`,
-    /// `not_used` (a length beats the reconstruction but is never used).
+    /// `not_used` (a length beats every house's measure but is never used).
     pub state: String,
     /// The test per length of auction (2, 8, 24 hours).
     pub horizons: Vec<LivesHorizonInfo>,
@@ -5108,7 +5102,7 @@ pub struct LivesHorizonInfo {
     pub cases: u64,
     pub days: u32,
     /// Brier scores (lower is better): the chances from real auctions and
-    /// the reconstruction from the lowest price; the upper end of the 95 %
+    /// every house's measure; the upper end of the 95 %
     /// interval of their difference (below zero: better beyond the noise,
     /// what the test asks).
     pub brier_auctions: f64,

@@ -453,6 +453,7 @@ ns.AddCatalogue("de", {
 	[": about %d days, slow."] = ": etwa %d Tage, langsam.",
 	[": it teaches %s."] = ": lehrt %s.",
 	[": over a month at today's pace."] = ": über einen Monat beim heutigen Tempo.",
+	[": sells in about %d days"] = ": verkauft sich in etwa %d Tagen",
 	[": sells in about %d h"] = ": verkauft sich in etwa %d h",
 	[": still missing %s"] = ": es fehlen noch %s",
 	[": you have all the materials"] = ": du hast alle Materialien",

@@ -987,6 +987,7 @@ proptest! {
     fn chances_stay_between_zero_and_one(
         quantity in 0u64..10_000,
         ahead in prop_oneof![0.0f64..10_000.0, Just(f64::NAN), Just(f64::INFINITY), -10.0f64..0.0],
+        above in prop_oneof![0.0f64..20.0, Just(1.0f64), Just(f64::NAN), Just(f64::INFINITY)],
         per_hour in prop_oneof![0.0f64..500.0, Just(f64::NAN), -5.0f64..0.0],
         hours in prop_oneof![Just(2.0f64), Just(8.0), Just(24.0), 0.0f64..100.0, Just(f64::NAN)],
         correction in prop_oneof![0.1f64..5.0, Just(f64::NAN), Just(0.0)],
@@ -995,17 +996,16 @@ proptest! {
         z in -50.0f64..50.0,
         p in prop_oneof![0.0f64..1.0, -1.0f64..2.0, Just(f64::NAN)],
     ) {
-        let curve = crate::liquidity::FrontCurve::CLASS;
         let unit = |x: f64| (0.0..=1.0).contains(&x);
-        prop_assert!(unit(crate::liquidity::sell_chance(quantity, ahead, per_hour, &curve, hours)));
-        let o = crate::liquidity::sell_odds(quantity, ahead, per_hour, &curve, hours, correction);
+        prop_assert!(unit(crate::liquidity::sell_chance(quantity, ahead, above, per_hour, hours)));
+        let o = crate::liquidity::sell_odds(quantity, ahead, per_hour, hours, correction);
         prop_assert!(unit(o.p_first) && unit(o.frac_sold), "{o:?}");
         prop_assert!(o.listings >= 1.0 && o.listings <= crate::fees::MAX_LISTINGS as f64 + 1e-9, "{o:?}");
         prop_assert!(unit(crate::liquidity::poisson_at_least(lambda, k)));
         prop_assert!(unit(crate::liquidity::normal_cdf(z)));
         let lost = crate::fees::expected_lost_listings(p);
         prop_assert!((0.0..=crate::fees::MAX_LISTINGS as f64).contains(&lost), "{lost}");
-        let (s, l) = planner::unit_sells(quantity as f64, per_hour * 24.0, &curve);
+        let (s, l) = planner::unit_sells(quantity as f64, per_hour * 24.0);
         prop_assert!(unit(s) && (0.0..=crate::fees::MAX_LISTINGS as f64).contains(&l), "{s} {l}");
     }
 }

@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use super::*;
 use crate::liquidity::sim::{item, Rng};
-use crate::liquidity::{sell_odds, FrontCurve};
+use crate::liquidity::sell_odds;
 
 /// Results of a player before the scoring of the gate starts.
 pub const AFTER: usize = 80;
@@ -282,7 +282,7 @@ pub fn gate(players: usize, seed: u64) -> TuningGate {
                     let (out, truth) = &pool[idx];
                     if let Some(&(_, posted, sold)) = out.iter().find(|o| i64::from(o.0) == day) {
                         let app = truth * bias;
-                        let prior = sell_odds(posted, 0.0, app / 24.0, &FrontCurve::CLASS, 24.0, 1.0).frac_sold;
+                        let prior = sell_odds(posted, 0.0, app / 24.0, 24.0, 1.0).frac_sold;
                         results.push((day, idx as ItemId, prior, sold, posted));
                     }
                 }

@@ -15,6 +15,7 @@ use capital_core::backtest::BacktestSpec;
 use capital_core::calibration::reliability::{forecast_bands, goal_odds, sales_range, sell_chance, Row, SalesDays, SellCount, MIN_CASES};
 use capital_core::stats::PricePoint;
 use capital_core::{ItemId, DAY};
+use capital_sources::marketdata::followed::SAID_SINCE;
 use capital_sources::marketdata::{Current, History, Index, State};
 
 /// The file written.
@@ -101,7 +102,8 @@ fn sales_days(state: &State) -> Vec<SalesDays> {
 
 /// The real auctions followed at each house, of the days whose auctions
 /// have all ended by the collection's last scan: a day still open would
-/// count those that sold and not yet those that did not.
+/// count those that sold and not yet those that did not; nor the days told
+/// the chance of the curve before today's formula.
 fn sell_counts(state: &State) -> (Vec<Vec<SellCount>>, usize) {
     let mut days = std::collections::BTreeSet::new();
     let houses: Vec<Vec<SellCount>> = state
@@ -109,7 +111,7 @@ fn sell_counts(state: &State) -> (Vec<Vec<SellCount>>, usize) {
         .values()
         .map(|h| {
             let ended = (h.taken_at - DAY - 2 * 3_600).div_euclid(DAY);
-            let done = h.came.iter().filter(|c| c.0 < ended && c.3 > 0);
+            let done = h.came.iter().filter(|c| (SAID_SINCE..ended).contains(&c.0) && c.3 > 0);
             done.map(|c| {
                 days.insert(c.0);
                 (c.1, c.5 / f64::from(c.3), c.3 as usize, c.4 as usize)
@@ -232,9 +234,9 @@ mod tests {
     #[test]
     fn only_days_whose_auctions_have_ended_are_read() {
         use capital_sources::marketdata::{followed::Count, HouseState};
-        let day = 20_814;
+        let day = SAID_SINCE + 2;
         // Four in the morning: yesterday's auctions may still be there.
-        let house = HouseState { taken_at: day * DAY + 4 * 3_600, came: vec![Count(day - 2, 24, 1_020, 10, 6, 5.0, 2.0), Count(day - 1, 24, 1_020, 10, 9, 5.0, 2.0)], ..Default::default() };
+        let house = HouseState { taken_at: day * DAY + 4 * 3_600, came: vec![Count(day - 3, 24, 1_020, 10, 9, 5.0, 2.0), Count(day - 2, 24, 1_020, 10, 6, 5.0, 2.0), Count(day - 1, 24, 1_020, 10, 9, 5.0, 2.0)], ..Default::default() };
         let state = State { houses: BTreeMap::from([("eu-normal-alliance".to_string(), house)]), ..Default::default() };
         let (houses, days) = sell_counts(&state);
         assert_eq!((houses, days), (vec![vec![(24, 0.5, 10, 6)]], 1));

@@ -317,8 +317,9 @@ with fewer than `min_cases` (200) cases is shown as too few.
   by class of chance said, on real auctions put at the lowest price at
   every house and followed to their end (`followed` below); `items` counts
   houses, and only days whose auctions have all ended are read. What is
-  tested is the curve everybody starts from; an app that follows the
-  official feed tests it on its own house and corrects it there. "Sold" is
+  tested is the formula every copy of the app and of the addon uses, fitted
+  on the auctions of 27 to 29 December 2026 (days before 2 January 2027
+  were told another chance and are not counted). "Sold" is
   gone before it could run out: the feed does not tell a sale from most
   withdrawals, so `came` is at most that much too high. Not on the site yet;
 - `goal_odds`: the app's odds of a gold goal by word, on simulated players

@@ -151,6 +151,11 @@ do
 	for _, l in ipairs(a.lines) do if has(l.text, "Metti ") then line = l end end
 	check(line and has(line.text, "Metti " .. d.best .. " h") and has(line.text, "vende in circa"), "the guard's line: the length, the hours: " .. tostring(line and line.text))
 	check(line and line.level == (d.best == 8 and "ok" or "warn"), "a warning when the window's length is another")
+	-- Half of the times within: hours for two days, then days.
+	local slow = G.Assess({ price = 1000, qty = 40, cut = 0.05, hours = 8, duration = G.Duration(118, 40, 1000) })
+	local days
+	for _, l in ipairs(slow.lines) do days = days or l.text:match("vende in circa (%d+) giorni") end
+	check(tonumber(days) == math.floor(G.Duration(118, 40, 1000).hours / 24 + 0.5) and tonumber(days) > 2, "a day's sales at once: said in days, " .. tostring(days))
 	local Q = ns.Queue
 	AzerothCapitalAppData = { market = "eu/normal/alliance", prices = {}, sell = { [118] = { d = 8, p = 7, t = 5, q = 4 } } }
 	check(Q.AdvisedDuration(118, 4, 1000) == 2, "the app's sell table first (8 h is id 2)")

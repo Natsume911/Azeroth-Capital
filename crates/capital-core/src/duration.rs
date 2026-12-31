@@ -16,31 +16,24 @@
 //! listings the player makes (three at most), `X_d` the listings expected
 //! to expire, `r_d · V` the deposit of one unit. Each listing is posted at
 //! a session of the player (the first now), covers its hours of the day
-//! (sales follow the day's rhythm), and sells out by the curve of hours at
-//! the front ([`crate::liquidity::sell_odds`]), or by whichever chance the
-//! house's daily test put in use ([`pick_duration_with`]: the one from the
-//! hourly sales, [`crate::liquidity::sales`]). The longest wins when two
-//! come within 2 % of the margin: fewer trips to the mailbox, and on sale
-//! through the next day's peak. The 2 % is a tie, not an estimate: it keeps
-//! the advice from changing on differences the reconstruction cannot tell.
+//! (sales follow the day's rhythm), and sells out as often as real
+//! auctions did ([`crate::liquidity::sells_out`]), or as the house's own
+//! where they passed their daily test ([`pick_duration_with`],
+//! [`crate::lives`]). The longest wins when two come within 2 % of the
+//! margin: fewer trips to the mailbox, and on sale through the next day's
+//! peak. The 2 % is a tie, not an estimate: it keeps the advice from
+//! changing on differences no measure can tell.
 //!
-//! On a week of real hourly prices, a player who comes once a day does
-//! best with 24 hours almost always; 8 hours pays for one who comes three
-//! times a day when the deposit weighs (a merchant price of half the margin
-//! or more). Replayed on the second half of that week (`capital backtest
-//! --liquidity`), the rule lost 0 to 1.3 % of the margin against the best
-//! fixed length, and 2.3 % for a player who comes once a day with a
-//! merchant price twice the margin, where it leans to 8 hours: its
-//! closed form counts every listing as likely to sell as the first, which
-//! overstates what 24-hour listings lose. A choice replayed on the item's
-//! own few days of hours did worse (up to 4.8 %), so the closed form on
-//! the item's curve decides. The addon's guard works out the same rule
-//! (`G.Duration`, checked against the shared cases of
+//! 24 hours is best almost always; 8 when the deposit weighs (a merchant
+//! price about as high as the margin), 2 when it weighs a lot (two or three
+//! times the margin: a day-long listing that expires costs more than a sale
+//! brings). Each listing counts as likely to sell as the first. The addon's guard works out the same rule
+//! (`G.PickDuration`, checked against the shared cases of
 //! `fixtures/parity.lua`).
 
 use serde::{Deserialize, Serialize};
 
-use crate::liquidity::{rhythm_over, FrontCurve, DURATIONS};
+use crate::liquidity::{rhythm_over, sell_chance, DURATIONS};
 use crate::money::Copper;
 
 /// The margin share within which two lengths tie (the longer wins).
@@ -194,9 +187,10 @@ pub struct LotToSell<'a> {
     pub quantity: u64,
     /// Units listed cheaper, plus half of those at the same price.
     pub ahead: f64,
+    /// Its price over the lowest one (1 at the front).
+    pub above: f64,
     /// Units the house sells a day.
     pub sold_per_day: f64,
-    pub curve: &'a FrontCurve,
     /// Hours of the day (UTC) the player lists at; the first listing is
     /// posted at `now_hour`.
     pub sessions: &'a [u32],
@@ -218,15 +212,15 @@ fn next_session(at: u32, sessions: &[u32]) -> u32 {
 pub fn pick_duration(lot: &LotToSell) -> DurationAdvice {
     let per_hour = lot.sold_per_day.max(0.0) / 24.0;
     pick_duration_with(lot, &|d, at| {
-        let rate = per_hour * rhythm_over(at % 24, d);
-        crate::liquidity::sell_odds(lot.quantity, lot.ahead, rate, lot.curve, f64::from(d), lot.correction).p_first
+        let own = if lot.correction.is_finite() && lot.correction > 0.0 { lot.correction } else { 1.0 };
+        sell_chance(lot.quantity, lot.ahead, lot.above, per_hour * rhythm_over(at % 24, d) * own, f64::from(d))
     })
 }
 
 /// [`pick_duration`] with the chance that a listing of `d` hours posted at
 /// hour of the day `at` (UTC) sells the lot given by `chance(d, at)`: the
 /// chances of the house's own auctions ([`crate::lives`]) where they are
-/// used, the reconstruction from the hourly lowest price elsewhere.
+/// used, [`sell_chance`] elsewhere.
 pub fn pick_duration_with(lot: &LotToSell, chance: &dyn Fn(u32, u32) -> f64) -> DurationAdvice {
     let mut per = [DurationOutcome { hours: 0, p_first: 0.0, sold: 0.0, lost_listings: 0.0, net_per_unit: 0.0 }; 3];
     for (k, d) in DURATIONS.iter().enumerate() {
@@ -269,15 +263,15 @@ pub fn copper(v: f64) -> Copper {
 mod tests {
     use super::*;
 
-    fn lot<'a>(curve: &'a FrontCurve, sessions: &'a [u32], vendor: f64) -> LotToSell<'a> {
+    fn lot(sessions: &[u32], vendor: f64) -> LotToSell<'_> {
         LotToSell {
             margin: 1_000.0,
             vendor,
             rates: FACTION_RATES,
             quantity: 40,
             ahead: 0.0,
+            above: 1.0,
             sold_per_day: 400.0,
-            curve,
             sessions,
             now_hour: 21,
             correction: 1.0,
@@ -286,25 +280,23 @@ mod tests {
 
     #[test]
     fn once_a_day_a_long_auction_wins() {
-        // 10 s of margin a potion, a tenth of a day's sales, the class
-        // curve, posted at 21:00 by a player who comes once a day: 24 h.
-        let curve = FrontCurve::CLASS;
+        // 10 s of margin a potion, a tenth of a day's sales, posted at 21:00
+        // by a player who comes once a day: 24 h.
         let sessions = session_hours(1);
-        let a = pick_duration(&lot(&curve, &sessions, 100.0));
+        let a = pick_duration(&lot(&sessions, 100.0));
         assert_eq!(a.best, 24, "{a:?}");
         let (d8, d24) = (a.outcome(8).unwrap(), a.outcome(24).unwrap());
         assert!(d24.p_first > d8.p_first && d24.sold > d8.sold, "{a:?}");
         assert!(d8.lost_listings > d24.lost_listings);
-        assert!(a.per_duration[0].p_first < d8.p_first, "two hours at night sell least");
+        assert!(a.per_duration[0].p_first < d8.p_first, "two hours sell least");
     }
 
     #[test]
     fn a_heavy_deposit_and_many_sessions_favour_eight_hours() {
-        // Three sessions a day and a merchant price of 20 s on a 10 s
-        // margin: a 24-hour expiry costs 12 s, an 8-hour one 4 s.
-        let curve = FrontCurve::CLASS;
+        // Three sessions a day and a merchant price of 15 s on a 10 s
+        // margin: a 24-hour expiry costs 9 s, an 8-hour one 3 s.
         let sessions = session_hours(3);
-        let mut l = lot(&curve, &sessions, 2_000.0);
+        let mut l = lot(&sessions, 1_500.0);
         l.now_hour = 13;
         l.quantity = 25;
         let a = pick_duration(&l);
@@ -314,19 +306,15 @@ mod tests {
 
     #[test]
     fn a_tie_goes_to_the_longer_and_nothing_to_sell_says_so() {
-        // Sold at once whatever the length (a lot far smaller than the
-        // sales, every hour at the front): the same net, 24 h.
-        let all_front = FrontCurve { at_least: [[1.0; 5]; 3], days: 7.0 };
+        // Sold for sure whatever the length: the same net, 24 h.
         let sessions = session_hours(1);
-        let mut l = lot(&all_front, &sessions, 0.0);
-        l.quantity = 1;
-        let a = pick_duration(&l);
+        let l = lot(&sessions, 0.0);
+        let a = pick_duration_with(&l, &|_, _| 1.0);
         assert_eq!(a.best, 24);
         assert!(a.per_duration.iter().all(|o| (o.net_per_unit - 1_000.0).abs() < 1e-6), "{a:?}");
         assert_eq!(a.reason, DurationReason::TieLonger, "2 h nets as much: the longest of the tie");
-        // Never at the front: nothing sells, every length loses deposits.
-        let never = FrontCurve { at_least: [[0.0; 5]; 3], days: 7.0 };
-        let a = pick_duration(&lot(&never, &sessions, 100.0));
+        // Nobody buys: every length loses its deposits.
+        let a = pick_duration(&LotToSell { sold_per_day: 0.0, ..lot(&sessions, 100.0) });
         assert_eq!(a.reason, DurationReason::NotWorth);
         assert!(a.per_duration.iter().all(|o| o.sold == 0.0 && (o.lost_listings - 3.0).abs() < 1e-9));
     }
