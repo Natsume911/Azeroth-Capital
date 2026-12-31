@@ -62,6 +62,9 @@ const IDS_KEY: &str = "lives.ids";
 /// in use with the gate's verdict, by house.
 const GATE_STAMP: &str = "lives.gate.at";
 const SCORED_KEY: &str = "lives.scored";
+/// The same day, written by this measure alone: an older version of the app
+/// put back in between scores days of its own, and moves the first only.
+const SCORED_HERE_KEY: &str = "lives.scored.2";
 const USABLE_KEY: &str = "lives.usable";
 /// Setting, by house: the first day scored against the chance measured at
 /// every house. (The days before, scored up to 0.28 against another one,
@@ -366,11 +369,12 @@ impl Engine {
     pub fn lives_gate(&self, market: &MarketKey, now: Timestamp) -> Result<Option<LivesGate>> {
         let m = market.id();
         let today = now.div_euclid(DAY);
-        let (counts, scored, since) = {
+        let (counts, scored, here, since) = {
             let db = self.db();
             let day = |key: &str| Ok::<_, crate::EngineError>(db.setting(&format!("{key}:{m}"))?.and_then(|v| v.parse::<i64>().ok()));
-            (db.life_counts(&m)?, day(SCORED_KEY)?, day(SINCE_KEY)?)
+            (db.life_counts(&m)?, day(SCORED_KEY)?, day(SCORED_HERE_KEY)?, day(SINCE_KEY)?)
         };
+        let since = since.filter(|_| scored == here);
         let Some(first) = counts.first_day else { return Ok(None) };
         let scored = scored.filter(|_| since.is_some());
         let from = (first + FIT_DAYS).max(scored.map_or(i64::MIN, |d| d + 1)).max(today - RAW_DAYS + 1);
@@ -391,7 +395,9 @@ impl Engine {
             let mut db = self.db();
             let rows: Vec<DayScore> = sums.into_values().collect();
             db.put_life_scores(&m, &rows)?;
-            db.set_setting(&format!("{SCORED_KEY}:{m}"), &day.to_string())?;
+            for key in [SCORED_KEY, SCORED_HERE_KEY] {
+                db.set_setting(&format!("{key}:{m}"), &day.to_string())?;
+            }
         }
         let mut db = self.db();
         let since = match since {
@@ -869,6 +875,32 @@ mod tests {
         let st = e.lives_state(&m, T0 + 6 * 3_600 + 100).unwrap();
         assert_eq!(st.state, "collecting");
         assert!(st.sentences[0].starts_with("Auction lives: 1 days of scans of 7.") || st.sentences[0].starts_with("Auction lives: 0 days"), "{:?}", st.sentences);
+    }
+
+    /// The app of before put back for some days scores them its own way:
+    /// they are not this one's.
+    #[test]
+    fn days_scored_by_an_older_app_in_between_start_the_test_again() {
+        let e = engine();
+        let m = MarketKey::new(Region::Eu, "normal", House::Alliance);
+        e.replay_scan(&m, vec![raw(1, 900, 5, 100, TimeLeft::VeryLong)], T0, T0 + 60).unwrap();
+        e.replay_scan(&m, vec![raw(1, 900, 5, 100, TimeLeft::VeryLong)], T0 + 3_600, T0 + 3_660).unwrap();
+        let first = T0 / DAY;
+        let key = |k: &str| format!("{k}:{}", m.id());
+        let since = |e: &Engine| e.db().setting(&key(SINCE_KEY)).unwrap().and_then(|v| v.parse::<i64>().ok());
+        let at = |day: i64| (first + day) * DAY + 60;
+        e.lives_gate(&m, at(6)).unwrap();
+        let mine = since(&e).unwrap();
+        assert_eq!(mine, first + FIT_DAYS);
+        // The same app goes on.
+        e.lives_gate(&m, at(7)).unwrap();
+        assert_eq!(since(&e), Some(mine));
+        // Two days scored by the other one, which knows one key alone.
+        e.db().set_setting(&key(SCORED_KEY), &(first + 7).to_string()).unwrap();
+        e.lives_gate(&m, at(10)).unwrap();
+        assert_eq!(since(&e), Some(first + 7));
+        let db = e.db();
+        assert_eq!(db.setting(&key(SCORED_KEY)).unwrap(), db.setting(&key(SCORED_HERE_KEY)).unwrap());
     }
 
     #[test]

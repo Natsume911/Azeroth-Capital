@@ -152,10 +152,11 @@ pub(crate) fn refresh_words(settings: &Settings, age: i64) -> String {
 }
 
 /// The reason for the next move, after the age of the prices it rests on
-/// when they are over [`FRESH_SECS`] old.
-pub fn aged_why(settings: &Settings, why: Option<String>, prices_age: Option<i64>) -> Option<String> {
+/// when they are over [`FRESH_SECS`] old. `buys`: the move spends gold.
+pub fn aged_why(settings: &Settings, why: Option<String>, prices_age: Option<i64>, buys: bool) -> Option<String> {
     match prices_age {
-        Some(a) if a > FRESH_SECS => why.map(|w| format!("{} {w}", refresh_words(settings, a))),
+        Some(a) if a > FRESH_SECS && buys => why.map(|w| format!("{} {w}", refresh_words(settings, a))),
+        Some(a) if a > FRESH_SECS => why.map(|w| format!("{} {w}", trf(settings, "Prezzi letti {ago}: prima aggiornali.", "Prices read {ago}: refresh them first.", &[("ago", &ago_words(settings, a))]))),
         _ => why,
     }
 }

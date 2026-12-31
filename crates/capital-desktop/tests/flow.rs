@@ -405,7 +405,22 @@ fn damaged_data_gives_way_to_the_newest_copy() {
     for journal in ["capital.sqlite-wal", "capital.sqlite-shm"] {
         let _ = std::fs::remove_file(data.join(journal));
     }
-    let mut file = std::fs::read(&db).unwrap();
+    let whole = std::fs::read(&db).unwrap();
+    // The page that holds the settings alone: without them no page of the
+    // app could offer the copy.
+    let mark = b"settings.v1{\"";
+    let mut file = whole.clone();
+    let hit: Vec<usize> = (4096..file.len()).step_by(4096).filter(|p| file[*p..*p + 4096].windows(mark.len()).any(|w| w == mark)).collect();
+    assert!(!hit.is_empty());
+    for p in hit {
+        file[p..p + 4096].fill(0xA5);
+    }
+    std::fs::write(&db, file).unwrap();
+    let e = open().err().expect("settings that cannot be read: it does not open");
+    assert_eq!(capital_desktop::damaged_data_offer(&data, &e).expect("an offer").copy.as_deref(), Some(copy.as_str()));
+
+    // The first page.
+    let mut file = whole;
     file[..4096].fill(0);
     std::fs::write(&db, file).unwrap();
 

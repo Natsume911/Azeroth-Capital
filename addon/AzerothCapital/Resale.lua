@@ -586,13 +586,19 @@ function R.List(limit)
 end
 
 -- Whether an item is one of the goods worth buying from a merchant to
--- resell, however many are left to buy.
-function R.Asks(itemID)
-	for _, o in ipairs(R.OwnLines()) do if o.i == itemID then return true end end
-	local list = ns.AppData() and ns.Lists().resales
-	for _, l in ipairs(type(list) == "table" and list or {}) do
-		if type(l) == "table" and tonumber(l.i) == itemID then return true end
+-- resell, however many are left to buy. `index`: its place at the open
+-- merchant.
+function R.Asks(itemID, index)
+	if ns.AppData() then
+		local list = ns.Lists().resales
+		for _, l in ipairs(type(list) == "table" and list or {}) do
+			if type(l) == "table" and tonumber(l.i) == itemID then return true end
+		end
+		-- (With the app every merchant's goods are not worked out ahead,
+		-- R.Warm: this one alone, not all of them at a purchase.)
+		return R.At(index) ~= nil
 	end
+	for _, o in ipairs(R.OwnLines()) do if o.i == itemID then return true end end
 	return false
 end
 

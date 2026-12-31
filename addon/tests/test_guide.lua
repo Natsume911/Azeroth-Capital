@@ -694,6 +694,24 @@ do
 		mock.fire("AUCTION_HOUSE_CLOSED")
 		AuctionHouseFrame = nil
 	end
+
+	-- Two crafts of the plan and the gold for one, the first one's cooldown
+	-- running: the gold, the bank and the window go to the other.
+	local two = { crafts = { { spell = SLOW, n = 1, profit = 180000, name = "Transmute: Demo", r = { { i = VIAL, n = 10 } } }, BATCH.crafts[1] },
+		shopping = { { i = VIAL, n = 10, max = 300, name = "Empty Vial", u = { { s = SLOW, n = 10 } } }, BATCH.shopping[1] } }
+	local books = { [ELIXIR] = SCAN[ELIXIR], [HERB] = SCAN[HERB], [VIAL] = { 250, 5000, 60, 250, { 250, 5000 } } }
+	local function both(running)
+		world({ first = { k = "cooldown", i = ELIXIR, s = SLOW, n = 1, g = 2500, v = 180000, t = "x" }, lists = two, scan = books, running = running, money = 2600, bank = { [VIAL] = 10 } })
+		local fits = {}
+		for _, b in ipairs(ns.Sets.Current().batches) do fits[b.spell] = b.fit end
+		local vial = false
+		for _, b in ipairs(ns.Errands.BankNeeds()) do vial = vial or b.i == VIAL end
+		return fits, vial, ns.NativeCraft.Info(SLOW).plan
+	end
+	local fits, vial, plan = both(false)
+	check(fits[SLOW] == 1 and vial and plan == 1, "the cooldown ready: " .. tostring(fits[SLOW]) .. ", " .. tostring(vial) .. ", " .. tostring(plan))
+	fits, vial, plan = both(true)
+	check(fits[SLOW] == 0 and fits[BREW] == 10 and not vial and plan == nil, "the cooldown running: " .. tostring(fits[SLOW]) .. ", " .. tostring(fits[BREW]) .. ", " .. tostring(vial) .. ", " .. tostring(plan))
 end
 
 print(string.format("guide tests: %d passed, %d failed", passed, failed))

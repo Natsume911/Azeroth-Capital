@@ -1218,7 +1218,10 @@ impl Engine {
         let next_text = next.map(|i| move_words(&settings, &lines[i]));
         let next_facts = next.map(|i| move_facts(&settings, &lines[i]));
         let next_why = next_why(&settings, &lines, next, &skipped);
-        let next_why = if next.is_some() { crate::today_detail::aged_why(&settings, next_why, prices_age) } else { next_why };
+        let next_why = match next {
+            Some(i) => crate::today_detail::aged_why(&settings, next_why, prices_age, lines[i].gold > 0),
+            None => next_why,
+        };
         // How good the data are, and the panel behind every line.
         let sold_items: Vec<ItemId> = lines.iter().filter(|l| l.sold_per_day.is_some()).map(|l| l.item_id).collect();
         let data = self.data_quality(&settings, market, character.as_ref(), &origin, book.as_deref(), &sold_items, now)?;

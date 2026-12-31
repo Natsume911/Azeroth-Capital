@@ -325,7 +325,9 @@ eq(staleNames(["Liraen: auctions", "Liraen: bags", "Dara: bank", "Liraen: mail"]
 {
   const now = Date.UTC(2026, 11, 24, 12) / 1000;
   eq([entryNeeds("", 100) !== null, entryNeeds("  ", 100) !== null, entryNeeds("Wool Cloth", null) !== null, entryNeeds("Wool Cloth", 0) !== null, entryNeeds("Wool Cloth", 100)], [true, true, true, true, null], "an entry: an item and an amount");
-  eq([entryNeeds("Wool Cloth", 100, now - 60, now), entryNeeds("Wool Cloth", 100, now + 60, now) !== null], [null, true], "an entry: not a moment to come");
+  eq([entryNeeds("Wool Cloth", 100, momentField(now - 60), now), entryNeeds("Wool Cloth", 100, momentField(now + 60), now) !== null], [null, true], "an entry: not a moment to come");
+  const half = entryNeeds("Wool Cloth", 100, "", now);
+  eq([entryNeeds("Wool Cloth", 100, null, now), half !== null, entryNeeds("Wool Cloth", 100, "0026-11-10T18:00", now) === half], [null, true, true], "an entry: untouched is now, a date half typed or of year 26 is not");
   eq([momentTyped(momentField(now)), momentTyped(momentField(now + 59)), momentTyped("")], [now, now, null], "the moment typed, to the minute; none is now");
   const silk = { item_id: 4306, name: "Silk Cloth" };
   eq(entryItem("Silk Cloth ", silk, null).id, 4306, "the item picked from the list");

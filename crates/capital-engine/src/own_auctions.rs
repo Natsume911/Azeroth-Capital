@@ -203,7 +203,8 @@ pub(crate) fn own_listings(characters: &[Character], now: Timestamp) -> HashMap<
 /// that went. A sale is one auction's, not every equal one's: its own by the
 /// game's id; when either has none, the oldest at its price not given yet, of
 /// the same units (of others when no auction listed has them). Several posted
-/// at once are one record without an id: as many auctions as it sold units.
+/// at once are one record without an id: as many auctions as it sold units,
+/// less those that had gone when the game listed them.
 fn recorded_sales<'a>(characters: &'a [Character], recorded: &'a [OwnAuctionRecord], now: Timestamp) -> HashMap<(&'a str, usize), (&'a OwnAuctionRecord, u64)> {
     let mut out = HashMap::new();
     let mut given: HashMap<&str, u64> = HashMap::new();
@@ -214,17 +215,22 @@ fn recorded_sales<'a>(characters: &'a [Character], recorded: &'a [OwnAuctionReco
             let Some(price) = h.listed_unit_price else { continue };
             let market = if h.listed_house.as_deref() == Some("neutral") { home.with_house(House::Neutral).id() } else { home.id() };
             let sales = || recorded.iter().filter(|r| r.character_id == c.id && r.market == market && r.item_id == h.item_id && r.outcome == Some(Outcome::Sold) && r.ended_at.is_some_and(|e| e >= seen));
+            let left: u64 = listed().filter(|(_, o)| o.item_id == h.item_id && o.listed_unit_price == Some(price) && o.listed_house == h.listed_house).map(|(_, o)| o.quantity).sum();
+            let since = |r: &OwnAuctionRecord| r.sold.saturating_sub(r.quantity.saturating_sub(left));
             let own = sales().find(|r| r.auction_id.is_some() && r.auction_id == h.auction_id).or_else(|| {
                 sales()
                     .filter(|r| (r.auction_id.is_none() || h.auction_id.is_none()) && r.unit_price == price)
-                    .filter(|r| given.get(r.id.as_str()).map_or(true, |n| r.auction_id.is_none() && *n < r.sold))
+                    .filter(|r| match given.get(r.id.as_str()) {
+                        Some(n) => r.auction_id.is_none() && *n < since(r),
+                        None => r.auction_id.is_some() || since(r) > 0,
+                    })
                     .filter(|r| r.auction_id.is_none() || r.quantity == h.quantity || !listed().any(|(_, o)| o.item_id == h.item_id && o.listed_unit_price == Some(price) && o.quantity == r.quantity))
                     .min_by_key(|r| (r.quantity != h.quantity, r.posted_at))
             });
             let Some(r) = own else { continue };
             let before = given.entry(r.id.as_str()).or_default();
             // (Of a stack, the house may have listed less than was posted.)
-            let units = if r.auction_id.is_none() { r.sold.saturating_sub(*before).min(h.quantity) } else { h.quantity.saturating_sub(r.quantity.saturating_sub(r.sold)).min(r.sold) };
+            let units = if r.auction_id.is_none() { since(r).saturating_sub(*before).min(h.quantity) } else { h.quantity.saturating_sub(r.quantity.saturating_sub(r.sold)).min(r.sold) };
             *before += h.quantity;
             out.insert((c.id.as_str(), n), (r, units));
         }
@@ -558,12 +564,12 @@ impl Engine {
         let settings = self.settings()?;
         let money = |c: Copper| crate::i18n::money(&settings.language, c);
         let mut said = Vec::new();
-        let (sales, gold, up_to) = self
-            .characters()?
-            .iter()
-            .filter(|c| c.trades_in(market))
-            .map(|c| c.waiting(now))
-            .fold((0, 0, 0), |a: (u64, Copper, Copper), w| (a.0 + w.sales, a.1.saturating_add(w.gold), a.2.saturating_add(w.up_to)));
+        // (Whose mailbox, when more than one of the player's trades here.)
+        let characters = self.characters()?;
+        let here: Vec<_> = characters.iter().filter(|c| c.trades_in(market)).map(|c| (c.name.as_str(), c.waiting(now))).collect();
+        let (sales, gold, up_to) = here.iter().fold((0, 0, 0), |a: (u64, Copper, Copper), (_, w)| (a.0 + w.sales, a.1.saturating_add(w.gold), a.2.saturating_add(w.up_to)));
+        let whose: Vec<&str> = here.iter().filter(|(_, w)| w.sales > 0 && here.len() > 1).map(|(name, _)| *name).collect();
+        let sales = if whose.is_empty() { sales.to_string() } else { format!("{sales} ({})", whose.join(", ")) };
         if up_to > gold {
             said.push(trf(&settings, "Aste vendute: {n}. Da ritirare alla posta: fino a {net} netti.", "Auctions sold: {n}. To collect from the mail: up to {net} net.", &[("n", &sales), ("net", &money(up_to))]));
         } else if gold > 0 {
@@ -700,6 +706,11 @@ mod tests {
         let two = [format!("0:900004:1:s:{}:y", NOW - 1_800), format!("0:900004:1:s:{}:y", NOW - 1_200)];
         let (e, _, _) = with_save(&[(0, 5)], &[(201, 1), (202, 1), (203, 1), (204, 1), (205, 1)], &[&two[0], &two[1]], 0, "");
         assert_eq!(known(&e), [1, 1]);
+        // One gone before the game listed them, one after: of the four
+        // listed, one.
+        let two = [format!("0:900004:1:s:{}:y", NOW - 7_200), format!("0:900004:1:s:{}:y", NOW - 1_800)];
+        let (e, _, _) = with_save(&[(0, 5)], &[(201, 1), (202, 1), (203, 1), (204, 1)], &[&two[0], &two[1]], 0, "");
+        assert_eq!(known(&e), [1]);
     }
 
     /// What the prices or the hourly scans saw go is not a second sale
@@ -776,6 +787,12 @@ mod tests {
         // The mailbox is the character's, not a house's: said at Blackwater too.
         let (e, market, _) = with_save(&lots, &lots, &[&told], NOW - 7_200, "");
         assert_eq!(e.sold_notice(&market.with_house(House::Neutral), NOW).unwrap().map(|n| n.text), say(1));
+        // Two characters here: the one whose mailbox it is, by name.
+        let mut other = e.characters().unwrap().remove(0);
+        (other.id, other.name) = ("Player-1-0B".into(), "Altra".into());
+        other.sold_waiting.clear();
+        e.db().upsert_character(&other).unwrap();
+        assert_eq!(e.sold_notice(&market, NOW).unwrap().map(|n| n.text), say(1).map(|t| t.replace("sold: 1.", "sold: 1 (Testa).")));
     }
 
     #[test]

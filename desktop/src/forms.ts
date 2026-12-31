@@ -4,12 +4,22 @@
 
 import { L } from "./i18n";
 
-/** Accounting › Add entry: an item, an amount, and a moment not to come (`at`: null for now). */
-export function entryNeeds(item: string, amount: number | null, at: number | null = null, now = 0): string | null {
+/** The first year there is anything to enter of (a year typed with two digits is year 26). */
+const FIRST_YEAR = 2004;
+
+/**
+ * Accounting › Add entry: an item, an amount, and a moment not to come.
+ * `when`: what the field holds, null while it was not touched (now) and
+ * empty while a date is half typed.
+ */
+export function entryNeeds(item: string, amount: number | null, when: string | null = null, now = 0): string | null {
   if (!item.trim()) return L("Scrivi l'oggetto.", "Type the item.");
   const missing = amountNeeds(amount);
   if (missing) return missing;
-  return at === null || at <= now ? null : L("Scegli un momento già passato.", "Pick a moment already past.");
+  if (when === null) return null;
+  const at = momentTyped(when);
+  if (at === null || new Date(at * 1000).getFullYear() < FIRST_YEAR) return L("Scrivi giorno, mese, anno e ora per intero.", "Type the day, month, year and time in full.");
+  return at <= now ? null : L("Scegli un momento già passato.", "Pick a moment already past.");
 }
 
 /**
@@ -37,7 +47,7 @@ export function momentField(unix: number): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-/** The moment the field holds; null when it is empty (now). */
+/** The moment the field holds; null when it is empty (a date half typed). */
 export function momentTyped(field: string): number | null {
   const at = Math.floor(new Date(field).getTime() / 1000);
   return Number.isFinite(at) ? at : null;

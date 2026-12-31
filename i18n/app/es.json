@@ -1684,6 +1684,7 @@
  "Two ways pay the same: no pick.": "Dos caminos dan lo mismo: ninguna elección.",
  "Type": "Tipo",
  "Type an amount, for example 12g 50s.": "Escribe un importe, por ejemplo 12o 50p.",
+ "Type the day, month, year and time in full.": "Escribe el día, el mes, el año y la hora completos.",
  "Type the item's name or number above, or press “Compare the houses” on a trade.": "Escribe arriba el nombre o el número del objeto, o pulsa «Comparar las casas» en una operación.",
  "Type the item.": "Escribe el objeto.",
  "Umbral Market needs no key: hourly prices, estimated sales volumes (TradeSkillMaster), changes and 90 days of history. With Battle.net credentials the app links the account and also scans your house's official auctions every hour: comparing each scan with the previous one it derives real sales, which join the TSM estimates after 6 hours and replace them after 3 days. With Blizzard API the prices come from the official auctions too.": "Umbral Market no necesita claves: precios por hora, volúmenes de venta estimados (TradeSkillMaster), cambios y 90 días de historial. Con credenciales de Battle.net la app vincula la cuenta y además escanea cada hora las subastas oficiales de tu casa: comparando cada escaneo con el anterior deduce las ventas reales, que se suman a las estimaciones de TSM a las 6 horas y las sustituyen a los 3 días. Con la API de Blizzard los precios también vienen de las subastas oficiales.",

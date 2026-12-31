@@ -347,7 +347,7 @@ function ItemsPanel(p: { title: string; note: string; flow: string; rows: Demand
           {L("Niente da mostrare con i dati attuali.", "Nothing to show with the current data.")}
         </div>
       ) : (
-        <Table rows={p.rows} columns={columns} rowKey={(r) => r.item_id} maxHeight="372px" onRow={(r) => store.openItem(r.item_id, r.name)} />
+        <Table name={p.title} rows={p.rows} columns={columns} rowKey={(r) => r.item_id} maxHeight="372px" onRow={(r) => store.openItem(r.item_id, r.name)} />
       )}
     </Panel>
   );

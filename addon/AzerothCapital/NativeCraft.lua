@@ -116,11 +116,10 @@ end
 function K.Info(spell)
 	local out = {}
 	if not spell then return out end
-	local C = ns.CraftQueue
 	for _, line in ipairs(ns.AppData() and ns.Lists().crafts or {}) do
 		if line.spell == spell then
 			local n = tonumber(line.n) or 0
-			local left = n - (C and C.Done and C.Done(spell) or 0)
+			local left = ns.Session.CraftLeft(spell, n)
 			if left > 0 then
 				out.plan = left
 				out.profit = (tonumber(line.profit) and n > 0) and math.floor(line.profit * left / n + 0.5) or nil

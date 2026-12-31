@@ -433,7 +433,6 @@ function S.Pieces()
 		for _, l in ipairs(ns.AppData() and ns.Lists().crafts or {}) do some = some or hasMakes(l) end
 		if not some and kind ~= "craft" then return {} end
 		local out, by, used, held = {}, {}, {}, S.Holdings()
-		local C = ns.CraftQueue
 		local function add(list)
 			for k, r in ipairs(S.TakesAll(list, held, used)) do
 				for _, p in ipairs(r.first) do
@@ -456,7 +455,7 @@ function S.Pieces()
 			if n > 0 then own[#own + 1] = { spell = x.s, n = n } end
 		end
 		for _, l in ipairs(ns.AppData() and ns.Lists().crafts or {}) do
-			local n = not seen[l.spell] and num(l.n) - num(C and C.Done and C.Done(l.spell)) or 0
+			local n = not seen[l.spell] and ns.Session.CraftLeft(l.spell, l.n) or 0
 			if n > 0 then plan[#plan + 1] = { spell = l.spell, n = n, line = l } end
 		end
 		add(own)
@@ -731,12 +730,12 @@ function S.Compute(opts)
 		end
 	end
 	local held = S.Holdings()
-	local C = ns.CraftQueue
 	for _, k in ipairs(type(lists.crafts) == "table" and lists.crafts or {}) do
 		local spell = type(k) == "table" and tonumber(k.spell)
 		local reagents = spell and reagentsOf(k, spell, shop, bound[spell])
 		if reagents then
-			local left = math.max(0, num(k.n) - (C and C.Done and C.Done(spell) or 0))
+			-- (None while its cooldown runs: the gold is for what can be made.)
+			local left = ns.Session.CraftLeft(spell, k.n)
 			out.batches[#out.batches + 1] = { spell = spell, name = ns.Plain(k.name or ""), left = left, fit = 0, cost = 0, reagents = reagents }
 		end
 	end

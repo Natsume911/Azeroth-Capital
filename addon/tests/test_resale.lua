@@ -866,6 +866,20 @@ do
 	AzerothCapitalAppData.generated = mock.now + 1
 	ns.Touch()
 	check(line() and line().n == 60, "new data from the app starts anew")
+	-- A purchase while the app's data are in use: the one good looked at,
+	-- never every merchant's (they are not worked out ahead then).
+	local own, asked, before = R.OwnLines, 0, #ns.Queue.Log().log
+	R.OwnLines = function() asked = asked + 1 return own() end
+	BuyMerchantItem(2, 5)
+	check(asked == 0 and #ns.Queue.Log().log == before, "food bought: the game does not stop: " .. asked)
+	AzerothCapitalAppData.chars[guid].resales = {}
+	AzerothCapitalAppData.prices[THREAD] = { 200, 200, 4000 }
+	mock.now = mock.now + 10
+	ns.Touch()
+	BuyMerchantItem(1, 20)
+	local last = ns.Queue.Log().log[#ns.Queue.Log().log]
+	check(asked == 0 and last.i == THREAD and last.n == 20 and last.at == mock.now, "goods worth reselling the app does not list: recorded: " .. asked .. ", " .. last.n)
+	R.OwnLines = own
 	AzerothCapitalAppData = nil
 	mock.fire("MERCHANT_CLOSED")
 end

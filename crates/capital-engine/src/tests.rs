@@ -409,7 +409,10 @@ fn old_prices_are_said_on_the_next_move() {
     let (t, next) = day(5 * 3_600);
     assert!(t.lines.iter().all(|l| l.reliability != "high"), "3 hours old: medium at most");
     let why = t.next_why.clone().unwrap();
-    assert!(next.is_some() && why.starts_with("Prices read 5 hours ago: refresh them before you buy. "), "{why}");
+    // (This one buys nothing.)
+    assert!(next.is_some_and(|l| l.gold == 0) && why.starts_with("Prices read 5 hours ago: refresh them first. "), "{why}");
+    let buys = crate::today_detail::aged_why(&e.settings().unwrap(), Some("Buy.".into()), Some(5 * 3_600), true);
+    assert_eq!(buys.as_deref(), Some("Prices read 5 hours ago: refresh them before you buy. Buy."));
     let (t, next) = day(3 * 86_400 + 3_600);
     assert!(!t.lines.is_empty() && t.lines.iter().all(|l| l.reliability == "low"), "a day old: low");
     if let Some(l) = next {
@@ -5713,6 +5716,12 @@ fn the_engine_keeps_copies_and_restores_one() {
     std::fs::remove_file(&copies).unwrap();
     e.maintenance(NOW + 2 * capital_core::DAY).unwrap();
     assert!(told(&e, NOW + 2 * capital_core::DAY).is_none());
+    // The first copy after one that failed has that inside it: put back, it
+    // says nothing.
+    e.db().set_setting(crate::diagnostics::NO_BACKUP_KEY, "refused").unwrap();
+    let copy = e.backup_now(NOW + 2 * capital_core::DAY + 60).unwrap().unwrap();
+    e.restore_backup(&copy.name, NOW + 2 * capital_core::DAY + 120).unwrap();
+    assert!(told(&e, NOW + 2 * capital_core::DAY + 120).is_none());
     // In memory there is nothing to copy.
     let m = engine_with(Arc::new(MockClient::new()));
     assert!(m.backup_now(NOW).unwrap().is_none() && m.backups().is_empty());

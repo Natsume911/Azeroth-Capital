@@ -6,7 +6,7 @@
 // SearchPalette.swift.
 
 import "./SearchPalette.css";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CornerDownLeft, FlaskConical, Search } from "lucide-preact";
 import { L, Lf } from "../i18n";
 import * as Fmt from "../format";
@@ -14,7 +14,7 @@ import { market, store } from "../store";
 import { SECTIONS, SETTINGS_ICON, section, tabTitle } from "../nav";
 import { destinationSection, findDestinations, fold, startingPoints, type Destination } from "../search";
 import { engine, type Craft, type MarketRow } from "../generated/engine";
-import { Coins, ItemIcon, ItemName, Spinner } from "./ui";
+import { Coins, ItemIcon, ItemName, openDialogs, Spinner } from "./ui";
 
 /** The key that opens the search, as this keyboard says it. */
 export function searchShortcut(): string {
@@ -194,11 +194,18 @@ export function SearchPalette(p: { onClose: () => void }) {
     else store.openItem(r.craft.product_id, r.craft.product_name);
   };
 
+  // In front of a form left open behind it: Escape is for the search alone.
+  useLayoutEffect(() => {
+    openDialogs.push("search");
+    return () => void openDialogs.splice(openDialogs.indexOf("search"), 1);
+  }, []);
+
   // The keys, wherever the focus is while the search is open.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopImmediatePropagation();
         p.onClose();
       } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();

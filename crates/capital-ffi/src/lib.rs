@@ -272,6 +272,10 @@ impl AzerothEngine {
     #[uniffi::constructor]
     pub fn open(database_path: String) -> Result<Arc<Self>> {
         let engine = Arc::new(AzerothEngine { inner: Engine::open(Path::new(&database_path))? });
+        // (Opening reads no more than the file's first page. Settings that
+        // cannot be read leave no page to put a copy back from: said here,
+        // where the apps offer it.)
+        engine.inner.settings()?;
         // What the pages asked for is freed once nobody has for a while (the
         // thread ends with the engine).
         let weak = Arc::downgrade(&engine);

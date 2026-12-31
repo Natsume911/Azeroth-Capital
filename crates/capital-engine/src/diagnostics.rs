@@ -152,6 +152,8 @@ impl Engine {
         let refused = self.share_refusal();
         let before = self.db().restore_backup(name, now)?;
         self.keep_share_refusal(refused)?;
+        // (A copy made right after one that failed says so inside it.)
+        self.db().delete_setting(NO_BACKUP_KEY)?;
         // Anything kept from the data that was replaced goes.
         self.clear_session();
         Ok(before)

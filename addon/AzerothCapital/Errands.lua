@@ -326,7 +326,7 @@ function E.BoughtHere(index, qty)
 	local cost = price * math.ceil(qty / bundle)
 	local reagent = false
 	for _, e in ipairs(E.VendorList()) do reagent = reagent or e.i == id end
-	if qty <= 0 or not (reagent or (ns.Resale and ns.Resale.Asks and ns.Resale.Asks(id))) then return end
+	if qty <= 0 or not (reagent or (ns.Resale and ns.Resale.Asks and ns.Resale.Asks(id, index))) then return end
 	E.Settle()
 	-- (Bought to resell: `rs`, Resale.lua.)
 	bought(id, qty, cost, count(id), (GetMoney() or 0) - cost).entries[1].rs = not reagent or nil
@@ -641,12 +641,11 @@ function E.BankNeeds()
 	local need, followed = {}, {}
 	if ns.Follow then ns.Follow.BankNeeds(followed) end
 	if not d and next(followed) == nil then return {} end
-	local C = ns.CraftQueue
 	-- (A material the plan has made first: those held of it, and for the
 	-- others what making them takes: Sets.lua S.TakesAll.)
 	local plan = {}
 	for _, line in ipairs(d and ns.Lists().crafts or {}) do
-		local left = math.max(0, (tonumber(line.n) or 0) - (C and C.Done and C.Done(line.spell) or 0))
+		local left = ns.Session.CraftLeft(line.spell, line.n)
 		if left > 0 and ns.db.schematics and ns.db.schematics[line.spell] then
 			plan[#plan + 1] = { spell = line.spell, n = left, line = line }
 		end

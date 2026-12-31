@@ -683,6 +683,10 @@ export function ItemField(p: { id: string; value: string; maxLength?: number; on
   const input = useRef<HTMLInputElement>(null);
   const picked = useRef<string | null>(null);
   useEffect(() => input.current?.focus(), []);
+  // (The list is shorter than eight names: the one the arrows are on shows.)
+  useEffect(() => {
+    if (on >= 0) document.getElementById(`${p.id}-${on}`)?.scrollIntoView({ block: "nearest" });
+  }, [on]);
   useEffect(() => {
     const text = p.value.trim();
     // (The name just picked is not searched again.)
@@ -767,7 +771,7 @@ const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([di
 
 let dialogSeq = 0;
 /** The dialogs open now, the one in front last. */
-const openDialogs: string[] = [];
+export const openDialogs: string[] = [];
 
 /**
  * A modal dialog; Escape and a click outside close it (Escape the one in
@@ -924,8 +928,8 @@ const MORE_ROWS = 110;
  * and End move between the rows, Enter opens the one it is on. A long one
  * shows its first rows at once and the others in the next frames.
  */
-export function Table<T>(p: { rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; onRow?: (r: T) => void; selected?: string | number | null; initialSort?: { key: string; desc?: boolean }; maxHeight?: string; empty?: ComponentChildren }) {
-  const [sort, setSort] = useKept<{ key: string; desc: boolean } | null>(`sort:${p.columns.map((c) => c.key).join()}`, p.initialSort ? { key: p.initialSort.key, desc: !!p.initialSort.desc } : null);
+export function Table<T>(p: { name?: string; rows: T[]; columns: Column<T>[]; rowKey: (r: T) => string | number; onRow?: (r: T) => void; selected?: string | number | null; initialSort?: { key: string; desc?: boolean }; maxHeight?: string; empty?: ComponentChildren }) {
+  const [sort, setSort] = useKept<{ key: string; desc: boolean } | null>(`sort:${p.name ?? ""}:${p.columns.map((c) => c.key).join()}`, p.initialSort ? { key: p.initialSort.key, desc: !!p.initialSort.desc } : null);
   const [at, setAt] = useState<string | number | null>(null);
   let rows = p.rows;
   const col = sort && p.columns.find((c) => c.key === sort.key);

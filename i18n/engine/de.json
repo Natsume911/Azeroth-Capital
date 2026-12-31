@@ -521,6 +521,7 @@
  "Prices read an hour ago: at this age about {n} bargains in 10 are still there.": "Preise vor einer Stunde gelesen: In diesem Alter sind noch etwa {n} von 10 Schnäppchen da.",
  "Prices read less than an hour ago: at this age about {n} bargains in 10 are still there.": "Preise vor weniger als einer Stunde gelesen: In diesem Alter sind noch etwa {n} von 10 Schnäppchen da.",
  "Prices read {ago}: refresh them before you buy.": "Preise {ago} gelesen: Aktualisiere sie, bevor du kaufst.",
+ "Prices read {ago}: refresh them first.": "Preise gelesen {ago}: aktualisiere sie zuerst.",
  "Prices read {d} days ago: at this age about {n} bargains in 10 are still there.": "Preise vor {d} Tagen gelesen: In diesem Alter sind noch etwa {n} von 10 Schnäppchen da.",
  "Prices read {h} hours ago: at this age about {n} bargains in 10 are still there.": "Preise vor {h} Stunden gelesen: In diesem Alter sind noch etwa {n} von 10 Schnäppchen da.",
  "Prices: Blizzard's official feed, read by the app": "Preise: offizieller Feed von Blizzard, von der App gelesen",

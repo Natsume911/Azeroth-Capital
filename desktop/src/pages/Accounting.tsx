@@ -606,8 +606,10 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
   const [saving, setSaving] = useState(false);
   const [picked, setPicked] = useState<ItemPick | null>(null);
   const [found, setFound] = useState<ItemPick[] | null>(null);
-  // Empty: now.
-  const [when, setWhen] = useState("");
+  // What the field holds once touched, empty while a date is half typed
+  // (drawn again with a date of its own, it would lose the part typed);
+  // null: now.
+  const [when, setWhen] = useState<string | null>(null);
 
   const setQty = (q: number) => {
     const v = Math.min(10_000, Math.max(1, Math.round(q)));
@@ -616,8 +618,8 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
   };
 
   // What is still missing: said by the button, which waits for it.
-  const at = momentTyped(when);
-  const needs = entryNeeds(item, amount, at, Date.now() / 1000);
+  const at = when === null ? null : momentTyped(when);
+  const needs = entryNeeds(item, amount, when, Date.now() / 1000);
   const known = entryItem(item, picked, found);
   const save = async () => {
     if (saving || needs || amount === null) return;
@@ -711,7 +713,7 @@ function AddEntry(p: { onClose: () => void; onSave: () => void }) {
           <input
             id="ac-when"
             type="datetime-local"
-            value={when || momentField(Date.now() / 1000)}
+            value={when ?? momentField(Date.now() / 1000)}
             max={momentField(Date.now() / 1000)}
             onInput={(e) => setWhen((e.target as HTMLInputElement).value)}
           />
