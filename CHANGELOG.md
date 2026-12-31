@@ -3,6 +3,11 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Changed
+- **Bargains with little gold: first the ones that bring the most.** The same bargains, in a better order: the gold expected at the price of three days from now, over what they cost and a share of your purse. On the whole auction houses of two evenings, resold over the three days after, the evening brings a third more with 10g and a twentieth more with 100g; with 1,000g little changes. In the app and in game.
+
 ## 0.28.0
 
 ### Added

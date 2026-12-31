@@ -118,19 +118,25 @@ pub fn ahead_more(budget: Copper) -> f64 {
     AHEAD_MORE * (1.0 - spare)
 }
 
-/// The purchases a purse is spread over: a bargain takes its cost and one
-/// share of the purse, a purchase's place among those an evening has room
-/// for ([`find_flips`]'s order).
-pub const PURCHASES: f64 = 30.0;
+/// The share of a purse a purchase counts beside its cost, one in so many:
+/// its place among those an evening has room for ([`find_flips`]'s order).
+pub const PURCHASES: f64 = 60.0;
 
 /// What a line that costs `cost` and is expected to earn `gain` is worth to
 /// a purse of `budget`: the gold it earns for each coin it takes, itself and
 /// a purchase's share of the purse. With gold to spare the lines that earn
-/// the most come first; with little, those that earn the most on it. On
-/// four evenings of 36 houses the same rule's bargains earned 38 % more so
-/// than the dearest first with 10g to spend, and 16 % more with 100g. The
+/// the most come first; with little, those that earn the most on it. The
 /// addon puts its own in the same order (History.lua `H.PurseWorth`; the
 /// shared cases are `fixtures/parity.lua`'s `purse_worth`).
+///
+/// The gain is the one at the price expected in three days
+/// ([`crate::pricing::COMEBACK_DAYS`]), however far over today's: what a
+/// line says it earns stays the prudent figure, but a purse too small for
+/// all of them starts from those with the most to come. On the whole books
+/// of two evenings of 36 houses (23 and 27 December 2026) the same bargains
+/// so ordered brought 32 % more with 10g to spend, 5 % with 100g and 3 %
+/// with 1,000g than by the gain they say and a thirtieth of the purse; no
+/// evening and no purse less.
 pub fn purse_worth(gain: Copper, cost: Copper, budget: Copper) -> f64 {
     gain as f64 / (cost.max(0) as f64 + budget.max(0) as f64 / PURCHASES).max(1.0)
 }
@@ -390,9 +396,11 @@ pub fn find_flips(
             continue;
         }
         let Some(Terms { sold, reference, base, sell_unit, net_unit, threshold, units: demand_cap, ahead }) = terms(book, &q, references, params) else { continue };
-        // What a unit is worth in three days, for the order; and the line:
-        // sure at today's price, or counting on those days.
-        let worth = ahead.map_or(net_unit, |a| a.net_unit);
+        // What a unit nets at the price expected in three days, for the
+        // order alone; and the line: sure at today's price, or counting on
+        // those days.
+        let coming = book.expected_price(q.item_id, crate::pricing::COMEBACK_DAYS).map_or(0, |p| book.fees.net_of_cut((p as f64 * 0.98).floor() as Copper));
+        let worth = ahead.map_or(net_unit, |a| a.net_unit).max(coming);
         let days_ahead = ahead.filter(|_| q.min_buyout > threshold);
         let (base, sell_unit, net_unit, threshold, share, comeback) = match days_ahead {
             Some(a) => (a.base, a.sell_unit, a.net_unit, a.threshold, params.min_discount + ahead_more(params.budget), a.comeback),

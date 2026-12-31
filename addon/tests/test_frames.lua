@@ -511,14 +511,17 @@ do
 					local deposits = deposit(id, bought, through, market)
 					local profit = math.floor(bought * sell * (1 - cut)) - cost - deposits
 					if bought > 0 and H.Worth(profit, cost, H.DEAL.discount) then
-						out[#out + 1] = { i = id, n = bought, max = max, sell = sell, p = profit, cost = cost, name = name(id), sold = sold, deposits = deposits }
+						-- (What makes the most of the purse first, at the price
+						-- expected in three days: a line's cost and a sixtieth of
+						-- the gold.)
+						local today = tonumber(p[4]) or usual
+						local later = math.floor(today ^ 0.35 * usual ^ 0.65 + 0.5)
+						local gain = bought * math.max(math.floor(sell * (1 - cut)), math.floor(math.floor(later * H.DEAL.keep) * (1 - cut))) - cost - deposits
+						out[#out + 1] = { i = id, n = bought, max = max, sell = sell, p = profit, cost = cost, name = name(id), sold = sold, deposits = deposits, w = gain / math.max(1, cost + budget / 60) }
 					end
 				end
 			end
 		end
-		-- (What makes the most of the purse first: a line's cost and a
-		-- thirtieth of the gold.)
-		for _, l in ipairs(out) do l.w = l.p / math.max(1, l.cost + budget / 30) end
 		table.sort(out, function(a, b) if a.w ~= b.w then return a.w > b.w end if a.p ~= b.p then return a.p > b.p end return a.i < b.i end)
 		return out
 	end

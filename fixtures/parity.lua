@@ -1769,14 +1769,29 @@ Parity = {
 		{ price = 3, gain = 1, units = 100, cut = 5 },
 		{ price = 7190, gain = 33000, units = 15, cut = 5, even = 4875 },
 	},
+	-- The price expected in three days from today's and the usual one, for
+	-- the bargains' order: pricing.rs `toward_usual`, History.lua
+	-- `H.InThreeDays`.
+	in_three_days = {
+		{ today = 1000, usual = 1000, price = 1000 },
+		{ today = 500, usual = 1000, price = 785 },
+		{ today = 2000, usual = 1000, price = 1275 },
+		{ today = 1, usual = 1, price = 1 },
+		{ today = 3, usual = 100000, price = 2612 },
+		{ today = 100000, usual = 3, price = 115 },
+		{ today = 7462, usual = 20, price = 159 },
+		{ today = 0, usual = 500, price = 1 },
+		{ today = 500, usual = 0, price = 500 },
+		{ today = 1234567, usual = 7654321, price = 4041750 },
+	},
 	-- What a line is worth to a purse (all in copper), in ten-thousandths,
 	-- for the bargains' order: trading.rs `purse_worth`, History.lua
 	-- `H.PurseWorth`.
 	purse_worth = {
-		{ gain = 5000, cost = 10000, purse = 100000, worth = 3750 }, -- 10g: 5s on 1g and a thirtieth of the purse
-		{ gain = 500, cost = 100, purse = 100000, worth = 1456 },
-		{ gain = 5000, cost = 10000, purse = 10000000, worth = 146 }, -- 1,000g: the gold earned counts
-		{ gain = 500, cost = 100, purse = 10000000, worth = 15 },
+		{ gain = 5000, cost = 10000, purse = 100000, worth = 4286 }, -- 10g: 5s on 1g and a sixtieth of the purse
+		{ gain = 500, cost = 100, purse = 100000, worth = 2830 },
+		{ gain = 5000, cost = 10000, purse = 10000000, worth = 283 }, -- 1,000g: the gold earned counts
+		{ gain = 500, cost = 100, purse = 10000000, worth = 30 },
 		{ gain = 500, cost = 1000, purse = 0, worth = 5000 }, -- no gold: the return alone
 		{ gain = 100, cost = 0, purse = 0, worth = 1000000 },
 		{ gain = -50, cost = 100, purse = 0, worth = -5000 },

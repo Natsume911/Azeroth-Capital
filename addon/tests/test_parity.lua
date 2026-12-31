@@ -43,6 +43,11 @@ for i, c in ipairs(Parity.still_there) do
 	check(there == c.there, string.format("still_there %d: %s, not %s", i, tostring(there), tostring(c.there)))
 end
 check(#Parity.still_there >= 8, "still there cases")
+for i, c in ipairs(Parity.in_three_days) do
+	local p = ns.History.InThreeDays(c.today, c.usual)
+	check(p == c.price, string.format("in_three_days %d: %s, not %d", i, tostring(p), c.price))
+end
+check(#Parity.in_three_days >= 10, "price in three days cases")
 for i, c in ipairs(Parity.purse_worth) do
 	local w = math.floor(ns.History.PurseWorth(c.gain, c.cost, c.purse) * 10000 + 0.5)
 	check(w == c.worth, string.format("purse_worth %d: %s, not %d", i, tostring(w), c.worth))

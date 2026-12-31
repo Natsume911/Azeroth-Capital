@@ -1974,6 +1974,13 @@ fn the_engine_answers_the_shared_cases_as_the_addon_does() {
         let there = capital_core::trading::still_there(num(c, "hours").unwrap(), int(c, "days").unwrap() as u8);
         assert_eq!((there * 1000.0).round() as i64, int(c, "there").unwrap(), "{c:?}");
     }
+    // The price expected in three days, for the bargains' order.
+    let later = cases("in_three_days");
+    assert!(later.len() >= 10);
+    for c in &later {
+        let price = capital_core::pricing::toward_usual(int(c, "today").unwrap(), int(c, "usual").unwrap(), capital_core::pricing::COMEBACK_DAYS, None);
+        assert_eq!(price, int(c, "price").unwrap(), "{c:?}");
+    }
     // What a bargain is worth to a purse.
     let worths = cases("purse_worth");
     assert!(worths.len() >= 7);

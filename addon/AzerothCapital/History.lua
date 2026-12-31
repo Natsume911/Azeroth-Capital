@@ -1180,7 +1180,9 @@ local function dealCandidates(market, scan, pause)
 			local most = H.Ceiling(net, threshold, deal.discount)
 			if most and p[1] <= most then p = forSale(scan, id, p) end
 			if most and p and p[1] <= most and not H.Versions(id, market, scan) then
-				out[#out + 1] = { i = id, p = p, sold = sold, sell = sell, net = net, threshold = threshold, through = G().SellThrough(sold, p[2]) }
+				-- What a unit nets at the price expected in three days.
+				local coming = math.max(net, math.floor(math.floor(H.InThreeDays(p[4] or usual, usual) * deal.keep) * (1 - cut)))
+				out[#out + 1] = { i = id, p = p, sold = sold, sell = sell, net = net, coming = coming, threshold = threshold, through = G().SellThrough(sold, p[2]) }
 			end
 		end
 	end
@@ -1209,15 +1211,25 @@ function H.WaitingUnits()
 	end
 end
 
--- What a line that costs `cost` and earns `gain` is worth to a purse: the
--- gold it earns for each coin it takes, itself and a purchase's share of the
--- purse (an evening has room for thirty or so). With gold to spare the lines
--- that earn the most come first; with little, those that earn the most on
--- it. The app's order (trading.rs `purse_worth`, which says what it was
--- measured to bring; shared cases: fixtures/parity.lua `purse_worth`).
-H.PURCHASES = 30
+-- What a line that costs `cost` and is expected to earn `gain` is worth to a
+-- purse: the gold it earns for each coin it takes, itself and a purchase's
+-- share of the purse. With gold to spare the lines that earn the most come
+-- first; with little, those that earn the most on it. The app's order
+-- (trading.rs `purse_worth`, which says what it was measured to bring;
+-- shared cases: fixtures/parity.lua `purse_worth`).
+H.PURCHASES = 60
 function H.PurseWorth(gain, cost, gold)
 	return gain / math.max(1, math.max(0, cost) + math.max(0, gold) / H.PURCHASES)
+end
+
+-- The price expected in three days: a third of the way from the usual one
+-- to today's, in logarithms (the app's, pricing.rs `toward_usual`; shared
+-- cases: fixtures/parity.lua `in_three_days`). For the order alone: what a
+-- line says it earns stays the prudent figure.
+function H.InThreeDays(today, usual)
+	today, usual = tonumber(today) or 0, tonumber(usual) or 0
+	if today <= 0 or usual <= 0 then return math.max(1, today) end
+	return math.max(1, math.floor(math.exp(0.35 * math.log(today) + 0.65 * math.log(usual)) + 0.5))
 end
 
 local function applyDeals(market, candidates, scan)
@@ -1248,11 +1260,10 @@ local function applyDeals(market, candidates, scan)
 			local deposits = deposit(id, bought, through, market)
 			local profit = math.floor(bought * sell * (1 - cut)) - cost - deposits
 			if bought > 0 and H.Worth(profit, cost, H.DEAL.discount) then
-				out[#out + 1] = { i = id, n = bought, max = max, sell = sell, p = profit, cost = cost, name = name(id), sold = sold, deposits = deposits }
+				out[#out + 1] = { i = id, n = bought, max = max, sell = sell, p = profit, cost = cost, name = name(id), sold = sold, deposits = deposits, w = H.PurseWorth(bought * c.coming - cost - deposits, cost, budget) }
 			end
 		end
 	end
-	for _, l in ipairs(out) do l.w = H.PurseWorth(l.p, l.cost, budget) end
 	table.sort(out, function(a, b)
 		if a.w ~= b.w then return a.w > b.w end
 		if a.p ~= b.p then return a.p > b.p end
