@@ -122,6 +122,9 @@ do
 	check(F.on, "on at login: " .. tostring(F.why))
 	local row = F.SelftestRow()
 	check(row.ok and row.x == "registra da sé: nessuna sessione ancora (uccidi, raccogli o pesca nel mondo aperto)", "the self-test before any session: " .. tostring(row.x))
+	-- (The items the login asked the client for have come.)
+	local login = mock.now
+	at(login + 6)
 	mock.printed = {}
 	ns.Command("farm")
 	local text = table.concat(mock.printed, "\n")
@@ -129,6 +132,7 @@ do
 	check(has(text, "l'oro all'ora è un conto, non una misura: uccidi, raccogli o pesca almeno 10 minuti e la sessione si registra da sola, poi vale il tuo ritmo"), "and how it comes: " .. text)
 	check(has(text, "a 60 uccisioni l'ora: circa 4g 89s (da 3g 26s a 7g 33s)"), "gold an hour as arithmetic, with its range: " .. text)
 	check(not has(text, "il tuo ritmo qui"), "no pace said")
+	at(login)
 end
 
 -- --------------------------------------------------------- the session

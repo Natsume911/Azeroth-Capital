@@ -94,6 +94,15 @@ How: a page that rests on everything is not drawn in the click. The window is, a
 
 `addon/tests/bench_start.lua` measures the login's frame, the frames of the first 30 seconds and the auction house's opening frame, with the same export and record. Median of 9 runs, 0.20.0 → 0.21.0: the login's frame 0.42 → 0.40 ms, the heaviest frame of the first 30 seconds 7.9 → 4.8 ms, all their work 15.9 → 12.2 ms, the auction house's opening frame 0.18 → 0.16 ms. What is put off runs in the queue of `ns.Later`, at most 2 ms a frame where it can be split, never in combat: the readings of the bags, gear and professions, the quiet self-test, the zone maps, what the game says of the app's items, the options page, the other addons' check.
 
+The heaviest frame after the login with the character above, 0.29.0 → now, ms (the world catalogue's own loading aside: one file of data, read once, which cannot be split; it takes about 60 here):
+
+| | with the app | without the app |
+|---|---|---|
+| The next-step bar on | 80 → under 20 | 451 → 22 |
+| The bar off | 49 → under 20 | 73 → under 20 |
+
+What the bar and the day's line rest on is worked out before them, a piece a frame (`H.Ready`): without the app that is the week of every item of the house and every merchant's goods, which the first drawing used to ask for all at once (`addon/tests/test_login.lua`).
+
 ## Measured on a real client
 
 None yet. A measurement goes here with the place, the time, the client, the computer and the six readings.

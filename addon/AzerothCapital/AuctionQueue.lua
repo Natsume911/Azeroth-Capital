@@ -215,6 +215,15 @@ local function toDisenchant(itemID)
 	return false
 end
 
+-- What moves with each purchase, and not when the oldest ones go: the
+-- number of lines stands still once the record is full.
+local recorded = 0
+function Q.LogKey()
+	local log = Q.Log().log
+	local last = log[#log]
+	return type(last) == "table" and string.format("%d.%s.%s.%s", recorded, tostring(last.at), tostring(last.i), tostring(last.n)) or "0"
+end
+
 -- `vendor`: bought from a merchant (straight into the bags, not by mail).
 -- A purchase at the auction house keeps the house it was made at and, for
 -- gear bought to disenchant, `de` (never offered for sale afterwards).
@@ -233,6 +242,7 @@ function Q.Record(itemID, quantity, copper, vendor)
 	end
 	p.log[#p.log + 1] = entry
 	if #p.log > LOG_MAX then p.log = prune(p.log) end
+	recorded = recorded + 1
 	-- What is held and still to buy changed: what was kept under the stamp
 	-- (the tooltip's plan) is worked out again.
 	if ns.Touch then ns.Touch() end

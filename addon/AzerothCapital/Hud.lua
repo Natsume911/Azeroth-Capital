@@ -442,11 +442,16 @@ U.Soon = soon
 
 -- ---------------------------------------------------------------- wiring
 
--- After the login's work, put off to the frames after it.
+-- After the login's work, put off to the frames after it: what it says
+-- rests on everything, worked out a piece a frame first.
 ns.On("PLAYER_LOGIN", function()
 	U.away = nil
 	if not U.Wanted() then return end
-	if ns.Later then ns.Later("hud", function() U.Update() end) else ns.Safe(U.Update) end
+	if not ns.Later then return ns.Safe(U.Update) end
+	ns.Later("hud", function(pause)
+		local H = ns.Home
+		if H and H.Ready and U.Allowed() then ns.Holding(H.Ready(pause), U.Update) else U.Update() end
+	end)
 end)
 -- Combat: hidden just before the lockdown; back after it.
 ns.On("PLAYER_REGEN_DISABLED", function()

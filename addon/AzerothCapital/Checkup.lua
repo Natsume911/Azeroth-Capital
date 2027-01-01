@@ -397,6 +397,7 @@ local function visit(label, private, open)
 	if K.why then return false end
 	L.Add("check: " .. label)
 	local was = copy(ns.db.settings)
+	P.Peak()
 	local before, t = errors(), clock()
 	local ok, err = pcall(open)
 	local ms = clock() - t
@@ -407,6 +408,8 @@ local function visit(label, private, open)
 	for key, v in pairs(ns.db.settings) do if not K.MOVES[key] and not same(v, was[key]) then wrong("%s: opening it changes the setting %s", label, tostring(key)) end end
 	for key in pairs(was) do if not K.MOVES[key] and ns.db.settings[key] == nil then wrong("%s: opening it takes the setting %s away", label, tostring(key)) end end
 	settle()
+	-- (A page that rests on everything is drawn in the frames after.)
+	local after, piece = P.Peak()
 	K.why = halted() or not shown() and "the window was closed" or nil
 	if K.why then return false end
 	people()
@@ -415,10 +418,11 @@ local function visit(label, private, open)
 	rest()
 	hover(hovers, kinds, private)
 	K.stops = K.stops + 1
-	say("%s: %.1f ms, %d texts, %d hovers", label, ms, n, #hovers)
+	say("%s: %.1f ms%s, %d texts, %d hovers", label, ms, after and after >= 1 and string.format(", then a frame of %.1f (%s)", after, tostring(piece)) or "", n, #hovers)
 	tell(label, kinds)
 	if errors() > before then wrong("%s: %d errors (below)", label, errors() - before) end
 	if ms > 100 then wrong("%s: takes %d ms to open", label, ms) end
+	if after and after > 100 then wrong("%s: a frame of %d ms after it opens (%s)", label, after, tostring(piece)) end
 	K.why = halted() or not shown() and "the window was closed" or nil
 	return not K.why
 end

@@ -236,9 +236,10 @@ end
 -- Aid's.
 -- The game sends an item's name a moment after it is first asked for: the
 -- list is built again a few seconds later while names are still missing.
+-- `pause`: as P.Plan's; the list is put in place whole, at its end.
 local RETRY, MAX_TRIES = 5, 6
 local itemIndex, itemStamp, itemsPending, itemsAt, itemsTries = nil, nil, false, 0, 0
-local function recipeItems()
+local function recipeItems(pause)
 	local scan = ns.Scan and ns.Scan.Last()
 	local stamp = tostring(scan and scan.at or 0) .. ":" .. tostring(ns.MerchantStamp and ns.MerchantStamp() or 0) .. ":" .. tostring(ns.Scan and ns.Scan.Market and ns.Scan.Market() or "")
 	if itemIndex and itemStamp == stamp then
@@ -247,14 +248,18 @@ local function recipeItems()
 	else
 		itemsTries = 0
 	end
-	itemIndex, itemStamp, itemsPending, itemsAt = {}, stamp, false, ns.Now()
-	if not (C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfo) then return itemIndex, false end
+	local index, waiting = {}, false
+	local function done()
+		itemIndex, itemStamp, itemsPending, itemsAt = index, stamp, waiting, ns.Now()
+		return itemIndex, itemsPending
+	end
+	if not (C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfo) then return done() end
 	local function add(id, price, vendor)
 		local _, _, _, _, _, class = C_Item.GetItemInfoInstant(id)
 		if class ~= 9 or not (price and price > 0) then return end
 		local name = C_Item.GetItemInfo(id)
 		if not name then
-			itemsPending = true
+			waiting = true
 			ns.RequestItem(id)
 			return
 		end
@@ -262,10 +267,10 @@ local function recipeItems()
 		if not taught then return end
 		if not vendor and ns.Anomaly and price > (ns.Anomaly.MostToPay(id) or price) then return end
 		taught = (ns.RecipeItems.Profession(id) or "") .. ":" .. ns.Plain(taught):lower()
-		local e = itemIndex[taught]
+		local e = index[taught]
 		-- A merchant's price is the same tomorrow: it comes first.
 		if not e or (vendor and not e.vendor) or (vendor == e.vendor and price < e.price) then
-			itemIndex[taught] = { item = id, price = price, vendor = vendor }
+			index[taught] = { item = id, price = price, vendor = vendor }
 		end
 	end
 	-- Merchants of this character's faction whose visit still holds (the
@@ -286,10 +291,13 @@ local function recipeItems()
 	-- (A scan of another house says nothing of what is on sale here.)
 	local here = scan and ns.Scan.Market and scan.market == ns.Scan.Market()
 	-- (Nor is one asked over three times its usual price on sale.)
+	local n = 0
 	for id, p in pairs(here and scan.items or {}) do
+		n = n + 1
+		if pause and n % 128 == 0 then pause() end
 		if type(p) == "table" and ns.Scan.Price(id) then add(id, num(p[1]), false) end
 	end
-	return itemIndex, itemsPending
+	return done()
 end
 
 -- The item that teaches a recipe as a merchant of the world catalogue sells
@@ -674,7 +682,8 @@ function P.Plan(input, env, pause)
 	-- Recipes that would give points and the path cannot use: why, and the
 	-- first skill they would be used at.
 	local sources, unknown, unusable = {}, 0, {}
-	for _, r in ipairs(input.recipes) do
+	for n, r in ipairs(input.recipes) do
+		if n % 16 == 0 then pause() end
 		if r.known or env.known(r.id) then
 			sources[r.id] = { avail = 0, l = "known", fixed = 0 }
 		else
@@ -1471,7 +1480,7 @@ function P.For(slug, name, pause)
 	local key = table.concat({ skill, cap, num(c.level), known, scan and num(scan.at) or 0, trainer and num(trainer.at) or 0, d and num(d.generated) or 0,
 		ns.MerchantStamp and ns.MerchantStamp() or 0, P.listed or 0, ns.Language and ns.Language() or "", ns.Scan and ns.Scan.Market and ns.Scan.Market() or "",
 		-- What was bought and what the mailbox holds change what is to buy.
-		ns.Queue and ns.Queue.Log and #(ns.Queue.Log().log or {}) or 0, type(c.seen) == "table" and num(c.seen.mail) or 0, world and 1 or 0, ns.Never and ns.Never.Stamp() or 0 }, ":")
+		ns.Queue and ns.Queue.LogKey and ns.Queue.LogKey() or 0, type(c.seen) == "table" and num(c.seen.mail) or 0, world and 1 or 0, ns.Never and ns.Never.Stamp() or 0 }, ":")
 	local hit = cache[slug]
 	-- Same facts, same path; but one worked out while the game had not yet
 	-- sent an item's name or price is worked out again a little later.
@@ -1502,6 +1511,11 @@ function P.For(slug, name, pause)
 			if ns.Never.InRecipe(r) then never = never + 1 else allowed[#allowed + 1] = r end
 		end
 		recipes = allowed
+	end
+	-- (The items that teach a recipe are looked for in the whole scan.)
+	if pause then
+		recipeItems(pause)
+		pause()
 	end
 	local env = P.Env(slug)
 	local path = P.Plan({ slug = slug, name = name or slug, skill = skill, cap = cap, level = num(c.level), recipes = recipes, closed = closed }, env, pause)

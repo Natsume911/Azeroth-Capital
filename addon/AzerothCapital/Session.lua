@@ -1689,20 +1689,10 @@ ns.On("PLAYER_LOGIN", function()
 	-- every item of the house and each recipe known: weighed a little a frame
 	-- before, never all in one. After the line, what the Market tab shows.)
 	local function work(pause)
-		local H, C = ns.History, ns.CraftQueue
-		if ns.Resale and ns.Resale.Warm then ns.Resale.Warm(pause) end
-		if H and H.WarmDeals then H.WarmDeals(pause) end
-		if C and C.Warm then C.Warm(pause) end
-		-- What the day's line is made of, a piece a frame, then the line
+		local H = ns.History
+		-- What the day's line is made of (Home.lua H.Ready), then the line
 		-- from them (ns.Patiently: kept results, whatever the frames took).
-		local Te = ns.Terminal
-		for _, ready in ipairs({ { "needed", ns.Native.NeededNow }, { "buylist", ns.Queue.KeptBuyList },
-			{ "stock", Te and Te.LocalStock }, { "crafts", Te and Te.OwnCrafts } }) do
-			if ready[2] then
-				pause(true, ready[1])
-				ns.Safe(ready[2])
-			end
-		end
+		if ns.Home and ns.Home.Ready then ns.Home.Ready(pause) end
 		pause(true, "day")
 		ns.Safe(ns.Patiently, say)
 		pause(true, "warm")

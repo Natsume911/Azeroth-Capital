@@ -464,13 +464,18 @@ function R.OwnLines(pause)
 		local k = "cat:" .. tostring(r.npc) .. ":" .. tostring(r.i)
 		if not offers[k] then offers[k] = r end
 	end
-	local seen = 0
+	-- (Seconds of frames: what the crafts and the path keep of the bags,
+	-- asked for each of the goods, is not worked out again at every one.)
+	local seen, from = 0, ns.Clock()
+	local worth
+	local function weigh(r) worth = R.Value(r.i, r.p, r.n, r.a) end
 	for _, r in pairs(offers) do
 		seen = seen + 1
 		if pause and seen % 8 == 0 then pause() end
 		if sameFaction(r.f) and reachable(r) then
-			local o = R.Value(r.i, r.p, r.n, r.a)
-			local b = best[r.i]
+			worth = nil
+			if pause then ns.Holding(from, weigh, r) else weigh(r) end
+			local o, b = worth, best[r.i]
 			if o and o.profit >= least() then
 				if not b or o.profit > b.profit or (o.profit == b.profit and o.n > b.n) then
 					o.from = { r }

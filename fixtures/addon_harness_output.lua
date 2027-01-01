@@ -684,7 +684,7 @@ AzerothCapitalDB = {
 				["sum"] = 0,
 			},
 			[6] = {
-				["f"] = 90,
+				["f"] = 130,
 				["fmax"] = 0,
 				["k"] = "later",
 				["last"] = 0,
@@ -747,7 +747,7 @@ AzerothCapitalDB = {
 				["sum"] = 0,
 			},
 			[13] = {
-				["f"] = 7,
+				["f"] = 47,
 				["fmax"] = 0,
 				["k"] = "usual",
 				["last"] = 0,

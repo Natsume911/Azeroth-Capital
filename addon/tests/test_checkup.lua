@@ -316,6 +316,17 @@ do
 	U.View = view
 	check(problems():find("favor/writs: opening it changes the setting guard", 1, true), "a page that moves a setting: " .. problems())
 	db.settings.guard = nil
+	-- A page opened at once whose later frames (Home.lua H.Ready) are long.
+	local P = ns.Perf
+	local peak = P.Peak
+	check(not report():find("then a frame of", 1, true), "nothing put off: no later frame told")
+	P.Peak = function() return 132.44, "stock" end
+	K.Start()
+	check(report():find("then a frame of 132.4 (stock), ", 1, true) and problems():find("a frame of 132 ms after it opens (stock)", 1, true), "a long frame after the page: " .. problems():sub(1, 120))
+	P.Peak = function() return 8.2, "stock" end
+	K.Start()
+	check(report():find("then a frame of 8.2 (stock), ", 1, true) and problems() == "", "a short one: told, no defect")
+	P.Peak = peak
 end
 
 -- A click on the window stops the pages; the auction house does too. The

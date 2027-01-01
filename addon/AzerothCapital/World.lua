@@ -842,11 +842,12 @@ local function atHome(fn, ...)
 end
 
 -- What a stamp of the prices changes with: the scan, the app's data, what
--- is never to be offered.
+-- is never to be offered, the starting prices once they are in (a value
+-- worked out just before them would stand for W.KEEP).
 local function priceStamp()
 	local s = ns.Scan and ns.Scan.Current and ns.Scan.Current()
 	local d = ns.AppData and ns.AppData()
-	return tostring(s and s.at) .. "|" .. tostring(d and d.generated) .. "|" .. tostring(ns.Never and ns.Never.Stamp())
+	return tostring(s and s.at) .. "|" .. tostring(d and d.generated) .. "|" .. tostring(ns.Never and ns.Never.Stamp()) .. "|" .. tostring(ns.Pack and ns.Pack.Stamp and ns.Pack.Stamp())
 end
 
 -- What is kept for the prices known now (in combat: whatever was there).

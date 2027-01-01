@@ -209,6 +209,7 @@ local function queue() return { keys = {}, runs = {}, head = 1, tail = 0 } end
 local calm, rush = queue(), queue()
 local now -- the queue whose job runs in this frame
 local began, deadline = 0, 0
+local peak, peakOf -- the heaviest frame since it was last asked (P.Peak)
 local ticking, again, inTick = false, false, false
 
 -- Inside a job: waits for the next frame once this frame's share is used
@@ -272,6 +273,7 @@ function tick()
 			local ms = clock() - t
 			P.Slice(q.key, ms, q.piece)
 			P.Slice("later", ms, q.piece or q.key)
+			if ms > (peak or 0) then peak, peakOf = ms, q.piece or q.key end
 			if not ok or coroutine.status(q.job) == "dead" then
 				if not ok and ns.RecordError then ns.RecordError(err) end
 				P.Done(q.key)
@@ -309,6 +311,14 @@ end
 
 -- Whether work put off is still waiting.
 function P.Busy() return pending() end
+
+-- The heaviest frame of the work put off since it was last asked, and what
+-- it was at; nil when there was none.
+function P.Peak()
+	local ms, piece = peak, peakOf
+	peak, peakOf = nil, nil
+	return ms, piece
+end
 
 -- ------------------------------------------------------------ report
 

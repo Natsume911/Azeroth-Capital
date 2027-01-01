@@ -1508,8 +1508,16 @@ function H.Ready(pause, brief)
 	local function counts(first)
 		for k = first, math.min(#list, first + COUNTS - 1) do H.CraftCount(list[k], mine) end
 	end
+	-- (The prices of what the bags hold, the same way.)
+	local function asks(ids, first)
+		for k = first, math.min(#ids, first + COUNTS - 1) do ns.Guard.Ask(ids[k]) end
+	end
 	local function round()
 		if C and C.Warm then C.Warm(pause) end
+		-- (Without the app: the week of every item of the house for its
+		-- bargains, and below every merchant's goods to resell.)
+		pause(nil, "bargains")
+		if ns.History and ns.History.WarmDeals then ns.History.WarmDeals(pause) end
 		pause(nil, "paths")
 		if ns.Leveling and ns.Leveling.Warm then ns.Leveling.Warm(pause) end
 		from = from or ns.Clock()
@@ -1530,8 +1538,25 @@ function H.Ready(pause, brief)
 		end
 		piece("buy list", Q and Q.KeptBuyList)
 		if brief then return end
+		local ids, c = {}, ns.Guard and ns.Guard.Ask and ns.Char()
+		for _, x in ipairs(c and c.bags or {}) do ids[#ids + 1] = x.i end
+		pause(true, "prices of the bags")
+		for k = 1, #ids, COUNTS do
+			ns.Holding(from, ns.Steady, asks, ids, k)
+			pause()
+		end
 		piece("stock", T and T.LocalStock)
+		pause(true, "merchants' goods")
+		if ns.Resale and ns.Resale.Warm then ns.Resale.Warm(pause) end
 		for k = 1, #SOURCES do piece(WORDS[k], rowsOf, k) end
+	end
+	-- (The world's data first, for whoever has prices to weigh it with: the
+	-- paths and the merchants' goods worked out before it came were worked
+	-- out again after.)
+	local W = ns.World
+	if not brief and W and W.Ensure and not W.Loaded() and (ns.AppData() or ns.Scan and ns.Scan.Current and ns.Scan.Current()) then
+		pause(true, "world data")
+		ns.Safe(W.Ensure)
 	end
 	-- (What they rest on moved in the meantime: again, or the last piece
 	-- would do it all in one frame. A third time is the last.)
