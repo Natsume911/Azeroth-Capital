@@ -865,11 +865,10 @@ function A.UpdateCeiling(unitPrice)
 	if not text then
 		if not e then return end
 		text = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		-- The buy page lays its rows out by itself: this line stays out of
-		-- it. Its rows are 15 apart and 342 wide, too little for a sentence;
-		-- under the Buy button (196 wide, 110 from the rows' left) the page
+		-- The buy page lays its rows out by itself, without this line
+		-- (Native.lua, on the game's layouts). Its rows are 15 apart and 342
+		-- wide, too little for a sentence; under the Buy button (196 wide, 110 from the rows' left) the page
 		-- keeps 120 free.
-		text.ignoreInLayout = true
 		local button = type(d.BuyButton) == "table" and d.BuyButton or nil
 		text:SetPoint("TOPLEFT", button or type(d.UnitPrice) == "table" and d.UnitPrice or d, "BOTTOMLEFT", button and -110 or 0, button and -10 or -1)
 		text:SetWidth(342)
@@ -1252,7 +1251,6 @@ function A.ShowKeep(frame, itemID)
 	end
 	if not b then
 		b = CreateFrame("Button", nil, frame)
-		b.ignoreInLayout = true
 		b:SetSize(330, 14)
 		-- Right under the guard's line (46 high, its top 108 above the
 		-- window's foot).
@@ -2279,7 +2277,6 @@ function A.Next(want)
 			or T("La scrittura nelle finestre del gioco è spenta: lo riaccendi in Opzioni › Avanzate.", "Writing in the game's windows is off: turn it back on in Options › Advanced."))
 		return "off"
 	end
-	local ah = AuctionHouseFrame
 	local f, d = buyPage()
 	local onPage = shownItem(f)
 	if onPage and A.Line(onPage) and type(d.QuantityInput) == "table" then
@@ -2295,10 +2292,7 @@ function A.Next(want)
 	if side == "sell" or want == "sell" then first, second = sellStep, function() return buyStep(lines) end end
 	local did = first() or second()
 	if did then return did end
-	if A.HasUndercut() and type(ah.SetDisplayMode) == "function" and AuctionHouseFrameDisplayMode then
-		pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Auctions)
-		return "auctions"
-	end
+	if A.HasUndercut() and ns.Items.Page("Auctions") then return "auctions" end
 	-- Nothing left to do: the bargains there are now (Spots.lua).
 	if not A.recipe and #lines == 0 and ns.Spots and ns.Spots.Due() and ns.Spots.Check() then return "bargains" end
 	-- Today's list already in Auctionator's Shopping tab: bought there. A

@@ -233,10 +233,13 @@ O.ITEMS = {
 		set = function(on) if not ns.Waits("Network") then ns.Network.SetOn(on) end end },
 	{ key = "writeBoxes", label = { "Scrivi nelle finestre del gioco", "Write in the game's windows" },
 		line = { "Prezzi, quantità e ricerche scritti per te.", "Writes prices, quantities, searches for you." },
-		help = { "Scrive il prezzo e la quantità nella casa d'aste, avvia le ricerche e sceglie la ricetta con la sua quantità nella professione. Spento, l'addon li dice soltanto: li scrivi tu. Si spegne da solo se il gioco blocca un'azione dell'addon mentre una di quelle finestre è aperta.",
-			"Writes the price and the quantity at the auction house, starts its searches, and picks the recipe with its quantity in the profession window. Off, the addon only says them: you type them. It turns itself off if the game blocks an action of the addon while one of those windows is open." },
+		help = { "Scrive il prezzo e la quantità nella casa d'aste, avvia le ricerche e scrive quante crearne nella professione. Spento, l'addon li dice soltanto: li scrivi tu. Si spegne da solo se il gioco blocca un'azione dell'addon mentre una di quelle finestre è aperta.",
+			"Writes the price and the quantity at the auction house, starts its searches, and writes how many to craft in the profession window. Off, the addon only says them: you type them. It turns itself off if the game blocks an action of the addon while one of those windows is open." },
 		state = function() return settings().writeBoxes ~= false end,
-		set = function(on) ns.db.settings.writeBoxes = unlessOff(on) end },
+		set = function(on)
+			ns.db.settings.writeBoxes = unlessOff(on)
+			if on then ns.db.pickOff = nil end
+		end },
 	{ key = "versionCheck", label = { "Nuove versioni", "New versions" },
 		line = { "Una riga quando esce una versione nuova.", "One line when a new version is out." },
 		help = { "Una riga quando esce una versione nuova. Per saperlo senza internet, l'addon scambia solo il suo numero di versione con chi lo usa in gilda e nel gruppo (canale nascosto degli addon).",

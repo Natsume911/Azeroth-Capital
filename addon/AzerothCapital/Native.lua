@@ -174,6 +174,21 @@ ns.On("MODIFIER_STATE_CHANGED", function(_, key)
 	pcall(tt.RefreshData, tt)
 end)
 
+-- ----------------------------------------------------- the game's layouts
+--
+-- Some of the game's windows lay their rows out by themselves (the sell
+-- windows, a commodity's buy page: VerticalLayoutFrame). They go through
+-- every child, and leave out those without a `layoutIndex`: a line or a
+-- button of the addon's needs nothing to stay out of the rows. A field
+-- written on it to say so (`ignoreInLayout`) is read by the game as the
+-- window opens, and all the game does after reading it counts as the
+-- addon's: up to 0.29 each visit to the sell window marked it that way, and
+-- through its closing the bags, the mail and the merchant's page. So nothing
+-- the layout reads is ever written on a widget the addon puts in a window of
+-- the game's (test_clean.lua goes through them as the game does).
+N.Layout = { "ignoreInLayout", "includeInLayout", "includeAsLayoutChildWhenHidden", "layoutIndex", "expand", "align",
+	"topPadding", "bottomPadding", "leftPadding", "rightPadding", "minimumWidth", "fixedWidth", "fixedHeight", }
+
 -- ------------------------------------------------------------ the verdict
 
 -- One colour code in every game window the addon writes in (the tooltip,

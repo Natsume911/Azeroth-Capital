@@ -358,14 +358,8 @@ local function buttons(e, ways)
 			end }
 	end
 	if R.Known(e) then
-		local H, label = ns.Home, ns.ProfessionLabel(e.slug)
-		if H and H.Crafting and H.Crafting(label) then
-			local text = ns.T("Scegli la ricetta", "Pick the recipe")
-			out[#out + 1] = { text = text, tip = { text, ns.T("La sceglie nella finestra della professione, che è aperta.", "Picks it in the profession's window, which is open.") }, click = function() ns.NativeCraft.Pick(e.id) end }
-		else
-			local text = ns.T("Le tue professioni", "Your professions")
-			out[#out + 1] = { text = text, tip = { text, ns.T("Da lì apri la professione con un clic.", "From there one click opens the profession.") }, click = function() T.ShowTab("professions") end }
-		end
+		local text = ns.T("Apri la ricetta", "Open the recipe")
+		out[#out + 1] = { text = text, tip = { text, ns.T("Apre la professione su questa ricetta. Creare resta un tuo clic.", "Opens the profession on this recipe. Crafting stays your click.") }, click = function() ns.Home.OpenRecipe(e.id, n) end }
 		return out
 	end
 	for _, w in ipairs(ways) do

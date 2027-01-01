@@ -337,6 +337,29 @@ local function toTab(tab)
 	return function() if ns.Terminal then ns.Terminal.Select(tab) end end
 end
 
+-- A craft's own click: its profession's window on its recipe, for `n`
+-- crafts (NativeCraft.lua K.Open); where that cannot be, the page that
+-- holds the professions' buttons. True when the recipe opens.
+function H.OpenRecipe(spell, n)
+	local K = ns.NativeCraft
+	if K and K.Open and K.Open(spell, n) then return true end
+	H.ByItsButton()
+	return false
+end
+-- The page with the secure buttons that open the professions, and what
+-- they are for.
+function H.ByItsButton()
+	if ns.Terminal then ns.Safe(ns.Terminal.ShowTab, "production") end
+	ns.Flash(ns.T("Apri la professione col suo pulsante qui sotto: la ricetta si sceglie da sola.", "Open the profession with its button below: the recipe is picked by itself."))
+end
+local function toRecipe(spell, n)
+	return function() return H.OpenRecipe(spell, n) end
+end
+-- What its click does, for the row's hover.
+function H.RecipeHint()
+	return ns.T("Clic: apre la professione su questa ricetta.", "Click: opens the profession on this recipe.")
+end
+
 -- A profession's name in the addon's language, as the Professions tab's
 -- cards say it («Cucina», not the game's «Cooking»).
 local function professionLabel(name)
@@ -404,7 +427,7 @@ local function crafts(out)
 						or ns.T("nel piano dell'app · materiali da comprare", "in the app's plan · materials to buy"),
 					gold = profit * left / math.max(1, total),
 					sale = line.outlet == "vendor" and 1 or (saleOf(sch and sch.out, left)),
-					legs = legs, item = sch and sch.out, click = toTab("production"), spell = line.spell, prof = prof, left = left,
+					legs = legs, item = sch and sch.out, click = toRecipe(line.spell, left), spell = line.spell, prof = prof, left = left,
 				}
 			end
 		end
@@ -883,7 +906,7 @@ function H.OwnCrafts(out, plan)
 				or string.format(ns.T("Crea %d %s", "Craft %d %s"), n, name),
 			where = sch and sch.prof and professionLabel(sch.prof) or ns.T("professione", "profession"),
 			why = table.concat(why, " · "),
-			gold = gold, sale = e.sale, legs = legs, item = v.out, click = toTab("production"),
+			gold = gold, sale = e.sale, legs = legs, item = v.out, click = toRecipe(v.spell, n),
 			spell = v.spell, prof = sch and sch.prof, cost = cost, n = n, later = e.later, doubt = e.doubt,
 			change = v.outlet == "auction" and ns.Why and ns.Why.Change(nil, ns.Why.Even(w.ask or v.ask, gold, (v.yield or 1) * n, ns.Guard.Cut())) or nil,
 		}
@@ -1065,7 +1088,7 @@ local function paths(out)
 			if short then why = string.format(ns.T("ti mancano %s per iniziare", "%s short to start"), ns.Coins(short)) .. ((why and why ~= "") and (" · " .. why) or "") end
 			out[#out + 1] = {
 				kind = "path", key = "path:" .. tostring(p.name), what = what, where = where, why = why or "",
-				gold = -num(row.net), sale = 1, legs = legs, click = toTab("production"), spell = step.spell, prof = p.name, later = short and num(cap.to_have) or nil,
+				gold = -num(row.net), sale = 1, legs = legs, click = toRecipe(step.spell), spell = step.spell, prof = p.name, later = short and num(cap.to_have) or nil,
 			}
 		end
 	end
@@ -1532,15 +1555,20 @@ function H.Crafting(name)
 	local a, b = ns.ProfessionSlug(open), ns.ProfessionSlug(name)
 	return open == name or (a ~= nil and a == b)
 end
+-- And it is on screen (beside the auction house too), its recipes showing.
+function H.WindowOn(name)
+	local S, K = ns.Session, ns.NativeCraft
+	return (S and S.at == "craft" or K and K.Showing and K.Showing()) and H.Crafting(name) or false
+end
 
 -- A secure button that opens a profession (only those may), from any of
 -- its names: nil when the character has none such, or its window is open.
--- `spell`: the recipe to pick once it opens.
-function H.OpenButton(name, spell)
+-- `spell`: the recipe to pick once it opens, `n`: how many of it.
+function H.OpenButton(name, spell, n)
 	local S = ns.Session
 	local game = S and S.ProfessionName and S.ProfessionName(name)
-	if not game or (S.at == "craft" and H.Crafting(name)) then return nil end
-	return { kind = "open", prof = game, spell = spell, label = string.format(ns.T("Apri %s", "Open %s"), professionLabel(name)), short = ns.T("Apri", "Open") }
+	if not game or H.WindowOn(name) then return nil end
+	return { kind = "open", prof = game, spell = spell, n = n, label = string.format(ns.T("Apri %s", "Open %s"), professionLabel(name)), short = ns.T("Apri", "Open") }
 end
 
 -- The way to the auction house, when one is known.
@@ -1579,10 +1607,13 @@ function H.Action(o)
 		end
 		return toAuction()
 	elseif o.kind == "craft" or o.kind == "path" then
-		if S and S.at == "craft" and H.Crafting(o.prof) and o.spell then
-			return { kind = "action", label = ns.T("Scegli la ricetta", "Pick the recipe"), short = ns.T("Scegli", "Pick"), run = function() return ns.NativeCraft.Pick(o.kind == "craft" and ns.CraftQueue.PickFirst(o.spell, o.n) or o.spell) end }
+		if o.spell and H.WindowOn(o.prof) then
+			return { kind = "action", label = ns.T("Scegli la ricetta", "Pick the recipe"), short = ns.T("Scegli", "Pick"), run = function()
+				if o.kind == "craft" then ns.NativeCraft.Choose(o.spell, o.left or o.n) end
+				return ns.NativeCraft.Pick(o.kind == "craft" and ns.CraftQueue.PickFirst(o.spell, o.left or o.n) or o.spell)
+			end }
 		end
-		return o.prof and H.OpenButton(o.prof, o.spell) or nil
+		return o.prof and H.OpenButton(o.prof, o.spell, o.kind == "craft" and (o.left or o.n) or nil) or nil
 	elseif o.kind == "deal" or o.kind == "carry" then
 		-- With Auctionator: its Shopping tab, with the quantity and the most
 		-- to pay; its buttons buy.
@@ -1668,8 +1699,9 @@ end
 -- again when the list says it is ready. Picking crafts nothing: the
 -- window's Create stays the player's.
 H.PICK_SECONDS = 10
-function H.PickOnOpen(spell)
-	H.pick = tonumber(spell) and { spell = tonumber(spell), at = ns.Now() } or nil
+function H.PickOnOpen(spell, n)
+	H.pick = tonumber(spell) and { spell = tonumber(spell), n = tonumber(n), at = ns.Now() } or nil
+	if H.pick and ns.NativeCraft and ns.NativeCraft.Choose then ns.NativeCraft.Choose(spell, n) end
 end
 function H.PickNow()
 	local p = H.pick
@@ -1679,8 +1711,10 @@ function H.PickNow()
 		return false
 	end
 	local K = ns.NativeCraft
-	if K and K.Pick and K.Pick(p.spell) then
+	-- (What it has made first, when that is what can be made now.)
+	if K and K.Pick and K.Pick(p.n and ns.CraftQueue.PickFirst(p.spell, p.n) or p.spell) then
 		H.pick = nil
+		if ns.Terminal and ns.Terminal.UnderCraft then ns.Terminal.UnderCraft() end
 		return true
 	end
 	return false
@@ -2051,7 +2085,7 @@ H.Hero = ns.Steadily(function()
 			if n.after then hero.tip[#hero.tip + 1] = ns.T("Poi: ", "Then: ") .. n.after end
 		end
 		if b.kind == "open" then
-			hero.button = { kind = "open", label = b.label, short = b.short, prof = b.prof, item = b.item, spell = task and task.spell }
+			hero.button = { kind = "open", label = b.label, short = b.short, prof = b.prof, item = b.item, spell = task and task.spell, n = task and task.key == "craft" and task.n or nil }
 		elseif b.kind == "none" or not b.kind then
 			hero.button = { kind = "none" }
 		else
@@ -2306,6 +2340,7 @@ function H.Tip(o)
 	local where = o.where and o.where ~= "" and o.where or nil
 	local why = o.why and o.why ~= "" and ns.T("Perché ora: ", "Why now: ") .. o.why or nil
 	if where or why then tip[#tip + 1] = (where or "") .. (where and why and ". " or "") .. (why or "") end
+	if o.spell and (o.kind == "craft" or o.kind == "path") then tip[#tip + 1] = H.RecipeHint() end
 	-- The prices past which it is no longer good advice (Why.lua).
 	tip[#tip + 1] = o.change
 	-- What the player's own results changed, in their words (Learn.lua);

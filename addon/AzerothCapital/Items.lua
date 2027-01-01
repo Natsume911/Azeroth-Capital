@@ -67,13 +67,25 @@ local function stillWanted(w)
 	return not (A and A.Side) or A.Side() == "buy"
 end
 
+-- A page of the auction house (a name of AuctionHouseFrameDisplayMode's:
+-- "Buy", "Auctions"), opened on the player's click; true when it is on
+-- screen. The game holds its mode to be the addon's until the visit ends
+-- (Clean.lua empties it then), so a page already open is left alone.
+function I.Page(mode)
+	local ah, D = AuctionHouseFrame, AuctionHouseFrameDisplayMode
+	if not (type(ah) == "table" and type(D) == "table" and D[mode] and type(ah.SetDisplayMode) == "function") then return false end
+	if viewOf(ah) == D[mode] then return true end
+	ns.Trail.Add("opens the page " .. mode .. " of the auction house")
+	return (pcall(ah.SetDisplayMode, ah, D[mode]))
+end
+
 -- `name` in the house's search bar, searched exactly: the game's own
 -- search with its exact-match filter (Enum.AuctionHouseFilter.ExactMatch)
 -- beside the player's filters; a client without it, the search bar's own
 -- search. True when it went.
 local function searchName(ah, name)
 	if not (name and type(ah.SetSearchText) == "function" and ah.SearchBar and type(ah.SearchBar.StartSearch) == "function") then return false end
-	if AuctionHouseFrameDisplayMode and type(ah.SetDisplayMode) == "function" then pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Buy) end
+	I.Page("Buy")
 	local ok, set = pcall(ah.SetSearchText, ah, name)
 	if not (ok and set ~= false) then return false end
 	local exact = Enum and Enum.AuctionHouseFilter and Enum.AuctionHouseFilter.ExactMatch
@@ -105,9 +117,7 @@ function I.ToAuction(itemID, fallback)
 			-- there already would stay empty, its quantity at 1. Through the
 			-- list, then, in the same instant.
 			local D, view = AuctionHouseFrameDisplayMode, viewOf(ah)
-			if type(D) == "table" and view and (view == D.CommoditiesBuy or view == D.ItemBuy) and type(ah.SetDisplayMode) == "function" then
-				pcall(ah.SetDisplayMode, ah, D.Buy)
-			end
+			if type(D) == "table" and view and (view == D.CommoditiesBuy or view == D.ItemBuy) then I.Page("Buy") end
 			if pcall(ah.SelectBrowseResult, ah, { itemKey = key, minPrice = tonumber(min) or 0 }) then return "page" end
 		elseif ok then
 			-- Asked for: the page opens when the client has it.

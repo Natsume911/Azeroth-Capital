@@ -1253,7 +1253,7 @@ function S.ButtonFor(t)
 			-- (The undercuts of the app's last look: read again on the game's tab.)
 			local ah, D = AuctionHouseFrame, AuctionHouseFrameDisplayMode
 			if t.key ~= "undercut" or not (D and type(ah) == "table" and type(ah.SetDisplayMode) == "function") then return { kind = "none" } end
-			return { kind = "action", label = ns.T("Apri le tue aste", "Open your auctions"), enabled = true, run = function() return (pcall(ah.SetDisplayMode, ah, D.Auctions)) end }
+			return { kind = "action", label = ns.T("Apri le tue aste", "Open your auctions"), enabled = true, run = function() return ns.Items.Page("Auctions") end }
 		end
 		-- (Said as what the click does: A.Next's sale for a sale; for a
 		-- purchase its search, where the player is not on the sell side.)

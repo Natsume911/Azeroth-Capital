@@ -68,8 +68,8 @@ local function label(frame, on)
 	end
 	if not l then
 		l = CreateFrame("Frame", nil, frame)
-		-- The sell window lays its rows out by itself: this stays out of it.
-		l.ignoreInLayout = true
+		-- (Out of the rows the sell window lays out: Native.lua, on the
+		-- game's layouts.)
 		l:SetSize(76, 22)
 		l:SetPoint("LEFT", frame.PostButton, "RIGHT", 6, 0)
 		l.text = l:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

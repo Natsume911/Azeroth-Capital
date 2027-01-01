@@ -279,6 +279,79 @@ issecurevariable = say
 wrote[ah], wrote[sell], wrote[bags], bags.opener = nil, nil, nil, nil
 C_Timer.After = realAfter
 
+-- ----------------------------------------------------- the game's layouts
+--
+-- The sell windows and the buy page go through every child as they open
+-- (LayoutFrame.lua AddLayoutChildren), reading what each says of its place:
+-- a field of the addon's there marks all that follows, closing included.
+do
+	local N = ns.Native
+	local form = ProfessionsFrame.CraftingPage.SchematicForm
+	local goods, item = AuctionHouseFrame.CommoditiesSellFrame, AuctionHouseFrame.ItemSellFrame
+	check(ns.NativeCraft.BuyButton(form) ~= nil, "the button on the recipe's pane")
+	A.ShowKeep(goods, 2447)
+	A.ShowKeep(item, 2447)
+	local seen = 0
+	local function walk(f, depth)
+		for _, list in ipairs({ { f:GetChildren() }, { f:GetRegions() } }) do
+			for _, c in ipairs(list) do
+				seen = seen + 1
+				for _, k in ipairs(N.Layout) do check(rawget(c, k) == nil, "a widget says " .. k .. " to the game's layout") end
+				if depth < 6 then walk(c, depth + 1) end
+			end
+		end
+	end
+	walk(AuctionHouseFrame, 0)
+	walk(goods, 0)
+	walk(item, 0)
+	walk(form, 0)
+	check(seen > 10, "widgets gone through: " .. seen)
+	-- And in the files, where a widget may not have been made here.
+	local toc = assert(io.open("../AzerothCapital/AzerothCapital.toc"))
+	local files = 0
+	for name in toc:read("*a"):gmatch("([%w_\\/]+%.lua)") do
+		local f = io.open("../AzerothCapital/" .. name:gsub("\\", "/"))
+		if f then
+			files = files + 1
+			local text = f:read("*a")
+			f:close()
+			for _, k in ipairs(N.Layout) do check(not text:find("[%w_%]%)]%." .. k .. "%s*=[^=]"), name .. " writes " .. k) end
+		end
+	end
+	toc:close()
+	check(files > 80, "every file looked at: " .. files)
+end
+
+-- --------------------------------------------- a page opened on a click
+do
+	local real, D = AuctionHouseFrame, AuctionHouseFrameDisplayMode
+	local asked = {}
+	AuctionHouseFrameDisplayMode = { Buy = { "x" }, Auctions = { "y" } }
+	AuctionHouseFrame = { displayMode = AuctionHouseFrameDisplayMode.Buy, GetDisplayMode = function(self) return self.displayMode end, SetDisplayMode = function(self, mode) asked[#asked + 1] = mode self.displayMode = mode end }
+	check(ns.Items.Page("Buy") and #asked == 0, "the page already open: the game's window left alone")
+	check(ns.Items.Page("Auctions") and #asked == 1 and ns.Trail.Last(1)[1]:find("opens the page Auctions", 1, true), "another: opened, and among the last steps")
+	check(ns.Items.Page("Other") == false, "one this client does not have: no")
+	AuctionHouseFrame, AuctionHouseFrameDisplayMode = real, D
+end
+
+-- -------------------------------------------------- the bags, by every slot
+do
+	local one, two = mock.bagFrames[1], {}
+	local was = one.Items
+	one.Items = { two, {} }
+	check(C.Names(C.Marks()) == "", "nothing marked: " .. C.Names(C.Marks()))
+	running = OURS
+	write(one.Items[2], "bagID", 3)
+	running = nil
+	check(C.Names(C.Marks()):find("bag slots (AzerothCapital)", 1, true), "the second slot alone is enough: " .. C.Names(C.Marks()))
+	one.Items = { two }
+	running = OURS
+	write(one, "size", 16)
+	running = nil
+	check(C.Names(C.Marks()) == "what opened the bags (AzerothCapital)", "opened in the addon's name: said: " .. C.Names(C.Marks()))
+	wrote[one], one.Items, one.size = nil, was, nil
+end
+
 -- ------------------------------------------------ the length, by the setting
 do
 	ah:Show()

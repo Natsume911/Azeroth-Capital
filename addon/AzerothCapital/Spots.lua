@@ -406,8 +406,7 @@ function P.Check()
 	end
 	P.run = { at = now(), market = market(), rounds = rounds, k = 0, asked = 0, n = #list }
 	-- The game's results list in view (an item's own page may be open).
-	local ah = AuctionHouseFrame
-	if type(ah) == "table" and AuctionHouseFrameDisplayMode and type(ah.SetDisplayMode) == "function" then pcall(ah.SetDisplayMode, ah, AuctionHouseFrameDisplayMode.Buy) end
+	if ns.Items then ns.Items.Page("Buy") end
 	P.Ask()
 	return "started"
 end

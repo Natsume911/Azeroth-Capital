@@ -500,7 +500,18 @@ do
 	C_Container.UseContainerItem = function() end
 	mock.containers[8] = { { itemID = 2449, stackCount = 10 } }
 	mock.fire("BANKFRAME_OPENED")
-	check(AzerothCapitalDB.auto.bank.last.ok == false and AzerothCapitalDB.auto.bank.off, "a move that did nothing turns the automatic run off")
+	check(AzerothCapitalDB.auto.bank.last.ok == false and not AzerothCapitalDB.auto.bank.off and AzerothCapitalDB.auto.bank.bad == 1, "one move that did nothing says nothing of the client: still by itself")
+	AzerothCapitalDB.auto.bank.bad = E.BAD - 1
+	mock.fire("BANKFRAME_CLOSED")
+	mock.fire("BANKFRAME_OPENED")
+	check(AzerothCapitalDB.auto.bank.bad == E.BAD and AzerothCapitalDB.auto.bank.off, "as many in a row as told turn the automatic run off")
+	-- (What 0.29 turned off after a single one is on again.)
+	local kept = AzerothCapitalDB.auto.bank
+	AzerothCapitalDB.auto.bank = { first = kept.first, last = kept.last, n = 27, off = true }
+	check(E.AutoOn("bank") and not AzerothCapitalDB.auto.bank.off, "off since an older version's single miss: on again")
+	AzerothCapitalDB.auto.bank = { last = { ok = false, x = "blocked" }, n = 1, off = true }
+	check(not E.AutoOn("bank"), "refused by the game: it stays off")
+	AzerothCapitalDB.auto.bank = kept
 	check(bp:IsShown() and bp.button:IsEnabled() and bp.button:GetText() == "Prendi dalla banca", "and the panel offers the button")
 	mock.fire("BANKFRAME_CLOSED")
 	mock.fire("BANKFRAME_OPENED")

@@ -257,7 +257,7 @@ local function build()
 	f.open:RegisterForClicks("AnyUp", "AnyDown")
 	f.open:SetAttribute("type", "spell")
 	f.open:SetScript("PostClick", function(self)
-		if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell) end
+		if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell, self.n) end
 		-- A step taken on the addon's advice (the session's summary).
 		if ns.Recap then ns.Safe(ns.Recap.Acted, U.hero and (U.hero.o or U.hero)) end
 	end)
@@ -391,7 +391,7 @@ U.Refresh = ns.Steadily(function()
 		if b.kind == "open" then
 			f.button:Hide()
 			ns.Home.Arm(f.open, b)
-			f.open.spell = b.spell or false
+			f.open.spell, f.open.n = b.spell or false, b.n or false
 			f.open:SetText(U.Label(b))
 			f.open:Show()
 		else

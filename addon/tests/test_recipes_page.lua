@@ -259,7 +259,7 @@ do
 	eq(p.buttons[1]:GetText(), "Put on the list", "off it")
 	U.Choose(GREEK)
 	check(has(p.third:GetText(), "already know"), "one it knows: " .. tostring(p.third:GetText()))
-	check((p.buttons[2]:GetText() == "Your professions" or p.buttons[2]:GetText() == "Pick the recipe"), "its profession from there: " .. tostring(p.buttons[2]:GetText()))
+	eq(p.buttons[2]:GetText(), "Open the recipe", "its profession from there")
 	U.View("known")
 	for _, r in ipairs(p.list.rows) do if r:IsShown() then check(has(r.left:GetText(), ns.TICK), "only what it knows: " .. r.left:GetText()) end end
 	U.View("learn")

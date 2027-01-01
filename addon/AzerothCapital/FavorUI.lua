@@ -120,6 +120,7 @@ local function writView(quest)
 	else
 		v.second = string.format(ns.T("In tutto %s. Il contenuto della borsa varia: l'addon segna le tue e ti dirà la media.", "%s in all. What the purse holds varies: the addon notes yours and will tell you the average."), cost(x.cost, x.est))
 	end
+	if x.spell and not x.done and x.how ~= "have" then v.craft = { x.spell, x.buy.have and x.n - x.buy.have } end
 	if not x.done and not v.place then v.note = ns.T("Quando la accetti, il gioco segna sulla mappa dove va.", "The map shows where it goes once you accept it.") end
 	v.title = ns.T("Cosa serve", "What it takes")
 	v.rows[1] = { need(x.writ, F.Name(x.id)), x.writ.cost and cost(x.writ.cost, x.writ.est) or dim("?"), x.id, nil, toItem(x.id) }
@@ -213,6 +214,11 @@ local function detail(mode, pick)
 		v.buttons[1] = { text = text, click = function() F.Want(want[1], want[2]) end,
 			tip = { text, ns.T("Quello che manca va nella lista sopra la ricerca della casa d'aste, col prezzo massimo. Compri tu, coi pulsanti del gioco. Di nuovo, lo toglie.",
 				"What is missing goes on the list over the auction house's search, with the most to pay. You buy it, with the game's buttons. Again, it is taken off.") } }
+	end
+	if v.craft then
+		local text = ns.T("Apri la ricetta", "Open the recipe")
+		v.buttons[#v.buttons + 1] = { text = text, click = function() ns.Home.OpenRecipe(v.craft[1], v.craft[2]) end,
+			tip = { text, ns.T("Apre la professione su questa ricetta. Creare resta un tuo clic.", "Opens the profession on this recipe. Crafting stays your click.") } }
 	end
 	if v.place then
 		local text = ns.T("Mostra sulla mappa", "Show on the map")

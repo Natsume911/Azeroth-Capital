@@ -711,6 +711,7 @@ function ns.Blocked(addon, fn, what)
 	ns.Trail.Add("refused by the game: " .. tostring(fn or "?"))
 	ns.RecordError(string.format("blocked: %s%s%s", tostring(fn or "?"), #where > 0 and (" (" .. table.concat(where, ", ") .. ")") or "",
 		marks ~= "" and ("; written by addons: " .. marks) or ""))
+	if ns.NativeCraft and ns.NativeCraft.OnBlocked and ns.NativeCraft.OnBlocked(fn) then return true end
 	local off = {}
 	if ns.Errands and ns.Errands.OnBlocked then
 		for _, name in ipairs(ns.Errands.OnBlocked(open) or {}) do off[#off + 1] = name end
@@ -742,8 +743,9 @@ function ns.Blocked(addon, fn, what)
 end
 
 -- Whether the addon may write into the game's own windows: the price and
--- the quantity at the auction house, its searches, the recipe picked and
--- its quantity in the profession window. On unless the player turned it
+-- the quantity at the auction house, its searches, the quantity in the
+-- profession window (the recipe is picked by the game itself: NativeCraft.lua
+-- K.MayPick). On unless the player turned it
 -- off, or a blocked action turned it off (ns.Blocked). Off, the addon
 -- still says the price and the quantity; the player types them.
 function ns.WriteBoxes()

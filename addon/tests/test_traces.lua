@@ -68,6 +68,9 @@ do
 	found = R.Walk({ SomeFrame = game })
 	check(said(found.mine) == "SomeFrame.Panel.bankType\nSomeFrame.Panel.deep.value\nSomeFrame.Panel.rows[n].a x3", "each field it wrote, by its path: " .. said(found.mine))
 	check(found.others.Auctionator == 1 and found.own == 0, "the others' are counted")
+	-- The ten buttons of one window are one line; what weighs comes first.
+	local said2 = R.Say({ { "MerchantItem5ItemButton.count" }, { "MerchantItem6ItemButton.count" }, { "ContainerFrame6.size" }, { "BankPanel.bankType" } })
+	check(table.concat(said2, "|") == "BankPanel.bankType|ContainerFrame#.size|MerchantItem#ItemButton.count x2", "what weighs first, numbered windows together: " .. table.concat(said2, "|"))
 	-- A table all its own is one line, and is not gone into.
 	local own = {}
 	write(own, "x", 1, ME)

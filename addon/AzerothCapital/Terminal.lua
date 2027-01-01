@@ -462,8 +462,8 @@ function T.ResetLines()
 		local item = l.i
 		local click
 		if make > 0 and tonumber(l.spell) and tonumber(l.spell) > 0 then
-			lineTip[#lineTip + 1] = ns.T("Clic: Da creare e comprare, con i pulsanti che aprono la professione.", "Click: To craft and buy, with the buttons that open the profession.")
-			click = toProduction
+			lineTip[#lineTip + 1] = ns.Home.RecipeHint()
+			click = function() ns.Home.OpenRecipe(l.spell, make) end
 		else
 			lineTip[#lineTip + 1] = ns.T("Clic con la casa d'aste aperta: lo cerca lì. Altrimenti apre la sua scheda nel Mercato.", "Click with the auction house open: it searches it there. Else it opens its page in the Market tab.")
 			click = function() if not (ns.Items and ns.Items.ToAuction(item, name)) then T.ShowItem(item) end end
@@ -827,7 +827,7 @@ local function recipeLines(limit)
 		if ns.Home and ns.Home.Sure then doubt, usually = select(2, ns.Home.Sure(v)) end
 		local to = doubt and last or lines
 		to[#to + 1] = { v.name, (doubt and TX.muted or TX.gain) .. "+" .. money(v.profit) .. "|r" .. (v.onlyToday and ns.T(" (solo oggi)", " (today only)") or "") .. (v.craftable > 0 and string.format(" · %d", v.craftable) or ""), v.out,
-			doubt and { v.name, ns.Native.Capital(ns.Home.DoubtText(usually)) .. "." } or nil }
+			doubt and { v.name, ns.Native.Capital(ns.Home.DoubtText(usually)) .. "." } or nil, function() ns.Home.OpenRecipe(v.spell) end }
 	end
 	for _, l in ipairs(last) do lines[#lines + 1] = l end
 	return T.CutList(lines, limit)
@@ -981,15 +981,16 @@ function T.Item(id)
 	end
 	local event = ns.EventText and ns.EventText(id)
 	if event then item.notes[#item.notes + 1] = event end
-	-- What is on sale, cheapest first, from the last scan of this house.
+	-- What is on sale, cheapest first, from the last scan of this house or
+	-- from what was searched after it (Guard.lua G.Newest).
 	local scan = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
-	local p = scan and scan.items[id]
-	if type(p) == "table" and type(p[5]) == "table" then
+	local now, came = nil, nil
+	if ns.Guard and ns.Guard.Newest then now, came = ns.Guard.Newest(id, math.huge) end
+	if now and now.levels[1] then
 		local levels = {}
-		for i = 1, math.min(#p[5] - 1, 7), 2 do levels[#levels + 1] = string.format("%d %s %s", p[5][i + 1], ns.T("a", "at"), money(p[5][i])) end
-		if #levels > 0 then
-			item.notes[#item.notes + 1] = string.format(ns.T("In vendita (%s): %s. In tutto %d.", "On sale (%s): %s. %d in all."), ns.Scan.AgeText() or "", table.concat(levels, " · "), tonumber(p[2]) or 0)
-		end
+		for i = 1, math.min(#now.levels, 4) do levels[i] = string.format("%d %s %s", now.levels[i][2], ns.T("a", "at"), money(now.levels[i][1])) end
+		local when = came == "scan" and scan and ns.Scan.AgeText(scan) or ns.T("la tua ultima ricerca", "your last search")
+		item.notes[#item.notes + 1] = string.format(ns.T("In vendita (%s): %s. In tutto %d.", "On sale (%s): %s. %d in all."), when, table.concat(levels, " · "), tonumber(now.total) or 0)
 	end
 	-- Who asks for it (Quests.lua).
 	local quest = ns.QuestGoods and ns.QuestGoods.Line(id)
@@ -1224,8 +1225,11 @@ local function column(parent, title, x, y, width, rows, rightWidth, tight)
 				self:Seat(b, alone, l[7] and true or false, bare, wide)
 				b.left:SetText(l[1] or "")
 				b.right:SetText(ns.Coined(l[2] or ""))
-				local takes = wide and rightWidth or math.min(rightWidth, T.TextWidth(b.right) + 10)
+				-- (Figures are never cut: past the room meant for them they take
+				-- the words', up to six tenths of the row.)
+				local takes = wide and rightWidth or math.min(math.max(rightWidth, math.floor(self.width * 0.6)), T.TextWidth(b.right) + 10)
 				if takes ~= b.takes then
+					if math.max(rightWidth, takes) ~= math.max(rightWidth, b.takes) then b.right:SetWidth(math.max(rightWidth, takes)) end
 					b.takes = takes
 					b.left:SetWidth(self:Room(b))
 				end
@@ -1596,7 +1600,7 @@ local function openButton(parent, width, height, kind)
 	b:RegisterForClicks("AnyUp", "AnyDown")
 	b:SetAttribute("type", "spell")
 	b:SetScript("PostClick", function(self)
-		if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell) end
+		if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell, self.n) end
 		-- A step taken on the addon's advice (the session's summary).
 		if ns.Recap then ns.Safe(ns.Recap.Acted, self.o) end
 	end)
@@ -1928,7 +1932,7 @@ local function fillGoalStep(b, step, n, acts)
 	if a and a.kind == "open" then
 		b.go:Hide()
 		b.open:SetAttribute("spell", a.prof)
-		b.open.spell = a.spell or false
+		b.open.spell, b.open.n = a.spell or false, a.n or false
 		b.open.o = o
 		b.open:SetText(shortLabel(a))
 		b.open:Show()
@@ -2464,7 +2468,7 @@ function T.FillHero(p, hero)
 	if b.kind == "open" then
 		p.guideButton:Hide()
 		ns.Home.Arm(p.guideOpen, b)
-		p.guideOpen.spell = b.spell or false
+		p.guideOpen.spell, p.guideOpen.n = b.spell or false, b.n or false
 		p.guideOpen.o = hero.o or hero
 		p.guideOpen:SetText(b.label)
 		p.guideOpen:Show()
@@ -2526,7 +2530,7 @@ local function fillRow(b, o)
 	if a and a.kind == "open" then
 		b.go:Hide()
 		b.open:SetAttribute("spell", a.prof)
-		b.open.spell = a.spell or false
+		b.open.spell, b.open.n = a.spell or false, a.n or false
 		b.open.o = o
 		b.open:SetText(shortLabel(a))
 		b.open:Show()
@@ -2932,10 +2936,8 @@ function T.LayoutMarket(p, w, h)
 	local chartH = math.max(48, math.min(150, h - 292))
 	p.chart:SetHeight(chartH)
 	p.chartH = chartH
-	local under = -MARKET.top + 96 + chartH + 4 + 14 + 8
-	for r, n in ipairs(p.notes) do
-		if under + (r - 1) * 19 + 14 <= h - 40 then n:Show() else n:Hide() end
-	end
+	p.noteLines = math.max(0, math.floor((h - 40 - 14 - (-MARKET.top + 96 + chartH + 4 + 14 + 8)) / 19) + 1)
+	T.SeatNotes(p)
 	-- Nothing searched yet: what to do, in the middle of the card.
 	local cx, cy = MARKET.left + MARKET.w / 2, MARKET.top - math.floor(boxH * 0.36)
 	p.middle = { cx, cy }
@@ -2946,6 +2948,23 @@ function T.LayoutMarket(p, w, h)
 	p.prices:ClearAllPoints()
 	p.prices:SetPoint("TOP", p, "TOPLEFT", cx, cy - 46)
 	T.PlaceItemButtons(p)
+end
+
+-- The sentences under the chart: each on two lines where the card has the
+-- room and it needs them, else on one; those past the card's foot wait for
+-- a taller window.
+function T.SeatNotes(p)
+	local left, more = p.noteLines or MARKET.notes, 0
+	for _, n in ipairs(p.notes) do if (n:GetText() or "") ~= "" then more = more + 1 end end
+	for _, n in ipairs(p.notes) do
+		local said = (n:GetText() or "") ~= ""
+		if said then more = more - 1 end
+		local lines = said and left - more >= 2 and T.TextWidth(n) > 340 and 2 or 1
+		if n.SetWordWrap then n:SetWordWrap(lines == 2) end
+		if n.SetMaxLines then n:SetMaxLines(lines) end
+		if left >= lines then n:Show() else n:Hide() end
+		left = left - lines
+	end
 end
 
 -- The buttons of the item's card along its bottom, each as wide as its
@@ -2997,13 +3016,15 @@ function T.FillItem(p, id)
 	p.copy:Show()
 	p.prices:SetText("")
 	local figures = {
-		{ ns.T("Il più basso", "Lowest"), money(item.min) },
-		{ ns.T("Mercato", "Market"), money(item.market) },
+		{ ns.T("Il più basso", "Lowest"), money(item.min), item.min },
+		{ ns.T("Mercato", "Market"), money(item.market), item.market },
 		{ item.soldOwn and ns.T("Venduti al giorno (stima)", "Sold a day (estimate)") or ns.T("Venduti al giorno", "Sold a day"), item.sold and T.PerDay(item.sold) or "—" },
 	}
 	for i, fig in ipairs(p.figures) do
 		fig.label:SetText(figures[i][1])
 		fig.value:SetText(ns.Coined(figures[i][2]))
+		-- (Wider than its place: without the coppers.)
+		if figures[i][3] and T.TextWidth(fig.value) > 110 then fig.value:SetText(ns.Coined(short(figures[i][3]))) end
 	end
 	local parts = {}
 	if item.change24 then parts[#parts + 1] = "24 h " .. pct(item.change24) end
@@ -3042,6 +3063,7 @@ function T.FillItem(p, id)
 		if makers then p.makers:Show() else p.makers:Hide() end
 	end
 	for r, n in ipairs(p.notes) do n:SetText(item.notes[r] or "") end
+	T.SeatNotes(p)
 	T.PlaceItemButtons(p)
 end
 
@@ -3177,8 +3199,7 @@ function T.ProfessionButton(card)
 		end }
 	end
 	local spell = card.stretch and card.stretch.known and card.stretch.spell or nil
-	local S = ns.Session
-	if spell and S and S.at == "craft" and H and H.Crafting(card.name) then
+	if spell and H and H.WindowOn(card.name) then
 		return { kind = "action", label = ns.T("Scegli la ricetta", "Pick the recipe"), run = function() return ns.NativeCraft.Pick(spell) end }
 	end
 	return H and H.OpenButton(card.name, spell) or nil
@@ -3570,7 +3591,7 @@ local function fillProfessions(p)
 				if a and a.kind == "open" then
 					b.go:Hide()
 					b.open:SetAttribute("spell", a.prof)
-					b.open.spell = a.spell or false
+					b.open.spell, b.open.n = a.spell or false, a.n or false
 					b.open:SetText(a.label)
 					b.open:Show()
 				else
@@ -3801,13 +3822,15 @@ local function fillProduction(p)
 		tip[#tip] = k.own and k.what .. ": " .. k.why .. "." or string.format(ns.T("Profitto atteso del piano: +%s.", "The plan's expected profit: +%s."), money(k.profit))
 		-- Where the batch goes when it is not the auction house: «5× X (da disincantare)».
 		local outlet = ns.CraftQueue and ns.CraftQueue.OutletText and ns.CraftQueue.OutletText(k) or ""
-		-- (Its product is the row's item, as in the recipes' list: a click
-		-- opens it, a right click its menu.)
+		-- (Its product is the row's item, for its icon and its menu on a
+		-- right click; a click opens the recipe in its profession.)
 		local sch = ns.db and ns.db.schematics and ns.db.schematics[k.spell]
 		-- (One at a price to check, or that the gold does not pay yet, is not
 		-- gold to count on.)
 		k.gain = ((k.doubt or k.later) and TX.muted or TX.gain) .. "+" .. short(k.profit) .. "|r"
-		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), k.gain .. "  " .. state, type(sch) == "table" and tonumber(sch.out) or nil, tip }
+		tip[#tip + 1] = ns.Home.RecipeHint()
+		crafts[#crafts + 1] = { string.format("%d× %s%s", k.n, k.name, outlet), k.gain .. "  " .. state, type(sch) == "table" and tonumber(sch.out) or nil, tip,
+			function() ns.Home.OpenRecipe(k.spell, k.n) end }
 	end
 	if data() then
 		-- (Cut, the last row says how many more there are: no materials then.)
@@ -4424,6 +4447,12 @@ end
 local CMD = { cellH = 34, argH = 54, gap = 6, minCell = 148, head = 22, wide = 700, chip = 20 }
 T.COMMANDS = CMD
 
+-- What to type after /ac, as the game writes it: «|» opens one of its codes
+-- («[all|name]» lost its n), and two of them are the bar itself.
+function T.UsageOf(e)
+	return ((e.usage and ns.T(e.usage[1], e.usage[2]) or e.cmd):gsub("|", "||"))
+end
+
 -- What a button says on hover: its name, what it does, how a click works
 -- for it, the command to type.
 function T.CommandTip(e)
@@ -4436,7 +4465,7 @@ function T.CommandTip(e)
 	elseif e.on then
 		lines[#lines + 1] = ns.T("Clic: acceso o spento, come le opzioni.", "Click: on or off, as in the options.")
 	end
-	lines[#lines + 1] = TX.muted .. "/ac " .. (e.usage and ns.T(e.usage[1], e.usage[2]) or e.cmd) .. "|r"
+	lines[#lines + 1] = TX.muted .. "/ac " .. T.UsageOf(e) .. "|r"
 	return lines
 end
 
@@ -4479,7 +4508,7 @@ local function commandCell(parent, e, n)
 	b.label:SetText(ns.T(e.label[1], e.label[2]))
 	b.cmd = text(b, "muted", 120)
 	b.cmd:SetPoint("TOPLEFT", b, "TOPLEFT", 8, -19)
-	b.cmd:SetText("/ac " .. (e.usage and ns.T(e.usage[1], e.usage[2]) or e.cmd))
+	b.cmd:SetText("/ac " .. T.UsageOf(e))
 	-- A switch's state, a setting's value, the choice of a short list:
 	-- beside the command, so the name keeps the whole width.
 	b.state = text(b, "muted", 70, "RIGHT")
@@ -5112,24 +5141,39 @@ end
 -- map would be behind it. It goes under the map until the map closes (the
 -- game's own notice, EventRegistry "WorldMapOnHide"), after the fight if
 -- one began meanwhile: the window holds the game's own secure buttons.
+-- `T.lowered`: what it is under, each until that closes.
+T.lowered = {}
+local function sink(why)
+	local f = T.frame
+	if not f or not f:IsShown() or ns.InCombat() then return false end
+	T.lowered[why] = true
+	f:SetFrameStrata("LOW")
+	return true
+end
+local function rise(why)
+	if not T.lowered[why] or ns.InCombat() or not T.frame then return false end
+	T.lowered[why] = nil
+	if next(T.lowered) == nil then T.frame:SetFrameStrata("HIGH") end
+	return true
+end
+
 function T.UnderMap()
-	local f, E = T.frame, EventRegistry
-	if not f or not f:IsShown() or ns.InCombat() or not (E and E.RegisterCallback) then return false end
+	local E = EventRegistry
+	if not (E and E.RegisterCallback) then return false end
 	if not T.mapHeard then
 		T.mapHeard = pcall(E.RegisterCallback, E, "WorldMapOnHide", function() T.OverMap() end, T)
 		if not T.mapHeard then return false end
 	end
-	T.lowered = true
-	f:SetFrameStrata("LOW")
-	return true
+	return sink("map")
 end
+function T.OverMap() return rise("map") end
 
-function T.OverMap()
-	if not T.lowered or ns.InCombat() or not T.frame then return false end
-	T.lowered = nil
-	T.frame:SetFrameStrata("HIGH")
-	return true
-end
+-- The same for a recipe opened from it: the profession's window would be
+-- behind. Over it again once that closes, or as soon as the player turns to
+-- this one (a tab, its title dragged, its key).
+function T.UnderCraft() return sink("craft") end
+function T.OverCraft() return rise("craft") end
+ns.On("TRADE_SKILL_CLOSE", function() T.OverCraft() end)
 
 local function build()
 	local f = CreateFrame("Frame", "AzerothCapitalTerminal", UIParent, BACKDROP)
@@ -5150,7 +5194,10 @@ local function build()
 	f:SetScript("OnSizeChanged", function(_, width, height) ns.Safe(T.SizeChanged, width, height) end)
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
-	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStart", function(self)
+		T.OverCraft()
+		self:StartMoving()
+	end)
 	f:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
 		ns.Safe(savePosition, self)
@@ -5561,6 +5608,7 @@ end
 
 function T.Select(id)
 	id = choose(id)
+	T.OverCraft()
 	if id ~= "services" then T.CloseMenu() end
 	T.Refresh()
 end
@@ -5598,6 +5646,7 @@ function T.Show()
 	end
 	local fresh = not T.frame
 	T.frame = T.frame or build()
+	T.OverCraft()
 	T.frame:Show()
 	if fresh and T.IsMini() then T.SetMini(true) else T.Refresh() end
 end
@@ -5628,6 +5677,7 @@ end
 for _, event in ipairs({ "UI_SCALE_CHANGED", "DISPLAY_SIZE_CHANGED" }) do ns.On(event, refit) end
 ns.On("PLAYER_REGEN_ENABLED", function()
 	if not (WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown()) then T.OverMap() end
+	if not (ns.NativeCraft and ns.NativeCraft.Showing()) then T.OverCraft() end
 	if T.placeLater then
 		T.placeLater = nil
 		ns.Safe(T.ResetPlace)

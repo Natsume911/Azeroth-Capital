@@ -1653,7 +1653,6 @@ end
 
 local function build(adapter)
 	local box = CreateFrame("Frame", nil, adapter.frame, BackdropTemplateMixin and "BackdropTemplate" or nil)
-	box.ignoreInLayout = true
 	box:SetSize(372, 104)
 	box:SetFrameStrata("HIGH")
 	if box.SetBackdrop then
@@ -1835,8 +1834,9 @@ end
 local function buildLine(adapter)
 	local f = adapter.frame
 	local line = CreateFrame("Button", nil, f)
-	-- The sell window lays its rows out by itself: the line stays out of it.
-	line.ignoreInLayout = true
+	-- (The sell window lays its rows out by itself and leaves out what has no
+	-- place in them. Nothing is written on the line for it to read: Native.lua
+	-- N.Layout.)
 	line:SetSize(330, 46)
 	line:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 14, 108)
 	line.text = line:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

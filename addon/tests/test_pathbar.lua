@@ -142,13 +142,14 @@ do
 	local line = K.progress.lines[1]
 	check(line.kind == "learn" and line.spell == 9999, "the next recipe is still to learn")
 	check(has(plain(line.text), "Per salire: prima compra") and has(plain(line.text), "all'asta") and has(plain(line.text), "a punto"), "what to buy, where, the crafts after, a point's cost: " .. plain(line.text))
-	-- The writing in the game's windows off: the click says it, picks nothing.
-	AzerothCapitalDB.settings.writeBoxes = false
+	-- Picking held against the addon by this client (NativeCraft.lua
+	-- K.MayPick): the click says it, picks nothing.
+	AzerothCapitalDB.pickOff = ns.version
 	mock.onScreen = {}
 	local form = prof.CraftingPage.SchematicForm
 	local before = form.recipe
-	check(K.PickLine(line) == "said" and form.recipe == before, "writing off: nothing picked")
-	AzerothCapitalDB.settings.writeBoxes = nil
+	check(K.PickLine(line) == "said" and form.recipe == before, "no more picked: said")
+	AzerothCapitalDB.pickOff = nil
 end
 
 -- --------------------------------------------------------- the path's end

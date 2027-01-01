@@ -237,11 +237,32 @@ function K.Added(frame)
 	return { label = labels[frame], line = lines[frame] }
 end
 
--- How many to write for a recipe: the plan's crafts left, else the path's
+-- The craft the player opened from the addon's own pages (K.Open, the
+-- buttons that open a profession): { spell, n }, one less at each made.
+K.chosen = nil
+function K.Choose(spell, n)
+	spell, n = tonumber(spell), math.floor(tonumber(n) or 0)
+	K.chosen = spell and n > 0 and { spell = spell, n = n } or nil
+end
+function K.ChosenLeft(spell)
+	local c = K.chosen
+	return c and c.spell == spell and c.n > 0 and c.n or nil
+end
+ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+	local c = K.chosen
+	if unit ~= "player" or not c or ns.Secret(spellID) or spellID ~= c.spell then return end
+	c.n = c.n - 1
+	if c.n <= 0 then K.chosen = nil end
+end)
+
+-- How many to write for a recipe: the crafts of the one followed, or
+-- opened from the addon's pages, left; the plan's, else the path's
 -- stretch; nil for any other recipe.
 function K.Want(spell)
 	local left = ns.Follow and ns.Follow.Left(spell)
 	if left and left > 0 then return left end
+	local chosen = K.ChosenLeft(spell)
+	if chosen then return chosen end
 	local info = K.Info(spell)
 	local p = not (info.plan or info.path) and K.Piece(spell)
 	return info.plan or info.path or p and p.n or nil
@@ -399,6 +420,9 @@ function K.DetailText(spell)
 		out[#out + 1] = info.profit and string.format(T("Crea %d%s · rende circa %s", "Craft %d%s · earns about %s"), info.plan, outlet, ns.Coins(info.profit))
 			or string.format(T("Crea %d%s", "Craft %d%s"), info.plan, outlet)
 		if info.usual then out[#out + 1] = ns.Guard.OnlyToday(info.usual) end
+	elseif K.ChosenLeft(spell) and not info.path then
+		-- (Opened from the addon's pages: as many as they said.)
+		out[#out + 1] = string.format(T("Crea %d%s", "Craft %d%s"), K.ChosenLeft(spell), "")
 	end
 	local p = K.Piece(spell)
 	if p then
@@ -595,6 +619,14 @@ local function reveal(p)
 		if type(S[f[1]]) == "function" then pcall(S[f[1]], f[2]) end
 	end
 end
+-- Picking writes nothing of the addon's in the game's window: the game is
+-- asked, and its own window answers. So it is done with the writing off
+-- too (ns.WriteBoxes), unless the game refused an action while the recipe
+-- shown was held to be the addon's (K.OnBlocked): with this version the
+-- recipe is then said, not picked, until the writing is turned on again.
+function K.MayPick()
+	return not (ns.db and ns.db.pickOff == ns.version)
+end
 local function pick(p, spell)
 	local S = C_TradeSkillUI
 	if type(S) ~= "table" then return false end
@@ -752,7 +784,6 @@ function K.Detail(p, spell)
 		-- top holds the recipe's name and what it requires, and the space
 		-- under the reagents is left to the game and other addons.
 		line = form:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-		line.ignoreInLayout = true
 		line:SetJustifyH("LEFT")
 		if line.SetJustifyV then line:SetJustifyV("BOTTOM") end
 		lines[form] = line
@@ -1139,7 +1170,6 @@ function K.BuyButton(form)
 	if K.buy and K.buy.button then return K.buy.button end
 	if type(form) ~= "table" or type(CreateFrame) ~= "function" then return nil end
 	local b = CreateFrame("Button", nil, form, "UIPanelButtonTemplate")
-	b.ignoreInLayout = true
 	b:SetSize(150, 22)
 	b:SetPoint("BOTTOMRIGHT", form, "BOTTOMRIGHT", -22, 44)
 	b:SetText(T("Compra i materiali", "Buy the materials"))
@@ -1210,8 +1240,8 @@ function K.Next()
 	end
 	local info = C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(chosen)
 	if type(info) ~= "table" then return "idle" end
-	-- Writing in the game's windows off: the recipe is said, not picked.
-	if not ns.WriteBoxes() then
+	-- (Where the game held it against the addon: said, not picked.)
+	if not K.MayPick() then
 		ns.Flash(string.format(T("Prossimo: %s.", "Next: %s."), ns.Plain(info.name or tostring(chosen))))
 		return "off"
 	end
@@ -1226,11 +1256,92 @@ end
 -- never one still to learn, which its list does not show.
 function K.Pick(spell)
 	local p = page()
-	if not (spell and p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() and ns.WriteBoxes()) then return false end
+	if not (spell and p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() and K.MayPick()) then return false end
 	local info = C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(spell)
 	if type(info) ~= "table" or info.learned == false or not ofThisWindow(spell) or not pick(p, spell) then return false end
 	K.Sync()
 	return true
+end
+
+-- Whether the player's own profession window shows its recipes.
+function K.Showing()
+	local p = page()
+	if not (p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()) or ns.OthersProfession() then return false end
+	return type(p.IsShown) ~= "function" or p:IsShown() and true or false
+end
+
+-- A craft the addon proposes, opened from any of its pages with one click:
+-- its profession's window, on its recipe, for `n` crafts. The window open
+-- already picks it; closed, the game opens it on the recipe, as it does
+-- for a tracked one (C_TradeSkillUI.OpenRecipe), and the recipe is asked
+-- for again once the window is there (Home.lua H.PickOnOpen). False when
+-- it cannot be done from here (the caller then shows the page with the
+-- secure buttons that open the professions): an unknown recipe, a client
+-- that refuses it or whose window did not come twice.
+K.OPENS = 2 -- seconds the game takes to open the window, at most
+function K.Open(spell, n)
+	spell = tonumber(spell)
+	local S, H, c = C_TradeSkillUI, ns.Home, ns.Char()
+	if not spell or type(S) ~= "table" or type(S.OpenRecipe) ~= "function" then return false end
+	if not (c and type(c.recipes) == "table" and c.recipes[spell]) then return false end
+	if ns.InCombat() then
+		ns.Flash(T("Le professioni si aprono dopo il combattimento.", "Professions open once the fight is over."))
+		return true
+	end
+	K.Choose(spell, n)
+	if K.Showing() and K.Pick(ns.CraftQueue.PickFirst(spell, n)) then
+		ns.Terminal.UnderCraft()
+		return true
+	end
+	if K.shut or not K.MayPick() then
+		-- (Once its button opens the profession.)
+		H.PickOnOpen(spell, n)
+		return false
+	end
+	H.PickOnOpen(spell, n)
+	ns.Trail.Add("opens recipe " .. spell)
+	local ask = {}
+	K.opening = ask
+	if not pcall(S.OpenRecipe, spell) then return false end
+	if C_Timer and C_Timer.After then
+		C_Timer.After(K.OPENS, function()
+			-- (Come, even if closed since; or another asked for meanwhile.)
+			if K.opening ~= ask or K.Showing() or ns.InCombat() or K.shut then return end
+			K.opening = nil
+			-- (On screen with the game's own list of professions: no miss.)
+			local there = type(ProfessionsFrame) == "table" and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()
+			K.missed = (K.missed or 0) + (there and 0 or 1)
+			H.PickOnOpen(spell, n)
+			K.Instead("no window came", K.missed > 1)
+		end)
+	end
+	return true
+end
+
+-- (Opened by its button meanwhile, it says nothing of this way.)
+ns.On("TRADE_SKILL_SHOW", function() if K.opening then K.opening, K.missed = nil, nil end end)
+
+-- This client does not open a profession from an ordinary click: the page
+-- with the secure buttons instead; `shut`: for the rest of this session.
+function K.Instead(why, shut)
+	K.shut = shut or nil
+	ns.Trail.Add("the recipe's window does not open from here: " .. why)
+	ns.Home.ByItsButton()
+end
+-- An action refused to the addon (Core.lua ns.Blocked): true when it was
+-- this opening. Any other, with the profession's recipe held to be the
+-- addon's: no more picking with this version (K.MayPick).
+function K.OnBlocked(fn)
+	if tostring(fn):find("OpenRecipe", 1, true) then
+		if not K.shut then K.Instead("refused", true) end
+		return true
+	end
+	local p = page()
+	if p and ns.db and ns.Clean and ns.Clean.Writer(p.SchematicForm, "currentRecipeInfo") == ns.name then
+		ns.db.pickOff = ns.version
+		ns.Trail.Add("the recipe shown is held to be the addon's: no more picked")
+	end
+	return false
 end
 
 -- ------------------------------------------------ the trainer's window
@@ -1659,8 +1770,8 @@ local function whereTo(line)
 	return spot and (tonumber(spot.map) or 0) > 0 and spot or nil
 end
 
--- A line's click: its recipe picked in the game's list (writing in the
--- game's windows off: said); a rank says where it is learned. What is to
+-- A line's click: its recipe picked in the game's list (said, where no
+-- more are picked: K.MayPick); a rank says where it is learned. What is to
 -- learn from somebody known: on the map too, or TomTom's arrow
 -- (Places.lua P.Go), without opening the map over the window.
 function K.PickLine(line)
@@ -1681,7 +1792,7 @@ function K.PickLine(line)
 	end
 	if K.Pick(line.spell) then return "picked" end
 	if how then return "said" end
-	if not ns.WriteBoxes() or line.kind == "learn" then
+	if not K.MayPick() or line.kind == "learn" then
 		ns.Flash(string.format(T("Prossimo: %s.", "Next: %s."), ns.Plain(ns.Leveling and ns.Leveling.Name(line.row.step) or tostring(line.spell))))
 		return "said"
 	end

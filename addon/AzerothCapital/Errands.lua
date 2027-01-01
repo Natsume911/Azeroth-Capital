@@ -54,9 +54,13 @@ function E.Auto(kind)
 	return s.autoBank ~= false
 end
 
--- What an automatic run did on this client: the first time and the last.
--- One that errored or did nothing turns the automatic run off (`off`); the
--- button stays, and turning the option off and on again tries anew.
+-- What an automatic run did on this client: the first time, the last, and
+-- how many in a row did nothing (`bad`). An action the game refused turns
+-- the automatic run off (`off`) at once; a run that errored or did nothing
+-- only when E.BAD of them come one after the other (a slow server, a letter
+-- already empty: one alone says nothing of the client). The button stays,
+-- and turning the option off and on again tries anew.
+E.BAD = 3
 function E.Note(kind, ok, why)
 	local db = ns.db
 	if not db then return end
@@ -67,13 +71,14 @@ function E.Note(kind, ok, why)
 	r.last = entry
 	r.n = (tonumber(r.n) or 0) + 1
 	local was = r.off
-	r.off = (not ok) or nil
+	r.bad = not ok and (tonumber(r.bad) or 0) + 1 or nil
+	r.off = not ok and (why == "blocked" or r.bad >= E.BAD) or nil
 	db.auto[kind] = r
 	-- Turned off now: said once in the news, never silently.
 	if r.off and not was and ns.Notify then
 		local what = kind == "mail" and ns.T("Il ritiro della posta", "Collecting the mail") or ns.T("Il prelievo dalla banca", "Taking from the bank")
-		ns.Notify("info", string.format(ns.T("%s non si fa più da solo: la volta scorsa non ha funzionato (%s). Resta il pulsante; per riprovare in automatico spegni e riaccendi l'opzione.",
-			"%s no longer runs by itself: last time it did not work (%s). The button stays; to try it by itself again turn its option off and on."), what, tostring(why or "?")),
+		ns.Notify("info", string.format(ns.T("%s non si fa più da solo: non ha funzionato (%s). Resta il pulsante; per riprovare in automatico spegni e riaccendi l'opzione.",
+			"%s no longer runs by itself: it did not work (%s). The button stays; to try it by itself again turn its option off and on."), what, tostring(why or "?")),
 			{ key = "errand-off:" .. kind, action = "options" })
 	end
 end
@@ -101,7 +106,10 @@ end
 function E.AutoOn(kind)
 	if not E.Auto(kind) then return false end
 	local r = ns.db and type(ns.db.auto) == "table" and ns.db.auto[kind]
-	return not (type(r) == "table" and r.off)
+	if type(r) ~= "table" then return true end
+	-- (Up to 0.29 one run that did nothing was enough: on again.)
+	if r.off and r.bad == nil and type(r.last) == "table" and r.last.x ~= "blocked" then r.off, r.bad = nil, 1 end
+	return not r.off
 end
 
 -- For the self-test: one sentence per errand that ran by itself.
@@ -112,7 +120,7 @@ function E.Status()
 		if type(r) == "table" and type(r.first) == "table" then
 			local first = r.first.ok and "worked the first time" or ("failed the first time (" .. tostring(r.first.x or "?") .. ")")
 			local last = r.last and (r.last.ok and "last run ok" or ("last run failed (" .. tostring(r.last.x or "?") .. ")")) or ""
-			out[#out + 1] = string.format("%s on open: %s, %d runs, %s%s", kind, first, tonumber(r.n) or 0, last, r.off and "; now by its button only" or "")
+			out[#out + 1] = string.format("%s on open: %s, %d runs, %s%s", kind, first, tonumber(r.n) or 0, last, not E.AutoOn(kind) and r.off and "; now by its button only" or "")
 		end
 	end
 	return out

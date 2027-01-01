@@ -90,7 +90,7 @@ do
 			f:close()
 		end
 	end
-	check(texts >= 8, "the texts that name one were found: " .. texts)
+	check(texts >= 6, "the texts that name one were found: " .. texts)
 	check(ns.News.ActionText("production") == "Click: Professions, To craft and buy.", "the news' word for it: " .. tostring(ns.News.ActionText("production")))
 end
 

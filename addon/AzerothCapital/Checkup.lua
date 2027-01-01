@@ -128,7 +128,7 @@ end
 -- A text of a page as it can be told: no colours, no player's name, short.
 local function plain(text)
 	text = tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|n", " ")
-	return (text:gsub("%c", " "))
+	return (text:gsub("%c", " "):gsub("^%s+", ""))
 end
 -- (The names go before it is cut: the half of one would be known to none.)
 local function told(text)
@@ -148,7 +148,8 @@ local function broken(text)
 	if word("nil") then return "nil" end
 	if t:find("%%[%d%.]*[dsf]%f[^%w\128-\255]") then return "a blank not filled" end
 	if t:find("table: ", 1, true) or t:find("function: ", 1, true) then return "a table" end
-	if t:find("|", 1, true) then return "a code of the game's" end
+	-- (Two of them are one upright bar, written as it is.)
+	if t:gsub("||", ""):find("|", 1, true) then return "a code of the game's" end
 	return nil
 end
 K.Broken = broken
@@ -658,9 +659,10 @@ RULES[#RULES + 1] = { "the saved data", function(bad)
 	return total
 end }
 
--- A scan: the cheapest price first, whole and never nothing.
+-- A scan: the cheapest price first, whole and never nothing. (The last one
+-- saved, also while the prices come from the app.)
 RULES[#RULES + 1] = { "the scan", function(bad)
-	local scan, n = ns.Scan and ns.Scan.Current and ns.Scan.Current(), 0
+	local scan, n = ns.Scan and ns.Scan.Last and ns.Scan.Last(), 0
 	for id, p in pairs(type(scan) == "table" and type(scan.items) == "table" and scan.items or {}) do
 		if type(p) == "table" then
 			n = n + 1

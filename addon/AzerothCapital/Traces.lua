@@ -170,19 +170,31 @@ function R.Walk(from, pause, most)
 	return out
 end
 
--- The fields found, in words: at most R.MOST, as many again counted.
+-- Fields that weigh: the game reads them on its way to what it keeps for
+-- itself (an item used from the bags, a bank tab, the next opening of the
+-- auction house: Clean.lua), or they tell what ran in the addon's name.
+R.WEIGH = { "bankType", "bagID", "displayMode", "itemLocation", "currentRecipeInfo", "durationIndex", "currentValue", "selectedTab", "size", "bagsShown", "ignoreInLayout", }
+
+-- The fields found, in words: those that weigh first, at most R.MOST, as
+-- many again counted.
 function R.Say(list)
-	local lines, seen = {}, {}
+	local lines, seen, weighs = {}, {}, {}
+	for n, k in ipairs(R.WEIGH) do weighs[k] = n end
 	for _, m in ipairs(list) do
-		-- (Ten rows of one list are one line.)
-		local text = (m[1]:gsub("%[%d+%]", "[n]"):gsub(":%d+", ":n")) .. (m[2] and " (made by the addon)" or "")
+		-- (Ten rows of one list are one line, and the ten buttons of one
+		-- window: MerchantItem#ItemButton.)
+		local text = (m[1]:gsub("%[%d+%]", "[n]"):gsub(":%d+", ":n"):gsub("%d+", "#")) .. (m[2] and " (made by the addon)" or "")
 		if seen[text] then
 			seen[text].n = seen[text].n + 1
 		else
-			seen[text] = { text = text, n = 1 }
+			seen[text] = { text = text, n = 1, at = #lines + 1, first = weighs[m[1]:match("([%w_]+)$") or ""] or 99 }
 			lines[#lines + 1] = seen[text]
 		end
 	end
+	table.sort(lines, function(a, b)
+		if a.first ~= b.first then return a.first < b.first end
+		return a.at < b.at
+	end)
 	local out = {}
 	for i, l in ipairs(lines) do
 		if i > R.MOST then out[#out + 1] = string.format("and %d more", #lines - R.MOST) break end

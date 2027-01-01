@@ -10,6 +10,11 @@
 -- which every merchant, bank and mailbox opens after it. An item used from
 -- the bags in a fight was refused that way, long after the auction house.
 --
+-- The fields that began it are written no more (0.30: the lines and buttons
+-- the addon adds to those windows carried one each, which the game read as
+-- it laid the window out: Native.lua, on the game's layouts). What is below
+-- stays for what another addon, or a field not known yet, leaves there.
+--
 -- So, once the auction window is closed, if an addon wrote in it:
 --   * its display mode is forgotten (the game sets it anew as it opens);
 --   * the bags are closed once more by their own close button, with none
@@ -75,9 +80,24 @@ local WATCHED = {
 	{ "recipe", function() return at("ProfessionsFrame", "CraftingPage", "SchematicForm") end, "currentRecipeInfo" },
 	{ "crafts", function() return at("ProfessionsFrame", "CraftingPage", "CreateMultipleInputBox") end, "currentValue" },
 	{ "bank", function() return at("BankPanel") end, "bankType" },
-	{ "bag slots", function() return at("ContainerFrameContainer", "ContainerFrames", 1, "Items", 1) end, "bagID" },
-	{ "bags in one window", function() return at("ContainerFrameCombinedBags", "Items", 1) end, "bagID" },
 }
+
+-- The bags, window by window: the place of each of their items (an item
+-- used reads its own), and whether the addon's name was on what opened them
+-- last (each window keeps its size from then: no harm by itself, and what
+-- marks the merchant's and the mail's pages opened with them).
+local function bagMarks()
+	local slots, opened = nil, nil
+	for _, f in ipairs(C.BagFrames() or {}) do
+		if type(f) == "table" then
+			opened = opened or C.Writer(f, "size")
+			for _, b in ipairs(type(f.Items) == "table" and f.Items or {}) do
+				slots = slots or C.Writer(b, "bagID")
+			end
+		end
+	end
+	return slots, opened
+end
 
 -- { { name, addon }, … } of the watched fields an addon wrote last;
 -- `auction`: those the auction window reads alone.
@@ -86,6 +106,11 @@ function C.Marks(auction)
 	for _, w in ipairs(WATCHED) do
 		local addon = (w[4] or not auction) and C.Writer(w[2](), w[3])
 		if addon then out[#out + 1] = { w[1], addon } end
+	end
+	if not auction then
+		local slots, opened = bagMarks()
+		if slots then out[#out + 1] = { "bag slots", slots } end
+		if opened then out[#out + 1] = { "what opened the bags", opened } end
 	end
 	return out
 end

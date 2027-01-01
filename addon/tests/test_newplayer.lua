@@ -313,7 +313,7 @@ do
 	T.Refresh()
 	check(has(plain(row.left:GetText()), "a red label says who sells below you") and set.width == col.width - 12 and set.lines == 2, "the sentence of an empty list: its row's width, two lines: " .. tostring(set.width))
 	col:Fill({ { "2× Demo Goods", "at auction · 12s", 1 }, { "1× Demo Cloth", "at auction · 3s", 2 } }, "nothing")
-	check(set.width == col.width - col.rightWidth - 32 and set.lines == 1, "with amounts beside: one line, its own room: " .. tostring(set.width))
+	check(set.width == col.width - math.max(T.TextWidth(row.right) + 10, 0) - 32 and set.lines == 1, "with amounts beside: one line, its own room: " .. tostring(set.width))
 	local _, sub = ns.Hud.Lines({ title = "x", gold = 1200, rate = 2400, minutes = 30 })
 	check(not has(sub, "nothing yet"), "the bar: the figures alone: " .. plain(sub))
 	_, sub = ns.Hud.Lines({ title = "x" })
