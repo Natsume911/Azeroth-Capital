@@ -222,7 +222,8 @@ struct SettingsView: View {
             if selfTest, let d = diagnostics {
                 let failed = Int(d.total) - Int(d.passed)
                 if failed > 0 { return (.warn, Lf("{failed} controlli falliti", "{failed} checks failed", ["failed": "\(failed)"])) }
-                if !d.errors.isEmpty { return (.warn, Lf("{errors} errori", "{errors} errors", ["errors": "\(d.errors.count)"])) }
+                let errors = d.errors.filter { !$0.older }.count
+                if errors > 0 { return (.warn, Lf("{errors} errori", "{errors} errors", ["errors": "\(errors)"])) }
             }
             return (.ok, L("Aggiornato", "Up to date"))
         case "outdated", "world_missing": return (.warn, L("Da aggiornare", "Out of date"))
@@ -453,9 +454,11 @@ struct SettingsView: View {
                    helper: earlier && !model.gameRestartNeeded ? L("Rapporto di un addon precedente: in gioco /reload.", "Report from an earlier addon: /reload in game.") : nil,
                    caution: true) {
             if let d = report {
-                let fine = d.passed == d.total && d.errors.isEmpty
+                // (An older addon's errors stay in the report, not in the count.)
+                let errors = d.errors.filter { !$0.older }.count
+                let fine = d.passed == d.total && errors == 0
                 StatusChip(tone: fine ? .ok : .warn,
-                           text: Lf("{passed} su {total}", "{passed} of {total}", ["passed": "\(d.passed)", "total": "\(d.total)"]) + (d.errors.isEmpty ? "" : Lf(" · {errors} errori", " · {errors} errors", ["errors": "\(d.errors.count)"])))
+                           text: Lf("{passed} su {total}", "{passed} of {total}", ["passed": "\(d.passed)", "total": "\(d.total)"]) + (errors == 0 ? "" : Lf(" · {errors} errori", " · {errors} errors", ["errors": "\(errors)"])))
                 Disclosure(L("Dettagli", "Details"), isOpen: $showReport, link: true)
             } else {
                 StatusChip(tone: .off, text: L("In attesa", "Waiting"))
@@ -482,7 +485,7 @@ struct SettingsView: View {
             }
             ForEach(d.notes, id: \.self) { Text("· " + $0).font(.acCaption.monospaced()).foregroundStyle(Color.muted) }
             ForEach(Array(d.errors.enumerated()), id: \.offset) { _, e in
-                Text(verbatim: "\(Fmt.age(e.at)) ×\(e.count): \(e.message)").font(.acCaption.monospaced()).foregroundStyle(Color.loss).textSelection(.enabled)
+                Text(verbatim: "\(Fmt.age(e.at)) \(errorLine(e))").font(.acCaption.monospaced()).foregroundStyle(e.older ? Color.muted : Color.loss).textSelection(.enabled)
             }
             if !d.perfLines.isEmpty {
                 Text(Lf("Prestazioni dell'addon (/ac perf, {age}):", "Addon performance (/ac perf, {age}):", ["age": Fmt.age(d.perfAt)]))
@@ -504,13 +507,19 @@ struct SettingsView: View {
         .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
     }
 
+    /// An error the addon recorded, with the version that did when it is not
+    /// the one running now.
+    private func errorLine(_ e: AddonErrorInfo) -> String {
+        "×\(e.count)" + (e.older ? " (addon \(e.version ?? "?"))" : "") + ": " + e.message
+    }
+
     private func diagnosticsReport(_ d: AddonDiagnosticsInfo) -> String {
         let at = d.selftestAt.map { Fmt.date($0) } ?? "?"
         var lines = ["Azeroth Capital \(AppInfo.versionLine)", "addon \(d.addonBuild ?? "?") · self-test \(at) · \(d.passed)/\(d.total)"]
         if let built = AppInfo.addonBuild, d.addonBuild != built { lines.append("warning: report from an earlier addon, this app ships \(built)") }
         lines += d.checks.map { "\($0.ok ? "OK" : "KO") \($0.name)\($0.detail.map { " — \($0)" } ?? "")" }
         lines += d.notes.map { "note: \($0)" }
-        lines += d.errors.map { "error ×\($0.count): \($0.message)" }
+        lines += d.errors.map { "error \(errorLine($0))" }
         lines += d.perfLines.map { "perf: \($0)" }
         return lines.joined(separator: "\n")
     }

@@ -15,7 +15,8 @@
 -- lines without working anything out; after every event that moves the
 -- stamp, a purchase recorded, the app's data loaded again, a scan, the
 -- gold, the language, the bags, a search's answer and the mail it shows
--- what a fresh computation shows, and after a second whatever happened;
+-- what a fresh computation shows, and after a few seconds whatever
+-- happened (ns.PATIENCE; the windows after one);
 -- the plan, the buy list and what a purchase cost, kept, the same as
 -- worked out now (Core.lua, Market.lua, Native.lua, Sets.lua,
 -- AuctionQueue.lua). The enchants known and the enchanter flag kept, and
@@ -443,15 +444,38 @@ do
 	ns.SetLanguage("it")
 	check(draw(FB) == before, "and back")
 
-	-- A second at most, whatever happened.
+	-- A few seconds at most, whatever happened: the lines are written again
+	-- after one, from the plan and the lists as last kept; those too are
+	-- worked out again after ns.PATIENCE.
 	before = draw(FB)
 	n = verdicts
 	bags[FB] = 70
 	clock = clock + 0.5
 	check(draw(FB) == before and verdicts == n, "half a second later, nothing announced: kept")
 	clock = clock + 0.6
+	draw(FB)
+	check(verdicts == n + 1, "over a second: the lines written again")
+	clock = clock + ns.PATIENCE
 	after = draw(FB)
-	check(verdicts == n + 1 and after ~= before and after == fresh(FB), "over a second: worked out again, as a fresh computation")
+	check(after ~= before and after == fresh(FB), "a few seconds later: as a fresh computation, whatever happened")
+	-- What was worked out for a tooltip from older parts is not for a window.
+	do
+		local made = 0
+		local function work() made = made + 1 return made end
+		check(ns.Memo("test:one", work) == 1 and ns.Memo("test:one", work) == 1, "kept while nothing moved")
+		clock = clock + 2
+		check(ns.Patiently(ns.Memo, "test:one", work) == 1, "a tooltip two seconds later: still good")
+		check(ns.Memo("test:one", work) == 2, "a window: worked out again")
+		clock = clock + 2
+		local inner = ns.Patiently(ns.Memo, "test:two", function() return ns.Memo("test:one", work) end)
+		check(inner == 2 and ns.Memo("test:two", function() return ns.Memo("test:one", work) end) == 3, "made for a tooltip from older parts: made again for a window")
+		mock.fire("BAG_UPDATE_DELAYED")
+		run(1)
+		check(ns.Patiently(ns.Memo, "test:one", work) == 4, "the bags moved: made again for a tooltip too")
+		local ok, err = pcall(ns.Patiently, function() error("boom", 0) end)
+		clock = clock + 2
+		check(not ok and err == "boom" and ns.Memo("test:one", work) == 5, "an error inside passes, and the patience ends with it")
+	end
 	bags[FB] = 30
 	mock.fire("BAG_UPDATE_DELAYED")
 	run(1)

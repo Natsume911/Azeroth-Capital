@@ -62,6 +62,7 @@ Errands.lua
 Session.lua
 Follow.lua
 Updates.lua
+Clean.lua
 Native.lua
 NativeAuction.lua
 PostKey.lua

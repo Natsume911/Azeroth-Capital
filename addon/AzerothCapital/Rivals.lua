@@ -477,7 +477,7 @@ end)
 -- another addon): followed for how fast others come under it.
 if hooksecurefunc and C_AuctionHouse then
 	local function posted(location, unit)
-		local itemID = location and C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+		local itemID = ns.ItemAt(location)
 		if itemID then R.Posted(itemID, unit) end
 	end
 	if type(C_AuctionHouse.PostCommodity) == "function" then

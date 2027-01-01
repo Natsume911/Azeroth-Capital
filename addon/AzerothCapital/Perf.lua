@@ -115,11 +115,11 @@ function P.Add(key, ms)
 end
 
 -- A frame's share of a run spread over frames, then the run's end.
-function P.Slice(key, ms)
+function P.Slice(key, ms, piece)
 	local s = stats[key]
 	if not s or type(ms) ~= "number" or ms < 0 then return end
 	s.cur, s.f = s.cur + ms, s.f + 1
-	if ms > s.fmax then s.fmax = ms end
+	if ms > s.fmax then s.fmax, s.piece = ms, piece end
 end
 function P.Done(key)
 	local s = stats[key]
@@ -135,7 +135,7 @@ function P.Reset()
 	for _, k in ipairs(P.KEYS) do
 		if k[4] ~= "load" then
 			local s = stats[k[1]]
-			s.n, s.sum, s.max, s.last, s.f, s.fmax, s.cur = 0, 0, 0, 0, 0, 0, 0
+			s.n, s.sum, s.max, s.last, s.f, s.fmax, s.cur, s.piece = 0, 0, 0, 0, 0, 0, 0, nil
 		end
 	end
 	for _, r in pairs(events) do r.n, r.sum, r.max, r.last, r.f, r.fmax, r.cur = 0, 0, 0, 0, 0, 0, 0 end
@@ -204,14 +204,17 @@ local keys, runs, head, tail = {}, {}, 1, 0
 local current, currentKey
 local began, deadline = 0, 0
 local ticking, again, inTick = false, false, false
+local working -- the piece of the job under way, in a word
 
 -- Inside a job: waits for the next frame once this frame's share is used
 -- (or at once, `fresh`). Another addon may restart the clock: a clock gone
--- back counts as the share used.
-local function pause(fresh)
+-- back counts as the share used. `piece`: a word for the work that comes
+-- next, kept with the heaviest frame (which piece it was).
+local function pause(fresh, piece)
 	if not current then return end
 	local t = clock()
 	if fresh or t >= deadline or t < began then coroutine.yield() end
+	if piece then working = piece end
 end
 P.Pause = pause
 
@@ -257,12 +260,12 @@ function tick()
 			local t = clock()
 			local ok, err = coroutine.resume(current, pause)
 			local ms = clock() - t
-			P.Slice(currentKey, ms)
-			P.Slice("later", ms)
+			P.Slice(currentKey, ms, working)
+			P.Slice("later", ms, working or currentKey)
 			if not ok or coroutine.status(current) == "dead" then
 				if not ok and ns.RecordError then ns.RecordError(err) end
 				P.Done(currentKey)
-				current, currentKey = nil, nil
+				current, currentKey, working = nil, nil, nil
 				if head > tail then
 					head, tail = 1, 0
 					P.Done("later")
@@ -320,7 +323,7 @@ local function said(k)
 	end
 	local text = s.n == 1 and ms(s.sum) or string.format(T("%d volte · %s in tutto · l'ultima %s", "%d runs · %s in all · last %s"), s.n, ms(s.sum), ms(s.last))
 	if s.f > s.n then
-		text = text .. string.format(T(" · in %d frame, il peggiore %s", " · over %d frames, worst frame %s"), s.f, ms(s.fmax))
+		text = text .. string.format(T(" · in %d frame, il peggiore %s", " · over %d frames, worst frame %s"), s.f, ms(s.fmax)) .. (s.piece and (" (" .. s.piece .. ")") or "")
 	end
 	return text
 end
@@ -408,7 +411,7 @@ function P.Save()
 	for _, k in ipairs(P.KEYS) do
 		local s = stats[k[1]]
 		if s.n > 0 then
-			jobs[#jobs + 1] = { k = k[1], n = s.n, sum = round(s.sum), max = round(s.max), last = round(s.last), f = s.f, fmax = round(s.fmax) }
+			jobs[#jobs + 1] = { k = k[1], n = s.n, sum = round(s.sum), max = round(s.max), last = round(s.last), f = s.f, fmax = round(s.fmax), w = s.piece }
 		end
 	end
 	local evs = {}

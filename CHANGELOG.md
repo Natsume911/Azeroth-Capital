@@ -3,6 +3,17 @@
 What changed in each version of Azeroth Capital (desktop app and addon).
 The addon's section is also its release notes on CurseForge.
 
+## Unreleased
+
+### Fixed
+- **Addon: items in the bags and the bank's free tab no longer refused by the game.** With the profession window open beside the bank, or after a visit to the auction house, the game could block the bank's first tab, or an item used from the bags in a fight, and name Azeroth Capital: it held against the addon the recipe, the quantity or the length the addon had written in its windows. The addon now asks the game to pick the recipe and sets the quantity as if typed, and once the auction house or the bank is closed it takes away what was left. Should the game still refuse one, the news says at once what puts it right (`/reload`), and the record names the field.
+- **Addon: lighter tooltips.** Going from one item to another a few seconds apart, the plan, the buy list and the recipes were worked out again at each, though nothing had moved: on the test harness an item's tooltip took 3.9 ms, and takes 0.35 now.
+- **Addon: no more hidden error when the sell window empties** just as its prices arrive.
+- **Addon: the login's work is split finer,** so no single frame carries the whole day's line.
+
+### Changed
+- **The app says which version of the addon each error came from,** and counts only those of the one you run: an old one, already fixed, no longer looks like today's. The performance report names the piece of work behind the heaviest frame.
+
 ## 0.29.0
 
 ### Added

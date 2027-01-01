@@ -223,6 +223,19 @@ function ns.Safe(f, ...)
 	return ok
 end
 
+-- The item at a place of the bags (an ItemLocation), or nil. The client
+-- raises an error when the place is empty, as a sell window's is for a
+-- moment after its item went.
+function ns.ItemAt(location)
+	if not (location and C_Item and C_Item.GetItemID) then return nil end
+	if type(location) == "table" and type(location.IsValid) == "function" then
+		local ok, valid = pcall(location.IsValid, location)
+		if ok and not valid then return nil end
+	end
+	local ok, id = pcall(C_Item.GetItemID, location)
+	return ok and id or nil
+end
+
 -- A frame loop's work (an OnUpdate, a ticker): caught as ns.Safe does, and
 -- once it errors it stays off until the next /reload, so that it never
 -- errors again on every frame drawn. `key` names the loop (any value).
@@ -649,6 +662,7 @@ ns.PLAYER_ONLY = PLAYER_ONLY
 -- E.OnBlocked), and, with the auction house or a profession open, the
 -- writing into the game's own windows (ns.WriteBoxes); a press of the key
 -- that posts (PostKey.lua) puts off that key alone.
+local REFUSED = { UseContainerItem = true, PurchaseBankTab = true }
 function ns.Blocked(addon, fn, what)
 	if addon ~= ns.name then return false end
 	local where, open = {}, {}
@@ -656,7 +670,11 @@ function ns.Blocked(addon, fn, what)
 		where[#where + 1] = tostring(w)
 		open[tostring(w)] = true
 	end
-	ns.RecordError(string.format("blocked: %s%s", tostring(fn or "?"), #where > 0 and (" (" .. table.concat(where, ", ") .. ")") or ""))
+	-- With the fields of the game's windows an addon wrote last (Clean.lua):
+	-- what the game held against the addon is among them.
+	local marks = ns.Clean and ns.Clean.Names(ns.Clean.Marks()) or ""
+	ns.RecordError(string.format("blocked: %s%s%s", tostring(fn or "?"), #where > 0 and (" (" .. table.concat(where, ", ") .. ")") or "",
+		marks ~= "" and ("; written by addons: " .. marks) or ""))
 	local off = {}
 	if ns.Errands and ns.Errands.OnBlocked then
 		for _, name in ipairs(ns.Errands.OnBlocked(open) or {}) do off[#off + 1] = name end
@@ -676,6 +694,11 @@ function ns.Blocked(addon, fn, what)
 			text = text .. " " .. string.format(ns.T("Ho spento %s: lo riaccendi in Opzioni › Avanzate.", "Turned off: %s (back on in Options › Advanced)."), table.concat(off, ", "))
 		end
 		if put then text = text .. " " .. put end
+		-- The bags' items and the bank stay refused until the interface is
+		-- loaded again: said first, it is what the player needs now.
+		if REFUSED[(tostring(fn):match("^[%w_]+"))] then
+			text = text .. " " .. ns.T("Se un oggetto delle borse o la banca non rispondono, scrivi /reload: tornano a posto.", "If an item in the bags or the bank does not respond, type /reload: they work again.")
+		end
 		text = text .. " " .. ns.T("Scrivicelo con /ac feedback: ci serve per correggerlo.", "Tell us with /ac feedback: it helps us fix it.")
 		ns.Notify("alert", text, { key = "blocked:" .. tostring(fn), action = "options" })
 	end
@@ -689,6 +712,24 @@ end
 -- still says the price and the quantity; the player types them.
 function ns.WriteBoxes()
 	return not (ns.db and ns.db.settings and ns.db.settings.writeBoxes == false)
+end
+
+-- The writing an older version lost to a refused item or bank tab, whose
+-- cause this one takes away (Clean.lua): said once, with where to turn it
+-- back on. Never turned on by itself: off may be the player's choice.
+function ns.OfferWriting()
+	local s = ns.db and ns.db.settings
+	if not s or s.writeBoxes ~= false or s.writeOffered or not ns.Notify then return false end
+	for _, e in ipairs(type(ns.db.errors) == "table" and ns.db.errors or {}) do
+		local fn = type(e) == "table" and e.v ~= ns.version and type(e.m) == "string" and e.m:match("^blocked: ([%w_]+)")
+		if fn and REFUSED[fn] then
+			s.writeOffered = true
+			ns.Notify("alert", ns.T("Azeroth Capital non scrive più prezzi e quantità nelle finestre del gioco: si era spento quando il gioco ha bloccato un'azione. Questa versione toglie la causa: lo riaccendi in Opzioni › Avanzate.",
+				"Azeroth Capital no longer writes prices and quantities in the game's windows: it turned itself off when the game blocked an action. This version removes the cause: turn it back on in Options › Advanced."), { key = "writing-off", action = "options" })
+			return true
+		end
+	end
+	return false
 end
 
 -- Whether the game refused an action of this version of the addon.
@@ -772,8 +813,14 @@ end)
 --     bags, bank and professions, the saved data, its purchases, scans and
 --     settings, the language.
 -- Kept at most ns.MEMO_TTL seconds whatever happens, for a change nothing
--- announced.
+-- announced. An item's tooltip (ns.Patiently) takes what stands under the
+-- stamp for ns.PATIENCE seconds: the mouse goes over one item after another
+-- a few seconds apart, and the plan, the buy list and the recipes, none of
+-- which had moved, were worked out again at each, eleven times the
+-- tooltip's own work.
 ns.MEMO_TTL = 1
+ns.PATIENCE = 15
+local patient = 0
 local stamp, told, wide = 0, 0, 0
 
 function ns.Touch()
@@ -973,7 +1020,18 @@ end
 -- Whether a result kept at stamp `s`, clock `at`, still holds.
 function ns.Fresh(s, at)
 	local t = ns.Clock()
-	return s == ns.Stamp() and t >= at and t - at < ns.MEMO_TTL
+	return s == ns.Stamp() and t >= at and t - at < (patient > 0 and ns.PATIENCE or ns.MEMO_TTL)
+end
+
+-- `fn(...)` with the kept results good for ns.PATIENCE seconds.
+local function hurried(ok, ...)
+	patient = patient - 1
+	if not ok then error((...), 0) end
+	return ...
+end
+function ns.Patiently(fn, ...)
+	patient = patient + 1
+	return hurried(pcall(fn, ...))
 end
 
 -- `fn()`, worked out once per stamp (and at most ns.MEMO_TTL seconds old)
@@ -982,10 +1040,11 @@ end
 local memos = {}
 function ns.Memo(key, fn)
 	local m = memos[key]
-	if m and ns.Fresh(m.stamp, m.at) then return m.value end
+	-- (Made patiently, its parts may be older than it: not for the others.)
+	if m and (patient > 0 or not m.patient) and ns.Fresh(m.stamp, m.at) then return m.value end
 	local s, t = ns.Stamp(), ns.Clock()
 	local value = ns.Steady(fn)
-	memos[key] = { stamp = s, at = t, value = value }
+	memos[key] = { stamp = s, at = t, value = value, patient = patient > 0 or nil }
 	return value
 end
 

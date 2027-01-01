@@ -157,6 +157,9 @@ io.write(string.format("%s, %s\n", DIR, MODE == "app" and "with the app's data" 
 measure("tooltip, first on an item", 40, function() settle(0.05) end, function(k) tip(item(k * 17)) end)
 measure("tooltip, nothing moved", 40, function() if tips[1] == nil then tip(item(11)) end end, function() tip(item(11)) end)
 measure("tooltip, after the bags moved", 20, moved, function() tip(item(11)) end)
+-- The mouse over one item after another, a few seconds apart: what most of a
+-- player's tooltips are.
+measure("tooltip, another item 3 s later", 40, function() settle(3) end, function(k) tip(item(k * 23)) end)
 measure("tooltip, recipe's material", 20, moved, function(k) tip(schematics[90000 + k].r[1][1]) end)
 measure("the bags moved: the event", 20, function() settle(2) end, function() mock.fire("BAG_UPDATE_DELAYED") end)
 measure("the bags moved: its frames", 10, function() settle(2) end, function() mock.fire("BAG_UPDATE_DELAYED") return settle(1) end)

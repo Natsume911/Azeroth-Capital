@@ -1848,8 +1848,9 @@ local function gameAdapter(frame, commodity)
 		name = commodity and "game:commodities" or "game:items", frame = frame, commodity = commodity, inline = true,
 		item = function()
 			local loc = frame:GetItem()
-			if not loc or (loc.IsValid and not loc:IsValid()) then return nil end
-			return C_Item.GetItemID(loc), loc
+			local id = ns.ItemAt(loc)
+			if not id then return nil end
+			return id, loc
 		end,
 		price = function() return frame.PriceInput:GetAmount() end,
 		qty = function() return frame:GetQuantity() end,
@@ -1951,7 +1952,7 @@ end
 -- addon's): the same check right after, since before was not possible.
 function G.OnPosted(location, duration, qty, price, commodity)
 	if not G.Enabled() or not location or not tonumber(price) then return end
-	local itemID = C_Item and try(C_Item.GetItemID, location)
+	local itemID = ns.ItemAt(location)
 	if not itemID or showing(itemID) then return end
 	local a = G.Evaluate(itemID, price, qty or 1, { link = try(C_Item.GetItemLink, location), commodity = commodity, duration = duration })
 	if a and a.level == "bad" and a.lines[1] then

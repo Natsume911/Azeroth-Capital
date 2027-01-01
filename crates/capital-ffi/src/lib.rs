@@ -600,13 +600,17 @@ impl AzerothEngine {
     /// the last import.
     pub fn addon_diagnostics(&self) -> Result<Option<AddonDiagnosticsInfo>> {
         Ok(self.inner.addon_diagnostics()?.map(|d| AddonDiagnosticsInfo {
+            errors: d
+                .errors
+                .iter()
+                .map(|e| AddonErrorInfo { at: e.at, message: e.message.clone(), count: e.count, version: e.version.clone(), older: d.older(e) })
+                .collect(),
             selftest_at: d.selftest_at,
             addon_build: d.addon_build,
             passed: d.passed,
             total: d.total,
             checks: d.checks.into_iter().map(|(name, ok, detail)| AddonCheckInfo { name, ok, detail }).collect(),
             notes: d.notes,
-            errors: d.errors.into_iter().map(|e| AddonErrorInfo { at: e.at, message: e.message, count: e.count }).collect(),
             perf_at: d.perf.as_ref().and_then(|p| p.at),
             perf_lines: d.perf.as_ref().map(capital_engine::diagnostics::perf_lines).unwrap_or_default(),
             coexist: d.coexist,

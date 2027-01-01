@@ -311,7 +311,8 @@ impl Engine {
                 for n in &d.notes {
                     line(format!("  · {n}"));
                 }
-                line(format!("Errors recorded: {}", d.errors.len()));
+                let older = d.errors.iter().filter(|e| d.older(e)).count();
+                line(format!("Errors recorded: {}{}", d.errors.len(), if older > 0 { format!(" ({older} by an older addon)") } else { String::new() }));
                 if d.error_total > 0 {
                     let places: Vec<String> = d.error_places.iter().take(10).map(|(p, n)| format!("{p} ×{n}")).collect();
                     line(format!(
@@ -425,6 +426,9 @@ fn measure(m: &capital_savedvars::export::PerfMeasure) -> String {
     if let (Some(f), Some(w)) = (m.frames, m.worst_frame_ms) {
         if f > m.count {
             s.push_str(&format!(" · over {f} frames, worst frame {}", millis(w)));
+            if let Some(piece) = &m.worst_piece {
+                s.push_str(&format!(" ({piece})"));
+            }
         }
     }
     s

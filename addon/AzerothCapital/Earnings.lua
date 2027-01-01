@@ -380,7 +380,7 @@ ns.On("MAIL_FAILED", function() forget("o") end)
 -- (Goods no merchant buys ask no deposit: nothing to wait for. None said of
 -- goods a merchant does buy is an answer not to go by.)
 local function posted(commodity, location, duration, qty)
-	local item = C_Item and C_Item.GetItemID and location and C_Item.GetItemID(location) or nil
+	local item = ns.ItemAt(location)
 	local asks = C_AuctionHouse[commodity and "CalculateCommodityDeposit" or "CalculateItemDeposit"]
 	local copper = asks and item and tonumber((asks(commodity and item or location, duration, qty))) or nil
 	if copper == 0 and ns.Guard and ns.Guard.VendorPrice(item) then copper = nil end

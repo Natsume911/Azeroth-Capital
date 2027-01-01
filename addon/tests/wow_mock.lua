@@ -607,9 +607,11 @@ C_Item = {
 		local e = bag and bag[location.slot]
 		return e and e.stackCount or nil
 	end,
+	-- (An empty place, or none: the client raises an error.)
 	GetItemID = function(location)
 		local c = type(location) == "table" and M.containers[location.bag]
-		return c and c[location.slot] and c[location.slot].itemID or nil
+		if not (c and c[location.slot]) then error("bad argument #1 to '?' (Usage: local itemID = C_Item.GetItemID(itemLocation))", 2) end
+		return c[location.slot].itemID
 	end,
 	GetItemLink = function(location)
 		local c = type(location) == "table" and M.containers[location.bag]
@@ -989,7 +991,17 @@ function M.installBlizzardFrames()
 		frames[#frames + 1] = frame
 	end
 	M.bagFrames = frames
-	ContainerFrameUtil_EnumerateContainerFrames = function() return ipairs(frames) end
+	ContainerFrameContainer = { ContainerFrames = frames }
+	-- All the bags in one window: there, never in use here. Its close button
+	-- closes every bag (CloseAllBags), and the game forgets who opened them.
+	M.bagsClosed = 0
+	ContainerFrameCombinedBagsMixin = { Close = function() M.bagsClosed = M.bagsClosed + 1 end }
+	ContainerFrameCombinedBags = M.widget()
+	ContainerFrameCombinedBags:Hide()
+	ContainerFrameCombinedBags.onCloseCallback = ContainerFrameCombinedBagsMixin.Close
+	function ContainerFrameCombinedBags:EnumerateValidItems() return ipairs({}) end
+	ContainerFrameCombinedBags.CloseButton = M.widget()
+	ContainerFrameCombinedBags.CloseButton:SetScript("OnClick", function() ContainerFrameCombinedBags.onCloseCallback() end)
 	M.bagsGenerated = 0
 	function ContainerFrame_GenerateFrame() M.bagsGenerated = M.bagsGenerated + 1 end
 
@@ -1006,6 +1018,8 @@ function M.installBlizzardFrames()
 	function box:GetValue() return self.value end
 	function box:SetValue(v) self.value = v end
 	function box:SetMinMaxValues(lo, hi) self.min, self.max = lo, hi end
+	-- (A number typed in the box: the box takes it over.)
+	function box:SetNumber(n) self:SetValue(n) end
 	page.CreateMultipleInputBox = box
 	local form = M.widget()
 	function form:GetRecipeInfo() return self.recipe end
@@ -1027,6 +1041,15 @@ function M.installBlizzardFrames()
 	function page:SelectRecipe(info)
 		form.recipe = info
 		self:ValidateControls()
+	end
+	-- The game asked for a recipe (OPEN_RECIPE_RESPONSE): its window picks it
+	-- when its list shows it (M.hiddenRecipes: a search or a filter on).
+	M.hiddenRecipes = {}
+	page.RecipeList.SearchBox = M.widget()
+	function page.RecipeList.SearchBox:SetText(text) self.text = text if text == "" then M.hiddenRecipes = {} end end
+	C_TradeSkillUI.OpenRecipe = function(id)
+		M.opened = id
+		if not M.hiddenRecipes[id] then page:SelectRecipe(C_TradeSkillUI.GetRecipeInfo(id)) end
 	end
 	prof.CraftingPage = page
 	ProfessionsFrame = prof

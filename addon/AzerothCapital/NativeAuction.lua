@@ -1063,7 +1063,7 @@ function A.SellView()
 		if on == nil then on = call(f, "IsShown") end
 		if on then
 			local location = call(f, "GetItem")
-			return f, location and C_Item.GetItemID(location) or nil
+			return f, ns.ItemAt(location)
 		end
 	end
 	return nil
@@ -1135,7 +1135,20 @@ function A.WriteLength(frame, advised)
 	local own = type(GetCVar) == "function" and tonumber((GetCVar(OWN_LENGTH))) or nil
 	local length = advised or own
 	if not length or (not advised and tonumber(call(d, "GetDuration")) == own) then return end
-	pcall(d.SetDuration, d, length)
+	-- The window reads the length from that setting by itself when it has
+	-- none and is shown: written there, it stays the game's own doing
+	-- (Clean.lua). Its SetDuration, where that does not take.
+	local taken = false
+	if own and type(SetCVar) == "function" and ns.Clean and call(d, "IsVisible") and ns.Clean.Forget(d, "durationIndex") then
+		if own ~= length then pcall(SetCVar, OWN_LENGTH, length) end
+		call(d, "Hide")
+		call(d, "Show")
+		-- (Its own copy of it: GetDuration answers the setting when it has
+		-- none, and the setting goes back to the player's just below.)
+		taken = tonumber(d.durationIndex) == length
+		if taken then call(frame, "UpdatePostState") end
+	end
+	if not taken then pcall(d.SetDuration, d, length) end
 	if own and own ~= length and type(SetCVar) == "function" then pcall(SetCVar, OWN_LENGTH, own) end
 	-- (The drop-down shows the new length only once its menu is made
 	-- again; it opens nothing.)
@@ -1200,7 +1213,7 @@ function A.OnSellItem(frame, location)
 	if type(location) == "table" and type(location.IsValid) == "function" and not location:IsValid() then return end
 	-- The window may have refused the item (a sale of several under way).
 	if call(frame, "GetItem") ~= location then return end
-	local itemID = C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+	local itemID = ns.ItemAt(location)
 	if not itemID then return end
 	A.HookGuardLine(frame)
 	local link = C_Item.GetItemLink and C_Item.GetItemLink(location)
@@ -1361,7 +1374,7 @@ function A.PastPostsTooltip(owner, frame)
 		if not ok or o ~= owner then return false end
 	end
 	local location = call(frame, "GetItem")
-	local itemID = location and C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+	local itemID = ns.ItemAt(location)
 	local lines = A.PastPostLines(itemID)
 	if #lines == 0 then return false end
 	for k, l in ipairs(lines) do
@@ -1392,7 +1405,7 @@ function A.OnSellResults(itemID)
 	if not (G and G.Enabled()) then return end
 	for _, frame in ipairs(sellFrames()) do
 		local location = frame:IsShown() and call(frame, "GetItem")
-		local id = location and C_Item.GetItemID(location)
+		local id = location and ns.ItemAt(location)
 		if id and id == itemID then
 			local w = written[frame]
 			local current = tonumber(call(frame.PriceInput, "GetAmount"))
@@ -1529,12 +1542,12 @@ end
 -- Paints the green corners while the house is open, takes them away when
 -- it closes. Returns how many slots are marked.
 function A.PaintBags()
-	local enum = ContainerFrameUtil_EnumerateContainerFrames
-	if type(enum) ~= "function" then return 0 end
+	local frames = ns.Clean and ns.Clean.BagFrames()
+	if not frames then return 0 end
 	local open = ns.Items and ns.Items.AuctionOpen and ns.Items.AuctionOpen()
 	local sell = open and A.SellNow() or {}
 	local marked = 0
-	for _, frame in enum() do
+	for _, frame in ipairs(frames) do
 		if type(frame) == "table" and type(frame.EnumerateValidItems) == "function" then
 			for _, button in frame:EnumerateValidItems() do
 				local place
@@ -2029,7 +2042,7 @@ end
 local function sellItem()
 	for _, f in ipairs(sellFrames()) do
 		local location = f:IsShown() and call(f, "GetItem")
-		local id = location and C_Item.GetItemID(location)
+		local id = location and ns.ItemAt(location)
 		if id then return id end
 	end
 	return nil
@@ -2365,7 +2378,7 @@ end
 -- them.
 if hooksecurefunc and C_AuctionHouse then
 	local function posting(location)
-		local id = location and C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+		local id = ns.ItemAt(location)
 		if id then A.lastPost = { i = id, at = ns.Now() } end
 	end
 	for _, name in ipairs({ "PostCommodity", "PostItem" }) do
@@ -2475,7 +2488,7 @@ end
 
 local function attachBags()
 	N.Try("auction:bags", function()
-		if type(ContainerFrameUtil_EnumerateContainerFrames) ~= "function" then return false, "ContainerFrameUtil_EnumerateContainerFrames" end
+		if not (ns.Clean and ns.Clean.BagFrames()) then return false, "ContainerFrameContainer.ContainerFrames" end
 		-- Bags opened while the house is open are painted too.
 		if type(ContainerFrame_GenerateFrame) == "function" and hooksecurefunc then
 			hooksecurefunc("ContainerFrame_GenerateFrame", function() paintBagsSoon() end)
@@ -2524,7 +2537,7 @@ end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
 	A.checking, A.recipe, A.shopped, A.followed = nil, nil, nil, nil
 	going = nil
-	A.PaintBags()
+	if (A.marked or 0) > 0 then A.PaintBags() end
 end)
 ns.On("BAG_UPDATE_DELAYED", function()
 	if ns.Items and ns.Items.AuctionOpen() then

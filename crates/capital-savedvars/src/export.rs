@@ -596,6 +596,10 @@ pub struct AddonDiagnostics {
     /// The app build the addon that ran the self-test came with
     /// ("<build>-<commit>", "dev" when not packaged).
     pub addon_build: Option<String>,
+    /// The addon's version that ran it: an error recorded under another one
+    /// is an older version's (`AddonDiagnostics::older`).
+    #[serde(default)]
+    pub version: Option<String>,
     pub passed: u32,
     pub total: u32,
     /// (feature, works, missing functions or detail)
@@ -651,6 +655,9 @@ pub struct PerfMeasure {
     pub last_ms: Option<f64>,
     pub frames: Option<u64>,
     pub worst_frame_ms: Option<f64>,
+    /// The piece of the work that frame was busy with, a short word.
+    #[serde(default)]
+    pub worst_piece: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -659,6 +666,15 @@ pub struct AddonError {
     pub message: String,
     pub count: u32,
     pub version: Option<String>,
+}
+
+impl AddonDiagnostics {
+    /// Whether an error was recorded by another version of the addon than
+    /// the one running now: its cause may be fixed already (the addon keeps
+    /// it until «Svuota gli errori»).
+    pub fn older(&self, e: &AddonError) -> bool {
+        matches!((&self.version, &e.version), (Some(now), Some(then)) if now != then)
+    }
 }
 
 /// The addon's `/ac perf` report: numbers only (a measure's key is a short
@@ -679,6 +695,7 @@ fn perf_report(p: &LuaTable) -> AddonPerf {
                     last_ms: ms(m, "last"),
                     frames: int(m, "f").and_then(|n| u64::try_from(n).ok()),
                     worst_frame_ms: ms(m, "fmax"),
+                    worst_piece: string(m, "w").filter(|w| key_ok(w)),
                 })
             })
             .collect()
@@ -955,6 +972,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
     if let Some(st) = db.get("selftest").and_then(LuaValue::as_table) {
         let d = &mut out.diagnostics;
         d.selftest_at = int(st, "at");
+        d.version = string(st, "v").filter(|v| v.len() <= 24);
         d.addon_build = st.get("b").and_then(|v| text(v, 60));
         d.passed = int(st, "ok").and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
         d.total = int(st, "total").and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
@@ -2699,8 +2717,8 @@ mod tests {
     fn decodes_the_addons_performance_report_and_neighbours() {
         let text = r#"AzerothCapitalDB = { schema = 2, characters = {},
             perf = { at = 1765000000, v = "0.14.3", since = 1764990000, mem = 14321.6, peak = 18000, cpu = 1234.5, profiling = true,
-                jobs = { { k = "scan", n = 2, sum = 410.25, max = 207.5, last = 202.75, f = 140, fmax = 3.4 },
-                         { k = "bad key|x", n = 1, sum = 1 }, { k = "tooltip", n = -1, sum = 1 }, { k = "facts", n = 1, sum = -5 } },
+                jobs = { { k = "scan", n = 2, sum = 410.25, max = 207.5, last = 202.75, f = 140, fmax = 3.4, w = "day" },
+                         { k = "bad key|x", n = 1, sum = 1 }, { k = "tooltip", n = -1, sum = 1 }, { k = "facts", n = 1, sum = -5, w = "bad word|x" } },
                 events = { { k = "BAG_UPDATE_DELAYED", n = 120, sum = 48.5, max = 2.1 } } },
             coexist = { at = 1765000000, seen = { "Auctionator", "ElvUI", "Bad Name!" }, adapted = { "full scan left to Auctionator's autoscan" } } }"#;
         let e = decode_file(text).unwrap();
@@ -2709,6 +2727,7 @@ mod tests {
         assert_eq!(p.jobs.len(), 2, "a key that is not a word and a negative count are left out");
         assert_eq!((p.jobs[0].key.as_str(), p.jobs[0].count, p.jobs[0].frames, p.jobs[0].worst_frame_ms), ("scan", 2, Some(140), Some(3.4)));
         assert_eq!((p.jobs[1].key.as_str(), p.jobs[1].total_ms), ("facts", 0.0), "a negative time reads as none");
+        assert_eq!((p.jobs[0].worst_piece.as_deref(), p.jobs[1].worst_piece.as_deref()), (Some("day"), None), "the piece of the heaviest frame, when it is a word");
         assert_eq!(p.events[0].key, "BAG_UPDATE_DELAYED");
         assert_eq!(e.diagnostics.coexist, vec!["Auctionator".to_string(), "ElvUI".to_string()]);
         assert_eq!(e.diagnostics.coexist_adapted.len(), 1);

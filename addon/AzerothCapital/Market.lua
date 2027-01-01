@@ -1022,7 +1022,8 @@ end
 -- Shift, the copy: worn, bound, not to disenchant) and given again to that
 -- tooltip drawing that item, until the stamp moves (ns.Stamp: the bags,
 -- the gold, the mail, a search, a scan, a purchase, …) and at most
--- ns.MEMO_TTL seconds. Another item, or another tooltip, is worked out.
+-- ns.MEMO_TTL seconds. Another item, or another tooltip, is worked out,
+-- from the plan, the lists and the recipes as last kept (ns.Patiently).
 --
 -- The block only adds lines: the game lays the tooltip out and shows it
 -- itself right after (TooltipDataHandlerMixin:InternalProcessInfo), and a
@@ -1104,7 +1105,7 @@ local function addLines(tooltip, itemID, link, data)
 	said[tooltip] = nil
 	local s, t = ns.Stamp(), ns.Clock()
 	local calls = {}
-	build(recorder(tooltip, calls), itemID, link, data, state, shift, where)
+	ns.Patiently(build, recorder(tooltip, calls), itemID, link, data, state, shift, where)
 	if not calls.other then said[tooltip] = { key = key, stamp = s, at = t, calls = calls } end
 	if same and not sameCalls(e.calls, calls) then
 		still.changed, still.item = still.changed + 1, itemID

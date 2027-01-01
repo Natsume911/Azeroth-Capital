@@ -154,6 +154,25 @@ do
 	check(perFrame[1] == 2 and perFrame[2] == 2 and perFrame[5] == 2, "a frame does its 2 ms share and waits for the next")
 	check(#(AzerothCapitalDB.errors or {}) == errors + 1 and has(AzerothCapitalDB.errors[#AzerothCapitalDB.errors].m, "broken job"), "a job's error is recorded")
 	check(P.stats.mapart.n == 1 and P.stats.mapart.f == 5 and P.stats.mapart.fmax >= 2, "the job's time over its frames: " .. P.stats.mapart.f)
+	-- The heaviest frame says which piece of the work it was.
+	P.Reset()
+	ns.Later("usual", function(pause)
+		clock.ms = clock.ms + 1
+		pause(true, "stock")
+		clock.ms = clock.ms + 6
+		pause(true, "day")
+		clock.ms = clock.ms + 3
+	end)
+	for _ = 1, 6 do frame() end
+	check(P.stats.usual.fmax == 6 and P.stats.usual.piece == "stock" and P.stats.later.piece == "stock", "the heaviest frame and its piece: " .. tostring(P.stats.usual.fmax) .. " " .. tostring(P.stats.usual.piece))
+	do
+		local saved
+		for _, j in ipairs(P.Save().jobs) do if j.k == "usual" then saved = j end end
+		check(saved and saved.w == "stock" and saved.fmax == 6, "kept for the app")
+	end
+	ns.Later("usual", function(pause) pause(true) clock.ms = clock.ms + 9 end)
+	for _ = 1, 4 do frame() end
+	check(P.stats.usual.fmax == 9 and P.stats.usual.piece == nil, "a job that names no piece: none, not the last one's")
 	-- In combat nothing heavy runs: the queue waits.
 	combat = true
 	done = {}

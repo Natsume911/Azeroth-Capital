@@ -73,6 +73,8 @@ Median, Lua 5.1, the same machine (ms), 0.20.0 → 0.21.0:
 
 At 60 frames a second a frame lasts 16.7 ms: anything near it is a hitch you see.
 
+An item's tooltip when the mouse goes from one item to another three seconds apart, which the gestures above did not measure: 3.9 → 0.35 ms after 0.29.0. What it reads (the plan, the buy list, the recipes) was kept for one second even when nothing had moved; inside a tooltip it is now kept for fifteen (`ns.Patiently`), and the moment bags, prices, plan or settings move it is still worked out again.
+
 ## The start, on the test harness
 
 `addon/tests/bench_start.lua` measures the login's frame, the frames of the first 30 seconds and the auction house's opening frame, with the same export and record. Median of 9 runs, 0.20.0 → 0.21.0: the login's frame 0.42 → 0.40 ms, the heaviest frame of the first 30 seconds 7.9 → 4.8 ms, all their work 15.9 → 12.2 ms, the auction house's opening frame 0.18 → 0.16 ms. What is put off runs in the queue of `ns.Later`, at most 2 ms a frame where it can be split, never in combat: the readings of the bags, gear and professions, the quiet self-test, the zone maps, what the game says of the app's items, the options page, the other addons' check.

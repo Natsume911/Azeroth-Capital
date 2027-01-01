@@ -2541,6 +2541,11 @@ pub struct AddonErrorInfo {
     pub at: i64,
     pub message: String,
     pub count: u32,
+    /// The addon's version that recorded it.
+    pub version: Option<String>,
+    /// Recorded by another version than the one running now: listed, not
+    /// counted among what needs attention.
+    pub older: bool,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, uniffi::Record)]

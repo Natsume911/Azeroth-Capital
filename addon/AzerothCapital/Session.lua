@@ -1692,13 +1692,19 @@ ns.On("PLAYER_LOGIN", function()
 		if ns.Resale and ns.Resale.Warm then ns.Resale.Warm(pause) end
 		if H and H.WarmDeals then H.WarmDeals(pause) end
 		if C and C.Warm then C.Warm(pause) end
-		pause(true)
-		for _, ready in ipairs({ ns.Native.NeededNow, ns.Queue.KeptBuyList }) do
-			ns.Safe(ready)
-			pause(true)
+		-- What the day's line is made of, a piece a frame, then the line
+		-- from them (ns.Patiently: kept results, whatever the frames took).
+		local Te = ns.Terminal
+		for _, ready in ipairs({ { "needed", ns.Native.NeededNow }, { "buylist", ns.Queue.KeptBuyList },
+			{ "stock", Te and Te.LocalStock }, { "crafts", Te and Te.OwnCrafts } }) do
+			if ready[2] then
+				pause(true, ready[1])
+				ns.Safe(ready[2])
+			end
 		end
-		ns.Safe(say)
-		pause(true)
+		pause(true, "day")
+		ns.Safe(ns.Patiently, say)
+		pause(true, "warm")
 		if H and H.Warm then H.Warm(pause) end
 	end
 	if C_Timer and C_Timer.After then C_Timer.After(6, function() ns.Later("usual", work) end) else ns.Safe(say) end

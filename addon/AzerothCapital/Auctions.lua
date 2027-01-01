@@ -355,7 +355,7 @@ function A.RecordPost(location, duration, qty, price, commodity)
 		local p = A.sent[k]
 		if p.confirm or (p.multi and ns.Now() - p.at > PENDING_WAIT) then table.remove(A.sent, k) end
 	end
-	local item = C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+	local item = ns.ItemAt(location)
 	if not item then return end
 	local hours = A.HOURS[tonumber(duration) or 3] or 24
 	local deposit

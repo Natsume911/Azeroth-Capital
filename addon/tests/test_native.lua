@@ -162,7 +162,7 @@ AuctionHouseFrame = savedAH
 mock.fire("AUCTION_HOUSE_SHOW")
 check(N.by["auction:chips"].state == "off" and has(N.by["auction:chips"].why, "AuctionHouseFrame.SearchBar"), "a window without the search bar: the chips are off, and why")
 check(N.by["auction:buy"].state == "off" and N.by["auction:sell"].state == "off" and N.by["auction:undercut"].state == "off", "and so are the other auction hooks")
-check(N.by["auction:bags"].state == "off" and has(N.by["auction:bags"].why, "ContainerFrameUtil_EnumerateContainerFrames"), "bags without the game's enumerator: off")
+check(N.by["auction:bags"].state == "off" and has(N.by["auction:bags"].why, "ContainerFrameContainer.ContainerFrames"), "bags without the game's own windows: off")
 mock.fire("TRADE_SKILL_SHOW")
 check(N.by["craft:list"].state == "off" and has(N.by["craft:list"].why, "ProfessionsFrame.CraftingPage"), "a profession window without its crafting page: off")
 check(N.by["tooltip"].state == "attached", "the tooltip hook works all the same")
@@ -449,6 +449,39 @@ do
 	-- The key picks the next planned recipe in the game's list.
 	AzerothCapital_Next()
 	check(form.recipe and form.recipe.recipeID == 2330 and box.value == 5, "the Next step key picks the planned recipe, count written")
+	-- Through the game's own request, never the page's function (what it
+	-- writes would count as the addon's: Clean.lua); the count as a typed
+	-- number, for the same reason.
+	local direct, typed, set = 0, 0, page.SelectRecipe
+	local number = box.SetNumber
+	C_TradeSkillUI.OpenRecipe = (function(ask)
+		return function(id)
+			page.SelectRecipe = set
+			ask(id)
+			page.SelectRecipe = function(...) direct = direct + 1 return set(...) end
+		end
+	end)(C_TradeSkillUI.OpenRecipe)
+	page.SelectRecipe = function(...) direct = direct + 1 return set(...) end
+	box.SetNumber = function(self, n) typed = typed + 1 return number(self, n) end
+	check(K.Pick(3170) and form.recipe.recipeID == 3170 and mock.opened == 3170 and direct == 0, "a recipe picked: asked of the game, not of its page: " .. tostring(form.recipe.recipeID) .. " " .. direct)
+	check(typed > 0 and box.value == 3, "its count typed in the box: " .. tostring(box.value))
+	-- Hidden by the list's search: cleared, and asked for again.
+	mock.hiddenRecipes[2330] = true
+	local searched = page.RecipeList.SearchBox
+	searched.text = "elisir"
+	check(K.Pick(2330) and form.recipe.recipeID == 2330 and searched.text == "" and direct == 0, "a recipe the list hides: its search cleared, the recipe on screen: " .. tostring(form.recipe.recipeID))
+	-- One that is on screen already: its list is left as the player has it.
+	searched.text = "pozione"
+	check(K.Pick(2330) and searched.text == "pozione", "a recipe in the list: its search stays")
+	-- A recipe of another profession: it would open that one's window.
+	C_TradeSkillUI.GetTradeSkillLineForRecipe = function(id) if id == 7000 then return 2001, "Cucina", 185 end return 2002, "Alchimia", 171 end
+	local base = C_TradeSkillUI.GetBaseProfessionInfo
+	C_TradeSkillUI.GetBaseProfessionInfo = function() return { professionName = "Alchimia", professionID = 171 } end
+	mock.opened = nil
+	check(not K.Pick(7000) and mock.opened == nil, "a recipe of another profession: not asked for")
+	check(K.Pick(2330) and mock.opened == 2330, "one of this profession is")
+	C_TradeSkillUI.GetTradeSkillLineForRecipe, C_TradeSkillUI.GetBaseProfessionInfo = nil, base
+	page.SelectRecipe, box.SetNumber = set, number
 	check(#mock.crafted == 0, "nothing crafted: the game's Create button does that")
 	prof:Hide()
 	mock.fire("TRADE_SKILL_CLOSE")

@@ -1312,6 +1312,10 @@ export interface AddonErrorInfo {
   at: number;
   message: string;
   count: number;
+  /** The addon's version that recorded it. */
+  version: string | null;
+  /** Recorded by another version than the one running now: listed, not counted among what needs attention. */
+  older: boolean;
 }
 
 export interface AddonDiagnosticsInfo {

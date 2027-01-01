@@ -110,7 +110,7 @@ end
 local seen = setmetatable({}, { __mode = "k" })
 
 function P.ItemIn(frame, location)
-	local id = location and C_Item and C_Item.GetItemID and C_Item.GetItemID(location)
+	local id = ns.ItemAt(location)
 	local now = ns.Clock()
 	seen[frame] = id and { i = id, since = now, at = now } or nil
 end

@@ -106,12 +106,19 @@ export function SettingsPage() {
 
 // ------------------------------------------------------------ status strip
 
+/** The errors of the addon running now: an older version's are listed in the report, not counted. */
+const currentErrors = (d: AddonDiagnosticsInfo | null): number => d?.errors.filter((e) => !e.older).length ?? 0;
+
+/** An error the addon recorded, with the version that did when it is not the one running now. */
+const errorLine = (e: AddonDiagnosticsInfo["errors"][number]): string => `×${e.count}${e.older ? ` (addon ${e.version ?? "?"})` : ""}: ${e.message}`;
+
 function addonState(app: AppState, d: AddonDiagnosticsInfo | null): { tone: Tone; text: string } {
   switch (app.addon_status) {
     case "current": {
       const failed = d ? d.total - d.passed : 0;
       if (d && failed > 0) return { tone: "warn", text: Lf("{failed} controlli falliti", "{failed} checks failed", { failed }) };
-      if (d && d.errors.length > 0) return { tone: "warn", text: Lf("{errors} errori", "{errors} errors", { errors: d.errors.length }) };
+      const errors = currentErrors(d);
+      if (errors > 0) return { tone: "warn", text: Lf("{errors} errori", "{errors} errors", { errors }) };
       return { tone: "ok", text: L("Aggiornato", "Up to date") };
     }
     case "outdated":
@@ -308,7 +315,7 @@ function GameTab(p: { app: AppState; diagnostics: AddonDiagnosticsInfo | null })
   const d = p.diagnostics;
   const hasReport = !!d && (d.total > 0 || d.errors.length > 0);
   const failed = d ? d.total - d.passed : 0;
-  const errors = d?.errors.length ?? 0;
+  const errors = currentErrors(d);
   const selfTone: Tone = !hasReport ? "off" : failed > 0 || errors > 0 ? "warn" : "ok";
   const selfText = !hasReport
     ? L("In attesa", "Waiting")
@@ -408,7 +415,7 @@ function AddonHealth(p: { d: AddonDiagnosticsInfo; built: string | null; version
     if (p.built && d.addon_build !== p.built) lines.push(`warning: report from an earlier addon, this app ships ${p.built}`);
     lines.push(...d.checks.map((c) => `${c.ok ? "OK" : "KO"} ${c.name}${c.detail ? ` — ${c.detail}` : ""}`));
     lines.push(...d.notes.map((n) => `note: ${n}`));
-    lines.push(...d.errors.map((e) => `error ×${e.count}: ${e.message}`));
+    lines.push(...d.errors.map((e) => `error ${errorLine(e)}`));
     lines.push(...d.perf_lines.map((l) => `perf: ${l}`));
     return lines.join("\n");
   };
@@ -428,8 +435,8 @@ function AddonHealth(p: { d: AddonDiagnosticsInfo; built: string | null; version
         </code>
       ))}
       {d.errors.map((e, i) => (
-        <code key={i} class="caption selectable" style={{ color: "var(--loss)" }}>
-          {Fmt.age(e.at)} ×{e.count}: {e.message}
+        <code key={i} class="caption selectable" style={e.older ? undefined : { color: "var(--loss)" }}>
+          {Fmt.age(e.at)} {errorLine(e)}
         </code>
       ))}
       {d.perf_lines.length > 0 && (
