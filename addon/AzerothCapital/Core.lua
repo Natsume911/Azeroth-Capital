@@ -86,12 +86,19 @@ function ns.Cleaner()
 		if type(c) == "table" then
 			name(c.name, "<name>")
 			name(c.surname, "<name>")
+			if type(c.name) == "string" and type(c.surname) == "string" then name(c.name .. c.surname, "<name>") end
 			name(c.realm, "<realm>")
 		end
 	end
 	-- (Longest first: a name inside another goes after it.)
 	table.sort(names, function(a, b) return #a[1] > #b[1] end)
-	for _, n in ipairs(names) do n[1] = n[1]:gsub("%W", "%%%0") end
+	-- (Whole words: a character called «Craft» is not in «NativeCraft.lua».
+	-- Nor is a file's own name one.)
+	for _, n in ipairs(names) do
+		local as = n[2]
+		n[1] = "%f[%w\128-\255]" .. n[1]:gsub("%W", "%%%0") .. "%f[^%w\128-\255](%.?l?u?a?)"
+		n[2] = function(after) return after ~= ".lua" and as .. after or nil end
+	end
 	return function(err)
 		local msg = tostring(err)
 		msg = msg:gsub("%a:([\\/])", "%1")

@@ -77,6 +77,8 @@ end
 --            second, third, note, buttons = { { text, tip, click }, … },
 --            title, rows }; nil: nothing
 --   head     how high the part in words is (126)
+--   keep     function(was): what its filters are on, as a list; with one,
+--            they go back on it (the full check presses them all)
 --   empty    function(view): what an empty list says
 --   sizes    { list = its rows at most, right = the room of its figures,
 --            partsRight = that of the rows on the right }
@@ -233,6 +235,7 @@ function B.New(o)
 	end
 
 	function U.Bars(view) return o.bars and o.bars(view) or {} end
+	U.Keep = o.keep
 
 	function U.Layout(p, w, h)
 		p.w, p.h = w, h

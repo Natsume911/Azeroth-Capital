@@ -310,6 +310,10 @@ local VIEWS = { sources = sourceView, days = dayView, goods = soldView, chars = 
 
 U = B.New({
 	id = "gold", views = { "sources", "days", "goods", "chars", },
+	keep = function(was)
+		if was then days, alone = was[1], was[2] end
+		return { days, alone }
+	end,
 	name = function(v)
 		if v == "sources" then return ns.T("Da dove", "Sources") end
 		if v == "days" then return ns.T("Giorni", "Days") end

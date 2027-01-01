@@ -3008,7 +3008,7 @@ function T.FillItem(p, id)
 	local parts = {}
 	if item.change24 then parts[#parts + 1] = "24 h " .. pct(item.change24) end
 	if item.change7 then parts[#parts + 1] = ns.T("7 giorni ", "7 days ") .. pct(item.change7) end
-	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or TX.muted .. ns.T("Nessuno storico: serve qualche giorno di tue scansioni.", "No history yet: a few days of your scans are needed.") .. "|r")
+	p.change:SetText(#parts > 0 and table.concat(parts, "   ") or TX.muted .. ns.T("Nessuno storico: lo fanno le tue scansioni.", "No history yet: your scans build it.") .. "|r")
 	local heights, lo, hi = T.Bars(item.week)
 	local top = (p.chartH or 96) - 12
 	for i, bar in ipairs(p.bars) do
@@ -4482,7 +4482,7 @@ local function commandCell(parent, e, n)
 	b.cmd:SetText("/ac " .. (e.usage and ns.T(e.usage[1], e.usage[2]) or e.cmd))
 	-- A switch's state, a setting's value, the choice of a short list:
 	-- beside the command, so the name keeps the whole width.
-	b.state = text(b, "muted", 60, "RIGHT")
+	b.state = text(b, "muted", 70, "RIGHT")
 	b.state:SetPoint("TOPRIGHT", b, "TOPRIGHT", -8, -19)
 	if e.arg then
 		b.input = CreateFrame("EditBox", "AzerothCapitalCommandInput" .. n, b, "InputBoxTemplate")
@@ -4531,7 +4531,7 @@ end
 -- when there is no box).
 local function placeCell(b, width)
 	b:SetWidth(width)
-	local stateW = (b.kind == "toggle" or b.e.value or b.e.state) and 64 or 0
+	local stateW = (b.kind == "toggle" or b.e.value or b.e.state) and 74 or 0
 	b.label:SetWidth(math.max(40, width - 16))
 	b.cmd:SetWidth(math.max(40, width - 16 - stateW))
 	local h = CMD.cellH

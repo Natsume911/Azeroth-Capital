@@ -105,6 +105,30 @@ do
 		for i = 1, 900 do game.Panel["k" .. i] = nil end
 	end)
 	check(n > 0 and found ~= nil, "a table that changes meanwhile")
+	-- Nor hides what the addon wrote in it: other fields come and go, and
+	-- the table is laid out anew, between one piece and the next.
+	local big = {}
+	for i = 1, 3000 do big["k" .. i] = i end
+	for i = 1, 3000, 100 do write(big, "k" .. i, i, ME) end
+	local turn = 0
+	found = R.Walk({ Big = big }, function()
+		turn = turn + 1
+		for i = 1, 400 do big["new" .. turn .. "x" .. i] = i end
+		for i = 2, 3000, 7 do big["k" .. i] = nil end
+	end)
+	check(turn > 3 and #found.mine == 30 and found.failed == 0, "none of its fields is missed meanwhile: " .. #found.mine .. " of 30, " .. found.failed .. " not read")
+	-- One that cannot be read is said; what the client keeps secret is left.
+	local real, secret = next, { x = 1 }
+	local closed, nest = { a = 1 }, {}
+	nest.closed, nest.secret, nest.open = closed, secret, { b = 1 }
+	next = function(t, k) if t == closed then error("no") end return real(t, k) end
+	issecretvalue = function(v) return v == secret end
+	local hidden = frame("Other")
+	kids[hidden] = { secret, frame("Seen") }
+	found = R.Walk({ Nest = nest, Other = hidden })
+	next, issecretvalue = real, nil
+	check(found.failed == 1, "one that cannot be read is counted: " .. found.failed)
+	check(found.tables == 5, "a secret one is not entered: " .. found.tables)
 end
 
 -- ---------------------------------------------- the whole game's tables

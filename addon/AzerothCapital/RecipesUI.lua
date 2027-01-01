@@ -464,6 +464,10 @@ end
 
 U = B.New({
 	id = "recipes", views = { "all", "known", "learn", },
+	keep = function(was)
+		if was then slug, order = was.slug, was.order end
+		return { slug = slug, order = order }
+	end,
 	name = function(v) return v == "all" and ns.T("Tutte", "All") or v == "known" and ns.T("Le sai", "Known") or ns.T("Da imparare", "To learn") end,
 	cards = cards, bars = bars, beside = beside, list = lines, detail = detail, empty = empty,
 	search = function() return ns.T("Ricetta o materiale", "Recipe or material") end,

@@ -265,6 +265,126 @@ do
 	check(not K.running and problems() == "", "after it, it ends: " .. problems())
 end
 
+-- A check whose frames are played one at a time: `meanwhile` runs once it
+-- has made `after` stops.
+local function played(after, meanwhile)
+	local queue, real = {}, C_Timer.After
+	C_Timer.After = function(_, fn) queue[#queue + 1] = fn end
+	K.Start()
+	local done
+	for _ = 1, 60000 do
+		if not K.running then break end
+		if not done and K.was and K.stops >= after then
+			done = true
+			meanwhile()
+		end
+		local fn = table.remove(queue, 1)
+		if fn then fn() end
+	end
+	C_Timer.After = real
+	check(done and not K.running, "played to its end")
+end
+
+-- What the player does while it runs stays done, and what the addon turned
+-- off by itself stays off.
+do
+	T.ShowTab("today")
+	db.settings.scanRemind, db.settings.writeBoxes = nil, nil
+	played(5, function() db.settings.scanRemind, db.settings.writeBoxes = false, false end)
+	check(db.settings.scanRemind == false and db.settings.writeBoxes == false, "a setting changed meanwhile is the player's")
+	check(report():find("settings changed meanwhile, left as they are: scanRemind, writeBoxes", 1, true), "and it is told")
+	check(problems() == "", "nothing wrong in it: " .. problems())
+	db.settings.scanRemind, db.settings.writeBoxes = nil, nil
+	-- Folded to its bar: folded again, where it was.
+	T.SetMini(true)
+	db.settings.terminalPos = { "CENTER", "CENTER", 7, 9 }
+	K.Start()
+	check(T.IsMini() and same(db.settings.terminalPos, { "CENTER", "CENTER", 7, 9 }), "a folded window is folded again")
+	-- (Left half way: its settings are saved as they were.)
+	played(5, function()
+		check(not T.IsMini(), "open while it runs")
+		mock.fire("PLAYER_LOGOUT")
+		check(T.IsMini() and same(db.settings.terminalPos, { "CENTER", "CENTER", 7, 9 }), "the game left half way: as it was")
+	end)
+	T.SetMini(false)
+	db.settings.terminalPos = nil
+	-- A page that changes a setting by being opened is a defect.
+	local U = ns.Browse.pages.favor
+	local view = U.View
+	U.View = function(m) view(m) if m == "writs" then db.settings.guard = false end end
+	K.Start()
+	U.View = view
+	check(problems():find("favor/writs: opening it changes the setting guard", 1, true), "a page that moves a setting: " .. problems())
+	db.settings.guard = nil
+end
+
+-- A click on the window stops the pages; the auction house does too. The
+-- rest goes on.
+do
+	T.ShowTab("today")
+	played(4, function()
+		check(K.cover:IsShown(), "the window is covered")
+		local kinds, _, hovers = {}, K.Examine(T.frame, {})
+		for _, h in ipairs(hovers) do if h == K.cover then kinds[1] = true end end
+		check(not kinds[1], "the cover is no part of the page")
+		K.cover:Click()
+		check(not K.cover:IsShown(), "gone at the click")
+	end)
+	check(problems():find("the pages were not all seen: a click stopped them", 1, true) and K.stops < 8, "stopped: " .. K.stops .. " " .. problems())
+	check(report():find("== sums", 1, true) and report():find("what to craft: ", 1, true), "the rest goes on")
+	local real = ns.Items.AuctionOpen
+	played(4, function() ns.Items.AuctionOpen = function() return true end end)
+	ns.Items.AuctionOpen = real
+	check(problems():find("the pages were not all seen: the auction house was opened", 1, true) and K.stops < 8, "the auction house: " .. problems())
+	K.Start()
+	check(problems() == "" and not K.cover:IsShown(), "the next one sees them all: " .. problems())
+	-- Asked twice.
+	mock.printed = {}
+	played(2, function() K.Start() end)
+	check(table.concat(mock.printed, "\n"):find("The full check is already running.", 1, true), "a second one says why it does not start")
+end
+
+-- The lists' filters as they were, and the words of the search.
+do
+	local B = ns.Browse.pages
+	B.gold.Keep({ 1, true })
+	B.quests.Keep({ 3 })
+	B.recipes.Keep({ slug = "alchemy", order = "skill" })
+	B.recipes.query = "herb"
+	T.ShowTab("recipes")
+	K.Start()
+	check(same(B.gold.Keep(), { 1, true }), "My gold: today, this character only")
+	check(same(B.quests.Keep(), { 3 }) and same(B.recipes.Keep(), { slug = "alchemy", order = "skill" }), "the levels, the profession, the order")
+	check(B.recipes.query == "herb" and T.panes.recipes.search:GetText() == "herb", "the words searched: " .. tostring(T.panes.recipes.search:GetText()))
+	B.recipes.Search("")
+	B.gold.Keep({ 7, false })
+	B.quests.Keep({ 1 })
+end
+
+-- Whatever it opens, the saved data is as it was: but for its own, what the
+-- self-test keeps and the steps of time.
+do
+	db.guide = { at = mock.now - 60 }
+	T.ShowTab("today")
+	db.guide = { at = mock.now - 60 }
+	local OWN = { check = true, selftest = true, visits = true, perf = true, errors = true, errorCount = true }
+	local before = {}
+	for k, v in pairs(db) do if not OWN[k] then before[k] = copy(v) end end
+	local look, looks = ns.Network.Look, 0
+	local due = ns.Network.Due
+	ns.Network.Due = function() return true end
+	ns.Network.Look = function(...) looks = looks + 1 return look(...) end
+	K.Start()
+	ns.Network.Look, ns.Network.Due = look, due
+	for k, v in pairs(db) do
+		local ok, at = same(before[k], v)
+		if not OWN[k] then check(ok, "the saved " .. k .. " is as it was: " .. tostring(at)) end
+	end
+	check(looks == 0, "no question on the network")
+	check(not db.guide.done, "the first steps are still to do")
+	db.guide = nil
+end
+
 -- The window closed meanwhile: what was put back, and it is told.
 do
 	T.ShowTab("today")
@@ -278,16 +398,104 @@ do
 	check(T.tab == "today" and same(settings, db.settings), "and put back")
 end
 
--- Other players' names, met in the market or the chat, are not told.
+-- Other players' names, met in the market or the chat, are not told: those
+-- of another house's scan, of two letters, or that arrive meanwhile too;
+-- nor the player's own, where it would be cut.
 do
-	local kinds = {}
-	T.ShowTab("today")
-	local pages = ns.Browse.pages.recipes
-	local lines = pages.Lines
-	check(lines ~= nil, "a list")
+	local frame, texts = CreateFrame("Frame"), {
+		"nan Odric and Vane sell", "nan Sable asks for it", "nan Bo undercuts you", "nan asked by Ilvane Dusk",
+		"nan is the price of what was brought by the good old Liraen Ashwood",
+	}
+	for _, text in ipairs(texts) do frame:CreateFontString():SetText(text) end
+	db.scans = { ["eu/pvp/horde"] = { at = mock.now - 60, market = "eu/pvp/horde", items = {}, names = { "Odric Vane" } } }
+	db.rivals = { ["Bo"] = { n = 1 } }
+	-- (As a page would be looked at, on the second stop.)
+	local kinds, real, stop = {}, K.Examine, 0
+	local hers = ns.Services.sellers
+	K.Examine = function(f, k, private)
+		stop = stop + 1
+		if stop == 2 then
+			real(frame, kinds, false)
+			db.rivals, ns.Services.sellers = nil, hers
+		end
+		return real(f, k, private)
+	end
+	-- (They show up while the second page opens.)
+	local filter, turn = T.SetFilter, 0
+	T.SetFilter = function(id)
+		turn = turn + 1
+		if turn == 1 then
+			db.rivals["Sable Finch"] = { n = 1 }
+			ns.Services.sellers = { { who = "Ilvane Dusk", last = mock.now } }
+		end
+		return filter(id)
+	end
 	K.Start()
+	K.Examine, T.SetFilter = real, filter
+	local said = table.concat(kinds["no number"], "\n")
+	for _, name in ipairs({ "Odric", "Vane", "Sable", "Bo ", "Ilvane", "Dusk", "Liraen", "Ashwood", "Ashw", "Lira", }) do check(not said:find(name, 1, true), name .. " is not told: " .. said) end
+	check(said:find("<player>", 1, true) and said:find("<name>", 1, true), "in their place, what they are")
 	check(not report():find("Varek", 1, true) and not report():find("Mirella", 1, true), "no seller's name")
-	check(#kinds == 0, "nothing here")
+	db.scans = nil
+	-- A name that is a word of the addon's: whole words only.
+	local me = ns.Char().name
+	ns.Char().name = "Craft"
+	local text = ns.CleanError("Interface\\AddOns\\AzerothCapital\\NativeCraft.lua:5: Craft said no to Craft's Crafting, Craft.lua:3")
+	ns.Char().name = me
+	check(text == "NativeCraft.lua:5: <name> said no to <name>'s Crafting, Craft.lua:3", "only the name goes: " .. text)
+end
+
+-- What is cut is never cut in the middle of a letter, and what to look at
+-- is not without end.
+do
+	local RULES = #K.RULES
+	for k = 1, 3 do
+		K.RULES[RULES + k] = { "rule " .. k, function(bad)
+			for i = 1, 6 do bad("%s", string.rep("x", i) .. string.rep("é", 400)) end
+			return 6
+		end }
+	end
+	local most = K.LOOK
+	K.LOOK = 10
+	K.Start()
+	K.LOOK = most
+	local cut, broken = 0, 0
+	for _, list in ipairs({ db.check.l, db.check.look }) do
+		for _, l in ipairs(list) do
+			if l:find("é", 1, true) then cut = cut + 1 end
+			if l:gsub("[\194-\223][\128-\191]", ""):gsub("[\224-\239][\128-\191][\128-\191]", ""):find("[\128-\255]") then broken = broken + 1 end
+			if #l > K.WIDE + 3 then check(false, "a line too long: " .. #l) end
+		end
+	end
+	check(cut >= 18 and broken == 0, "whole letters: " .. cut .. " cut, " .. broken .. " broken")
+	check(#db.check.look == 10 and db.check.n >= 18, "the first ten, and how many: " .. #db.check.look .. " of " .. db.check.n)
+	for k = 1, 3 do K.RULES[RULES + k] = nil end
+end
+
+-- What is kept, or bound, is not for sale.
+do
+	local real, info = T.LocalStock, C_Container.GetContainerItemInfo
+	ns.Never.Set(91003, true)
+	T.LocalStock = function() return { { i = 91003, n = 4, unit = 300, value = 1200, name = "x" }, { i = 91001, n = 20, unit = 300, value = 6000, name = "y" } } end
+	C_Container.GetContainerItemInfo = function(b, s)
+		local x = info(b, s)
+		if x and x.itemID == 91001 then x.isBound = true end
+		return x
+	end
+	K.Start()
+	T.LocalStock, C_Container.GetContainerItemInfo = real, info
+	check(problems():find("what to sell: item 91003: to sell, and the player keeps it", 1, true), "kept: " .. problems())
+	check(problems():find("what to sell: item 91001: 20 to sell, 0 in the bags", 1, true), "bound: " .. problems())
+	ns.Never.Set(91003, false)
+end
+
+-- A command typed is a step; a word of the player's is not.
+do
+	L.Forget()
+	for _, msg in ipairs({ "status", "Odric", "rifai", "unkeep Odric", "liraen's gold" }) do ns.Results.Run(msg) end
+	local steps = table.concat(L.Last(), "\n")
+	check(steps:find("types /ac status", 1, true) and steps:find("types /ac rifai", 1, true) and steps:find("types /ac unkeep", 1, true) and steps:find("types /ac (other words)", 1, true), "the commands: " .. steps)
+	check(not steps:lower():find("odric", 1, true) and not steps:lower():find("liraen", 1, true), "no word of the player's: " .. steps)
 end
 
 -- The command, the button in the self-test's window, the old one gone.

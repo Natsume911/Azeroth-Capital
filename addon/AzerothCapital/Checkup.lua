@@ -18,8 +18,10 @@
 -- to look at is at its top, each line marked «!!».
 --
 -- Nothing is bought, posted, crafted, sent nor written in a game's window:
--- it only opens the addon's own pages, and puts back what it moved. It runs
--- a few milliseconds a frame, out of combat, away from the auction house.
+-- it only opens the addon's own pages, and puts back what it moved (never
+-- what the player changed meanwhile). It runs a few milliseconds a frame,
+-- out of combat, away from the auction house; while the pages go by a
+-- click on the window stops them, and does nothing else.
 -- No name of a character goes in the text: the account's own are taken out
 -- (ns.Cleaner), the pages where other players stand are looked at without
 -- a word of theirs, and a name known from the market becomes <player>.
@@ -41,6 +43,13 @@ local function num(v) return tonumber(v) or 0 end
 local out, look, clean, piece
 local strangers = {}
 
+-- A text not longer than `most` bytes, never cut in the middle of a letter
+-- (the game's text boxes may refuse the whole of one that is).
+local function short(text, most)
+	if #text <= most then return text end
+	return (text:sub(1, most):gsub("[\192-\255][\128-\191]*$", "")) .. "..."
+end
+
 -- A line of the text, in English: it is for who mends the addon.
 local function say(fmt, ...)
 	local text = select("#", ...) > 0 and string.format(fmt, ...) or fmt
@@ -48,14 +57,14 @@ local function say(fmt, ...)
 		if #out == K.LINES then out[#out + 1] = "(the rest is left out)" end
 		return
 	end
-	text = clean(text):gsub("%c", " ")
-	out[#out + 1] = #text > K.WIDE and text:sub(1, K.WIDE) .. "..." or text
+	out[#out + 1] = short((clean(text):gsub("%c", " ")), K.WIDE)
 end
 
 -- One to look at: at the top too.
 local function wrong(fmt, ...)
 	local text = select("#", ...) > 0 and string.format(fmt, ...) or fmt
-	look[#look + 1] = clean(text):gsub("%c", " "):sub(1, K.WIDE)
+	look.n = (look.n or 0) + 1
+	if look.n <= K.LOOK then look[#look + 1] = short((clean(text):gsub("%c", " ")), K.WIDE) end
 	say("!! " .. text)
 end
 
@@ -78,18 +87,27 @@ local function rest(fresh)
 	if fresh or clock() >= (K.deadline or 0) or clock() < (K.began or 0) then coroutine.yield() end
 end
 
--- The names of other players the addon knows (who sells, who undercuts,
--- who crafts, who asks or orders), by word.
-local function names()
-	local set = {}
-	local function add(name)
-		if type(name) == "string" then for w in name:gmatch("[%a\128-\255]+") do if #w > 2 then set[w] = true end end end
+-- The names of other players the addon knows, by word, into `strangers`:
+-- who sells in the scans kept (once: a scan is made at the auction house,
+-- and there the pages stop), then, before the words of a page are told, who
+-- undercuts, who crafts, who asks or orders: some arrive while it runs.
+local function add(name)
+	if type(name) == "string" then for w in name:gmatch("[%a\128-\255]+") do if #w > 1 then strangers[w] = true end end end
+end
+local function sellers()
+	local scans, n = { ns.db.scan or false }, 0
+	for _, scan in pairs(type(ns.db.scans) == "table" and ns.db.scans or {}) do scans[#scans + 1] = scan end
+	for _, scan in ipairs(scans) do
+		for _, name in ipairs(type(scan) == "table" and type(scan.names) == "table" and scan.names or {}) do
+			add(name)
+			n = n + 1
+			if n % 500 == 0 then rest() end
+		end
 	end
-	local scan = ns.Scan and ns.Scan.Current and ns.Scan.Current()
-	for i, name in ipairs(type(scan) == "table" and type(scan.names) == "table" and scan.names or {}) do
-		add(name)
-		if i % 500 == 0 then rest() end
-	end
+end
+local peopled -- the frame they were last looked up in
+local function people()
+	peopled = K.began
 	for name in pairs(type(ns.db.rivals) == "table" and ns.db.rivals or {}) do add(name) end
 	for _, book in pairs(type(ns.db.crafters) == "table" and ns.db.crafters or {}) do
 		for name, e in pairs(type(book) == "table" and book or {}) do
@@ -98,14 +116,13 @@ local function names()
 		end
 	end
 	for _, list in ipairs({ type(ns.db.orders) == "table" and ns.db.orders or {}, ns.Services and ns.Services.list or {}, ns.Services and ns.Services.sellers or {}, }) do
-		for _, e in ipairs(list) do
+		for _, e in pairs(list) do
 			if type(e) == "table" then
 				add(e.who)
 				add(e.name)
 			end
 		end
 	end
-	return set
 end
 
 -- A text of a page as it can be told: no colours, no player's name, short.
@@ -113,10 +130,13 @@ local function plain(text)
 	text = tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|n", " ")
 	return (text:gsub("%c", " "))
 end
+-- (The names go before it is cut: the half of one would be known to none.)
 local function told(text)
-	text = plain(text):gsub("[%a\128-\255]+", function(w) if strangers[w] then return "<player>" end end)
-	if #text > 60 then text = text:sub(1, 60):gsub("[\192-\255][\128-\191]*$", "") .. "..." end
-	return "\"" .. text .. "\""
+	if peopled ~= K.began then people() end
+	text = plain(text)
+	if clean then text = clean(text) end
+	text = text:gsub("[%a\128-\255]+", function(w) if strangers[w] then return "<player>" end end)
+	return "\"" .. short(text, 60) .. "\""
 end
 
 -- What a text must never hold; nil when it is fine.
@@ -209,7 +229,7 @@ local function gather(frame, texts, hovers, clipped)
 		end
 	end
 	for _, c in ipairs({ frame:GetChildren() }) do
-		if c:IsShown() and not (c.IsForbidden and c:IsForbidden()) then
+		if c ~= K.cover and c:IsShown() and not (c.IsForbidden and c:IsForbidden()) then
 			if c.GetScript and c:GetScript("OnEnter") then hovers[#hovers + 1] = c end
 			local kind = c.GetObjectType and c:GetObjectType()
 			gather(c, texts, hovers, clipped or kind == "ScrollFrame")
@@ -329,16 +349,66 @@ local function settle()
 	rest(true)
 end
 
--- One stop: `open` shows it. False when the window was closed meanwhile.
+-- Over the window while its pages go by: a click meant for one of them
+-- would land on another. It stops the pages, and the rest goes on.
+local function cover()
+	local f, c = ns.Terminal.frame, K.cover
+	if not c then
+		c = CreateFrame("Button", nil, f)
+		K.cover = c
+		c:SetAllPoints(f)
+		c:EnableMouse(true)
+		if c.EnableMouseWheel then
+			c:EnableMouseWheel(true)
+			c:SetScript("OnMouseWheel", function() end)
+		end
+		c:RegisterForClicks("AnyUp")
+		c:SetScript("OnClick", function(self)
+			K.stop = true
+			self:Hide()
+		end)
+		local bar = CreateFrame("Frame", nil, c, BackdropTemplateMixin and "BackdropTemplate" or nil)
+		bar:SetPoint("BOTTOM", c, "BOTTOM", 0, 10)
+		bar:SetSize(470, 30)
+		ns.Theme.Surface(bar, "bar")
+		c.words = ns.Theme.Text(bar, "body", 450, "CENTER")
+		c.words:SetPoint("CENTER", bar, "CENTER", 0, 0)
+	end
+	c:SetFrameLevel((tonumber((f:GetFrameLevel())) or 1) + 500)
+	c.words:SetText(ns.T("Controllo completo in corso. Un clic ferma il giro delle pagine.", "Full check under way. A click stops the tour of the pages."))
+	c:Show()
+end
+
+-- Why no other page can be shown now; nil when one can. (At the auction
+-- house the window is at work on what is bought and sold there.)
+local function halted()
+	if K.stop then return "a click stopped them" end
+	if ns.InCombat() then return "a fight began" end
+	if ns.Items and ns.Items.AuctionOpen() then return "the auction house was opened" end
+	return nil
+end
+
+local copy, same
+
+-- One stop: `open` shows it. False when the pages cannot go on (K.why).
 local function visit(label, private, open)
-	if ns.InCombat() then return false end
+	K.why = halted()
+	if K.why then return false end
 	L.Add("check: " .. label)
+	local was = copy(ns.db.settings)
 	local before, t = errors(), clock()
 	local ok, err = pcall(open)
 	local ms = clock() - t
 	if not ok then ns.RecordError(err, "check") end
+	if shown() then cover() end
+	-- (Nothing of the player's came between: what is chosen is theirs, and
+	-- no page may change it by being opened.)
+	for key, v in pairs(ns.db.settings) do if not K.MOVES[key] and not same(v, was[key]) then wrong("%s: opening it changes the setting %s", label, tostring(key)) end end
+	for key in pairs(was) do if not K.MOVES[key] and ns.db.settings[key] == nil then wrong("%s: opening it takes the setting %s away", label, tostring(key)) end end
 	settle()
-	if not shown() then return false end
+	K.why = halted() or not shown() and "the window was closed" or nil
+	if K.why then return false end
+	people()
 	local kinds = {}
 	local n, hovers = K.Examine(ns.Terminal.frame, kinds, private)
 	rest()
@@ -348,14 +418,15 @@ local function visit(label, private, open)
 	tell(label, kinds)
 	if errors() > before then wrong("%s: %d errors (below)", label, errors() - before) end
 	if ms > 100 then wrong("%s: takes %d ms to open", label, ms) end
-	return shown()
+	K.why = halted() or not shown() and "the window was closed" or nil
+	return not K.why
 end
 
 -- A view of the shared shape (Browse.lua): each of its lists, the chips
 -- of its filters, and the first, the middle and the last of a list. (A chip
 -- alone in its row is a button that does something: not pressed.)
 local function browse(id, U)
-	local mode, query = U.mode, U.query
+	local mode, query, kept = U.mode, U.query, U.Keep and U.Keep()
 	local function bars()
 		local rows = {}
 		for _, row in ipairs(U.Bars(U.mode)) do if #row > 1 then rows[#rows + 1] = row end end
@@ -372,8 +443,6 @@ local function browse(id, U)
 		end
 		U.pick[view] = chosen
 		for r, row in ipairs(bars()) do
-			local on
-			for c, chip in ipairs(row) do if chip.on then on = c end end
 			for c = 1, #row do
 				local ok = visit(string.format("%s filter %d.%d", name, r, c), false, function()
 					local now = bars()[r]
@@ -381,9 +450,7 @@ local function browse(id, U)
 				end)
 				if not ok then return false end
 			end
-			-- (As it was.)
-			local now = bars()[r]
-			if on and now and now[on] and not now[on].on then pcall(now[on].click) end
+			if U.Keep then U.Keep(kept) end
 		end
 		U.at.list, U.at.parts = at[1], at[2]
 	end
@@ -419,43 +486,59 @@ local function pages()
 	return true
 end
 
-local function copy(t)
+function copy(t)
 	if type(t) ~= "table" then return t end
 	local c = {}
 	for k, v in pairs(t) do c[k] = copy(v) end
 	return c
 end
-local function same(a, b)
+function same(a, b)
 	if type(a) ~= "table" or type(b) ~= "table" then return a == b end
 	for k, v in pairs(a) do if not same(v, b[k]) then return false end end
 	for k in pairs(b) do if a[k] == nil then return false end end
 	return true
 end
 
--- What the tour moves, as it was. Also run when the check breaks.
+-- The settings the tour itself moves (the folded window opens, where it
+-- stands is written again). The others are the player's, or the addon's own
+-- care (`writeBoxes`, off once the game refused an action): never put back.
+K.MOVES = { terminalMini = true, terminalPos = true }
+local function settingsBack(was)
+	for key in pairs(K.MOVES) do ns.db.settings[key] = copy(was.settings[key]) end
+end
+
+-- What the tour moved, as it was. Also run when the check breaks.
 function K.Restore()
 	local was, T = K.was, ns.Terminal
 	if not was then return end
 	K.was = nil
+	if K.cover then K.cover:Hide() end
 	T.filter, T.item, T.lastView, T.tab = was.filter, was.item, was.lastView, was.tab
 	for id, v in pairs(was.views) do
 		local U = ns.Browse.pages[id]
+		if U.Keep then U.Keep(v.kept) end
 		U.mode, U.query, U.at.list, U.at.parts = v.mode, v.query, v.list, v.parts
 		for view in pairs(U.pick) do if v.pick[view] == nil then U.pick[view] = nil end end
 		for view, key in pairs(v.pick) do U.pick[view] = key end
+		local p = T.panes and T.panes[id]
+		local box = p and rawget(p, "search")
+		if box then box:SetText(v.query) end
 	end
-	local s = ns.db.settings
-	for key in pairs(copy(s)) do if was.settings[key] == nil then s[key] = nil end end
-	for key, v in pairs(was.settings) do if not same(s[key], v) then s[key] = v end end
-	if not ns.InCombat() then
-		if was.mini and T.frame then T.SetMini(true) end
-		if T.frame then if was.open then T.Refresh() else T.frame:Hide() end end
+	if not ns.InCombat() and T.frame then
+		if was.mini then T.SetMini(true) end
+		if was.open then T.Refresh() else T.frame:Hide() end
 	end
+	settingsBack(was)
 end
+
+-- (The game left or reloaded half way: its settings are saved as they were.)
+ns.On("PLAYER_LOGOUT", function()
+	if K.was and ns.db then settingsBack(K.was) end
+end)
 
 local function tour()
 	local T = ns.Terminal
-	K.stops, K.patience, once = 0, 300, {}
+	K.stops, K.patience, K.stop, K.why, once = 0, 300, nil, nil, {}
 	if ns.Items and ns.Items.AuctionOpen() then
 		say("left out: the auction house is open")
 		return
@@ -464,15 +547,17 @@ local function tour()
 	for id, U in pairs(ns.Browse.pages) do
 		local pick = {}
 		for view, key in pairs(U.pick) do pick[view] = key end
-		K.was.views[id] = { mode = U.mode, pick = pick, query = U.query, list = U.at.list, parts = U.at.parts }
+		K.was.views[id] = { mode = U.mode, pick = pick, query = U.query, list = U.at.list, parts = U.at.parts, kept = U.Keep and U.Keep() }
 	end
 	local whole = pages()
 	local moved = {}
-	for key, v in pairs(ns.db.settings) do if not same(v, K.was.settings[key]) then moved[#moved + 1] = tostring(key) end end
+	for key, v in pairs(ns.db.settings) do if not K.MOVES[key] and not same(v, K.was.settings[key]) then moved[#moved + 1] = tostring(key) end end
+	for key in pairs(K.was.settings) do if not K.MOVES[key] and ns.db.settings[key] == nil then moved[#moved + 1] = tostring(key) end end
+	table.sort(moved)
 	K.Restore()
-	say("%d stops%s", K.stops, #moved > 0 and ("; settings it moved, put back: " .. table.concat(moved, ", ")) or "")
+	say("%d stops%s", K.stops, #moved > 0 and ("; settings changed meanwhile, left as they are: " .. table.concat(moved, ", ")) or "")
 	K.toured, once = whole, nil
-	if not whole then wrong("the pages were not all seen: the window was closed, or a fight began") end
+	if not whole then wrong("the pages were not all seen: %s", K.why or "the window was closed") end
 	-- What is written to be copied.
 	if ns.Export and ns.Export.Text then
 		local before, t = errors(), clock()
@@ -636,15 +721,17 @@ end }
 
 -- What is said to sell: no more than there is, never what is kept.
 RULES[#RULES + 1] = { "what to sell", function(bad)
-	local held, N = {}, ns.Native
+	-- (Only the copies that can change hands.)
+	local held, N, A = {}, ns.Native, ns.NativeAuction
 	for bag = 0, 5 do
 		for slot = 1, num(C_Container.GetContainerNumSlots(bag)) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
-			if info and info.itemID then held[info.itemID] = (held[info.itemID] or 0) + (info.stackCount or 1) end
+			if info and info.itemID and not info.isBound then held[info.itemID] = (held[info.itemID] or 0) + (info.stackCount or 1) end
 		end
 	end
 	local stock = ns.Terminal.LocalStock()
 	for _, l in ipairs(stock) do
+		if A and A.Kept and A.Kept(l.i) then bad("item %d: to sell, and the player keeps it", l.i) end
 		if l.n < 1 or l.n > (held[l.i] or 0) then bad("item %d: %d to sell, %d in the bags", l.i, l.n, held[l.i] or 0) end
 		if l.n > N.Spare(l.i, held[l.i] or 0) then bad("item %d: %d to sell, %d to spare", l.i, l.n, N.Spare(l.i, held[l.i] or 0)) end
 		if not (num(l.value) > 0 and num(l.value) < math.huge) then bad("item %d: worth %s", l.i, tostring(l.value)) end
@@ -734,7 +821,8 @@ local function touched()
 	if not found then
 		say("this client does not say who wrote a field")
 	else
-		say("%d fields of %d tables looked at%s; the addon's own names: %d", found.fields, found.tables, found.cut and " (stopped there)" or "", found.own)
+		say("%d fields of %d tables looked at%s%s; the addon's own names: %d", found.fields, found.tables, found.cut and " (stopped there)" or "",
+			found.failed > 0 and string.format(", %d more could not be read", found.failed) or "", found.own)
 		say("fields of the game's tables written by the addon: %d", #found.mine)
 		for _, line in ipairs(R.Say(found.mine)) do say("   %s", line) end
 		say("the addon's own frames in the game's windows: %d", #found.frames)
@@ -821,9 +909,10 @@ local PARTS = {
 -- One part after the other, each on its own: one that breaks is told, and
 -- the next goes on.
 local function work()
-	out, look, clean = {}, {}, ns.Cleaner()
+	out, look, clean, strangers = {}, {}, ns.Cleaner(), {}
 	local t = clock()
-	strangers = names()
+	sellers()
+	people()
 	for _, part in ipairs(PARTS) do
 		say("")
 		say("== " .. part[1])
@@ -842,8 +931,9 @@ local function work()
 		end
 		rest()
 	end
-	-- (Out of the saved text what it took: the next one says it.)
-	ns.db.check = { at = ns.Now(), v = ns.version, b = ns.build, n = #look, look = look, l = out, s = math.floor((clock() - t) / 1000 + 0.5) }
+	local n = look.n or 0
+	look.n = nil
+	ns.db.check = { at = ns.Now(), v = ns.version, b = ns.build, n = n, look = look, l = out, s = math.floor((clock() - t) / 1000 + 0.5) }
 	out, look, clean, piece, strangers = nil, nil, nil, nil, {}
 end
 
@@ -880,7 +970,10 @@ end
 
 -- Starts it: false and why when it cannot run now.
 function K.Start()
-	if K.running then return false, "running" end
+	if K.running then
+		ns.Print(ns.T("Il controllo completo è già in corso.", "The full check is already running."))
+		return false, "running"
+	end
 	if ns.InCombat() then
 		ns.Print(ns.T("Il controllo completo si fa fuori dal combattimento.", "The full check runs out of combat."))
 		return false, "combat"

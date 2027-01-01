@@ -516,33 +516,47 @@ local function paid(v, n, held, money)
 	return low
 end
 
--- Of `n` crafts at once, as many as each still adds to the gain of the
--- whole: those made of what is held may pay and the next ones, bought for,
--- not; and the more are posted together, the more deposits are lost. One at
--- least. (Each craft adds no more than the one before: looked for by
--- halves, and only when the last one adds nothing.)
-function H.Pays(v, n)
-	local C, one = ns.CraftQueue, num(v.profit)
-	if n <= 1 or one <= 0 or not (C and C.Value) then return n end
-	local function work()
-		local memo, gains = {}, { one }
-		local function gain(k)
-			if not gains[k] then
-				local w = C.Value(v.spell, memo, k)
-				gains[k] = w and tonumber(w.profit) or false
-			end
-			return gains[k]
-		end
-		-- (One without a price further on is for the one who asked.)
-		if not gain(n) or gain(n) > num(gain(n - 1)) then return n end
-		local low, high = 1, n + 1
-		while high - low > 1 do
-			local mid = math.floor((low + high) / 2)
-			if num(gain(mid)) > num(gain(mid - 1)) then low = mid else high = mid end
-		end
-		return low
+-- What a batch of a valued craft brings, beside what `held(item)` says there
+-- is: a function of how many, at the prices the craft was valued at. What is
+-- held goes into the first crafts and the next ones buy; and the more are
+-- posted together, the more deposits are lost (Guard.lua G.SellThrough).
+local function gains(v, held)
+	local C, G = ns.CraftQueue, ns.Guard
+	local yield, auction = num(v.yield), v.outlet == "auction"
+	local vendor, neutral = num(G.VendorPrice(v.out)), G.Cut() > 0.05
+	local each = (tonumber(v.revenue) or num(v.profit) + num(v.cost)) + (auction and num(v.depositLoss) or 0)
+	local stock = {}
+	local function have(i)
+		if not stock[i] then stock[i] = num(held(i)) end
+		return stock[i]
 	end
-	return ns.Memo and ns.Memo("home:pays:" .. tostring(v.spell) .. ":" .. n, work) or work()
+	return function(n)
+		local gain = each * n
+		if auction then
+			local units = math.max(1, math.floor(yield * n + 0.5))
+			gain = math.max(gain - G.ExpectedDepositLoss(vendor, units, G.SellThrough(v.sold, units), neutral), vendor * yield * n)
+		end
+		C.Takes(v, n, have, function(i, need, x)
+			local own = math.min(have(i), need)
+			gain = gain - own * num(x.heldUnit or x.unit) - (need - own) * num(x.unit)
+		end)
+		return gain
+	end
+end
+
+-- Of `n` crafts at once, the count that brings the most gold (`held`: as
+-- above, all there is by default): one at least; of two that bring the same,
+-- the smaller. (Each count is tried: with a product that comes one or two at
+-- a time, or whose deposits weigh, the gain goes up and down and up again.)
+function H.Pays(v, n, held)
+	if n <= 1 or num(v.profit) <= 0 or not (ns.CraftQueue and ns.CraftQueue.Takes and ns.Guard) then return n end
+	local gain = gains(v, held or ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings() or function() return 0 end)
+	local best, most = 1, gain(1)
+	for k = 2, n do
+		local g = gain(k)
+		if g > most + 0.5 then best, most = k, g end
+	end
+	return best, most
 end
 
 -- The units of a product the character can count on selling in a day: a
@@ -771,8 +785,8 @@ end
 -- How many of a valued recipe to make now, the same number wherever it is
 -- said (Today, All recipes, the sheet to copy): the app's plan's when it has
 -- some, else H.CraftCount's as far as the gold goes for the materials still
--- to buy and as each craft more still adds to the gain, one at least when
--- it says any.
+-- to buy, and of those the count that brings the most (H.Pays), one at least
+-- when it says any.
 function H.ToMake(v, mine)
 	local function work()
 		local plan = H.PlanLeft()
@@ -781,7 +795,7 @@ function H.ToMake(v, mine)
 	end
 	local b = ns.Memo and ns.Memo("home:beside", work) or work()
 	if b.plan[v.spell] then return b.plan[v.spell] end
-	return H.Pays(v, paid(v, (H.CraftCount(v, mine)), b.held, b.money))
+	return (H.Pays(v, paid(v, (H.CraftCount(v, mine)), b.held, b.money), b.held))
 end
 
 -- `plan`: the crafts of the app's plan still to make (H.PlanLeft): listed
@@ -804,17 +818,10 @@ function H.OwnCrafts(out, plan)
 			if one > money then n = 1 end
 			-- (Nor those one of whose reagents runs out and has no price:
 			-- what is held may cover one craft and not the next.)
-			n = H.Pays(v, paid(v, n, held, money))
+			local pay, batch = H.Pays(v, paid(v, n, held, money), held)
+			n = pay
 			if n < most then n, sale, day = H.CraftCount(v, mine, n) end
-			local gain = num(v.profit)
-			if n > 1 then
-				-- (What is held goes into the first crafts, the next ones buy.)
-				gain = num(v.revenue) * n
-				C.Takes(v, n, held, function(i, need, x)
-					local have = num(held(i))
-					gain = gain - math.min(have, need) * num(x.heldUnit or x.unit) - math.max(0, need - have) * num(x.unit)
-				end)
-			end
+			local gain = n > 1 and batch or num(v.profit)
 			-- A price nobody is known to have paid: gold to check, not to
 			-- count on.
 			local doubt, usually
@@ -843,7 +850,7 @@ function H.OwnCrafts(out, plan)
 		if e.worth > floor and not e.v.onlyToday and not e.doubt and (not aim or e.asks < aim.asks or (e.asks == aim.asks and e.worth > aim.worth)) then aim = e end
 	end
 	now[#now + 1] = aim
-	local memo = {}
+	local memo = { held = held }
 	for _, e in ipairs(now) do
 		local v, n = e.v, e.n
 		-- The batch by the one valuation of a craft.
@@ -1759,10 +1766,15 @@ function H.RateText(rate) return string.format(ns.T("%s/ora", "%s/h"), anHour(ra
 -- A row's: its range when that is all there is (`low`, `high`: a typical
 -- pace, «16s–35s/ora»), else its one figure.
 function H.RateWords(o) return string.format(ns.T("%s/ora", "%s/h"), H.RateFigure(o)) end
--- The same without «an hour», for a place that says it beside.
+-- The same without «an hour», for a place that says it beside. (A range's
+-- ends in whole gold from one up: «8g–10g», which its column holds.)
+local function rangeEnd(rate)
+	rate = num(rate)
+	return anHour(rate >= 10000 and math.floor(rate / 10000 + 0.5) * 10000 or rate)
+end
 function H.RateFigure(o)
 	if not (tonumber(o.low) and tonumber(o.high)) then return anHour(o.rate) end
-	local low, high = anHour(o.low), anHour(o.high)
+	local low, high = rangeEnd(o.low), rangeEnd(o.high)
 	return low == high and low or (low .. "–" .. high)
 end
 

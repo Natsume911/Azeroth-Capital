@@ -601,8 +601,9 @@ end
 function U.Fill(p)
 	local w = W()
 	-- (On the page with a thing chosen before the network was on, or before
-	-- the window closed: looked for now.)
-	if not U.looking and ns.Network and ns.Network.Due(U.entry) then look() end
+	-- the window closed: looked for now. Not when it is the full check that
+	-- opens it: that sends nothing.)
+	if not U.looking and not (ns.Checkup and ns.Checkup.running) and ns.Network and ns.Network.Due(U.entry) then look() end
 	if not p.h then U.Layout(p, 760, 364) elseif p.asking ~= U.Asking() or p.asking then U.Layout(p, p.w, p.h) end
 	A.Index()
 	local on = A.On()

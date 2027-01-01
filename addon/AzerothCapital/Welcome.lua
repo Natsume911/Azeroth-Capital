@@ -254,6 +254,8 @@ end
 -- player's own, the welcome has done its job.
 function W.HomeShown()
 	if not W.Active() or W.Prices() ~= "scan" then return end
+	-- (Shown to the player, not to the full check.)
+	if ns.Checkup and ns.Checkup.running then return end
 	local g = store()
 	if g and not g.done then g.done = ns.Now() end
 end

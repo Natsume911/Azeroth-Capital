@@ -518,7 +518,7 @@ function S.Crafts()
 			local can = v.craftable or 0
 			if v.looks and Ho then can = math.max(can, C.Allows(v, inBags, Ho.CRAFT_CAP)) end
 			if can > 0 and not planned[v.spell] and not (Ho and Ho.Sure and not (Ho.Sure(v) and Ho.Turn(v.spell))) then
-				local n = Ho and Ho.CraftCount and Ho.Pays(v, math.min(can, (Ho.CraftCount(v, Ho.Made())))) or can
+				local n = Ho and Ho.CraftCount and (Ho.Pays(v, math.min(can, (Ho.CraftCount(v, Ho.Made()))))) or can
 				if n > 0 then
 					local sch = ns.db.schematics and ns.db.schematics[v.spell]
 					for _, p in ipairs(v.looks and ns.Sets and select(2, ns.Sets.Takes(v.spell, n, nil, inBags)) or {}) do

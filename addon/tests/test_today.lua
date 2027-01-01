@@ -666,6 +666,8 @@ do
 	-- Gold an hour written alike on every row: no lone «1g» beside «99s 74c».
 	check(has(H.RateText(18000), "1g 80s") and not has(H.RateText(18000), "c/"), "1g 80s an hour: " .. H.RateText(18000))
 	check(has(H.RateText(9940), "99s") and not has(H.RateText(9940), "40c"), "under a gold, no coppers: " .. H.RateText(9940))
+	check(H.RateFigure({ low = 81200, high = 99500 }) == "8g–10g" and H.RateFigure({ low = 67800, high = 68700 }) == "7g" and H.RateFigure({ low = 1600, high = 13500 }) == "16s–1g",
+		"a range's ends in whole gold from one up: " .. H.RateFigure({ low = 81200, high = 99500 }))
 	check(has(H.RateText(123456), "12g") and not has(H.RateText(123456), "s/"), "from ten gold up, whole gold: " .. H.RateText(123456))
 	-- No zero units at the end of an amount, when the client draws no coins.
 	local coins = GetCoinTextureString

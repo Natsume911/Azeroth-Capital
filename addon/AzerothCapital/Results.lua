@@ -288,8 +288,10 @@ function R.Run(msg)
 	msg = trim(msg)
 	local run = ns.Command
 	if not run then return nil end
-	-- (Its first word: what follows may be a name.)
-	ns.Trail.Add("types /ac " .. (msg:match("^%a+") or ""))
+	-- (Its first word, when it is a command's: the rest, or any other, is
+	-- the player's and may be a name.)
+	local word = (msg:match("^%S+") or ""):lower()
+	ns.Trail.Add("types /ac " .. ((word == "" or ns.IsCommand and ns.IsCommand(word)) and word or "(other words)"))
 	local lines, ok, err = R.Capture(run, msg)
 	if not lines then return nil end
 	if not ok then

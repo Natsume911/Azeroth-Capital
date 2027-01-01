@@ -624,6 +624,35 @@ do
 	check(H.Pays(v, 20) == 20, "bought for, they pay too: all of them")
 	v = market(97000, 0)
 	check(v.profit < 0 and H.Pays(v, 20) == 20, "one that pays nothing is not its business")
+	-- Whatever it makes at a time, holds, sells a day and a merchant pays:
+	-- no other count brings more (the deposits lost level off: the gain can
+	-- go up, down and up again).
+	local ask, tried, off, moved = ns.Guard.Ask, 0, {}, 0
+	for _, yield in ipairs({ { 1, 1 }, { 1, 2 }, { 2, 3 } }) do
+		for _, merchant in ipairs({ 0, 20000, 55000 }) do
+			for _, sold in ipairs({ 6, 60, 400 }) do
+				for _, held in ipairs({ 0, 5, 13 }) do
+					for _, herb in ipairs({ 50000, 88000, 130000 }) do
+						ns.Guard.Ask = function(id, ctx) local x, y, d, from = ask(id, ctx) return x, y, id == FLASK and sold or d, from end
+						mock.itemInfo[FLASK][6] = merchant
+						local sch = AzerothCapitalDB.schematics[SPELL]
+						sch.min, sch.max = yield[1], yield[2]
+						v = market(herb, held)
+						local n = v.profit > 0 and v.outlet == "auction" and H.Pays(v, 20)
+						if n then
+							tried = tried + 1
+							if n < 20 then moved = moved + 1 end
+							local mine, best, at = gain(n), 0, 0
+							for k = 1, 20 do if gain(k) > best then best, at = gain(k), k end end
+							if best > mine * 1.01 + 5 then off[#off + 1] = string.format("%d-%d, merchant %d, %d a day, %d held, herb %d: %d brings %d, %d brings %d", yield[1], yield[2], merchant, sold, held, herb, n, mine, at, best) end
+						end
+					end
+				end
+			end
+		end
+	end
+	check(tried > 60 and moved > 10 and #off == 0, "the best count of each: " .. tried .. " tried, " .. moved .. " short of all, wrong: " .. table.concat(off, "; "))
+	ns.Guard.Ask, mock.itemInfo[FLASK][6] = ask, 0
 	AzerothCapitalDB.scan, AzerothCapitalAppData = nil, app
 	AzerothCapitalDB.schematics[SPELL], ns.Char().recipes[SPELL] = nil, nil
 end

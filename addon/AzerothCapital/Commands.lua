@@ -745,6 +745,18 @@ local SAME = {
 	oro = "gold", rifai = "again", casse = "crates", missioni = "quests", ricette = "recipes", tutte = "all", cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
 }
 
+-- Whether a word is a command's own, not the player's.
+local WORDS
+function ns.IsCommand(word)
+	if not WORDS then
+		WORDS = {}
+		for other in pairs(SAME) do WORDS[other] = true end
+		for _, g in ipairs(ns.COMMAND_GROUPS) do for _, e in ipairs(g.items) do WORDS[e.cmd:match("^%S+")] = true end end
+		for _, w in ipairs({ "unkeep", "debug", "terminal", "ah", "craft", "panels", }) do WORDS[w] = true end
+	end
+	return WORDS[word] == true
+end
+
 -- The name of what a typed command answers, for its result's title: the
 -- button's own label («Cosa è registrato» for /ac status), nil for a
 -- command with no button.

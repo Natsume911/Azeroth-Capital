@@ -39,7 +39,9 @@ do
 	check(ns.CleanError("/Users/mario/Applications/WoW/Interface/AddOns/AzerothCapital/Core.lua:5: in Interface/AddOns/AzerothCapital/Vendor.lua:7") == "Core.lua:5: in Vendor.lua:7", "a Mac path: gone, every one")
 	local m = ns.CleanError("Guard.lua:9: no price for Liraen (Ashwood) on Player-1403-0A1B2C3D")
 	check(m == "Guard.lua:9: no price for <name> (<name>) on Player-?", "the character's name, surname and GUID: gone: " .. m)
-	check(ns.CleanError("Sets.lua:3: 'Liraenda' is no Liraen") == "Sets.lua:3: '<name>da' is no <name>", "the name wherever it stands")
+	check(ns.CleanError("Sets.lua:3: 'Liraen' is no Liraen, Liraen-Thorn nor Liraen's") == "Sets.lua:3: '<name>' is no <name>, <name>-Thorn nor <name>'s", "the name wherever it stands")
+	check(ns.CleanError("Sets.lua:3: field 'LiraenAshwood'") == "Sets.lua:3: field '<name>'", "both names in one")
+	check(ns.CleanError("Sets.lua:3: 'Liraenda' is another") == "Sets.lua:3: 'Liraenda' is another", "not a word that only begins as it does")
 end
 
 -- ------------------------------------------------------ count by place

@@ -52,17 +52,30 @@ local function children(t)
 	return { get(t) }
 end
 
+-- The names of a table's fields, all at once into `keys`; returns how many.
+-- (Gone through field by field over many frames, one that another addon
+-- changes meanwhile would stop half way, or skip some unseen.)
+local function fields(t, keys)
+	local n = 0
+	for k in next, t do
+		n = n + 1
+		keys[n] = k
+	end
+	return n
+end
+
 -- Goes through what hangs from `from` ({ name = table }, all of the game's
 -- tables when nil): { fields, tables, mine = { { path }, … } (the fields
 -- of the game's tables this addon wrote; with a second value, a table all
 -- its own, and how many fields it has), frames = the same for its own
 -- frames in the game's windows, own (its own names, a count), others =
--- { addon = count }, cut (stopped at R.TABLES or `most`) }. nil when the
--- client does not say who wrote a field. `pause` between pieces.
+-- { addon = count }, cut (stopped at R.TABLES or `most`), failed (tables
+-- that could not be read) }. nil when the client does not say who wrote a
+-- field. `pause` between pieces.
 function R.Walk(from, pause, most)
 	if type(issecurevariable) ~= "function" then return nil end
 	local me, who, step = ns.name, issecurevariable, pause or function() end
-	local out = { fields = 0, tables = 0, mine = {}, frames = {}, own = 0, others = {}, cut = false }
+	local out = { fields = 0, tables = 0, mine = {}, frames = {}, own = 0, others = {}, cut = false, failed = 0 }
 	-- The tables still to look at, each with the one it was found in and
 	-- its key there: a path is put together only for what is told.
 	local queue, parent, key, seen, last, at = {}, {}, {}, {}, 0, 0
@@ -93,7 +106,7 @@ function R.Walk(from, pause, most)
 		add(_G, 0, nil)
 		key[1] = nil
 	end
-	local since, top = 0, not from
+	local since, top, keys = 0, not from, {}
 	while at < last do
 		at = at + 1
 		local t = queue[at]
@@ -103,12 +116,15 @@ function R.Walk(from, pause, most)
 		local mine = name ~= nil and R.Ours(name)
 		if mine then out.frames[#out.frames + 1] = { path(parent[at], name) } end
 		local open = not mine and not (issecrettable and issecrettable(t) or canaccesstable and not canaccesstable(t))
-		local k, v, ok
-		while open do
-			-- (Another addon may change a table between two frames: it is
-			-- then left where it is.)
-			ok, k, v = pcall(next, t, k)
-			if not ok or k == nil then break end
+		local n = 0
+		if open then
+			local ok, count = pcall(fields, t, keys)
+			if ok then n = count else out.failed = out.failed + 1 end
+		end
+		since = since + 1
+		for i = 1, n do
+			local k = keys[i]
+			local v = rawget(t, k)
 			out.fields, since = out.fields + 1, since + 1
 			local told, clean, addon = true, true
 			if type(k) == "string" then
@@ -132,6 +148,10 @@ function R.Walk(from, pause, most)
 				step(nil, "traces")
 			end
 		end
+		if since >= 400 then
+			since = 0
+			step(nil, "traces")
+		end
 		-- (All of its fields: the addon made it.)
 		local game = top and at == 1
 		if #found > 0 and #found == named and not game then
@@ -143,7 +163,7 @@ function R.Walk(from, pause, most)
 		end
 		if open and (named == 0 or written < named) then
 			local got, list = pcall(children, t)
-			for n, c in ipairs(got and list or {}) do if type(c) == "table" then add(c, at, ":" .. n) end end
+			for i, c in ipairs(got and list or {}) do if not ns.Secret(c) and type(c) == "table" then add(c, at, ":" .. i) end end
 		end
 	end
 	out.tables = last
