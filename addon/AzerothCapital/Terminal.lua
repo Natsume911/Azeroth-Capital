@@ -985,11 +985,12 @@ function T.Item(id)
 	-- from what was searched after it (Guard.lua G.Newest).
 	local scan = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
 	local now, came = nil, nil
-	if ns.Guard and ns.Guard.Newest then now, came = ns.Guard.Newest(id, math.huge) end
+	local seenAt
+	if ns.Guard and ns.Guard.Newest then now, came, seenAt = ns.Guard.Newest(id, math.huge) end
 	if now and now.levels[1] then
 		local levels = {}
 		for i = 1, math.min(#now.levels, 4) do levels[i] = string.format("%d %s %s", now.levels[i][2], ns.T("a", "at"), money(now.levels[i][1])) end
-		local when = came == "scan" and scan and ns.Scan.AgeText(scan) or ns.T("la tua ultima ricerca", "your last search")
+		local when = came == "scan" and scan and ns.Scan.AgeText(scan) or ns.Scan.SeenText(seenAt)
 		item.notes[#item.notes + 1] = string.format(ns.T("In vendita (%s): %s. In tutto %d.", "On sale (%s): %s. %d in all."), when, table.concat(levels, " · "), tonumber(now.total) or 0)
 	end
 	-- Who asks for it (Quests.lua).
@@ -5624,6 +5625,7 @@ function T.ShowTab(id)
 		return false
 	end
 	choose(id)
+	T.OverCraft()
 	if not open then T.Show() end
 	if not (T.frame and T.frame:IsShown()) then return false end
 	if T.IsMini() then T.SetMini(false) elseif open then T.Refresh() end
@@ -5652,7 +5654,8 @@ function T.Show()
 end
 
 function T.Toggle()
-	if T.frame and T.frame:IsShown() then T.frame:Hide() return false end
+	-- (Behind the profession's window it comes back over it.)
+	if T.frame and T.frame:IsShown() and not T.OverCraft() then T.frame:Hide() return false end
 	T.Show()
 	return true
 end

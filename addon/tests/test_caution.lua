@@ -296,6 +296,89 @@ do
 	check(#stops() == 0, "not chosen: not said after a scan")
 end
 
+-- ---------------------------- as many as are still to make, not one alone
+do
+	-- Ten on the list, the bags cover one: the nine to buy for lose.
+	scan()
+	fresh()
+	bags = { [DREAMFOIL] = 20, [SAGE] = 6, [LOTUS] = 1, [VIAL] = 1 }
+	later(1)
+	K.Remember({ spell = SUPREME, crafts = 10, from = "box", name = names[FLASK] })
+	Q.said = {}
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(Q.said[SUPREME].n == 10, "read for the ten of the list")
+	later(60)
+	browse({ { LOTUS, 61600, 156 } })
+	local all = C.Value(SUPREME, {}, 10).profit
+	check(#stops() == 1 and all < -80000, "the nine to buy for lose: said: " .. #stops())
+	check(has(Q.LossText(K.Remembered()), "you lose " .. ns.Coins(math.floor(-all / 10 + 0.5)) .. " a craft"), "the same loss over the list: " .. tostring(Q.LossText(K.Remembered())))
+	K.ForgetRemembered()
+
+	-- The cheap ones just bought, all he needs: the dearer ones left on sale
+	-- are no word to him; what they would bring sold is said as such.
+	bags = {}
+	scan()
+	fresh()
+	K.DetailText(SUPREME)
+	K.Remember({ spell = SUPREME, crafts = 10, from = "box", name = names[FLASK] })
+	later(30)
+	search(LOTUS, { units(23400, 10), units(61600, 20) })
+	bags = { [LOTUS] = 10 }
+	later(5)
+	search(LOTUS, { units(61600, 20) })
+	check(profit() < 0 and #stops() == 0, "the player's own purchase: nothing to stop: " .. tostring(stops()[1] and stops()[1].text))
+	check(has(Q.LossText(K.Remembered()), "Selling the materials you hold brings"), "what they would bring: " .. tostring(Q.LossText(K.Remembered())))
+	K.ForgetRemembered()
+	bags = {}
+
+	-- Out of pocket in two steps, the first too small for a word.
+	scan()
+	fresh()
+	K.DetailText(SUPREME)
+	local gain = profit()
+	later(60)
+	browse({ { LOTUS, 23400 + gain - 500, 156 } })
+	check(profit() > 0 and #stops() == 0, "it still pays, just")
+	later(60)
+	browse({ { LOTUS, 23400 + gain + 900, 156 } })
+	check(profit() < 0 and #stops() == 0, "a few copper under: no word")
+	later(60)
+	browse({ { LOTUS, 95000, 156 } })
+	check(#stops() == 1 and has(stops()[1].text, "Black Lotus costs 9g 50s now"), "then for good: said: " .. tostring(stops()[1] and stops()[1].text))
+	later(700)
+	browse({ { LOTUS, 95000, 156 } })
+	check(#stops() == 1 and Q.said[SUPREME].paid == nil, "once")
+end
+
+-- A browse with an item the profession's window shows: its figures again.
+do
+	scan()
+	fresh()
+	mock.installBlizzardFrames()
+	ProfessionsFrame:Show()
+	local shown, drawn = K.ShowsAny, 0
+	local moved = K.PricesMoved
+	K.ShowsAny = function(ids) return ids[LOTUS] ~= nil end
+	K.PricesMoved = function() drawn = drawn + 1 return moved() end
+	later(60)
+	browse({ { SAGE, 700, 20 } })
+	check(drawn == 0, "another item: not drawn again")
+	browse({ { LOTUS, 30000, 20 } })
+	check(drawn == 1, "one it shows: drawn again")
+	K.ShowsAny, K.PricesMoved = shown, moved
+	ProfessionsFrame:Hide()
+end
+
+-- The item's page dates what was searched.
+do
+	scan()
+	later(60)
+	browse({ { LOTUS, 61600, 156 } })
+	local function notes() return table.concat(ns.Terminal.Item(LOTUS).notes, "\n") end
+	later(3 * 86400)
+	check(has(notes(), "On sale (your search 3 days ago)"), "three days later it says so: " .. notes())
+end
+
 -- In Italian, and every file with them.
 ns.SetLanguage("it")
 do

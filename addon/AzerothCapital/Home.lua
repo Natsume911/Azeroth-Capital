@@ -343,14 +343,18 @@ end
 function H.OpenRecipe(spell, n)
 	local K = ns.NativeCraft
 	if K and K.Open and K.Open(spell, n) then return true end
-	H.ByItsButton()
+	H.ByItsButton(spell)
 	return false
 end
 -- The page with the secure buttons that open the professions, and what
--- they are for.
-function H.ByItsButton()
+-- they are for: `spell` is picked by itself when it waits for that (H.pick)
+-- and may be; else which one it is.
+function H.ByItsButton(spell)
+	local K = ns.NativeCraft
 	if ns.Terminal then ns.Safe(ns.Terminal.ShowTab, "production") end
-	ns.Flash(ns.T("Apri la professione col suo pulsante qui sotto: la ricetta si sceglie da sola.", "Open the profession with its button below: the recipe is picked by itself."))
+	local rec = ns.CraftQueue.Record(spell)
+	ns.Flash(H.pick and H.pick.spell == spell and K.MayPick() and ns.T("Apri la professione col suo pulsante qui sotto: la ricetta si sceglie da sola.", "Open the profession with its button below: the recipe is picked by itself.")
+		or string.format(ns.T("Apri la professione col suo pulsante qui sotto, poi scegli: %s.", "Open the profession with its button below, then pick: %s."), rec and ns.Plain(rec.name or "") or "#" .. tostring(spell)))
 end
 local function toRecipe(spell, n)
 	return function() return H.OpenRecipe(spell, n) end
@@ -880,7 +884,7 @@ function H.OwnCrafts(out, plan)
 		local w = n > 1 and C.Value and C.Value(v.spell, memo, n) or v
 		if not (w and tonumber(w.profit)) then w = v end
 		-- (Said to pay: weighed again when a search moves a price of it.)
-		if ns.Caution and not e.later then ns.Caution.Say(v.spell, v) end
+		if ns.Caution and not e.later then ns.Caution.Say(v.spell, v, nil, n) end
 		local gold = w == v and num(v.profit) * n or w.profit
 		local plain, other = toBuy(v, n, held)
 		local cost = (other and other <= money) and other or plain
@@ -1555,10 +1559,14 @@ function H.Crafting(name)
 	local a, b = ns.ProfessionSlug(open), ns.ProfessionSlug(name)
 	return open == name or (a ~= nil and a == b)
 end
--- And it is on screen (beside the auction house too), its recipes showing.
+-- And it is on screen (beside the auction house too), its recipes showing:
+-- the window may be on the game's own page of professions instead, with this
+-- one still open behind it.
 function H.WindowOn(name)
 	local S, K = ns.Session, ns.NativeCraft
-	return (S and S.at == "craft" or K and K.Showing and K.Showing()) and H.Crafting(name) or false
+	local on = K and K.Showing()
+	if not on and not (K and K.OnScreen()) then on = S and S.at == "craft" end
+	return on and H.Crafting(name) or false
 end
 
 -- A secure button that opens a profession (only those may), from any of
@@ -1609,8 +1617,8 @@ function H.Action(o)
 	elseif o.kind == "craft" or o.kind == "path" then
 		if o.spell and H.WindowOn(o.prof) then
 			return { kind = "action", label = ns.T("Scegli la ricetta", "Pick the recipe"), short = ns.T("Scegli", "Pick"), run = function()
-				if o.kind == "craft" then ns.NativeCraft.Choose(o.spell, o.left or o.n) end
-				return ns.NativeCraft.Pick(o.kind == "craft" and ns.CraftQueue.PickFirst(o.spell, o.left or o.n) or o.spell)
+				if o.kind == "craft" then return ns.NativeCraft.PickFor(o.spell, o.left or o.n) end
+				return ns.NativeCraft.Pick(o.spell)
 			end }
 		end
 		return o.prof and H.OpenButton(o.prof, o.spell, o.kind == "craft" and (o.left or o.n) or nil) or nil
@@ -1711,8 +1719,7 @@ function H.PickNow()
 		return false
 	end
 	local K = ns.NativeCraft
-	-- (What it has made first, when that is what can be made now.)
-	if K and K.Pick and K.Pick(p.n and ns.CraftQueue.PickFirst(p.spell, p.n) or p.spell) then
+	if K and K.PickFor and K.PickFor(p.spell, p.n) then
 		H.pick = nil
 		if ns.Terminal and ns.Terminal.UnderCraft then ns.Terminal.UnderCraft() end
 		return true

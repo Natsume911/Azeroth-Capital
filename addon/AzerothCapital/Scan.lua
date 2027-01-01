@@ -587,9 +587,9 @@ local function work()
 	read()
 	if S.closed and S.missed > S.total * S.MISSING then return interrupted() end
 	S.closed = nil
-	-- Every listing read: the scan's time and the house's scan before it,
-	-- as at this moment, though the rest takes a few more frames.
-	local at, market = now(), S.market
+	-- The scan's time is its listings': a search made while they were being
+	-- read is newer. The house's scan before it, as at this moment.
+	local at, market = S.came or now(), S.market
 	local previous = S.ForHouse(market)
 	say(ns.T("Scansione: preparo i prezzi…", "Scan: working out the prices…"))
 	local items, count, names = summarise(S.acc)
@@ -710,7 +710,7 @@ function S.OnReplicate()
 		S.running, S.requested, S.market = true, now(), S.Market()
 		firstStart()
 	end
-	S.total = C_AuctionHouse.GetNumReplicateItems() or 0
+	S.total, S.came = C_AuctionHouse.GetNumReplicateItems() or 0, now()
 	S.index, S.read, S.missed, S.acc, S.who, S.vacc, S.gear, S.asks, S.vlost, S.closed = 0, 0, 0, {}, {}, {}, {}, {}, nil, nil
 	if ns.Vendor then ns.Vendor.BeginScan(S.market) end
 	watch()
@@ -866,8 +866,10 @@ function S.OnBrowse(results)
 		if S.Saw(id, min, units[id], true) then n = n + 1 end
 	end
 	if n > 0 and ns.Touch then ns.Touch() end
-	-- (A craft one of them turned into a loss: Caution.lua.)
+	-- (A craft one of them turned into a loss: Caution.lua. The profession's
+	-- window, with an item it shows among them: its figures again.)
 	if n > 0 and ns.Caution then ns.Caution.Moved(low) end
+	if n > 0 and ns.NativeCraft then ns.NativeCraft.PricesSeen(low) end
 	return n
 end
 
@@ -1022,6 +1024,7 @@ function S.SeenText(at)
 	local minutes = math.floor((now() - (tonumber(at) or now())) / 60)
 	if minutes < 1 then return ns.T("la tua ricerca di adesso", "your search just now") end
 	if minutes < 60 then return string.format(ns.T("la tua ricerca di %d min fa", "your search %d min ago"), minutes) end
+	if minutes >= 2880 then return string.format(ns.T("la tua ricerca di %d giorni fa", "your search %d days ago"), math.floor(minutes / 1440)) end
 	return string.format(ns.T("la tua ricerca di %d h fa", "your search %d h ago"), math.floor(minutes / 60))
 end
 

@@ -590,11 +590,11 @@ function C.MakeText(v)
 end
 
 -- The recipe to pick for a craft: itself, or what it has made first when the
--- bags allow that and none of it yet.
+-- bags allow that and none of it yet; second value, how many of that.
 function C.PickFirst(spell, n)
 	if (C.Craftable(spell) or 0) > 0 or not (ns.Sets and ns.Sets.Takes) then return spell end
 	for _, p in ipairs((select(2, ns.Sets.Takes(spell, math.max(1, tonumber(n) or 1))))) do
-		if p.craftable > 0 then return p.spell end
+		if p.craftable > 0 then return p.spell, p.n end
 	end
 	return spell
 end

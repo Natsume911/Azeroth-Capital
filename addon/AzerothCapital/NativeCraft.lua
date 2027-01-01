@@ -238,7 +238,8 @@ function K.Added(frame)
 end
 
 -- The craft the player opened from the addon's own pages (K.Open, the
--- buttons that open a profession): { spell, n }, one less at each made.
+-- buttons that open a profession): { spell, n }, one less at each made;
+-- `first`: the same of a material it has made before it.
 K.chosen = nil
 function K.Choose(spell, n)
 	spell, n = tonumber(spell), math.floor(tonumber(n) or 0)
@@ -246,14 +247,37 @@ function K.Choose(spell, n)
 end
 function K.ChosenLeft(spell)
 	local c = K.chosen
+	if c and c.first and c.first.spell == spell then c = c.first end
 	return c and c.spell == spell and c.n > 0 and c.n or nil
 end
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
 	local c = K.chosen
-	if unit ~= "player" or not c or ns.Secret(spellID) or spellID ~= c.spell then return end
-	c.n = c.n - 1
-	if c.n <= 0 then K.chosen = nil end
+	if unit ~= "player" or not c or ns.Secret(spellID) then return end
+	local f = c.first
+	if f and f.spell == spellID then
+		f.n = f.n - 1
+		if f.n <= 0 then c.first = nil end
+	elseif spellID == c.spell then
+		c.n = c.n - 1
+		if c.n <= 0 then K.chosen = nil end
+	end
 end)
+
+-- Chosen and picked in the open window, for `n` crafts when said: itself, or
+-- the material it has made first when that is what the bags allow, saying so.
+-- True when picked.
+function K.PickFor(spell, n)
+	if not n then return K.Pick(spell) end
+	K.Choose(spell, n)
+	local first, many = ns.CraftQueue.PickFirst(spell, n)
+	if first ~= spell and K.chosen then K.chosen.first = { spell = first, n = many } end
+	if not K.Pick(first) then return false end
+	if first ~= spell then
+		local function called(s) return ns.Plain((ns.CraftQueue.Record(s) or {}).name or "#" .. s) end
+		ns.Flash(string.format(T("Prima crea %d × %s: serve per %s.", "First craft %d × %s: it goes into %s."), many, called(first), called(spell)))
+	end
+	return true
+end
 
 -- How many to write for a recipe: the crafts of the one followed, or
 -- opened from the addon's pages, left; the plan's, else the path's
@@ -413,7 +437,7 @@ function K.DetailText(spell)
 	local C = ns.CraftQueue
 	local info = K.Info(spell)
 	local v = value(spell)
-	if ns.Caution then ns.Caution.Say(spell, v) end
+	if ns.Caution then ns.Caution.Say(spell, v, nil, K.Want(spell)) end
 	local out = {}
 	if info.plan then
 		local outlet = C and C.OutletText and C.OutletText(info) or ""
@@ -801,12 +825,15 @@ end
 -- ------------------------------------------------- «Buy the materials»
 
 -- How many crafts to buy for: the plan's crafts left, else the path's
--- stretch, else the number in the game's own count box (at least one).
--- Second value: where it comes from ("plan", "path", "box"); third: K.Info.
+-- stretch, else as many as the addon's page it was opened from said, else the
+-- number in the game's own count box (at least one). Second value: where it
+-- comes from ("plan", "path", "chosen", "box"); third: K.Info.
 function K.Crafts(spell)
 	local info = K.Info(spell)
 	if info.plan then return info.plan, "plan", info end
 	if info.path then return info.path, "path", info end
+	local chosen = K.ChosenLeft(spell)
+	if chosen then return chosen, "chosen", info end
 	local p = page()
 	local box = p and p.CreateMultipleInputBox
 	local n = (type(box) == "table" and type(box.GetValue) == "function") and tonumber((box:GetValue())) or 0
@@ -1159,6 +1186,7 @@ local function buyTooltip(owner)
 	if loss then tt:AddLine(loss, N.COLORS.red[1], N.COLORS.red[2], N.COLORS.red[3], true) end
 	local source = (r.from == "plan" and T("quelle rimaste nel piano", "those left in the plan"))
 		or (r.from == "path" and T("il tratto del percorso", "the path's stretch"))
+		or (r.from == "chosen" and T("quelle che hai scelto", "those you chose"))
 		or T("il numero nel riquadro del gioco", "the number in the game's box")
 	tt:AddLine(ns.Words(T("%d creazioni: %s", "%d crafts: %s"), r.crafts, source), grey[1], grey[2], grey[3], true)
 	for _, l in ipairs(K.Overview(r)) do tt:AddLine(l[1], l[2], l[3], l[4], true) end
@@ -1263,10 +1291,14 @@ function K.Pick(spell)
 	return true
 end
 
--- Whether the player's own profession window shows its recipes.
+-- Whether the game's profession window is on screen, on any of its pages…
+function K.OnScreen()
+	return type(ProfessionsFrame) == "table" and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() and true or false
+end
+-- …and shows the recipes of one of the player's own.
 function K.Showing()
 	local p = page()
-	if not (p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()) or ns.OthersProfession() then return false end
+	if not (p and K.OnScreen()) or ns.OthersProfession() then return false end
 	return type(p.IsShown) ~= "function" or p:IsShown() and true or false
 end
 
@@ -1288,8 +1320,7 @@ function K.Open(spell, n)
 		ns.Flash(T("Le professioni si aprono dopo il combattimento.", "Professions open once the fight is over."))
 		return true
 	end
-	K.Choose(spell, n)
-	if K.Showing() and K.Pick(ns.CraftQueue.PickFirst(spell, n)) then
+	if K.Showing() and K.PickFor(spell, n) then
 		ns.Terminal.UnderCraft()
 		return true
 	end
@@ -1299,6 +1330,10 @@ function K.Open(spell, n)
 		return false
 	end
 	H.PickOnOpen(spell, n)
+	-- (The window on the game's page of professions, this one open behind it:
+	-- the recipe would be chosen out of sight. Closed, it opens again.)
+	local rec = K.OnScreen() and not K.Showing() and ns.CraftQueue.Record(spell)
+	if rec and rec.prof and H.Crafting(rec.prof) and type(S.CloseTradeSkill) == "function" then pcall(S.CloseTradeSkill) end
 	ns.Trail.Add("opens recipe " .. spell)
 	local ask = {}
 	K.opening = ask
@@ -1309,8 +1344,7 @@ function K.Open(spell, n)
 			if K.opening ~= ask or K.Showing() or ns.InCombat() or K.shut then return end
 			K.opening = nil
 			-- (On screen with the game's own list of professions: no miss.)
-			local there = type(ProfessionsFrame) == "table" and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()
-			K.missed = (K.missed or 0) + (there and 0 or 1)
+			K.missed = (K.missed or 0) + (K.OnScreen() and 0 or 1)
 			H.PickOnOpen(spell, n)
 			K.Instead("no window came", K.missed > 1)
 		end)
@@ -1326,7 +1360,7 @@ ns.On("TRADE_SKILL_SHOW", function() if K.opening then K.opening, K.missed = nil
 function K.Instead(why, shut)
 	K.shut = shut or nil
 	ns.Trail.Add("the recipe's window does not open from here: " .. why)
-	ns.Home.ByItsButton()
+	ns.Home.ByItsButton(ns.Home.pick and ns.Home.pick.spell)
 end
 -- An action refused to the addon (Core.lua ns.Blocked): true when it was
 -- this opening. Any other, with the profession's recipe held to be the
@@ -2145,14 +2179,18 @@ end
 -- recipe picked, or of a row of the list in sight.
 function K.Shows(itemID)
 	itemID = tonumber(itemID)
-	if not (itemID and windowShown()) then return false end
+	return itemID ~= nil and K.ShowsAny({ [itemID] = true })
+end
+-- The same of several items at once (`ids`: a set).
+function K.ShowsAny(ids)
+	if not windowShown() then return false end
 	local db = ns.db
 	local function uses(spell)
 		local s = spell and db and ((db.schematics and db.schematics[spell]) or (db.unlearned and db.unlearned[spell]))
 		if type(s) ~= "table" then return false end
-		if tonumber(s.out) == itemID then return true end
+		if ids[tonumber(s.out) or 0] then return true end
 		for _, r in ipairs(type(s.r) == "table" and s.r or {}) do
-			if type(r) == "table" and tonumber(r[1]) == itemID then return true end
+			if type(r) == "table" and ids[tonumber(r[1]) or 0] then return true end
 		end
 		return false
 	end
@@ -2183,6 +2221,9 @@ end)
 ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
 	if type(itemKey) == "table" and K.Shows(itemKey.itemID) then K.PricesMoved() end
 end)
+
+-- A browse's results (Scan.lua S.OnBrowse: the game's list, Auctionator's).
+function K.PricesSeen(ids) return K.ShowsAny(ids) and K.PricesMoved() end
 
 -- A scan that ended while the window is open (Scan.lua writes it whole,
 -- its time with it): looked at once a second, by a frame of the window's

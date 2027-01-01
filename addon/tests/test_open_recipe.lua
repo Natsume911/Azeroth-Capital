@@ -204,9 +204,71 @@ check(not K.MayPick() and not K.Pick(POTION), "held to be the addon's: no more p
 asked = {}
 close()
 check(H.OpenRecipe(POTION, 5) == false and #asked == 0, "nor opened")
+check(has(said, "poi scegli: "), "the page with the buttons says which one to pick: " .. tostring(said))
 ns.Options.Set("writeBoxes", true)
 check(K.MayPick(), "the writing turned on again in the options: picked again")
+check(H.OpenRecipe(99999, 5) == false and has(said, "poi scegli: #99999"), "nor is one the character has not said to be picked: " .. tostring(said))
+
+-- -------------------- the game's page of professions, this one open behind
+do
+	ProfessionsFrame:Show()
+	page:Hide()
+	local atNow = ns.Session.at
+	ns.Session.at = "craft"
+	local was = TS.GetBaseProfessionInfo
+	TS.GetBaseProfessionInfo = function() return { professionName = "Alchimia", professionID = 171 } end
+	check(H.Crafting("Alchimia") and not H.WindowOn("Alchimia"), "its recipes are not on screen")
+	local shut = 0
+	TS.CloseTradeSkill = function()
+		shut = shut + 1
+		ProfessionsFrame:Hide()
+		page:Show()
+		mock.fire("TRADE_SKILL_CLOSE")
+	end
+	form.recipe = nil
+	check(H.OpenRecipe(POTION, 4) == true, "a craft's click there")
+	wait(1)
+	check(shut == 1 and form.recipe and form.recipe.recipeID == POTION, "closed and opened again on its recipe")
+	TS.CloseTradeSkill, TS.GetBaseProfessionInfo, ns.Session.at = nil, was, atNow
+	close()
+end
+
+-- ------------------------------------ a material it has made first: said
+do
+	local AGAIN = 2332
+	ns.Char().recipes[AGAIN] = true
+	local first = C.PickFirst
+	C.PickFirst = function(spell) if spell == POTION then return AGAIN, 10 end return spell end
+	H.OpenRecipe(POTION, 5)
+	wait(1)
+	check(form.recipe and form.recipe.recipeID == AGAIN and K.Want(AGAIN) == 10 and K.ChosenLeft(POTION) == 5, "the window on the material, as many as it takes: " .. tostring(K.Want(AGAIN)))
+	check(has(said, "Prima crea 10 × ") and has(said, ": serve per "), "and why: " .. tostring(said))
+	for _ = 1, 10 do mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", AGAIN) end
+	check(K.ChosenLeft(AGAIN) == nil and K.ChosenLeft(POTION) == 5, "made: the craft itself is next")
+	C.PickFirst = first
+	close()
+end
+
+-- The materials bought for it are as many as its page said.
+H.OpenRecipe(POTION, 40)
+wait(1)
+box.value = 0
+check(K.Crafts(POTION) == 40 and select(2, K.Crafts(POTION)) == "chosen", "its materials: for 40, whatever the game's box holds")
+close()
+K.chosen = nil
 ns.Flash = flash
+
+-- ------------------------------------- a page asked for while it is behind
+T.ShowTab("today")
+T.UnderCraft()
+T.ShowTab("sell")
+check(strata == "HIGH" and T.tab == "sell", "a page asked for from elsewhere: over the rest")
+T.UnderCraft()
+T.Toggle()
+check(T.frame:IsShown() and strata == "HIGH", "its key while behind: over the rest, not closed")
+T.Toggle()
+check(not T.frame:IsShown(), "again: closed")
+T.ShowTab("today")
 
 -- ------------------------------------------------ every row that proposes one
 do

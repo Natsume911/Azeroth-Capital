@@ -160,5 +160,31 @@ do
 end
 
 check(#(AzerothCapitalDB.errors or {}) == 0, "no errors recorded: " .. tostring((AzerothCapitalDB.errors or {})[1] and AzerothCapitalDB.errors[1].e))
+-- An item searched while the scan's listings are still being read: what was
+-- seen then is newer than they are, and stands after the scan.
+do
+	scan()
+	mock.now = mock.now + 3600
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(S.Start(), "a second scan starts")
+	mock.fire("REPLICATE_ITEM_LIST_UPDATE")
+	local came = mock.now
+	for _ = 1, 5 do frame() end
+	mock.now = mock.now + 5
+	local commodity, kept = mock.commodities[50010], mock.commodityResults[50010]
+	mock.commodities[50010] = true
+	mock.commodityResults[50010] = { { unitPrice = 9000, quantity = 20, numOwnerItems = 0 } }
+	mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", 50010)
+	mock.now = mock.now + 5
+	finish()
+	check(AzerothCapitalDB.scan.at == came, "the scan is as old as its listings")
+	mock.now = mock.now + 200
+	local b, from = ns.Guard.Newest(50010)
+	check(from == "search" and b.levels[1][1] == 9000, "the price searched meanwhile stands: " .. tostring(from) .. " " .. tostring(b and b.levels[1][1]))
+	mock.commodities[50010], mock.commodityResults[50010] = commodity, kept
+	AzerothCapitalDB.seen = nil
+	ns.Guard.live[50010] = nil
+end
+
 io.write(string.format("scan tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

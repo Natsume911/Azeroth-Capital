@@ -31,36 +31,38 @@ Q.MIN = 20        -- copper: a smaller turn is not worth a word…
 Q.SHARE = 0.03    -- …nor one under this share of what the craft costs
 Q.JUMP = 2        -- a material at this many times its price before: a buy-out
 
--- What a valued craft (Crafting.lua C.Value) rests on, a craft each.
+-- What a valued craft (Crafting.lua C.Value) rests on, a craft each (`left`:
+-- what is still to buy of each material).
 local function read(v)
-	local out = { at = ns.Now(), profit = num(v.profit), cost = num(v.cost), revenue = num(v.revenue), ask = tonumber(v.ask), out = v.out, name = ns.Plain(v.name or ""), units = {} }
+	local out = { at = ns.Now(), crafts = num(v.crafts), profit = num(v.profit), cost = num(v.cost), revenue = num(v.revenue), ask = tonumber(v.ask), out = v.out, name = ns.Plain(v.name or ""), units = {} }
 	local crafts = math.max(1, num(v.crafts))
 	if crafts > 1 then out.profit, out.cost, out.revenue = out.profit / crafts, out.cost / crafts, out.revenue / crafts end
-	local function take(i, unit, n, left)
+	local function take(i, unit, left)
 		local u = out.units[i]
 		if not u then
-			u = { n = 0, left = 0, unit = unit }
+			u = { left = 0, unit = unit }
 			out.units[i] = u
 		end
-		u.n, u.left = u.n + n / crafts, u.left + left / crafts
+		u.left = u.left + left / crafts
 	end
 	for _, x in ipairs(v.reagents or {}) do
 		if x.make then
 			for _, r in ipairs(x.make.r or {}) do
-				local n = num(r.per) * num(x.make.crafts)
-				if r.unit and not r.vendor then take(r.i, r.unit, n, n) end
+				if r.unit and not r.vendor then take(r.i, r.unit, num(r.per) * num(x.make.crafts)) end
 			end
 		elseif x.i and x.unit and not x.vendor and x.basis ~= "merchant" then
-			take(x.i, x.unit, num(x.n), math.max(0, num(x.n) - num(x.held)))
+			take(x.i, x.unit, math.max(0, num(x.n) - num(x.held)))
+			out.held = out.held or num(x.held) > 0
 		end
 	end
 	return out
 end
 
 -- What moved between two readings of a craft, `was` a gain and `is` a loss:
--- { i (a material), from, to } or { sale = true, from, to }, the part that
--- weighs the most; nil when nothing is left to buy, the turn is small, or it
--- is not the prices' (materials used up since).
+-- { i (a material still to buy), from, to } or { sale = true, from, to }, the
+-- part that weighs the most; nil when nothing is left to buy, the turn is
+-- small, or it is not the prices' (materials used up since, or those the
+-- player has just bought, worth more now than he paid).
 function Q.Cause(was, is)
 	local fall = was.profit - is.profit
 	if fall < math.max(Q.MIN, Q.SHARE * is.cost) then return nil end
@@ -68,7 +70,7 @@ function Q.Cause(was, is)
 	for i, u in pairs(is.units) do
 		left = left + u.left
 		local old = was.units[i]
-		local rise = old and (u.unit - old.unit) * u.n or 0
+		local rise = old and (u.unit - old.unit) * u.left or 0
 		if rise > 0 then
 			sum = sum + rise
 			if rise > most or rise == most and best and best.i and i < best.i then best, most = { i = i, from = old.unit, to = u.unit }, rise end
@@ -98,19 +100,33 @@ function Q.Text(is, cause)
 end
 
 -- A craft's figures as just worked out, to show or after a search: kept,
--- and said when they turned from a gain into a loss. `mine`: one the player
--- chose (followed, on the list). Returns the news' item when
--- it was said.
-function Q.Say(spell, v, mine)
+-- and said when they turned from a gain into a loss since the last time it
+-- paid (a turn in two steps, the first too small for a word, is one).
+-- `mine`: one the player chose (followed, on the list). `n`: how many are
+-- still to make, when known: what the bags hold covers the first ones alone,
+-- so at the auction house they are weighed all together. Returns the news'
+-- item when it was said.
+function Q.Say(spell, v, mine, n)
 	if not (spell and type(v) == "table" and tonumber(v.profit) and tonumber(v.cost)) then return nil end
 	local was, is, now = Q.said[spell], read(v), ns.Now()
-	is.mine, is.told = mine or was and was.mine or nil, was and was.told or nil
+	local there = ns.Scan and ns.Scan.atAuctionHouse
+	n = math.max(1, math.floor(tonumber(n) or was and was.n or 1))
+	mine = mine and n or was and was.mine or nil -- (as many as he chose)
+	n = math.max(n, mine or 1)
+	if there and is.held and n ~= is.crafts then
+		local all = ns.CraftQueue.Value(spell, nil, n)
+		if all and tonumber(all.profit) and tonumber(all.cost) then is = read(all) end
+	end
+	local paid = was and (was.profit > 0 and was or was.paid) or nil
+	if paid and now - paid.at > Q.KEEP then paid = nil end
+	is.n, is.mine, is.told = n, mine, was and was.told or nil
 	Q.said[spell] = is
-	if not (was and was.profit > 0 and is.profit < 0 and now - was.at <= Q.KEEP) then return nil end
-	if not (ns.Scan and ns.Scan.atAuctionHouse) then return nil end
-	local cause = Q.Cause(was, is)
+	if is.profit > 0 then return nil end
+	is.paid = paid
+	if not (paid and there and is.profit < 0) then return nil end
+	local cause = Q.Cause(paid, is)
 	if not cause or is.told and now - is.told < Q.AGAIN then return nil end
-	is.told, is.cause = now, cause
+	is.told, is.cause, is.paid = now, cause, nil
 	local text, short = Q.Text(is, cause)
 	return ns.Notify and ns.Notify("alert", text, { key = "stop:" .. tostring(spell), action = "production", urgent = true, sound = ns.db and ns.db.settings.alertSound ~= false, short = short })
 end
@@ -124,7 +140,7 @@ function Q.Weigh(ids)
 	for spell, e in pairs(Q.said) do
 		if now - e.at > Q.KEEP then
 			Q.said[spell] = nil
-		elseif e.profit > 0 then
+		elseif e.profit > 0 or e.paid then
 			local hit = ids == nil and e.mine or ids and ids[e.out]
 			for i in pairs(ids and not hit and e.units or {}) do if ids[i] then hit = true break end end
 			if hit then list[#list + 1] = spell end
@@ -132,7 +148,7 @@ function Q.Weigh(ids)
 	end
 	table.sort(list, function(a, b) return tostring(a) < tostring(b) end)
 	for _, spell in ipairs(list) do
-		local ok, v = pcall(C.Value, spell, memo)
+		local ok, v = pcall(C.Value, spell, memo, Q.said[spell].n)
 		if ok and v then
 			n = n + 1
 			Q.Say(spell, v)
@@ -157,6 +173,22 @@ function Q.Moved(ids)
 	ns.Debounce("caution", 0.3, weigh)
 end
 
+-- What `v`'s crafts lose each, and whether that is gold (`true`), or what the
+-- materials held would bring over crafting (they are worth more now than
+-- when they were bought: crafting still brings more than what is left to buy
+-- costs). The crafts the bags already cover are not what the buying is for.
+function Q.Loss(v)
+	local profit = type(v) == "table" and tonumber(v.cost) and tonumber(v.profit)
+	if not profit or profit >= 0 then return nil end
+	local crafts, covered, toBuy = math.max(1, num(v.crafts)), nil, 0
+	for _, x in ipairs(v.reagents or {}) do
+		local n, held = num(x.n), num(x.held)
+		if n > 0 and not (x.vendor or x.basis == "merchant") then covered = math.min(covered or crafts, math.floor(held * crafts / n)) end
+		toBuy = toBuy + num(x.total) - num(x.heldUnit) * held
+	end
+	return -profit / crafts, (crafts - (covered or 0)) * num(v.revenue) / crafts < toBuy
+end
+
 -- What buying the materials of a recipe set (NativeCraft.lua K.Remembered's:
 -- one recipe, or `recipes`) loses at the prices of now, in one line; nil when
 -- each pays or nothing tells, and for the path to 300, whose crafts are for
@@ -166,15 +198,20 @@ function Q.LossText(rec)
 	if type(rec) ~= "table" or rec.follow or not (C and C.Value) then return nil end
 	local out, several = {}, type(rec.recipes) == "table" and #rec.recipes > 1
 	for _, x in ipairs(type(rec.recipes) == "table" and rec.recipes or { rec, }) do
-		local spell = tonumber(x.spell)
+		local spell, n = tonumber(x.spell), math.max(1, math.floor(num(x.crafts)))
 		if spell and x.from ~= "path" then
-			local function work() return C.Value(spell) or false end
-			local v = ns.Memo and ns.Memo("caution:" .. spell, work) or not ns.Memo and work()
-			local profit = v and tonumber(v.cost) and tonumber(v.profit)
-			if profit and profit < 0 then
-				local loss = ns.Coins(math.max(1, math.floor(-profit + 0.5)))
-				out[#out + 1] = several and string.format(T("%s ti fa perdere %s a creazione", "%s loses %s a craft"), ns.Plain(v.name or ""), loss)
-					or string.format(T("Ai prezzi di adesso perdi %s a creazione", "At today's prices you lose %s a craft"), loss)
+			local function work() return C.Value(spell, nil, n) or false end
+			local v = ns.Memo and ns.Memo("caution:" .. spell .. ":" .. n, work) or not ns.Memo and work()
+			local lost, gold = Q.Loss(v)
+			if lost then
+				local loss, name = ns.Coins(math.max(1, math.floor(lost + 0.5))), ns.Plain(v.name or "")
+				if several then
+					out[#out + 1] = string.format(gold and T("%s ti fa perdere %s a creazione", "%s loses %s a craft")
+						or T("%s rende %s a creazione in meno che rivendere i materiali che hai", "%s brings %s a craft less than selling the materials you hold"), name, loss)
+				else
+					out[#out + 1] = string.format(gold and T("Ai prezzi di adesso perdi %s a creazione", "At today's prices you lose %s a craft")
+						or T("Rivendere i materiali che hai rende %s a creazione in più che creare", "Selling the materials you hold brings %s a craft more than crafting"), loss)
+				end
 			end
 		end
 	end
@@ -188,18 +225,18 @@ function Q.Chosen()
 	local K, F, C = ns.NativeCraft, ns.Follow, ns.CraftQueue
 	if not (C and C.Value and ns.db) then return 0 end
 	local spells = {}
-	local function take(list, key) for _, x in ipairs(type(list) == "table" and list or {}) do if x[key] then spells[x[key]] = true end end end
+	local function take(spell, n) if spell then spells[spell] = math.max(spells[spell] or 1, math.floor(num(n))) end end
 	local rec = K and K.Remembered and K.Remembered()
-	if rec then take(rec.recipes or { rec, }, "spell") end
+	for _, x in ipairs(rec and (rec.recipes or { rec, }) or {}) do take(x.spell, x.crafts) end
 	local kind, f = nil, nil
 	if F and F.Get then kind, f = F.Get() end
-	if kind == "craft" then take(f.r, "s") end
+	for _, x in ipairs(kind == "craft" and f.r or {}) do take(x.s, num(x.n) - num(x.made)) end
 	local memo, n = {}, 0
-	for spell in pairs(spells) do
-		local ok, v = pcall(C.Value, spell, memo)
+	for spell, crafts in pairs(spells) do
+		local ok, v = pcall(C.Value, spell, memo, crafts)
 		if ok and v then
 			n = n + 1
-			Q.Say(spell, v, true)
+			Q.Say(spell, v, true, crafts)
 		end
 	end
 	return n
