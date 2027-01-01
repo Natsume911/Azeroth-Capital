@@ -115,7 +115,7 @@ jobs:
       - if: steps.ready.outputs.ok == 'true'
         name: Publish the files
         run: |
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+          scripts/market-upload.sh \
             out/index.json.gz out/current.json.gz out/history.json.gz out/state.json.gz
           ls -l out
       # The sales a day against an outside count, once a day (the first run
@@ -146,7 +146,7 @@ jobs:
             echo "alert=failed" >> "$GITHUB_OUTPUT"
           fi
           printf '%s\n' "$day" > check/sales-check.txt
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber check/sales-check.txt
+          scripts/market-upload.sh check/sales-check.txt
       # What the check found, to the optional DISCORD_WEBHOOK_ALERTS (the
       # owner's private channel, as the alert job below): the kinds out of
       # line, or why the check could not run, and this run's address.
@@ -212,7 +212,7 @@ jobs:
           BLIZZARD_CLIENT_SECRET=$(printf '%s' "$MARKET_SECRET" | tr -d '[:space:]')
           export BLIZZARD_CLIENT_ID BLIZZARD_CLIENT_SECRET
           ./target/release/capital market-data relations --out out --items-from out --cache eg-cache --previous previous
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/relations.json.gz
+          scripts/market-upload.sh out/relations.json.gz
       # The live guides, worked out again with every collection's prices for
       # the main houses: professions 1-300 (the engine's planner on Umbral
       # Market's recipe catalogue), dungeons and farming (the world data). A
@@ -239,7 +239,7 @@ jobs:
           [ -f eg-cache/adventure-guide.json ] && cp eg-cache/adventure-guide.json guide-cache/ || true
           files=$(ls guides/*.json.gz 2>/dev/null || true)
           if [ -n "$files" ]; then
-            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber $files
+            scripts/market-upload.sh $files
           fi
           ls -l guides
       # The reliability tables of the scorecard page (when the app says
@@ -253,7 +253,7 @@ jobs:
         continue-on-error: true
         run: |
           ./target/release/capital market-data reliability --from out --out out
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/reliability.json.gz
+          scripts/market-upload.sh out/reliability.json.gz
       # The app's bargains against the classical ways of finding them, on
       # the same evenings with the same purses (crates/capital-cli/src/
       # rivals.rs): the comparison page. Nothing is asked of any site. A
@@ -272,11 +272,11 @@ jobs:
           ./target/release/capital market-data rivals --items-from out --previous previous --out out || ok=false
           for f in known known-copy; do
             if [ -f "out/$f.json.gz" ]; then
-              gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "out/$f.json.gz"
+              scripts/market-upload.sh "out/$f.json.gz"
             fi
           done
           [ "$ok" = true ] || exit 1
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/rivals.json.gz
+          scripts/market-upload.sh out/rivals.json.gz
       - if: steps.ready.outputs.ok == 'true' && steps.relations.outputs.due == 'true'
         uses: actions/cache/save@v4
         with:

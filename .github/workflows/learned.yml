@@ -55,4 +55,4 @@ jobs:
         name: Publish the file
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload market-data learned.json --repo "$GITHUB_REPOSITORY" --clobber
+        run: scripts/market-upload.sh learned.json

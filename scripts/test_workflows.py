@@ -25,6 +25,13 @@ def workflow(name):
         return f.read()
 
 
+def read(path, absent=""):
+    if not os.path.exists(path):
+        return absent
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
 def jq(program, *args, given="null"):
     return subprocess.run(["jq", *args, program], input=given, capture_output=True, text=True, check=True, encoding="utf-8").stdout
 
@@ -273,7 +280,90 @@ class SharedResults(unittest.TestCase):
         steps = text[text.index("    steps:"):].split("\n      - ")[1:]
         self.assertTrue(all("steps.ready.outputs.ok == 'true'" in s for s in steps[1:]))
         self.assertNotRegex(text, r"upload-artifact|actions/cache|pull_request|--cards")
-        self.assertEqual(re.findall(r"gh release upload market-data (\S+)", text), ["learned.json"])
+        self.assertEqual(re.findall(r"scripts/market-upload\.sh (\S+)", text), ["learned.json"])
+        self.assertNotIn("gh release upload", text)
+
+
+class MarketFiles(unittest.TestCase):
+    """What the market data's release keeps between one run and the next."""
+
+    def upload(self, files, errors):
+        """scripts/market-upload.sh with a gh that answers an error at the
+        calls numbered in `errors`, after the delete as GitHub did: (exit
+        code, what the release holds, calls)."""
+        with tempfile.TemporaryDirectory() as folder:
+            bin_, store = os.path.join(folder, "bin"), os.path.join(folder, "store")
+            os.mkdir(bin_), os.mkdir(store)
+            for name in ("gh", "sleep"):
+                with open(os.path.join(bin_, name), "w", encoding="utf-8") as f:
+                    f.write("#!/bin/sh\n" + ("exit 0\n" if name == "sleep" else f"""n=$(($(cat "{folder}/n" 2>/dev/null || echo 0) + 1)); echo $n > "{folder}/n"
+[ "$1 $2 $3 $4 $5 $6" = "release upload market-data --repo a/b --clobber" ] || exit 9
+rm -f "{store}/$(basename "$7")"
+case " {' '.join(map(str, errors))} " in *" $n "*) echo "HTTP 500" >&2; exit 1;; esac
+cp "$7" "{store}/"
+"""))
+                os.chmod(os.path.join(bin_, name), 0o755)
+            paths = []
+            for name, text in files.items():
+                paths.append(os.path.join(folder, name))
+                with open(paths[-1], "w", encoding="utf-8") as f:
+                    f.write(text)
+                with open(os.path.join(store, name), "w", encoding="utf-8") as f:
+                    f.write("old")
+            env = {**os.environ, "PATH": bin_ + os.pathsep + os.environ["PATH"], "GITHUB_REPOSITORY": "a/b"}
+            env.pop("TAG", None)
+            r = subprocess.run(["bash", os.path.join(ROOT, "scripts", "market-upload.sh"), *paths], env=env, capture_output=True, text=True, encoding="utf-8")
+            held = {n: read(os.path.join(store, n)) for n in sorted(os.listdir(store))}
+            return r.returncode, held, int(read(os.path.join(folder, "n"), "0"))
+
+    def test_an_error_after_the_delete_loses_nothing(self):
+        files = {"a.gz": "new a", "b.gz": "new b"}
+        self.assertEqual(self.upload(files, []), (0, files, 2))
+        self.assertEqual(self.upload(files, [1, 2, 4]), (0, files, 5))
+
+    def test_a_first_copy_that_never_goes_up_leaves_the_second(self):
+        code, held, calls = self.upload({"scorecard.json.gz": "new", "scorecard-copy.json.gz": "new"}, [1, 2, 3, 4, 5])
+        self.assertEqual((code, held, calls), (1, {"scorecard-copy.json.gz": "old"}, 5))
+
+    def test_a_file_not_made_takes_no_place(self):
+        self.assertEqual(self.upload({"a.gz": ""}, []), (1, {"a.gz": "old"}, 0))
+
+    def test_every_file_goes_up_this_way(self):
+        for name in ("market.yml", "site.yml", "learned.yml"):
+            self.assertNotIn("gh release upload", workflow(name), name)
+        self.assertIn('scripts/market-upload.sh "$SCORECARD" scorecard-copy.json.gz', workflow("site.yml"))
+
+    def scorecard(self, held, broken=()):
+        """Which record a build starts from: the steps of site.yml, with a
+        release that holds `held` and cannot send those of `broken`."""
+        script = re.search(r"\n( *if gh release download market-data [^\n]*\n *--pattern scorecard\.json\.gz.*?\n            fi\n)", workflow("site.yml"), re.S).group(1)
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "bin")), os.mkdir(os.path.join(folder, "market"))
+            with open(os.path.join(folder, "bin", "gh"), "w", encoding="utf-8") as f:
+                f.write(f"""#!/bin/sh
+if [ "$2" = view ]; then printf '%s\\n' {' '.join(held) or '""'}; exit 0; fi
+for last; do :; done
+for h in {' '.join(h for h in held if h not in broken) or 'none'}; do [ "$h" = "$last" ] && echo "$h" > "market/$h" && exit 0; done
+exit 1
+""")
+            with open(os.path.join(folder, "bin", "curl"), "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\nexit 1\n")
+            for name in ("gh", "curl"):
+                os.chmod(os.path.join(folder, "bin", name), 0o755)
+            out = os.path.join(folder, "out")
+            open(out, "w").close()
+            env = {**os.environ, "PATH": os.path.join(folder, "bin") + os.pathsep + os.environ["PATH"], "GITHUB_REPOSITORY": "a/b", "GITHUB_OUTPUT": out, "SITE_URL": "x/"}
+            r = subprocess.run(["bash", "-c", "set -e\n" + script], cwd=folder, env=env, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return read(os.path.join(folder, "market", "scorecard.json.gz")).strip() or None, "scorecard=" in read(out)
+
+    def test_the_scorecards_record_is_never_started_again_by_mistake(self):
+        one, two = "scorecard.json.gz", "scorecard-copy.json.gz"
+        self.assertEqual(self.scorecard([one, two, "index.json.gz"]), (one, True))
+        self.assertEqual(self.scorecard([two, "index.json.gz"]), (two, True), "the first was lost: the second")
+        self.assertEqual(self.scorecard(["index.json.gz"]), (None, True), "neither: it starts here")
+        self.assertEqual(self.scorecard([one, two], broken=[one]), (None, False), "there but not read: nothing is put back")
+        self.assertEqual(self.scorecard([two], broken=[two]), (None, False))
 
 
 if __name__ == "__main__":

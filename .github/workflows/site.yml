@@ -156,7 +156,8 @@ jobs:
               --pattern flips.json.gz 2>/dev/null || echo "::notice::No flip memory yet."
             echo "flips=$PWD/market/flips.json.gz" >> "$GITHUB_OUTPUT"
             # The bargain scorecard's record (site/scorecard.py): the
-            # bargains shown, followed hour by hour for three days. None yet
+            # bargains shown, followed hour by hour for three days; its
+            # second copy when the first was lost on its way up. Neither
             # on the release: the record starts with this build. On the
             # release but not downloaded (or the release's files not read):
             # this build shows the numbers the site published last
@@ -166,7 +167,13 @@ jobs:
                  --pattern scorecard.json.gz 2>/dev/null && [ -s market/scorecard.json.gz ]; then
               echo "scorecard=$PWD/market/scorecard.json.gz" >> "$GITHUB_OUTPUT"
             elif gh release view market-data --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > assets.txt 2>/dev/null \
-                 && ! grep -qx scorecard.json.gz assets.txt; then
+                 && ! grep -qx scorecard.json.gz assets.txt && grep -qx scorecard-copy.json.gz assets.txt \
+                 && gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+                      --pattern scorecard-copy.json.gz 2>/dev/null && [ -s market/scorecard-copy.json.gz ]; then
+              mv market/scorecard-copy.json.gz market/scorecard.json.gz
+              echo "::warning::The release had lost the bargain scorecard: its second copy is used."
+              echo "scorecard=$PWD/market/scorecard.json.gz" >> "$GITHUB_OUTPUT"
+            elif [ -s assets.txt ] && ! grep -qxE 'scorecard(-copy)?\.json\.gz' assets.txt; then
               echo "::notice::No bargain scorecard yet: it starts with this build."
               echo "scorecard=$PWD/market/scorecard.json.gz" >> "$GITHUB_OUTPUT"
             else
@@ -327,28 +334,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REGISTRY: ${{ steps.market.outputs.registry }}
-        run: gh release upload market-data "$REGISTRY" --repo "$GITHUB_REPOSITORY" --clobber
+        run: scripts/market-upload.sh "$REGISTRY"
       - name: Flip memory back to the release
         if: steps.market.outputs.flips != '' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           FLIPS: ${{ steps.market.outputs.flips }}
-        run: |
-          if [ -s "$FLIPS" ]; then gh release upload market-data "$FLIPS" --repo "$GITHUB_REPOSITORY" --clobber; fi
+        run: if [ -s "$FLIPS" ]; then scripts/market-upload.sh "$FLIPS"; fi
+      # In two copies, one after the other: a file being replaced is lost when
+      # its upload fails, and the site publishes only its totals.
       - name: Bargain scorecard back to the release
         if: steps.market.outputs.scorecard != '' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           SCORECARD: ${{ steps.market.outputs.scorecard }}
         run: |
-          if [ -s "$SCORECARD" ]; then gh release upload market-data "$SCORECARD" --repo "$GITHUB_REPOSITORY" --clobber; fi
+          if [ -s "$SCORECARD" ]; then
+            cp "$SCORECARD" scorecard-copy.json.gz
+            scripts/market-upload.sh "$SCORECARD" scorecard-copy.json.gz
+          fi
       - name: Market index back to the release
         if: steps.market.outputs.economy != '' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           ECONOMY: ${{ steps.market.outputs.economy }}
-        run: |
-          if [ -s "$ECONOMY" ]; then gh release upload market-data "$ECONOMY" --repo "$GITHUB_REPOSITORY" --clobber; fi
+        run: if [ -s "$ECONOMY" ]; then scripts/market-upload.sh "$ECONOMY"; fi
 
   # The hourly collection's watchdog. market.yml keeps itself going (each
   # run starts the next), but a run cancelled or a start that fails stops
