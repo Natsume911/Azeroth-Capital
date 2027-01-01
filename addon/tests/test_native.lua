@@ -480,7 +480,63 @@ do
 	mock.opened = nil
 	check(not K.Pick(7000) and mock.opened == nil, "a recipe of another profession: not asked for")
 	check(K.Pick(2330) and mock.opened == 2330, "one of this profession is")
+	-- A window of somebody else's (a link, the guild): left as it is.
+	mock.opened = nil
+	C_TradeSkillUI.IsTradeSkillLinked = function() return true end
+	check(not K.Pick(2330) and K.Next() == nil and mock.opened == nil, "another player's profession on screen: nothing asked for")
+	C_TradeSkillUI.IsTradeSkillLinked = nil
 	C_TradeSkillUI.GetTradeSkillLineForRecipe, C_TradeSkillUI.GetBaseProfessionInfo = nil, base
+	-- One still to learn: the game's list never shows it.
+	local facts = C_TradeSkillUI.GetRecipeInfo
+	C_TradeSkillUI.GetRecipeInfo = function(id)
+		local i = facts(id)
+		if id ~= 3170 or type(i) ~= "table" then return i end
+		local copy = {}
+		for k, v in pairs(i) do copy[k] = v end
+		copy.learned = false
+		return copy
+	end
+	searched.text = "pozione"
+	check(not K.Pick(3170) and mock.opened == nil and searched.text == "pozione", "a recipe still to learn: not asked for, the search stays")
+	C_TradeSkillUI.GetRecipeInfo = facts
+	-- The waits, one at a time.
+	local after, waits = C_Timer.After, {}
+	C_Timer.After = function(_, f) waits[#waits + 1] = f end
+	local function pass()
+		local l = waits
+		waits = {}
+		for _, f in ipairs(l) do f() end
+	end
+	local function hide() mock.hiddenRecipes[3170] = true searched.text = "pozione" end
+	set(page, facts(2330))
+	hide()
+	check(K.Pick(3170) and form.recipe.recipeID == 2330, "a recipe the list hides: not on screen at once")
+	pass()
+	check(searched.text == "", "a moment later its search is cleared")
+	pass()
+	check(form.recipe.recipeID == 3170, "and then it is on screen")
+	-- The player clicks another one in between: the choice is theirs.
+	set(page, facts(2330))
+	hide()
+	K.Pick(3170)
+	set(page, facts(2329))
+	pass() pass()
+	check(form.recipe.recipeID == 2329 and searched.text == "pozione", "the player's own click in between: left alone, with the search: " .. tostring(form.recipe.recipeID))
+	-- The list of a window just opened, still being made: waited for.
+	local busy = true
+	C_TradeSkillUI.IsDataSourceChanging = function() return busy end
+	set(page, facts(2330))
+	hide()
+	K.Pick(3170)
+	pass() pass() pass()
+	check(searched.text == "pozione" and #waits == 1, "the list still being made: waited for, nothing cleared")
+	set(page, facts(2329)) -- (the window's own first choice)
+	busy = false
+	pass() pass() pass()
+	check(form.recipe.recipeID == 3170 and searched.text == "", "ready: the recipe asked for, in place of the window's first")
+	C_TradeSkillUI.IsDataSourceChanging = nil
+	C_Timer.After = after
+	mock.hiddenRecipes = {}
 	page.SelectRecipe, box.SetNumber = set, number
 	check(#mock.crafted == 0, "nothing crafted: the game's Create button does that")
 	prof:Hide()
@@ -859,6 +915,22 @@ end
 ah:Hide()
 mock.fire("AUCTION_HOUSE_CLOSED")
 check(not A.Added(mock.bagFrames[1].buttons[3]).corner:IsShown(), "the corners go when the auction house closes")
+do -- a bag window never opened is not asked for its slots: the game would
+	-- work out its size then, and hold it against the addon.
+	local asked = 0
+	local hidden = mock.bagFrames[2]
+	local slots, was = hidden.EnumerateValidItems, hidden:IsShown()
+	hidden.EnumerateValidItems = function(...) asked = asked + 1 return slots(...) end
+	hidden:Hide()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	A.PaintBags()
+	check(asked == 0, "a bag window not on screen is not read: " .. asked)
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	A.PaintBags()
+	check(asked == 0 and A.marked == 0, "nor any with the house closed")
+	hidden.EnumerateValidItems = slots
+	if was then hidden:Show() end
+end
 check(#(AzerothCapitalDB.errors or {}) == 0, "no error recorded: " .. joined((function() local t = {} for _, e in ipairs(AzerothCapitalDB.errors or {}) do t[#t + 1] = e.m end return t end)()))
 
 -- The trainer's window: its rows and the game's tooltip of a line.

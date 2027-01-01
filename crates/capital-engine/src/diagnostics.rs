@@ -312,7 +312,7 @@ impl Engine {
                     line(format!("  · {n}"));
                 }
                 let older = d.errors.iter().filter(|e| d.older(e)).count();
-                line(format!("Errors recorded: {}{}", d.errors.len(), if older > 0 { format!(" ({older} by an older addon)") } else { String::new() }));
+                line(format!("Errors recorded: {}{}", d.errors.len(), if older > 0 { format!(" ({older} by another version of the addon)") } else { String::new() }));
                 if d.error_total > 0 {
                     let places: Vec<String> = d.error_places.iter().take(10).map(|(p, n)| format!("{p} ×{n}")).collect();
                     line(format!(

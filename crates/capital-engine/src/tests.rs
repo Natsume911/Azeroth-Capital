@@ -5750,7 +5750,8 @@ fn the_addons_errors_by_place_reach_the_diagnostics() {
 		{ ["at"] = 1796399000, ["m"] = "Guard.lua:12: boom", ["n"] = 4, ["v"] = "0.18.0" },
 		{ ["at"] = 1796398000, ["m"] = "blocked: UseContainerItem() (combat)", ["n"] = 1, ["v"] = "0.17.0" },
 	},
-	["selftest"] = { ["at"] = 1796399100, ["v"] = "0.18.0", ["b"] = "50-abc", ["ok"] = 2, ["total"] = 2, ["r"] = {}, ["notes"] = {} },
+	["addon"] = "0.18.0",
+	["selftest"] = { ["at"] = 1796399100, ["v"] = "0.17.0", ["b"] = "50-abc", ["ok"] = 2, ["total"] = 2, ["r"] = {}, ["notes"] = {} },
 }
 "#;
     e.import_saved_variables(save, NOW).unwrap();
@@ -5761,9 +5762,9 @@ fn the_addons_errors_by_place_reach_the_diagnostics() {
     let text = e.diagnostics_report(&diagnostics::DiagnosticsContext::default(), NOW).unwrap();
     assert!(text.contains("  7 in all under addon 0.18.0, by place: Guard.lua:12 ×4, craft:watch ×2, Sets.lua:40 ×1"), "{text}");
     assert!(!text.contains("Mario"), "{text}");
-    // An older addon's error is listed as such: its cause may be gone.
+    // Another version's error is listed as such: its cause may be gone.
     assert_eq!(d.errors.iter().map(|x| d.older(x)).collect::<Vec<_>>(), vec![false, true]);
-    assert!(text.contains("Errors recorded: 2 (1 by an older addon)") && text.contains("(addon 0.17.0)  blocked: UseContainerItem() (combat)"), "{text}");
+    assert!(text.contains("Errors recorded: 2 (1 by another version of the addon)") && text.contains("(addon 0.17.0)  blocked: UseContainerItem() (combat)"), "{text}");
 }
 
 /// `fixtures/parity.lua`'s `goal_*` cases: the goal from nothing

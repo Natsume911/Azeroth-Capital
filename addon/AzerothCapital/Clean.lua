@@ -14,8 +14,10 @@
 --   * its display mode is forgotten (the game sets it anew as it opens);
 --   * the bags are closed once more by their own close button, with none
 --     open: the game forgets who had opened them.
--- And once the bank is closed, the kind of bank it showed is forgotten
--- when an addon wrote it: an item used from the bags reads it.
+-- The kind of bank on show, which an item used from the bags reads too, is
+-- watched and never emptied: the bank opens the bags before it sets it, and
+-- without one they come out undrawn, with errors. It is clean when what
+-- opened the bags was.
 --
 -- Nothing else is written, nothing is hooked, and /ac selftest says which
 -- of the watched fields an addon wrote last (C.Status).
@@ -149,12 +151,6 @@ function C.AfterAuction()
 	end
 end
 
-function C.AfterBank()
-	if shown(at("BankFrame")) then return end
-	local bank = at("BankPanel")
-	if C.Writer(bank, "bankType") then C.Forget(bank, "bankType") end
-end
-
 local function after(f)
 	if C_Timer and C_Timer.After then C_Timer.After(0, function() ns.Safe(f) end) end
 end
@@ -168,7 +164,6 @@ ns.On("AUCTION_HOUSE_CLOSED", function()
 	C.marked = C.Marks(true)
 	after(C.AfterAuction)
 end)
-ns.On("BANKFRAME_CLOSED", function() after(C.AfterBank) end)
 -- (A while after the login, with the news already on screen.)
 ns.On("PLAYER_LOGIN", function()
 	if C_Timer and C_Timer.After then C_Timer.After(12, function() ns.Safe(ns.OfferWriting) end) end

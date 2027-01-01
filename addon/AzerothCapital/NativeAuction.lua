@@ -146,9 +146,9 @@ function A.RecipeSet(rec)
 	end
 	local m = recipeSets[key]
 	if m and ns.Fresh(m.stamp, m.at) then return m.value end
-	local stamp, at = ns.Stamp(), ns.Clock()
-	local r
-	if several then r = S.ForRecipes(several) else r = S.ForRecipe(rec.spell, rec.crafts, rec.opts) end
+	local stamp = ns.Stamp()
+	local r, at
+	if several then r, at = ns.Dated(S.ForRecipes, several) else r, at = ns.Dated(S.ForRecipe, rec.spell, rec.crafts, rec.opts) end
 	local purpose = (rec.from == "plan" and "plan") or (rec.from == "path" and "path") or "own"
 	for _, e in ipairs(r and r.lines or {}) do e.purpose = purpose end
 	if not m then
@@ -1540,25 +1540,37 @@ local function corner(button, place)
 end
 
 -- Paints the green corners while the house is open, takes them away when
--- it closes. Returns how many slots are marked.
+-- it closes. Returns how many slots are marked. Only the windows on screen
+-- are asked for their slots: the game works out the size of one never
+-- opened there and then, and it would count as the addon's (Clean.lua).
 function A.PaintBags()
 	local frames = ns.Clean and ns.Clean.BagFrames()
 	if not frames then return 0 end
-	local open = ns.Items and ns.Items.AuctionOpen and ns.Items.AuctionOpen()
-	local sell = open and A.SellNow() or {}
-	local marked = 0
+	if not (ns.Items and ns.Items.AuctionOpen and ns.Items.AuctionOpen()) then
+		for button in pairs(corners) do corner(button, nil) end
+		A.marked = 0
+		return 0
+	end
+	local sell = A.SellNow()
+	local marked, seen = 0, {}
 	for _, frame in ipairs(frames) do
-		if type(frame) == "table" and type(frame.EnumerateValidItems) == "function" then
+		if type(frame.EnumerateValidItems) == "function" and frame:IsShown() then
 			for _, button in frame:EnumerateValidItems() do
 				local place
-				if open and type(button) == "table" and type(button.GetBagID) == "function" then
+				if type(button) == "table" and type(button.GetBagID) == "function" then
 					local info = C_Container.GetContainerItemInfo(button:GetBagID(), button:GetID())
 					place = (info and not info.isBound and ns.VariantFromLink(info.hyperlink) == "") and sell[info.itemID] or nil
 				end
-				if type(button) == "table" then corner(button, place) end
+				if type(button) == "table" then
+					corner(button, place)
+					seen[button] = true
+				end
 				if place then marked = marked + 1 end
 			end
 		end
+	end
+	for button in pairs(corners) do
+		if not seen[button] then corner(button, nil) end
 	end
 	A.marked = marked
 	return marked

@@ -125,11 +125,15 @@ ContainerFrameCombinedBagsMixin.Close = function() pressed = pressed + 1 closeAl
 ContainerFrameCombinedBags.onCloseCallback = ContainerFrameCombinedBagsMixin.Close
 ContainerFrameCombinedBags.CloseButton.Click = function() game(ContainerFrameCombinedBags.onCloseCallback) end
 
--- The bank (BankFrameTemplates.lua): the bags, then the kind of bank.
+-- The bank (BankFrameTemplates.lua): the bags, each of their items asked
+-- whether this kind of bank takes it (C_Bank.IsItemAllowedInBankType, which
+-- takes no nil), then the kind of bank.
 BankPanel, BankFrame = mock.widget(), mock.widget()
 BankFrame:Hide()
+BankPanel.bankType = 0 -- (from the frame's own OnLoad)
 local function openBank()
 	BankFrame:Show()
+	assert(type(read(BankPanel, "bankType")) == "number", "bad argument #1 to 'FetchPurchasedBankTabData'")
 	openAllBags("BankFrame")
 	write(BankPanel, "bankType", 0)
 	mock.fire("BANKFRAME_OPENED")
@@ -201,8 +205,13 @@ check(useItem() == OURS, "and an item used from the bags is refused")
 hold()
 game(closeBank)
 pass(60)
-check(useItem() == nil, "the bank closed: its kind is forgotten, the bags' items work again")
+check(BankPanel.bankType == 0, "the bank closed: its kind is never emptied, the game reads it as the bank opens")
+game(openBank)
+check(mock.bagFrames[1]:IsShown(), "the bank opens again, its bags with it")
+game(closeBank)
+pass(60)
 C.TRIES = most
+wrote[BankPanel] = nil
 bags.opener, wrote[bags], wrote[ah], wrote[sell], ah.displayMode = nil, nil, nil, nil, nil
 
 visit(true)

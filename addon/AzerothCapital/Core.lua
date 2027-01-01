@@ -1018,14 +1018,33 @@ function ns.Clock()
 end
 
 -- Whether a result kept at stamp `s`, clock `at`, still holds.
+local oldest = math.huge -- the oldest of those read by the work under way
 function ns.Fresh(s, at)
 	local t = ns.Clock()
-	return s == ns.Stamp() and t >= at and t - at < (patient > 0 and ns.PATIENCE or ns.MEMO_TTL)
+	if not (s == ns.Stamp() and t >= at and t - at < (patient > 0 and ns.PATIENCE or ns.MEMO_TTL)) then return false end
+	if at < oldest then oldest = at end
+	return true
+end
+
+-- `fn(...)` (one value) and the clock it is good from: now, or, in a
+-- tooltip, when the oldest kept result it was made of was worked out. Kept
+-- from now, one result made of another made of a third could be three
+-- times ns.PATIENCE old.
+function ns.Dated(fn, ...)
+	local t = ns.Clock()
+	if patient == 0 then return fn(...), t end
+	local before = oldest
+	oldest = t
+	local value = fn(...)
+	local from = oldest
+	oldest = math.min(before, from)
+	return value, from
 end
 
 -- `fn(...)` with the kept results good for ns.PATIENCE seconds.
 local function hurried(ok, ...)
 	patient = patient - 1
+	if patient == 0 then oldest = math.huge end
 	if not ok then error((...), 0) end
 	return ...
 end
@@ -1040,11 +1059,10 @@ end
 local memos = {}
 function ns.Memo(key, fn)
 	local m = memos[key]
-	-- (Made patiently, its parts may be older than it: not for the others.)
-	if m and (patient > 0 or not m.patient) and ns.Fresh(m.stamp, m.at) then return m.value end
-	local s, t = ns.Stamp(), ns.Clock()
-	local value = ns.Steady(fn)
-	memos[key] = { stamp = s, at = t, value = value, patient = patient > 0 or nil }
+	if m and ns.Fresh(m.stamp, m.at) then return m.value end
+	local s = ns.Stamp()
+	local value, from = ns.Dated(ns.Steady, fn)
+	memos[key] = { stamp = s, at = from, value = value }
 	return value
 end
 

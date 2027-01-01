@@ -472,6 +472,17 @@ do
 		mock.fire("BAG_UPDATE_DELAYED")
 		run(1)
 		check(ns.Patiently(ns.Memo, "test:one", work) == 4, "the bags moved: made again for a tooltip too")
+		-- One made of one made of another: as old as the oldest.
+		local truth = 1
+		local function inner() return ns.Memo("test:inner", function() return { truth } end)[1] end
+		local function mid() return ns.Memo("test:mid", function() return { inner() } end)[1] end
+		local function outer() return ns.Memo("test:outer", function() return { mid() } end)[1] end
+		ns.Patiently(inner)
+		truth = 2 -- (nothing says so)
+		clock = clock + ns.PATIENCE - 1
+		check(ns.Patiently(mid) == 1, "within the patience: as it was")
+		clock = clock + ns.PATIENCE - 1
+		check(ns.Patiently(outer) == 2, "past it, however many it went through: as it is")
 		local ok, err = pcall(ns.Patiently, function() error("boom", 0) end)
 		clock = clock + 2
 		check(not ok and err == "boom" and ns.Memo("test:one", work) == 5, "an error inside passes, and the patience ends with it")

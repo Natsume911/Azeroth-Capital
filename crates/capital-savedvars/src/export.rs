@@ -596,8 +596,10 @@ pub struct AddonDiagnostics {
     /// The app build the addon that ran the self-test came with
     /// ("<build>-<commit>", "dev" when not packaged).
     pub addon_build: Option<String>,
-    /// The addon's version that ran it: an error recorded under another one
-    /// is an older version's (`AddonDiagnostics::older`).
+    /// The addon's version that wrote the file (`db.addon`, set as it
+    /// loads; the self-test, which runs later, may still be the one
+    /// before's): an error recorded under another one is listed apart
+    /// (`AddonDiagnostics::older`).
     #[serde(default)]
     pub version: Option<String>,
     pub passed: u32,
@@ -972,7 +974,6 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
     if let Some(st) = db.get("selftest").and_then(LuaValue::as_table) {
         let d = &mut out.diagnostics;
         d.selftest_at = int(st, "at");
-        d.version = string(st, "v").filter(|v| v.len() <= 24);
         d.addon_build = st.get("b").and_then(|v| text(v, 60));
         d.passed = int(st, "ok").and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
         d.total = int(st, "total").and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
@@ -982,6 +983,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
             .collect();
         d.notes = st.get("notes").and_then(LuaValue::as_table).map(|n| n.entries.values().filter_map(|v| text(v, 300)).take(20).collect()).unwrap_or_default();
     }
+    out.diagnostics.version = string(db, "addon").or_else(|| db.get("selftest").and_then(LuaValue::as_table).and_then(|st| string(st, "v"))).filter(|v| v.len() <= 24);
     if let Some(p) = db.get("perf").and_then(LuaValue::as_table) {
         out.diagnostics.perf = Some(perf_report(p));
     }

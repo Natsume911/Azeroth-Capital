@@ -559,22 +559,22 @@ end
 -- bank's free tab, the items used from the bags until the next /reload.
 -- The game picks only what its list shows: when a moment later the recipe
 -- is not on screen, the list's search and filters are cleared and it is
--- asked for once more. False when the game did not take it.
+-- asked for once more. (Never one still to learn: this game's list has
+-- none.) False when the game did not take it.
 local REVEAL = {
 	{ "SetRecipeItemNameFilter", "" }, { "SetShowLearned", true }, { "SetOnlyShowMakeableRecipes", false }, { "SetOnlyShowSkillUpRecipes", false },
 	{ "SetOnlyShowFirstCraftRecipes", false }, { "ClearInventorySlotFilter" }, { "ClearRecipeSourceTypeFilter" }, { "ClearRecipeCategoryFilter" },
 }
 K.ANSWER = 0.15 -- seconds the game takes to show a recipe asked for
 K.REMADE = 0.3 -- and to make its list again
-local function reveal(p, spell)
+K.WAITS = 20 -- times it is given for the list of a window just opened
+local function reveal(p)
 	local S = C_TradeSkillUI
 	local box = type(p.RecipeList) == "table" and p.RecipeList.SearchBox
 	if type(box) == "table" and type(box.SetText) == "function" then box:SetText("") end
 	for _, f in ipairs(REVEAL) do
 		if type(S[f[1]]) == "function" then pcall(S[f[1]], f[2]) end
 	end
-	local info = type(S.GetRecipeInfo) == "function" and S.GetRecipeInfo(spell)
-	if type(info) == "table" and info.learned == false and type(S.SetShowUnlearned) == "function" then pcall(S.SetShowUnlearned, true) end
 end
 local function pick(p, spell)
 	local S = C_TradeSkillUI
@@ -587,26 +587,41 @@ local function pick(p, spell)
 	K.asked = nil
 	if not pcall(S.OpenRecipe, spell) then return false end
 	if current(p) == spell or not (C_Timer and C_Timer.After) then return true end
-	local ask = {}
+	local ask, before = {}, current(p)
 	K.asked = ask
-	-- (Another one picked meanwhile, or the window closed: left alone.)
+	-- (Another one picked meanwhile, by the addon or by the player's own
+	-- click, or the window closed: left alone.)
 	local function waiting()
 		return K.asked == ask and page() == p and ProfessionsFrame:IsShown() and current(p) ~= spell
 	end
-	C_Timer.After(K.ANSWER, function()
+	local function changing() return type(S.IsDataSourceChanging) == "function" and S.IsDataSourceChanging() and true or false end
+	-- (A window just opened answers once its list is made: waited for, and
+	-- the recipe it then shows by itself is no choice of the player's.)
+	local settling, tries = before == nil or changing(), 0
+	local function look()
 		if not waiting() then return end
-		ns.Safe(reveal, p, spell)
+		if settling then
+			tries = tries + 1
+			settling, before = changing() and tries < K.WAITS, current(p)
+			C_Timer.After(K.ANSWER, look)
+			return
+		end
+		if current(p) ~= before then return end
+		ns.Safe(reveal, p)
 		C_Timer.After(K.REMADE, function()
-			if waiting() then pcall(S.OpenRecipe, spell) end
+			if waiting() and current(p) == before then pcall(S.OpenRecipe, spell) end
 		end)
-	end)
+	end
+	C_Timer.After(K.ANSWER, look)
 	return true
 end
 
--- Whether a recipe belongs to the profession whose window is open (one of
--- another would open that one's window); true when the client does not say.
+-- Whether a recipe belongs to the profession whose window is open, and the
+-- window to the player (one of another would open that one's window in its
+-- place); true when the client does not say.
 local function ofThisWindow(spell)
 	local S = C_TradeSkillUI
+	if ns.OthersProfession() then return false end
 	if not (S.GetTradeSkillLineForRecipe and S.GetBaseProfessionInfo) then return true end
 	local ok, line, _, parent = pcall(S.GetTradeSkillLineForRecipe, spell)
 	local known, info = pcall(S.GetBaseProfessionInfo)
@@ -1139,10 +1154,12 @@ function K.Next()
 	local p = page()
 	if not (p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()) then return nil end
 	if type(C_TradeSkillUI) ~= "table" or type(C_TradeSkillUI.OpenRecipe or p.SelectRecipe) ~= "function" then return nil end
+	-- (A window of somebody else's: nothing of the player's to craft in it.)
+	if ns.OthersProfession() then return nil end
 	local C = ns.CraftQueue
 	local choices = {}
 	for _, e in ipairs(C and C.Entries and C.Entries() or {}) do
-		if math.min(e.n, e.craftable) > 0 then choices[#choices + 1] = e.spell end
+		if math.min(e.n, e.craftable) > 0 and ofThisWindow(e.spell) then choices[#choices + 1] = e.spell end
 	end
 	-- What the player follows (Follow.lua) before the rest of the plan.
 	local followed = ns.Follow and ns.Follow.CraftHere()
@@ -1150,14 +1167,11 @@ function K.Next()
 	local step = #choices == 0 and pathStep() or nil
 	if step and step.spell and step.known and (step.ready or 0) > 0 then choices[1] = step.spell end
 	if #choices == 0 then
-		-- The path's next recipe is still to learn: say how, and pick it in
-		-- the list when the window lists it.
+		-- The path's next recipe is still to learn: say how (the window
+		-- lists only those learned).
 		local first = step and ns.Leveling and ns.Leveling.LearnFirst and ns.Leveling.LearnFirst(not step.known and step.learn and step.row or step.part, step.slug)
 		if first then
 			ns.Flash(first)
-			local info = step.spell and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(step.spell)
-			if type(info) == "table" and ns.WriteBoxes() then pick(p, step.spell) end
-			K.Sync()
 			return "learn"
 		end
 		ns.Flash(T("Niente da creare qui con quello che hai nelle borse.", "Nothing to craft here with what your bags hold."))
@@ -1182,12 +1196,13 @@ end
 
 -- One recipe picked in the game's list, as the key picks the next planned
 -- one (the welcome's first opportunity: Welcome.lua); its quantity is
--- written by the list's own hook. True when the window is open and took it.
+-- written by the list's own hook. True when the window is open and took it;
+-- never one still to learn, which its list does not show.
 function K.Pick(spell)
 	local p = page()
 	if not (spell and p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown() and ns.WriteBoxes()) then return false end
 	local info = C_TradeSkillUI and C_TradeSkillUI.GetRecipeInfo and C_TradeSkillUI.GetRecipeInfo(spell)
-	if type(info) ~= "table" or not ofThisWindow(spell) or not pick(p, spell) then return false end
+	if type(info) ~= "table" or info.learned == false or not ofThisWindow(spell) or not pick(p, spell) then return false end
 	K.Sync()
 	return true
 end
@@ -1633,12 +1648,14 @@ function K.PickLine(line)
 		return "rank"
 	end
 	if not line.spell then return nil end
+	local how
 	if line.kind == "learn" and ns.Leveling and ns.Leveling.LearnFirst then
-		local how = ns.Leveling.LearnFirst(line.learn or line.row, K.progress and K.progress.slug)
+		how = ns.Leveling.LearnFirst(line.learn or line.row, K.progress and K.progress.slug)
 		if how then ns.Flash(how) end
 	end
 	if K.Pick(line.spell) then return "picked" end
-	if not ns.WriteBoxes() then
+	if how then return "said" end
+	if not ns.WriteBoxes() or line.kind == "learn" then
 		ns.Flash(string.format(T("Prossimo: %s.", "Next: %s."), ns.Plain(ns.Leveling and ns.Leveling.Name(line.row.step) or tostring(line.spell))))
 		return "said"
 	end

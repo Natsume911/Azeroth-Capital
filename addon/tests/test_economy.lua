@@ -202,11 +202,12 @@ do
 	check(has(K.DetailText(WAND_SPELL), "Da 90 a 150 servono circa"), "with Shift, the rest of the rank: " .. tostring(K.DetailText(WAND_SPELL)))
 	IsShiftKeyDown = function() return false end
 	check(K.Want(BOOTS) == nil, "no count is written for a recipe still to learn")
-	-- The Next step key at the profession window says it, and picks it.
+	-- The Next step key at the profession window says it; nothing is picked,
+	-- the game's list shows only the recipes learned.
 	local picked
 	ProfessionsFrame = { IsShown = function() return true end, CraftingPage = { SelectRecipe = function(_, info) picked = info.recipeID end } }
 	mock.printed = {}
-	check(K.Next() == "learn" and picked == BOOTS, "the key: to learn, the recipe picked in the list")
+	check(K.Next() == "learn" and picked == nil, "the key: to learn, nothing picked in the list")
 	check(has(mock.printed[#mock.printed], first), "and said in the chat: " .. tostring(mock.printed[#mock.printed]))
 	ns.SetLanguage("en")
 	check(has(K.DetailText(BOOTS), "To level: first learn Enchant Boots - Minor Agility at the trainer (from skill 100, estimate), then 10 crafts to 100.") and has(K.Label(BOOTS), "to level · learn"),
