@@ -12,6 +12,7 @@ The addon's section is also its release notes on CurseForge.
 - **Addon: the login's work is split finer,** so no single frame carries the whole day's line.
 
 ### Changed
+- **Addon: a recipe still to learn is said, not put on screen,** by the Next step key and a click on the path's line in the profession window: how to learn it and where. The game's own list shows only the recipes you know.
 - **The app says which version of the addon each error came from,** and counts only those of the one you run: an old one, already fixed, no longer looks like today's. The performance report names the piece of work behind the heaviest frame.
 
 ## 0.29.0
