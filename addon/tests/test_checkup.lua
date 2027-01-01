@@ -447,6 +447,15 @@ do
 	for _, name in ipairs({ "Odric", "Vane", "Sable", "Bo ", "Ilvane", "Dusk", "Liraen", "Ashwood", "Ashw", "Lira", }) do check(not said:find(name, 1, true), name .. " is not told: " .. said) end
 	check(said:find("<player>", 1, true) and said:find("<name>", 1, true), "in their place, what they are")
 	check(not report():find("Varek", 1, true) and not report():find("Mirella", 1, true), "no seller's name")
+	-- Nor in an error's text and its steps; the files keep theirs.
+	db.rivals = { ["Sable Finch"] = { n = 1 }, ["Guard"] = { n = 1 } }
+	mock.expectErrors("no such seller")
+	ns.Trail.Add("asked Odric Vane")
+	ns.RecordError("Interface\\AddOns\\AzerothCapital\\Guard.lua:120: no such seller: Sable Finch, Vane.", "x")
+	K.Start()
+	check(report():find("Guard.lua:120: no such seller: <player> <player>, <player>.", 1, true), "an error: the place and the words, no name")
+	for _, name in ipairs({ "Odric", "Vane", "Sable", "Finch" }) do check(not report():find(name, 1, true), name .. " is not in the errors") end
+	db.rivals = nil
 	db.scans = nil
 	-- A name that is a word of the addon's: whole words only.
 	local me = ns.Char().name

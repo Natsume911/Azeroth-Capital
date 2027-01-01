@@ -82,17 +82,17 @@ enchanting requests too, if you enchant). Every command is a button under its op
 
 - **A craft that stops paying is said before you buy.** Prices move while you walk to the auction house. When a search,
   Auctionator's too, finds a material so dear that the craft now loses, one line in the middle of the screen says which
-  price moved, from what to what, and how much each craft would lose. Buying stays your click.
+  price moved and how much each craft would lose. Buying stays your click.
 - **The newest price wins, everywhere.** What you searched last counts until something newer is seen: on *Today*, in the
   profession window, in the tooltips, when you sell.
 - **One click opens the recipe.** Press *40 × Enchanted Leather* and Enchanting opens right on it, with the number to
   make; *Buy the materials* counts for the same forty.
-- **Never more crafts than pay.** Of a batch you are told the count that brings the most gold, and when the materials in
-  your bags are worth more sold as they are, it says so.
+- **Never more crafts than pay.** Of the batches it works out, the addon says the count that brings the most gold, and
+  when the materials in your bags are worth more sold as they are, it says so.
 - **Lighter.** The window opens at once and its pages are drawn a piece a frame; tooltips no longer work everything out
   again.
 - **The full check, `/ac check`.** One click and the addon goes through itself in your game, page by page and sum by sum,
-  and makes one text to send us if something is wrong. No character's name is in it.
+  and makes one text to send us if something is wrong. Your characters' names are left out, and those of the players it has met.
 - **Since 0.29**: where your gold comes from and where it goes (`/ac gold`), what sold and still pays made again in one
   click (`/ac again`), and the chance that an auction sells, measured on 284,000 real ones.
 

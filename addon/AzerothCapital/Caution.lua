@@ -92,7 +92,7 @@ function Q.Text(is, cause)
 	local thing, from, to = ns.Sets.Name(cause.i), ns.Coins(cause.from), ns.Coins(cause.to)
 	if cause.sale then
 		return string.format(T("Fermati: %s ora si vende a %s (prima %s). Con i materiali di adesso perdi %s a creazione: non comprarli.", "Stop: %s sells at %s now (it was %s). With the materials at today's prices you lose %s a craft: do not buy them."), name, to, from, loss),
-			string.format(T("Fermati: %s ora fa perdere %s a creazione", "Stop: %s now loses %s a craft"), name, loss)
+			string.format(T("Fermati: %s ora si vende a %s, perdi %s a creazione", "Stop: %s sells at %s now, you lose %s a craft"), name, to, loss)
 	end
 	local text = string.format(T("Fermati: %s ora costa %s (prima %s). Creare %s ti fa perdere %s a creazione: non comprare i materiali.", "Stop: %s costs %s now (it was %s). Crafting %s loses %s a craft: do not buy the materials."), thing, to, from, name, loss)
 	if cause.to >= Q.JUMP * cause.from then text = text .. " " .. T("Un salto così di solito rientra in un giorno o due.", "A jump like this usually comes back within a day or two.") end

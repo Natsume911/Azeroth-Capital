@@ -710,11 +710,27 @@ local function craftKeep()
 	for _, k in ipairs(ns.Session and ns.Session.Crafts and ns.Session.Crafts() or {}) do
 		if k.kind == "profit" then said[k.spell] = math.max(said[k.spell] or 0, num(k.n)) end
 	end
-	local bags = function(id) return num(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, false)) end
-	for _, v in ipairs(T and T.Recipes and T.Recipes(nil, true) or {}) do
+	-- How many of each material the bags hold now: what this list is good for
+	-- (Native.lua N.Verdict).
+	local had = {}
+	out.had = had
+	local function bags(id)
+		if not had[id] then had[id] = num(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, false)) end
+		return had[id]
+	end
+	-- (Recipes told as they were before the bags moved, ns.Memo's `slow`:
+	-- what can be made of them is counted again.)
+	local told = ns.told
+	local recipes = T and T.Recipes and T.Recipes(nil, true) or {}
+	local late = ns.told ~= told
+	for _, v in ipairs(recipes) do
 		local can, cost, gain = num(v.craftable), num(v.cost), num(v.profit)
+		for _, x in ipairs(v.reagents or {}) do
+			if x.i then bags(x.i) end
+			for _, r in ipairs(x.make and x.make.r or {}) do if r.i then bags(r.i) end end
+		end
 		-- (With the materials it makes itself made of what the bags hold.)
-		if v.looks and not plan[v.spell] then can = math.max(can, ns.CraftQueue.Allows(v, bags, H.CRAFT_CAP)) end
+		if (v.looks or late) and not plan[v.spell] then can = math.max(late and 0 or can, ns.CraftQueue.Allows(v, bags, H.CRAFT_CAP)) end
 		if can > 0 and not plan[v.spell] and (said[v.spell] or v.outlet == "auction" and cost > 0 and gain >= cost * H.KEEP_GAIN and H.Sure(v) and H.Turn(v.spell)) then
 			local slow, running, at = H.Cooldown(v.spell)
 			local have = num(mine(v.out))
@@ -735,9 +751,11 @@ local function craftKeep()
 	end
 	return out
 end
+-- Second value, for a material of the recipes known: how many the bags held
+-- when that was worked out.
 function H.CraftKeep(itemID)
 	local all = ns.Memo and ns.Memo("home:keep", craftKeep, true) or craftKeep()
-	return all[itemID]
+	return all[itemID], all.had[itemID]
 end
 
 -- The units of a product already made: the character's auctions of it and

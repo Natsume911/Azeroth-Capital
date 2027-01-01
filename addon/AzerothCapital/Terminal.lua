@@ -5577,6 +5577,7 @@ local draw = ns.Steadily(function(bare)
 	if not (f and f:IsShown()) then return end
 	-- Folded: only today's number beside the name.
 	if T.IsMini() then
+		T.Veil(nil)
 		local today = type(ns.Lists().today) == "table" and ns.Lists().today or nil
 		f.miniText:SetText(today and (TX.accent .. T.Headline(today) .. "|r") or (TX.muted .. ns.T("Apri per il piano di oggi", "Open for today's plan") .. "|r"))
 		return
@@ -5588,8 +5589,10 @@ local draw = ns.Steadily(function(bare)
 		local pane = T.panes[tab.id]
 		if tab.id == T.tab then
 			pane:Show()
-			if not bare then tab.fill(pane) end
+			-- (First the veil: a page that breaks as it is drawn is not left
+			-- under it.)
 			T.Veil(bare and pane or nil)
+			if not bare then tab.fill(pane) end
 		else
 			pane:Hide()
 		end

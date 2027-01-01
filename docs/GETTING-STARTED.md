@@ -120,7 +120,7 @@ To try the newest build before it becomes a version: **Settings → About → Te
 
 When you report a problem, these help:
 
-- In game, away from the auction house and out of combat, `/ac check`: for some tens of seconds the addon opens its own pages one by one, does its sums again and gathers its errors, then shows one text to copy (*Select all*, then Ctrl+C or Cmd+C). No character's name is in it, and it buys, posts and sends nothing.
+- In game, away from the auction house and out of combat, `/ac check`: for some tens of seconds the addon opens its own pages one by one, does its sums again and gathers its errors, then shows one text to copy (*Select all*, then Ctrl+C or Cmd+C). Your characters' names are left out, and those of the players it has met, and it buys, posts and sends nothing.
 - Or `/ac selftest`, quicker, then `/reload`. In the app, **Settings → Game & addon → Self-test → Details → Copy the report**, and paste it into your report. It lists the game functions available, the errors the addon caught and a few useful readings, for example how the game reports the price of your auctions.
 - `/ac debug`, then repeat the action: the error appears in chat. Copy it.
 - `/ac status`.

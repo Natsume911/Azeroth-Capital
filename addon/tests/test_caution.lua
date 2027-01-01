@@ -384,6 +384,8 @@ ns.SetLanguage("it")
 do
 	local _, short = Q.Text({ name = "Flask of Supreme Power", out = FLASK, profit = -15100 }, { i = LOTUS, from = 23400, to = 61600 })
 	check(has(short, "Fermati: Black Lotus ora costa 6g 16s") and #short <= ns.News.SHORT, "the short line fits: " .. #short .. " " .. short)
+	_, short = Q.Text({ name = "Flask of Supreme Power", out = FLASK, profit = -15100 }, { i = FLASK, from = 133000, to = 105400, sale = true })
+	check(has(short, "ora si vende a 10g 54s, perdi 1g 51s a creazione") and #short <= ns.News.SHORT, "and that of a fallen sale price says it: " .. #short .. " " .. short)
 end
 check(#ns.MissingFiles() == 0, "every file loads")
 check(#(mock.recorded or {}) == 0, "no error recorded: " .. tostring((mock.recorded or {})[1]))

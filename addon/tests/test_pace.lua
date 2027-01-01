@@ -123,7 +123,8 @@ check(crafts[1] and crafts[1].spell == SPELL and crafts[1].n == 40, "the guide: 
 
 -- ------------------------------------------- the materials kept for them
 app({}, { { i = ESSENCE, n = 40, min = 13000, normal = 14500, max = 16000, name = "Lesser Eternal Essence" } })
-local keep = H.CraftKeep(ESSENCE)
+local keep, had = H.CraftKeep(ESSENCE)
+check(had == bags[ESSENCE] and select(2, H.CraftKeep(RUGGED)) == bags[RUGGED] and select(2, H.CraftKeep(5)) == nil, "with how many of each material the bags held; of what no recipe takes, nothing: " .. tostring(had))
 check(keep and keep.n == 40 and keep.out == LEATHER and N.Spare(ESSENCE, 40) == 0, "the essences stay for the leather: " .. tostring(keep and keep.n))
 mock.containers[0][1] = { itemID = ESSENCE, stackCount = 40 }
 ns.Touch()

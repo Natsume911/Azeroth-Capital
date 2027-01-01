@@ -28,12 +28,12 @@
 
 ## New in 0.30: it warns you before a craft turns into a loss
 
-- **A craft that stops paying is said before you buy.** Prices move while you walk to the auction house. When a search finds a material so dear that the craft now loses, one line in the middle of the screen says which price moved, from what to what, and how much each craft would lose. It happens: a Black Lotus went from 2g 34s to over 6g within an hour. Buying stays your click.
+- **A craft that stops paying is said before you buy.** Prices move while you walk to the auction house. When a search finds a material so dear that the craft now loses, one line in the middle of the screen says which price moved and how much each craft would lose. It happens: a Black Lotus went from 2g 34s to over 6g within an hour. Buying stays your click.
 - **The newest price wins, everywhere.** What you searched last counts until something newer is seen: on *Today*, in the profession window, in the tooltips, when you sell. It used to go back to the older scan after three minutes.
 - **One click opens the recipe.** Press *40 × Enchanted Leather* and Enchanting opens right on it, with the number to make; *Buy the materials* counts for the same forty.
-- **Never more crafts than pay.** Of a batch the addon now says the count that brings the most gold, and when the materials in your bags are worth more sold as they are, it says so.
+- **Never more crafts than pay.** Of the batches it works out, the addon now says the count that brings the most gold, and when the materials in your bags are worth more sold as they are, it says so.
 - **Lighter.** The window opens at once and its pages are drawn a piece a frame: on a character with hundreds of recipes, opening *Today* weighed 85 ms on a single frame of our bench and weighs 15 now.
-- **The full check, `/ac check`.** One click and the addon goes through itself in your game: every page, every sum, what it touches in the game's windows, its errors and what came before them, in one text to send us. No character's name is in it.
+- **The full check, `/ac check`.** One click and the addon goes through itself in your game: every page, every sum, what it touches in the game's windows, its errors and what came before them, in one text to send us. Your characters' names are left out, and those of the players it has met.
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 

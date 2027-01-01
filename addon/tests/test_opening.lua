@@ -117,6 +117,35 @@ do
 	frames(20)
 end
 
+-- Folded to its bar while the page is on its way, or a page that breaks as
+-- it is drawn: nothing is left over what is on screen.
+do
+	away()
+	ns.Touch()
+	T.ShowTab("today")
+	check(T.veil:IsShown(), "on its way")
+	T.SetMini(true)
+	rest()
+	check(T.IsMini() and not T.veil:IsShown(), "folded: nothing invisible stays over the game")
+	T.SetMini(false)
+	rest()
+	check(not T.veil:IsShown(), "unfolded: nor on the page")
+	away()
+	ns.Touch()
+	mock.expectErrors("breaks here")
+	for _, tab in ipairs(T.TABS) do
+		if tab.id == "today" then
+			local fill = tab.fill
+			tab.fill = function(p) fill(p) error("breaks here", 0) end
+			T.ShowTab("today")
+			rest()
+			check(not T.veil:IsShown(), "broken as it was drawn: what is there can be clicked")
+			tab.fill = fill
+		end
+	end
+	frames(20)
+end
+
 -- Ready: at once.
 do
 	away()
@@ -282,8 +311,11 @@ do
 	local held, count, keep = 0, C_Item.GetItemCount, ns.Home.CraftKeep
 	C_Item.GetItemCount = function(i, ...) if i == id then return held end return count(i, ...) end
 	-- Kept for a craft once the bags hold it, as H.CraftKeep's own list.
-	local function crafts() return held > 0 and { [id] = { n = held, name = "Elixir", gain = 500 } } or {} end
-	ns.Home.CraftKeep = function(i) return ns.Memo("test:keep", crafts, true)[i] end
+	local function crafts() return { had = { [id] = held }, [id] = held > 0 and { n = held, name = "Elixir", gain = 500 } or nil } end
+	ns.Home.CraftKeep = function(i)
+		local all = ns.Memo("test:keep", crafts, true)
+		return all[i], all.had[i]
+	end
 	local tooltip = mock.newTooltip(mock.link(id))
 	local function tip()
 		tooltip.lines = {}
@@ -320,7 +352,38 @@ do
 	tip()
 	rest()
 	check(has(tip(), "Tienilo per creare Elixir"), "after it: the answer")
+	-- Used up, and as many bought again: the last word, of when none was
+	-- held, is not theirs.
+	held = 0
+	ns.HeldMoved()
+	ns.Home.CraftKeep(id)
+	frames(120)
+	rest()
+	held = 60
+	ns.HeldMoved()
+	first = tip()
+	check(has(first, "Vendere o tenere: un attimo"), "used up and bought again, as many as before: not sell: " .. first)
+	rest()
+	check(has(tip(), "Tienilo per creare Elixir"), "then the answer")
 	C_Item.GetItemCount, ns.Home.CraftKeep = count, keep
+	-- What no recipe asks for is never kept: its word at once, the first
+	-- time it is looked at too, in a fight too.
+	local GREY = 901001
+	mock.itemInfo[GREY] = { "Broken Fang", 0, 1, 0, 5, 15, 0, 25, 0 }
+	mock.cachedItems[GREY] = true
+	C_Item.GetItemCount = function(i, ...) if i == GREY then return 5 end return count(i, ...) end
+	tooltip, id = mock.newTooltip(mock.link(GREY)), GREY
+	ns.Home.CraftKeep(GREY)
+	rest()
+	ns.HeldMoved()
+	check(has(tip(), "Vendine 5 al mercante"), "a grey item just looted: " .. tip())
+	fighting = true
+	ns.HeldMoved()
+	check(has(tip(), "Vendine 5 al mercante"), "and in a fight: " .. tip())
+	fighting = false
+	C_Item.GetItemCount = count
+	frames(120)
+	rest()
 end
 
 -- Something asked of the server a few at a time, in a hurry too.

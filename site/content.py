@@ -195,12 +195,12 @@ T = {
         # What the latest version brought (CHANGELOG.md), on the addon's page.
         "addon_new_title": "Novità della 0.30: ti avvisa prima che una creazione vada in perdita",
         "addon_new": (
-            "Una creazione che non conviene più te lo dice prima che compri. I prezzi si muovono mentre vai alla casa d'aste: se una ricerca trova un materiale troppo caro, una riga in mezzo allo schermo dice quale prezzo è cambiato, da quanto a quanto, e quanto perderesti su ogni pezzo. Comprare resta un tuo clic",
+            "Una creazione che non conviene più te lo dice prima che compri. I prezzi si muovono mentre vai alla casa d'aste: se una ricerca trova un materiale troppo caro, una riga in mezzo allo schermo dice quale prezzo è cambiato e quanto perderesti su ogni pezzo. Comprare resta un tuo clic",
             "Vince sempre il prezzo più recente: quello che hai cercato per ultimo vale finché non si vede qualcosa di più nuovo, su Oggi, nella finestra della professione, nei tooltip e quando vendi",
             "Un clic apre la ricetta: premi 40 × Enchanted Leather e Enchanting si apre proprio lì, con il numero da creare. Compra i materiali conta per gli stessi quaranta",
-            "Mai più creazioni di quante ne convengono: di una serie ti dice il numero che porta più oro. E se i materiali che hai già valgono di più venduti così come sono, te lo dice",
+            "Mai più creazioni di quante ne convengono: di una serie calcolata in gioco ti dice il numero che porta più oro. E se i materiali che hai già valgono di più venduti così come sono, te lo dice",
             "Più leggero: la finestra si apre subito e le pagine si disegnano un pezzo per fotogramma. Nelle nostre prove, con un personaggio da centinaia di ricette, aprire Oggi pesava 85 millesimi di secondo su un solo fotogramma: ora 15",
-            "Il controllo completo: un clic e l'addon si controlla da solo nel tuo gioco, pagina per pagina e conto per conto, e prepara un testo da mandarci se qualcosa non va. Non contiene nomi di personaggi. /ac check",
+            "Il controllo completo: un clic e l'addon si controlla da solo nel tuo gioco, pagina per pagina e conto per conto, e prepara un testo da mandarci se qualcosa non va. Toglie i nomi dei tuoi personaggi e dei giocatori che ha incontrato. /ac check",
         ),
         "addon_features_title": "Cosa fa in gioco",
         "addon_details": "Tutti i dettagli",
@@ -497,12 +497,12 @@ T = {
         # What the latest version brought (CHANGELOG.md), on the addon's page.
         "addon_new_title": "New in 0.30: it warns you before a craft turns into a loss",
         "addon_new": (
-            "A craft that stops paying is said before you buy. Prices move while you walk to the auction house: when a search finds a material too dear, one line in the middle of the screen says which price moved, from what to what, and how much each craft would lose. Buying stays your click",
+            "A craft that stops paying is said before you buy. Prices move while you walk to the auction house: when a search finds a material too dear, one line in the middle of the screen says which price moved and how much each craft would lose. Buying stays your click",
             "The newest price wins, everywhere: what you searched last counts until something newer is seen, on Today, in the profession window, in the tooltips and when you sell",
             "One click opens the recipe: press 40 × Enchanted Leather and Enchanting opens right on it, with the number to make. Buy the materials counts for the same forty",
-            "Never more crafts than pay: of a batch it says the count that brings the most gold. And when the materials in your bags are worth more sold as they are, it says so",
+            "Never more crafts than pay: of a batch worked out in game it says the count that brings the most gold. And when the materials in your bags are worth more sold as they are, it says so",
             "Lighter: the window opens at once and its pages are drawn a piece a frame. On our bench, with a character of hundreds of recipes, opening Today weighed 85 thousandths of a second on a single frame: 15 now",
-            "The full check: one click and the addon goes through itself in your game, page by page and sum by sum, and makes one text to send us if something is wrong. No character's name is in it. /ac check",
+            "The full check: one click and the addon goes through itself in your game, page by page and sum by sum, and makes one text to send us if something is wrong. Your characters' names are left out, and those of the players it has met. /ac check",
         ),
         "addon_features_title": "What it does in game",
         "addon_details": "Every detail",

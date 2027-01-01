@@ -125,6 +125,13 @@ local function people()
 	end
 end
 
+-- An error's text without them (its own words are lower case, and the names
+-- of files stay).
+local function unnamed(text)
+	if peopled ~= K.began then people() end
+	return (tostring(text):gsub("([%a\128-\255]+)(%.?l?u?a?)", function(w, tail) if strangers[w] and tail ~= ".lua" then return "<player>" .. tail end end))
+end
+
 -- A text of a page as it can be told: no colours, no player's name, short.
 local function plain(text)
 	text = tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]*:", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|n", " ")
@@ -805,7 +812,7 @@ local function sums()
 			local ok, n = coroutine.resume(co, bad)
 			if not ok then
 				ns.RecordError(n, "check")
-				wrong("%s: stopped by an error: %s", rule[1], tostring(n))
+				wrong("%s: stopped by an error: %s", rule[1], unnamed(n))
 				break
 			end
 			if coroutine.status(co) == "dead" then
@@ -865,8 +872,8 @@ local function mistakes()
 	say("errors nobody caught: %s; other addons' this session: %d", L.hears and "heard" or "not told by this client", L.others)
 	for i = #list, 1, -1 do
 		local e = list[i]
-		wrong("%sx %s", tostring(e.n or 1), tostring(e.m))
-		for _, step in ipairs(type(e.t) == "table" and e.t or {}) do say("      %s", tostring(step)) end
+		wrong("%sx %s", tostring(e.n or 1), unnamed(e.m))
+		for _, step in ipairs(type(e.t) == "table" and e.t or {}) do say("      %s", unnamed(step)) end
 	end
 end
 
@@ -901,7 +908,7 @@ local function visited()
 end
 
 local function steps()
-	for _, step in ipairs(L.Last(40)) do say("%s", step) end
+	for _, step in ipairs(L.Last(40)) do say("%s", unnamed(step)) end
 end
 
 -- ------------------------------------------------------------------ the run
@@ -928,7 +935,7 @@ local function work()
 			local ok, err = coroutine.resume(co)
 			if not ok then
 				ns.RecordError(err, "check")
-				wrong("%s: stopped by an error: %s", part[1], tostring(err))
+				wrong("%s: stopped by an error: %s", part[1], unnamed(err))
 				if K.was then ns.Safe(K.Restore) end
 				break
 			end

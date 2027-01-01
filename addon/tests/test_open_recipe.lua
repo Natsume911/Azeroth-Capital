@@ -275,6 +275,13 @@ do
 	check(byHand(25) == 39, "one made meanwhile: 39, and the time starts again")
 	local n, from = byHand(31)
 	check(n == 5 and from == "box" and K.chosen == nil and K.Want(POTION) ~= 39, "half an hour of nothing: as many as the box says, " .. tostring(n) .. " " .. tostring(from))
+	-- One made when nobody asked for hours: not for forty again.
+	H.OpenRecipe(POTION, 40)
+	wait(1)
+	close()
+	mock.now = mock.now + K.CHOSEN + 60
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", POTION)
+	check(K.chosen == nil and K.ChosenLeft(POTION) == nil, "one made an hour later: the time does not start again")
 	-- Opened from a page that says no number: the one of before is gone.
 	H.OpenRecipe(POTION, 40)
 	wait(1)
@@ -288,6 +295,26 @@ do
 end
 K.chosen = nil
 ns.Flash = flash
+
+-- The path's next step too, opened for forty: one number everywhere; opened
+-- for as many as the path says, it is the path's (its ceilings, its skill).
+do
+	local was, base = C.PathStep, TS.GetBaseProfessionInfo
+	C.PathStep = function() return { spell = POTION, name = "Potion", known = true, crafts = 7, n = 7, row = { to = 75 }, path = {} } end
+	TS.GetBaseProfessionInfo = function() return { professionName = "Alchimia", professionID = 171, skillLevel = 60, maxSkillLevel = 75 } end
+	H.OpenRecipe(POTION, 40)
+	wait(1)
+	check(K.Info(POTION).path == 7, "the path's step: 7")
+	local n, from = K.Crafts(POTION)
+	check(box.value == 40 and n == 40 and from == "chosen" and has(K.DetailText(POTION), "Crea 40"), "forty in the box, on the recipe and for its materials: " .. tostring(box.value) .. " " .. tostring(n) .. " " .. tostring(from))
+	close()
+	H.OpenRecipe(POTION, 7)
+	wait(1)
+	n, from = K.Crafts(POTION)
+	check(n == 7 and from == "path" and not has(K.DetailText(POTION), "Crea 7"), "opened for the path's seven: the path's: " .. tostring(n) .. " " .. tostring(from))
+	close()
+	C.PathStep, TS.GetBaseProfessionInfo, K.chosen = was, base, nil
+end
 
 -- ------------------------------------- a page asked for while it is behind
 T.ShowTab("today")

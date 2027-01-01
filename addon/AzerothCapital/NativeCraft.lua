@@ -241,11 +241,13 @@ end
 -- buttons that open a profession): { spell, n }, one less at each made;
 -- `first`: the same of a material it has made before it; `at`: when, or of
 -- the last one made. Good for K.CHOSEN seconds (the trip to the auction
--- house and back), and until a page opens one without saying how many.
+-- house and back), and until a page opens one without saying how many. The
+-- number of the path's next step stays the path's: its ceilings, its
+-- merchants, and as many as the skill still asks.
 K.chosen, K.CHOSEN = nil, 1800
 function K.Choose(spell, n)
 	spell, n = tonumber(spell), math.floor(tonumber(n) or 0)
-	K.chosen = spell and n > 0 and { spell = spell, n = n, at = ns.Now() } or nil
+	K.chosen = spell and n > 0 and K.Info(spell).path ~= n and { spell = spell, n = n, at = ns.Now() } or nil
 end
 function K.ChosenLeft(spell)
 	local c = K.chosen
@@ -256,6 +258,7 @@ end
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
 	local c = K.chosen
 	if unit ~= "player" or not c or ns.Secret(spellID) then return end
+	if ns.Now() - c.at > K.CHOSEN then K.chosen = nil return end
 	local f = c.first
 	if f and f.spell == spellID then
 		f.n, c.at = f.n - 1, ns.Now()
@@ -447,7 +450,7 @@ function K.DetailText(spell)
 		out[#out + 1] = info.profit and string.format(T("Crea %d%s · rende circa %s", "Craft %d%s · earns about %s"), info.plan, outlet, ns.Coins(info.profit))
 			or string.format(T("Crea %d%s", "Craft %d%s"), info.plan, outlet)
 		if info.usual then out[#out + 1] = ns.Guard.OnlyToday(info.usual) end
-	elseif K.ChosenLeft(spell) and not info.path then
+	elseif K.ChosenLeft(spell) then
 		-- (Opened from the addon's pages: as many as they said.)
 		out[#out + 1] = string.format(T("Crea %d%s", "Craft %d%s"), K.ChosenLeft(spell), "")
 	end
@@ -827,16 +830,16 @@ end
 
 -- ------------------------------------------------- «Buy the materials»
 
--- How many crafts to buy for: the plan's crafts left, else the path's
--- stretch, else as many as the addon's page it was opened from said, else the
+-- How many crafts to buy for: the plan's crafts left, else as many as the
+-- addon's page it was opened from said, else the path's stretch, else the
 -- number in the game's own count box (at least one). Second value: where it
 -- comes from ("plan", "path", "chosen", "box"); third: K.Info.
 function K.Crafts(spell)
 	local info = K.Info(spell)
 	if info.plan then return info.plan, "plan", info end
-	if info.path then return info.path, "path", info end
 	local chosen = K.ChosenLeft(spell)
 	if chosen then return chosen, "chosen", info end
+	if info.path then return info.path, "path", info end
 	local p = page()
 	local box = p and p.CreateMultipleInputBox
 	local n = (type(box) == "table" and type(box.GetValue) == "function") and tonumber((box:GetValue())) or 0
