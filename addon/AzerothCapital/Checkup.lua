@@ -125,11 +125,16 @@ local function people()
 	end
 end
 
--- An error's text without them (its own words are lower case, and the names
--- of files stay).
+-- A text without them (the names of files stay; quotes and points beyond
+-- ASCII are no letters of a name).
+local function hide(text)
+	text = text:gsub("\1", " "):gsub("\194[\128-\191]", "\1%0\1"):gsub("\226\128[\128-\191]", "\1%0\1")
+	text = text:gsub("([%a\128-\255]+)(%.?l?u?a?)", function(w, tail) if strangers[w] and tail ~= ".lua" then return "<player>" .. tail end end)
+	return (text:gsub("\1", ""))
+end
 local function unnamed(text)
 	if peopled ~= K.began then people() end
-	return (tostring(text):gsub("([%a\128-\255]+)(%.?l?u?a?)", function(w, tail) if strangers[w] and tail ~= ".lua" then return "<player>" .. tail end end))
+	return hide(tostring(text))
 end
 
 -- A text of a page as it can be told: no colours, no player's name, short.
@@ -142,8 +147,7 @@ local function told(text)
 	if peopled ~= K.began then people() end
 	text = plain(text)
 	if clean then text = clean(text) end
-	text = text:gsub("[%a\128-\255]+", function(w) if strangers[w] then return "<player>" end end)
-	return "\"" .. short(text, 60) .. "\""
+	return "\"" .. short(hide(text), 60) .. "\""
 end
 
 -- What a text must never hold; nil when it is fine.
@@ -1034,8 +1038,8 @@ function K.Report()
 		lines[#lines + 1] = string.format(ns.T("Non ancora aperti con questa versione: %s. Aprili una volta e rifai il controllo: guarda anche cosa ci lascia l'addon.",
 			"Not opened with this version yet: %s. Open each once and check again: it also looks at what the addon leaves there."), table.concat(missing, ", "))
 	end
-	lines[#lines + 1] = ns.T("Per mandarcelo: «Seleziona tutto», copia e incollalo su Discord (il link è in /ac feedback); è anche nel file di diagnostica dell'app. Non contiene nomi di personaggi.",
-		"To send it to us: “Select all”, copy and paste it on Discord (/ac feedback has the link); it is in the app's diagnostics file too. It holds no character's name.")
+	lines[#lines + 1] = ns.T("Per mandarcelo: «Seleziona tutto», copia e incollalo su Discord (il link è in /ac feedback); è anche nel file di diagnostica dell'app. Non contiene i nomi dei tuoi personaggi, né quelli dei giocatori che l'addon ha incontrato.",
+		"To send it to us: “Select all”, copy and paste it on Discord (/ac feedback has the link); it is in the app's diagnostics file too. Your characters' names are left out, and those of the players the addon has met.")
 	lines[#lines + 1] = ""
 	for i, text in ipairs(type(c.look) == "table" and c.look or {}) do
 		if i > K.LOOK then break end

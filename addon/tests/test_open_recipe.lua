@@ -313,6 +313,15 @@ do
 	n, from = K.Crafts(POTION)
 	check(n == 7 and from == "path" and not has(K.DetailText(POTION), "Crea 7"), "opened for the path's seven: the path's: " .. tostring(n) .. " " .. tostring(from))
 	close()
+	-- With a material to make first: as many of it as it takes.
+	local first = C.PickFirst
+	C.PickFirst = function(spell) if spell == POTION then return 2332, 14 end return spell end
+	H.OpenRecipe(POTION, 7)
+	wait(1)
+	check(form.recipe and form.recipe.recipeID == 2332 and K.Want(2332) == 14, "the material it has made first: fourteen: " .. tostring(K.Want(2332)))
+	check(K.ChosenLeft(POTION) == nil and K.Crafts(POTION) == 7 and select(2, K.Crafts(POTION)) == "path", "the recipe itself stays the path's seven")
+	C.PickFirst = first
+	close()
 	C.PathStep, TS.GetBaseProfessionInfo, K.chosen = was, base, nil
 end
 

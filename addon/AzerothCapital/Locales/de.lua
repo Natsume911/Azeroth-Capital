@@ -2294,7 +2294,7 @@ ns.AddCatalogue("de", {
 	["To sell"] = "Zum Verkaufen",
 	["To sell at the other auction house."] = "Im anderen Auktionshaus zu verkaufen.",
 	["To sell: %d at %s, never below %s."] = "Zu verkaufen: %d zu %s, nie unter %s.",
-	["To send it to us: “Select all”, copy and paste it on Discord (/ac feedback has the link); it is in the app's diagnostics file too. It holds no character's name."] = "Um ihn uns zu schicken: „Alles auswählen“, kopieren und auf Discord einfügen (den Link zeigt /ac feedback); er steht auch in der Diagnosedatei der App. Er enthält keine Charakternamen.",
+	["To send it to us: “Select all”, copy and paste it on Discord (/ac feedback has the link); it is in the app's diagnostics file too. Your characters' names are left out, and those of the players the addon has met."] = "Um ihn uns zu schicken: „Alles auswählen“, kopieren und auf Discord einfügen (den Link zeigt /ac feedback); er steht auch in der Diagnosedatei der App. Die Namen deiner Charaktere und der Spieler, denen das Addon begegnet ist, stehen nicht darin.",
 	["To start"] = "Zum Start",
 	["To start (%d of %d): %s"] = "Zum Start (%d von %d): %s",
 	["To start, %d steps:"] = "Zum Start, %d Schritte:",

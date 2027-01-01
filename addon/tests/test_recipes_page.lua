@@ -260,6 +260,20 @@ do
 	U.Choose(GREEK)
 	check(has(p.third:GetText(), "already know"), "one it knows: " .. tostring(p.third:GetText()))
 	eq(p.buttons[2]:GetText(), "Open the recipe", "its profession from there")
+	-- As many as to make today; one not to be made today (it does not pay)
+	-- says no number: it may be the next step of the path to 300.
+	do
+		local crafts, open, said = R.Crafts, ns.Home.OpenRecipe, nil
+		ns.Home.OpenRecipe = function(spell, n) said = tostring(spell) .. " " .. tostring(n) return true end
+		for _, case in ipairs({ { 12, true, " 12" }, { 1, false, " nil" }, }) do
+			R.Crafts = function() return case[1], case[2] end
+			T.Refresh()
+			p.buttons[2]:Click()
+			eq(said, GREEK .. case[3], "opened for")
+		end
+		R.Crafts, ns.Home.OpenRecipe = crafts, open
+		T.Refresh()
+	end
 	U.View("known")
 	for _, r in ipairs(p.list.rows) do if r:IsShown() then check(has(r.left:GetText(), ns.TICK), "only what it knows: " .. r.left:GetText()) end end
 	U.View("learn")

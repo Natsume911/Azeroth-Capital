@@ -322,7 +322,9 @@ ns.SellsText = N.SellsText
 -- (Leveling.lua L.FromHeld) is needed too: `into`, the one it gives. Read
 -- from the path (Leveling.lua) as it stands now; the addon's own lists of
 -- things to sell leave these out, the app's keep what the path uses
--- (N.Spare).
+-- (N.Spare). What is needed of an essence goes by how many are held: how
+-- many of each the bags held then is in `counted`.
+local counted = setmetatable({}, { __mode = "k" })
 function N.Needed()
 	local out = {}
 	local L, c = ns.Leveling, ns.Char and ns.Char()
@@ -369,6 +371,11 @@ function N.Needed()
 			end
 		end
 	end
+	local held = {}
+	for _, pair in ipairs(ns.Disenchant and ns.Disenchant.ESSENCES or {}) do
+		if out[pair[1]] or out[pair[2]] then held[pair[1]], held[pair[2]] = bags(pair[1]), bags(pair[2]) end
+	end
+	counted[out] = held
 	return out
 end
 
@@ -786,14 +793,16 @@ function N.Verdict(itemID, link, o)
 
 	-- How many of it are free to sell. What they are kept for is worked out
 	-- again when the bags move, in the frames after the first look (ns.Memo's
-	-- `slow`): until then, for a material of the recipes known with another
-	-- number of it in the bags than when it was (`had`), neither "sell" nor
-	-- "keep", which materials just bought were told wrong.
+	-- `slow`): until then, for a material of the recipes known (`had`) or an
+	-- essence of the path's with another number of it in the bags than when
+	-- it was, neither "sell" nor "keep", which materials just bought were
+	-- told wrong.
 	local told, inBags = ns.told, bags(itemID)
 	local craft, had = nil, nil
 	if ns.Home and ns.Home.CraftKeep then craft, had = ns.Home.CraftKeep(itemID) end
 	local spare = N.Spare(itemID, math.max(1, inBags))
-	if ns.told ~= told and had and inBags > 0 and inBags ~= had and not bound then
+	local essences = counted[N.NeededNow()] or {}
+	if ns.told ~= told and inBags > 0 and not bound and (had and had ~= inBags or essences[itemID] and essences[itemID] ~= inBags) then
 		return { text = ns.InCombat() and T("Vendere o tenere: dopo il combattimento", "Sell or keep: after the fight") or T("Vendere o tenere: un attimo, faccio i conti", "Sell or keep: one moment, working it out"),
 			color = GREY, kind = "wait", late = true }
 	end

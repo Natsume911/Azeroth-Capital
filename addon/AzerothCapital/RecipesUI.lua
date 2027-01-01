@@ -348,7 +348,7 @@ end
 local function buttons(e, ways)
 	local out = {}
 	local on = R.OnList(e)
-	local n = R.Crafts(e)
+	local n, today = R.Crafts(e)
 	if on or R.Lacks(e, n) then
 		local text = on and ns.T("Togli dalla lista", "Take off the list") or ns.T("Metti nella lista", "Put on the list")
 		out[1] = { text = text, tip = { text, string.format(n == 1 and ns.T("I materiali di %d creazione vanno nella lista della spesa della casa d'aste. Compri tu, coi pulsanti del gioco. Di nuovo, li toglie.", "The materials of %d craft go on the auction house's shopping list. You buy them, with the game's buttons. Again, they are taken off.")
@@ -359,7 +359,11 @@ local function buttons(e, ways)
 	end
 	if R.Known(e) then
 		local text = ns.T("Apri la ricetta", "Open the recipe")
-		out[#out + 1] = { text = text, tip = { text, ns.T("Apre la professione su questa ricetta. Creare resta un tuo clic.", "Opens the profession on this recipe. Crafting stays your click.") }, click = function() ns.Home.OpenRecipe(e.id, n) end }
+		out[#out + 1] = { text = text, tip = { text, ns.T("Apre la professione su questa ricetta. Creare resta un tuo clic.", "Opens the profession on this recipe. Crafting stays your click.") }, click = function()
+				-- (The one craft of a recipe that is not to be made today is no
+				-- number to make: the path's, or the game's box.)
+				ns.Home.OpenRecipe(e.id, today and n or nil)
+			end }
 		return out
 	end
 	for _, w in ipairs(ways) do

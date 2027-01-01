@@ -2289,7 +2289,7 @@
  "To sell": "Para vender",
  "To sell at the other auction house.": "Para revender en la otra casa de subastas.",
  "To sell: %d at %s, never below %s.": "Por vender: %d a %s, nunca por debajo de %s.",
- "To send it to us: “Select all”, copy and paste it on Discord (/ac feedback has the link); it is in the app's diagnostics file too. It holds no character's name.": "Para enviárnoslo: «Seleccionar todo», copia y pégalo en Discord (el enlace está en /ac feedback); también está en el archivo de diagnóstico de la aplicación. No contiene nombres de personajes.",
+ "To send it to us: “Select all”, copy and paste it on Discord (/ac feedback has the link); it is in the app's diagnostics file too. Your characters' names are left out, and those of the players the addon has met.": "Para enviárnoslo: «Seleccionar todo», copia y pégalo en Discord (el enlace está en /ac feedback); también está en el archivo de diagnóstico de la aplicación. Los nombres de tus personajes y de los jugadores que el addon ha encontrado no aparecen.",
  "To start": "Para empezar",
  "To start (%d of %d): %s": "Para empezar (%d de %d): %s",
  "To start, %d steps:": "Para empezar, %d pasos:",

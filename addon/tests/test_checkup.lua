@@ -450,7 +450,7 @@ do
 	-- Nor in an error's text and its steps; the files keep theirs.
 	db.rivals = { ["Sable Finch"] = { n = 1 }, ["Guard"] = { n = 1 } }
 	mock.expectErrors("no such seller")
-	ns.Trail.Add("asked Odric Vane")
+	ns.Trail.Add("asked Odric Vane, “Sable”, «Finch» and Odric’s")
 	ns.RecordError("Interface\\AddOns\\AzerothCapital\\Guard.lua:120: no such seller: Sable Finch, Vane.", "x")
 	K.Start()
 	check(report():find("Guard.lua:120: no such seller: <player> <player>, <player>.", 1, true), "an error: the place and the words, no name")

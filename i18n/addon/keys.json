@@ -2293,7 +2293,7 @@
   "To sell": {"it": ["Da vendere"], "files": ["addon/AzerothCapital/QuestsUI.lua"]},
   "To sell at the other auction house.": {"it": ["Da rivendere all'altra casa d'aste."], "files": ["addon/AzerothCapital/NativeAuction.lua"]},
   "To sell: %d at %s, never below %s.": {"it": ["Da vendere: %d a %s, mai sotto %s."], "files": ["addon/AzerothCapital/Terminal.lua"]},
-  "To send it to us: “Select all”, copy and paste it on Discord (/ac feedback has the link); it is in the app's diagnostics file too. It holds no character's name.": {"it": ["Per mandarcelo: «Seleziona tutto», copia e incollalo su Discord (il link è in /ac feedback); è anche nel file di diagnostica dell'app. Non contiene nomi di personaggi."], "files": ["addon/AzerothCapital/Checkup.lua"]},
+  "To send it to us: “Select all”, copy and paste it on Discord (/ac feedback has the link); it is in the app's diagnostics file too. Your characters' names are left out, and those of the players the addon has met.": {"it": ["Per mandarcelo: «Seleziona tutto», copia e incollalo su Discord (il link è in /ac feedback); è anche nel file di diagnostica dell'app. Non contiene i nomi dei tuoi personaggi, né quelli dei giocatori che l'addon ha incontrato."], "files": ["addon/AzerothCapital/Checkup.lua"]},
   "To start": {"it": ["Per cominciare"], "files": ["addon/AzerothCapital/Commands.lua"]},
   "To start (%d of %d): %s": {"it": ["Per cominciare (%d di %d): %s"], "files": ["addon/AzerothCapital/Minimap.lua"]},
   "To start, %d steps:": {"it": ["Per cominciare, %d passi:"], "files": ["addon/AzerothCapital/Terminal.lua"]},

@@ -142,6 +142,19 @@ check(thin and thin.spell and H.CraftKeep(ESSENCE) and H.CraftKeep(ESSENCE).n >=
 AzerothCapitalAppData.prices[LEATHER] = { 15000, 15000, 3050 }
 ns.Touch()
 check(#ns.Terminal.OwnCrafts() == 0 and H.CraftKeep(ESSENCE) == nil and #ns.Queue.PostList() == 1, "a recipe that does not pay keeps nothing")
+-- (More of its materials held may make it pay: how many were counted is
+-- known, so that those that just came are not told to sell before it is.)
+check(select(2, H.CraftKeep(ESSENCE)) == bags[ESSENCE], "its materials are counted all the same: " .. tostring((select(2, H.CraftKeep(ESSENCE)))))
+-- From recipes told as they were before something moved: good for no count.
+do
+	local recipes = ns.Terminal.Recipes
+	ns.Terminal.Recipes = function(...) ns.told = (ns.told or 0) + 1 return recipes(...) end
+	ns.Touch()
+	check(select(2, H.CraftKeep(ESSENCE)) == -1, "told late: not taken for a count of now")
+	ns.Terminal.Recipes = recipes
+	ns.Touch()
+	check(select(2, H.CraftKeep(ESSENCE)) == bags[ESSENCE], "worked out again: it is")
+end
 
 -- ------------------------------------------------------ one cooldown
 bags = { [THORIUM] = 5, [CRYSTAL] = 2 }

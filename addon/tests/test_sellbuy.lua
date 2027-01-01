@@ -89,6 +89,20 @@ hold({ [GREATER] = 4 })
 check(#Q.PostList() == 0 and #A.Posts() == 0, "none to spare: nothing posted")
 local v = N.Verdict(GREATER, nil, {})
 check(v.kind == "keep" and has(v.text, "Keep it for your Enchanting path") and has(v.context, "Convert 4 (right-click): the steps ahead use Lesser Eternal Essence"), "the tooltip: keep them, and why: " .. tostring(v.text) .. " / " .. tostring(v.context))
+-- Two more just came: what the path makes of them is told as it was of
+-- four, and the tooltip waits for the new count rather than say to sell.
+do
+	local needed, spare = N.NeededNow, N.Spare
+	local was = needed()
+	hold({ [GREATER] = 6 })
+	N.NeededNow = function() ns.told = ns.told + 1 return was end
+	v = N.Verdict(GREATER, nil, {})
+	check(v.kind == "wait" and has(v.text, "one moment"), "two more came: neither sell nor keep yet: " .. tostring(v.text))
+	hold({ [GREATER] = 4 })
+	v = N.Verdict(GREATER, nil, {})
+	check(v.kind == "keep", "as many as were counted: the word stays: " .. tostring(v.text))
+	N.NeededNow, N.Spare = needed, spare
+end
 -- Two in the bank count: all of the bags' four may go but two.
 hold({ [GREATER] = 4 }, { [GREATER] = 2 })
 check(Q.PostList()[1].need == 2, "what the bank holds counts for the path first: " .. tostring(Q.PostList()[1].need))

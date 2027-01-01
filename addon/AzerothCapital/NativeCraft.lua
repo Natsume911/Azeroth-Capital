@@ -276,7 +276,11 @@ function K.PickFor(spell, n)
 	K.Choose(spell, n)
 	if not n then return K.Pick(spell) end
 	local first, many = ns.CraftQueue.PickFirst(spell, n)
-	if first ~= spell and K.chosen then K.chosen.first = { spell = first, n = many } end
+	if first ~= spell then
+		-- (The path's own number is not kept, K.Choose; the material's is.)
+		K.chosen = K.chosen or { spell = spell, n = 0, at = ns.Now() }
+		K.chosen.first = { spell = first, n = many }
+	end
 	if not K.Pick(first) then return false end
 	if first ~= spell then
 		local function called(s) return ns.Plain((ns.CraftQueue.Record(s) or {}).name or "#" .. s) end
