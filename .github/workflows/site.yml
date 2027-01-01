@@ -157,23 +157,30 @@ jobs:
             echo "flips=$PWD/market/flips.json.gz" >> "$GITHUB_OUTPUT"
             # The bargain scorecard's record (site/scorecard.py): the
             # bargains shown, followed hour by hour for three days; its
-            # second copy when the first was lost on its way up. Neither
+            # second copy, at most a build older, when the first was lost on
+            # its way up or cannot be read (each asked three times: one cut
+            # short on its way up would stop the record for good). Neither
             # on the release: the record starts with this build. On the
             # release but not downloaded (or the release's files not read):
             # this build shows the numbers the site published last
             # (/prices/scorecard.json) and puts nothing back, so a failed
             # download never wipes the 30 days kept.
-            if gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
-                 --pattern scorecard.json.gz 2>/dev/null && [ -s market/scorecard.json.gz ]; then
+            record() {
+              for wait in 0 5 15; do
+                sleep "$wait"
+                if gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
+                     --pattern "$1" 2>/dev/null && [ -s "market/$1" ]; then return 0; fi
+              done
+              return 1
+            }
+            if record scorecard.json.gz; then
+              echo "scorecard=$PWD/market/scorecard.json.gz" >> "$GITHUB_OUTPUT"
+            elif record scorecard-copy.json.gz; then
+              mv market/scorecard-copy.json.gz market/scorecard.json.gz
+              echo "::warning::The bargain scorecard on the release is gone or cannot be read: its second copy is used."
               echo "scorecard=$PWD/market/scorecard.json.gz" >> "$GITHUB_OUTPUT"
             elif gh release view market-data --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > assets.txt 2>/dev/null \
-                 && ! grep -qx scorecard.json.gz assets.txt && grep -qx scorecard-copy.json.gz assets.txt \
-                 && gh release download market-data --repo "$GITHUB_REPOSITORY" --dir market --clobber \
-                      --pattern scorecard-copy.json.gz 2>/dev/null && [ -s market/scorecard-copy.json.gz ]; then
-              mv market/scorecard-copy.json.gz market/scorecard.json.gz
-              echo "::warning::The release had lost the bargain scorecard: its second copy is used."
-              echo "scorecard=$PWD/market/scorecard.json.gz" >> "$GITHUB_OUTPUT"
-            elif [ -s assets.txt ] && ! grep -qxE 'scorecard(-copy)?\.json\.gz' assets.txt; then
+                 && [ -s assets.txt ] && ! grep -qxE 'scorecard(-copy)?\.json\.gz' assets.txt; then
               echo "::notice::No bargain scorecard yet: it starts with this build."
               echo "scorecard=$PWD/market/scorecard.json.gz" >> "$GITHUB_OUTPUT"
             else

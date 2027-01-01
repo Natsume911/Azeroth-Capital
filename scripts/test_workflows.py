@@ -336,7 +336,7 @@ cp "$7" "{store}/"
     def scorecard(self, held, broken=()):
         """Which record a build starts from: the steps of site.yml, with a
         release that holds `held` and cannot send those of `broken`."""
-        script = re.search(r"\n( *if gh release download market-data [^\n]*\n *--pattern scorecard\.json\.gz.*?\n            fi\n)", workflow("site.yml"), re.S).group(1)
+        script = re.search(r"\n( *record\(\) \{\n.*?\n            fi\n)", workflow("site.yml"), re.S).group(1)
         with tempfile.TemporaryDirectory() as folder:
             os.mkdir(os.path.join(folder, "bin")), os.mkdir(os.path.join(folder, "market"))
             with open(os.path.join(folder, "bin", "gh"), "w", encoding="utf-8") as f:
@@ -348,7 +348,9 @@ exit 1
 """)
             with open(os.path.join(folder, "bin", "curl"), "w", encoding="utf-8") as f:
                 f.write("#!/bin/sh\nexit 1\n")
-            for name in ("gh", "curl"):
+            with open(os.path.join(folder, "bin", "sleep"), "w", encoding="utf-8") as f:
+                f.write("#!/bin/sh\n")
+            for name in ("gh", "curl", "sleep"):
                 os.chmod(os.path.join(folder, "bin", name), 0o755)
             out = os.path.join(folder, "out")
             open(out, "w").close()
@@ -362,7 +364,9 @@ exit 1
         self.assertEqual(self.scorecard([one, two, "index.json.gz"]), (one, True))
         self.assertEqual(self.scorecard([two, "index.json.gz"]), (two, True), "the first was lost: the second")
         self.assertEqual(self.scorecard(["index.json.gz"]), (None, True), "neither: it starts here")
-        self.assertEqual(self.scorecard([one, two], broken=[one]), (None, False), "there but not read: nothing is put back")
+        self.assertEqual(self.scorecard([one, two], broken=[one]), (two, True), "there but not read: the second, put back in both places")
+        self.assertEqual(self.scorecard([one, two], broken=[one, two]), (None, False), "neither read: nothing is put back")
+        self.assertEqual(self.scorecard([one, "index.json.gz"], broken=[one]), (None, False))
         self.assertEqual(self.scorecard([two], broken=[two]), (None, False))
 
 
