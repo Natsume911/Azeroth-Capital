@@ -263,7 +263,7 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
 	if f and f.spell == spellID then
 		f.n, c.at = f.n - 1, ns.Now()
 		if f.n <= 0 then c.first = nil end
-	elseif spellID == c.spell then
+	elseif spellID == c.spell and c.n > 0 then
 		c.n, c.at = c.n - 1, ns.Now()
 		if c.n <= 0 then K.chosen = nil end
 	end

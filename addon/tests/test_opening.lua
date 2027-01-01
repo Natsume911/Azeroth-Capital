@@ -386,6 +386,50 @@ do
 	rest()
 end
 
+-- Materials that have been in the bags all along keep their word through a
+-- fight, whatever else moves and whoever asks for the recipes meanwhile.
+do
+	local C, count = ns.CraftQueue, C_Item.GetItemCount
+	local id, db, me = 2447, AzerothCapitalDB, ns.Char()
+	db.schematics, me.recipes = db.schematics or {}, me.recipes or {}
+	db.schematics[992201], me.recipes[992201] = { name = "Demo Draught", prof = "Alchemy", out = 992202, min = 1, max = 1, r = { { id, 1, }, } }, true
+	C_Item.GetItemCount = function(i, ...) if i == id then return 40 end return count(i, ...) end
+	ns.HeldMoved()
+	frames(200)
+	rest()
+	local tooltip = mock.newTooltip(mock.link(id))
+	local function tip()
+		tooltip.lines = {}
+		for _, hook in ipairs(mock.tooltipHooks) do hook(tooltip, { id = id, hyperlink = tooltip.link }) end
+		return tostring(tooltip.lines[1])
+	end
+	tip()
+	rest()
+	frames(60)
+	local calm = tip()
+	check(calm ~= "nil" and not has(calm, "Vendere o tenere"), "at rest: " .. calm)
+	fighting = true
+	local other
+	for _ = 1, 4 do
+		for _ = 1, 13 do
+			time, mock.now = time + 5, mock.now + 5
+			mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 8690)
+			C.Recipes(true)
+			frames(3)
+		end
+		mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", 8690)
+		if tip() ~= calm then other = tip() end
+	end
+	check(other == nil, "in a fight, a look a minute: the same word: " .. calm .. " / " .. tostring(other))
+	fighting = false
+	C_Item.GetItemCount = count
+	db.schematics[992201], me.recipes[992201] = nil, nil
+	ns.HeldMoved()
+	ns.Touch()
+	frames(120)
+	rest()
+end
+
 -- Something asked of the server a few at a time, in a hurry too.
 do
 	local at, n = {}, 0

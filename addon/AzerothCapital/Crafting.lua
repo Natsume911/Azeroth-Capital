@@ -908,6 +908,21 @@ local function ranked(list)
 	end
 	return out
 end
+-- How many of each material the bags held when such a list was worked out:
+-- of every recipe, those that do not pay too (with what just came held, one
+-- may). C.Counted(C.Recipes(true)): { [itemID] = n }, read only.
+local counted = setmetatable({}, { __mode = "k" })
+function C.Counted(list) return counted[list] or {} end
+local function count(list)
+	local had, ask = {}, C_Item and C_Item.GetItemCount
+	local function note(i) if i and not had[i] then had[i] = ask and tonumber(ask(i, false)) or 0 end end
+	for _, v in ipairs(list) do
+		for _, x in ipairs(v.reagents or {}) do note(x.i) end
+		for _, i in ipairs(v.looks or {}) do note(i) end
+	end
+	counted[list] = had
+	return list
+end
 local function recipesOf(prof)
 	local c = ns.Char()
 	local known = c and c.recipes or {}
@@ -916,7 +931,8 @@ local function recipesOf(prof)
 		if mine(s, spell, known, prof) then out[#out + 1] = keptValue(spell, s, memo) end
 	end
 	values.full = values.full or #out > 0
-	return ranked(out)
+	out = ranked(out)
+	return prof and out or count(out)
 end
 -- One craft of each of these recipes ({ spell } each, with its record as
 -- `rec` where the account's catalogue has none), by spell, whatever their

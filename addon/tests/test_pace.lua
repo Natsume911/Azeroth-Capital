@@ -145,15 +145,20 @@ check(#ns.Terminal.OwnCrafts() == 0 and H.CraftKeep(ESSENCE) == nil and #ns.Queu
 -- (More of its materials held may make it pay: how many were counted is
 -- known, so that those that just came are not told to sell before it is.)
 check(select(2, H.CraftKeep(ESSENCE)) == bags[ESSENCE], "its materials are counted all the same: " .. tostring((select(2, H.CraftKeep(ESSENCE)))))
--- From recipes told as they were before something moved: good for no count.
+-- From recipes told as they were before something moved: the count is that
+-- of then. (Of those at rest it is the same, and their word stays.)
 do
-	local recipes = ns.Terminal.Recipes
-	ns.Terminal.Recipes = function(...) ns.told = (ns.told or 0) + 1 return recipes(...) end
+	local C = ns.CraftQueue
+	local recipes, before, was = C.Recipes, C.Recipes(true), bags[ESSENCE]
+	C.Recipes = function() ns.told = (ns.told or 0) + 1 return before end
+	bags[ESSENCE] = was + 20
+	ns.HeldMoved()
+	check(select(2, H.CraftKeep(ESSENCE)) == was and select(2, H.CraftKeep(RUGGED)) == bags[RUGGED], "told late: as many as then: " .. tostring((select(2, H.CraftKeep(ESSENCE)))))
+	C.Recipes = recipes
 	ns.Touch()
-	check(select(2, H.CraftKeep(ESSENCE)) == -1, "told late: not taken for a count of now")
-	ns.Terminal.Recipes = recipes
-	ns.Touch()
-	check(select(2, H.CraftKeep(ESSENCE)) == bags[ESSENCE], "worked out again: it is")
+	check(select(2, H.CraftKeep(ESSENCE)) == was + 20, "worked out again: as many as now")
+	bags[ESSENCE] = was
+	ns.HeldMoved()
 end
 
 -- ------------------------------------------------------ one cooldown

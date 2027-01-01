@@ -710,23 +710,16 @@ local function craftKeep()
 	for _, k in ipairs(ns.Session and ns.Session.Crafts and ns.Session.Crafts() or {}) do
 		if k.kind == "profit" then said[k.spell] = math.max(said[k.spell] or 0, num(k.n)) end
 	end
-	-- How many of each material the bags hold now: what this list is good for
-	-- (Native.lua N.Verdict).
-	local had = {}
-	out.had = had
+	local C, held = ns.CraftQueue, {}
 	local function bags(id)
-		if not had[id] then had[id] = num(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, false)) end
-		return had[id]
+		if not held[id] then held[id] = num(C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, false)) end
+		return held[id]
 	end
-	-- (Of the recipes that do not pay too: with what just came held, one may.)
-	local told = ns.told
-	for _, v in ipairs(ns.CraftQueue and ns.CraftQueue.Recipes and ns.CraftQueue.Recipes(true) or {}) do
-		for _, x in ipairs(v.reagents or {}) do if x.i then bags(x.i) end end
-		for _, i in ipairs(v.looks or {}) do bags(i) end
-	end
-	local recipes = T and T.Recipes and T.Recipes(nil, true) or {}
-	local late = ns.told ~= told
-	for _, v in ipairs(recipes) do
+	-- (How many of each material the recipes were weighed with, told a little
+	-- late or not, ns.Memo's `slow`: what this list is good for, Native.lua
+	-- N.Verdict.)
+	out.had = C and C.Counted and C.Recipes and C.Counted(C.Recipes(true)) or {}
+	for _, v in ipairs(T and T.Recipes and T.Recipes(nil, true) or {}) do
 		local can, cost, gain = num(v.craftable), num(v.cost), num(v.profit)
 		-- (With the materials it makes itself made of what the bags hold.)
 		if v.looks and not plan[v.spell] then can = math.max(can, ns.CraftQueue.Allows(v, bags, H.CRAFT_CAP)) end
@@ -748,13 +741,10 @@ local function craftKeep()
 			end
 		end
 	end
-	-- (From recipes told as they were before the bags moved, ns.Memo's
-	-- `slow`: good for no count of theirs.)
-	if late then for i in pairs(had) do had[i] = -1 end end
 	return out
 end
 -- Second value, for a material of the recipes known: how many the bags held
--- when that was worked out (-1: not known).
+-- when that was worked out.
 function H.CraftKeep(itemID)
 	local all = ns.Memo and ns.Memo("home:keep", craftKeep, true) or craftKeep()
 	return all[itemID], all.had[itemID]
