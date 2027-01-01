@@ -636,7 +636,9 @@ end
 
 -- input: slug, name, skill, cap, level, recipes (P.Recipes), target.
 -- Returns the path in the shape the app sends (Leveling.lua reads both).
-function P.Plan(input, env)
+-- `pause`: called between two pieces of the work, to spread it over frames.
+function P.Plan(input, env, pause)
+	pause = pause or function() end
 	local target = math.min(num(input.target) > 0 and num(input.target) or MAX_SKILL, MAX_SKILL)
 	local from = math.min(math.max(num(input.skill), 1), target)
 	local guide = ns.RankGuide or { ranks = {}, professions = {}, notes = {} }
@@ -739,6 +741,7 @@ function P.Plan(input, env)
 
 	local options, missing = {}, 0
 	for _, r in ipairs(input.recipes) do
+		pause()
 		local src = sources[r.id]
 		if src and src.avail < goal and r.g > math.max(from, src.avail) and #r.r > 0 and COOLDOWN[r.id] then
 			unusable[#unusable + 1] = { r = r, why = "cooldown", at = math.max(src.avail, from) }
@@ -808,19 +811,22 @@ function P.Plan(input, env)
 	local best, via = { [0] = 0 }, {}
 	for i = 1, span do best[i] = math.huge end
 	local runs = {}
-	for k = 1, #options do runs[k] = { start = math.huge, startAt = 0, crafts = 0, points = 0 } end
+	-- (`cost`: what the crafts of the run so far cost, net.)
+	for k = 1, #options do runs[k] = { start = math.huge, startAt = 0, crafts = 0, points = 0, cost = 0 } end
 	for i = 0, span - 1 do
 		local s = from + i
+		if i % 6 == 0 then pause() end
 		for k, o in ipairs(options) do
 			if o.avail <= s and o.r.g > s then
 				local run = runs[k]
 				local weight = o.np and NO_PRICE_POINT or 0
-				local soFar = net(o, run.crafts) + weight * run.points
+				local soFar = run.cost + weight * run.points
 				if best[i] < math.huge and best[i] - soFar < run.start then
 					run.start, run.startAt = best[i] - soFar, i
 				end
 				run.crafts, run.points = run.crafts + 1 / chance(o.r.y, o.r.g, s), run.points + 1
-				local total = run.start + net(o, run.crafts) + weight * run.points + o.fixed + STEP_EFFORT
+				run.cost = net(o, run.crafts)
+				local total = run.start + run.cost + weight * run.points + o.fixed + STEP_EFFORT
 				if total < best[i + 1] then
 					best[i + 1] = total
 					via[i + 1] = { k, run.startAt }
@@ -955,6 +961,7 @@ function P.Plan(input, env)
 	end
 
 	for _, st in ipairs(ordered) do
+		pause()
 		local o = options[st[1]]
 		-- A stretch that crosses the cap of a rank is cut there.
 		local cuts = { st[2] }
@@ -1439,8 +1446,9 @@ end
 -- with no recipes, or that the character does not have. Worked out again
 -- only when something it rests on changes (skill, scan, recipes known,
 -- trainer lines).
+-- `pause`: as P.Plan's.
 local cache = {}
-function P.For(slug, name)
+function P.For(slug, name, pause)
 	if not (slug and ns.db and ns.SkillData) then return nil end
 	local c = ns.Char and ns.Char()
 	if type(c) ~= "table" then return nil end
@@ -1468,6 +1476,15 @@ function P.For(slug, name)
 	-- Same facts, same path; but one worked out while the game had not yet
 	-- sent an item's name or price is worked out again a little later.
 	local again = hit and hit.key == key and hit.pending and hit.tries < MAX_TRIES and ns.Now() - hit.at >= RETRY
+	if again and not pause and ns.Later and not ns.InCombat() then
+		-- (In the next frames: whoever asks has what is known so far. Asked
+		-- once a try.)
+		if hit.asked ~= hit.tries then
+			hit.asked = hit.tries
+			ns.Later("later", function(wait) P.For(slug, name, wait) end)
+		end
+		return cache[slug].path
+	end
 	if hit and hit.key == key and not again then return hit.path end
 	local recipes = P.Recipes(slug)
 	local closed = #recipes == 0
@@ -1487,7 +1504,7 @@ function P.For(slug, name)
 		recipes = allowed
 	end
 	local env = P.Env(slug)
-	local path = P.Plan({ slug = slug, name = name or slug, skill = skill, cap = cap, level = num(c.level), recipes = recipes, closed = closed }, env)
+	local path = P.Plan({ slug = slug, name = name or slug, skill = skill, cap = cap, level = num(c.level), recipes = recipes, closed = closed }, env, pause)
 	path.closed = closed or nil
 	if never > 0 then
 		path.notes[#path.notes + 1] = string.format(T("Ricette lasciate fuori perché usano un oggetto che non vuoi più vedere: %d.", "Recipes left out because they use an item you never want offered: %d."), never)

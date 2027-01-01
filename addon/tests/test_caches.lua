@@ -457,7 +457,74 @@ do
 	check(verdicts == n + 1, "over a second: the lines written again")
 	clock = clock + ns.PATIENCE
 	after = draw(FB)
-	check(after ~= before and after == fresh(FB), "a few seconds later: as a fresh computation, whatever happened")
+	check(after:match("^[^\n]+") == before:match("^[^\n]+") and ns.stale["queue:buy"] ~= nil, "a few seconds later: the last answer, while it is worked out again")
+	run(1)
+	clock = clock + 1.1
+	after = draw(FB)
+	check(after ~= before and after == fresh(FB), "and in the next frames' drawing: as a fresh computation, whatever happened")
+	check(next(ns.stale) == nil, "nothing left to work out again")
+	-- An answer that takes long is told once more while the next one is on
+	-- its way: with "still", only when nothing moved since; with true, also
+	-- when something did, for a minute at most; for a window never.
+	do
+		local made = { still = 0, slow = 0 }
+		local function work(k) return function() made[k] = made[k] + 1 return made[k] end end
+		local still, slow = work("still"), work("slow")
+		local function ask() return ns.Patiently(ns.Memo, "test:still", still, "still"), ns.Patiently(ns.Memo, "test:slow", slow, true) end
+		local a, b = ask()
+		check(a == 1 and b == 1, "nothing kept yet: worked out")
+		clock = clock + ns.PATIENCE + 1
+		a, b = ask()
+		check(a == 1 and b == 1 and made.still == 1 and made.slow == 1, "old, nothing moved: the last answer, at once")
+		run(1)
+		check(made.still == 2 and made.slow == 2, "worked out again in the next frames")
+		a, b = ask()
+		check(a == 2 and b == 2, "and told at the next drawing")
+		ns.Touch()
+		a, b = ask()
+		check(a == 3 and b == 2, "something moved: a quantity is worked out at once, the rest told as it was: " .. a .. " " .. b)
+		run(1)
+		a, b = ask()
+		check(b == 3, "and right at the next drawing")
+		clock = clock + ns.LATE + 1
+		ns.Touch()
+		a, b = ask()
+		check(b == 4, "over a minute old and something moved: worked out at once")
+		clock = clock + 2
+		check(ns.Memo("test:slow", slow, true) == 5, "a window never gets an old one")
+		-- In a fight nothing is worked out in the next frames.
+		local calm = InCombatLockdown
+		InCombatLockdown = function() return true end
+		clock = clock + ns.PATIENCE + 1
+		a, b = ask()
+		run(2)
+		check(b == 5 and made.slow == 5, "in a fight: the last answer, and no work")
+		InCombatLockdown = calm
+		ask()
+		run(1)
+		check(made.slow == 6, "the fight over: worked out again")
+	end
+	-- A job longer than a second keeps what it prepared, while nothing moves.
+	do
+		local made = 0
+		local function work() made = made + 1 return made end
+		local from = ns.Clock()
+		ns.Memo("test:held", work)
+		clock = clock + 5
+		local got
+		ns.Holding(from, function() got = ns.Memo("test:held", work) end)
+		check(got == 1, "prepared five seconds ago by the same job: good")
+		check(not ns.Kept("test:held") and ns.Memo("test:held", work) == 2 and ns.Kept("test:held"), "for the others it is old: worked out again, and good as it is")
+		ns.Touch()
+		check(not ns.Kept("test:held"), "something moved: not good any more")
+		ns.Holding(from, function() got = ns.Memo("test:held", work) end)
+		check(got == 3, "nor for the job")
+		local errors = #(AzerothCapitalDB.errors or {})
+		mock.expectErrors("broken piece")
+		ns.Holding(from, function() error("broken piece") end)
+		clock = clock + 2
+		check(#AzerothCapitalDB.errors == errors + 1 and ns.Memo("test:held", work) == 4, "a piece that fails: recorded, and nothing held after it")
+	end
 	-- What was worked out for a tooltip from older parts is not for a window.
 	do
 		local made = 0

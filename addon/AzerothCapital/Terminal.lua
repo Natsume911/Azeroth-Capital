@@ -5552,7 +5552,8 @@ function T.MarketText()
 	return d and S and S.MarketText and S.MarketText(d.market) or ""
 end
 
-T.Refresh = ns.Steadily(function()
+-- (`bare`: the window round the page, which stays as it was last drawn.)
+local draw = ns.Steadily(function(bare)
 	local f = T.frame
 	if not (f and f:IsShown()) then return end
 	-- Folded: only today's number beside the name.
@@ -5568,7 +5569,7 @@ T.Refresh = ns.Steadily(function()
 		local pane = T.panes[tab.id]
 		if tab.id == T.tab then
 			pane:Show()
-			tab.fill(pane)
+			if not bare then tab.fill(pane) end
 		else
 			pane:Hide()
 		end
@@ -5587,11 +5588,29 @@ T.Refresh = ns.Steadily(function()
 	f.market:SetText(T.MarketText())
 	f.footer:SetText(T.Footer())
 end)
+function T.Refresh() return draw() end
+-- Whether the page chosen is Today with its plan, which rests on
+-- everything (not folded, not the welcome's steps).
+local function plan()
+	return T.tab == "today" and not T.IsMini() and not (ns.Welcome and ns.Welcome.TodayFirst())
+end
+-- The page just opened: at once; Today, which rests on everything, as it
+-- was last drawn while that is worked out in the frames after this one,
+-- unless it is ready (Home.lua H.IsReady). Opening it stopped the game for
+-- a fifth of a second.
+local function arrive()
+	if plan() and not ns.InCombat() and not ns.Home.IsReady() then
+		draw(true)
+		ns.Home.Soon("terminal", T.Refresh, true)
+	else
+		T.Refresh()
+	end
+end
 -- Drawn again after a change: Today, which rests on everything, once that
 -- is ready (Home.lua H.Soon).
 function T.Redraw()
 	if not (T.frame and T.frame:IsShown()) then return end
-	if T.tab == "today" and not T.IsMini() then ns.Home.Soon("terminal", T.Refresh) else T.Refresh() end
+	if plan() then ns.Home.Soon("terminal", T.Refresh) else T.Refresh() end
 end
 
 -- A view chosen, or a tab (its view last chosen). Remembered for the tab.
@@ -5611,7 +5630,7 @@ function T.Select(id)
 	id = choose(id)
 	T.OverCraft()
 	if id ~= "services" then T.CloseMenu() end
-	T.Refresh()
+	arrive()
 end
 
 -- The terminal open on one tab, unfolded (`/ac servizi`). False when it
@@ -5628,7 +5647,7 @@ function T.ShowTab(id)
 	T.OverCraft()
 	if not open then T.Show() end
 	if not (T.frame and T.frame:IsShown()) then return false end
-	if T.IsMini() then T.SetMini(false) elseif open then T.Refresh() end
+	if T.IsMini() then T.SetMini(false) elseif open then arrive() end
 	return true
 end
 
@@ -5650,7 +5669,7 @@ function T.Show()
 	T.frame = T.frame or build()
 	T.OverCraft()
 	T.frame:Show()
-	if fresh and T.IsMini() then T.SetMini(true) else T.Refresh() end
+	if fresh and T.IsMini() then T.SetMini(true) else arrive() end
 end
 
 function T.Toggle()

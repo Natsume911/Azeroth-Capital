@@ -996,11 +996,10 @@ end
 -- thing.
 local ASK_TTL = 10
 local asks = { stamp = nil, at = 0, items = {} }
-function G.Ask(itemID, ctx)
-	if itemID == nil or not (ns.PriceStamp and ns.db) then return askNow(itemID, ctx) end
+local function keptAsk(itemID, ctx)
 	local stamp, now = ns.PriceStamp(), ns.Now()
-	if asks.stamp ~= stamp or now < asks.at or now - asks.at >= ASK_TTL then
-		asks.stamp, asks.at, asks.items = stamp, now, {}
+	if asks.stamp ~= stamp or asks.own ~= ns.ownSales or now < asks.at or now - asks.at >= ASK_TTL then
+		asks.stamp, asks.own, asks.at, asks.items = stamp, ns.ownSales, now, {}
 	end
 	local d, scan = AzerothCapitalAppData, ns.db.scan
 	local p = type(d) == "table" and type(d.prices) == "table" and d.prices[itemID]
@@ -1015,7 +1014,22 @@ function G.Ask(itemID, ctx)
 		a[1], a[2], a[3], a[4] = askNow(itemID, ctx)
 		asks.items[itemID] = a
 	end
+	return a
+end
+function G.Ask(itemID, ctx)
+	if itemID == nil or not (ns.PriceStamp and ns.db) then return askNow(itemID, ctx) end
+	local a = keptAsk(itemID, ctx)
 	return a[1], a[2], a[3], a[4]
+end
+-- A table of its own for an item, as good as its answer above: what else
+-- is worked out of the item's price and sales alone is kept in it (its
+-- sales a day, the chance that so many sell: Home.lua). nil where nothing
+-- is kept.
+function G.Kept(itemID)
+	if itemID == nil or not (ns.PriceStamp and ns.db) then return nil end
+	local a = keptAsk(itemID)
+	if not a.more then a.more = {} end
+	return a.more
 end
 
 -- Where selling an item pays at this house, by the one valuation: G.Ask's

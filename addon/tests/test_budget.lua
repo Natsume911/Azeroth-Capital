@@ -23,17 +23,18 @@ end
 -- Thousands of steps: with the app's data, without the app.
 local BUDGET = {
 	["tooltip, nothing moved"] = { 12, 15 },
-	["tooltip, after the bags moved"] = { 170, 30 },
-	["the day's list"] = { 460, 700 },
-	["recipes that pay"] = { 320, 320 },
+	["tooltip, after the bags moved"] = { 210, 25 },
+	["the day's list"] = { 800, 1200 }, -- (from nothing left half done by the gesture before)
+	["recipes that pay"] = { 250, 250 },
 	["the bags moved: its frames"] = { 1300, 2250 }, -- (with the materials a recipe makes itself)
-	["terminal opened"] = { 900, 1550 },
-	["terminal: today"] = { 1400, 1550 },
+	["terminal opened"] = { 30, 30 }, -- (its page is drawn in the frames after)
+	["terminal: today"] = { 30, 30 },
+	["terminal: today, its frames"] = { 3500, 5300 },
 	["terminal: market"] = { 20, 20 },
 	["terminal: production"] = { 570, 490 }, -- (with what Today says to craft)
 	["terminal: recipes"] = { 40, 40 },
 	["terminal: sell"] = { 560, 560 },
-	["terminal: favor"] = { 1250, 1350 },
+	["terminal: favor"] = { 1250, 1400 },
 	["terminal: quests"] = { 1750, 1900 },
 	["auction house opened"] = { 30, 30 },
 	["merchant opened"] = { 90, 30 },

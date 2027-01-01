@@ -151,7 +151,9 @@ local function tip(id)
 		hook(t, { id = id, hyperlink = t.link })
 	end
 end
-local function moved() mock.fire("BAG_UPDATE_DELAYED") settle(0.05) end
+-- (First what the gesture before put off is done: half done, it would count
+-- for this one or not by chance.)
+local function moved() settle(2) mock.fire("BAG_UPDATE_DELAYED") settle(0.05) end
 
 io.write(string.format("%s, %s\n", DIR, MODE == "app" and "with the app's data" or "without the app"))
 measure("tooltip, first on an item", 40, function() settle(0.05) end, function(k) tip(item(k * 17)) end)
@@ -192,6 +194,9 @@ for _, tab in ipairs(T.TABS or {}) do
 	-- not count for it.)
 	measure("terminal: " .. tostring(id), 5, function() T.ShowTab(id == "commands" and "market" or "commands") moved() end, function() T.ShowTab(id) end)
 end
+-- (Today is drawn in the frames after the click: all it costs, and its
+-- heaviest frame.)
+measure("terminal: today, its frames", 5, function() T.ShowTab("commands") moved() end, function() T.ShowTab("today") return settle(3) end)
 measure("chat: a line of trade talk", 200, nil, function(k) mock.chat("CHAT_MSG_CHANNEL", (k % 4 == 0 and "WTB enchant weapon crusader have mats " or "anyone for Deadmines need healer ") .. k, "Someone" .. k % 30, { channel = 2, index = 2, base = "Trade" }) end)
 measure("auction house opened", 5, function() mock.fire("AUCTION_HOUSE_CLOSED") settle(3) end, function() mock.fire("AUCTION_HOUSE_SHOW") end)
 measure("auction house: 2 s after", 5, function() mock.fire("AUCTION_HOUSE_CLOSED") settle(3) end, function() mock.fire("AUCTION_HOUSE_SHOW") return settle(2) end)

@@ -1000,12 +1000,13 @@ local function workOn(pause)
 	end
 end
 
--- The pages that show farm spots, drawn again.
+-- The pages that show farm spots, drawn again (Today and the bar once what
+-- they rest on is ready, a piece a frame).
 local function redraw()
 	ns.Touch()
 	local function draw()
-		if ns.Terminal and ns.Terminal.Refresh then ns.Terminal.Refresh() end
-		if ns.Hud and ns.Hud.Refresh then ns.Hud.Refresh() end
+		if ns.Terminal and ns.Terminal.Redraw then ns.Terminal.Redraw() end
+		if ns.Hud and ns.Hud.Redraw then ns.Hud.Redraw() end
 		if ns.Welcome and ns.Welcome.RefreshSoon then ns.Welcome.RefreshSoon() end
 	end
 	if ns.Debounce then ns.Debounce("world.pages", 0.2, draw) else ns.Safe(draw) end
@@ -1020,6 +1021,8 @@ local function ask(keys, bands, done)
 	-- (A job that never came back is asked for again after a minute.)
 	if queued and ns.Clock() - queued < 60 then return end
 	queued = ns.Clock()
+	-- (Before the rest, with the terminal open: it waits for them.)
+	local T = ns.Terminal
 	ns.Later("farm", function(pause)
 		workOn(pause)
 		queued = nil
@@ -1028,7 +1031,7 @@ local function ask(keys, bands, done)
 		waiting = {}
 		redraw()
 		for _, fn in ipairs(told) do ns.Safe(fn) end
-	end)
+	end, T and T.frame and T.frame:IsShown())
 end
 
 -- What a kill (or an opening) of source `key` is worth: its own worth,

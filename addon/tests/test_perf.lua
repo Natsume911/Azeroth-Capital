@@ -173,6 +173,26 @@ do
 	ns.Later("usual", function(pause) pause(true) clock.ms = clock.ms + 9 end)
 	for _ = 1, 4 do frame() end
 	check(P.stats.usual.fmax == 9 and P.stats.usual.piece == nil, "a job that names no piece: none, not the last one's")
+	-- What the player waits for goes before what is under way, with more of
+	-- each frame (pause(true) does not give up what is left of it); the
+	-- other job goes on from where it was.
+	P.Reset()
+	done, framesSeen = {}, {}
+	ns.Later("usual", function(pause)
+		for k = 1, 4 do piece("c" .. k, 1.5)() pause(true) end
+	end)
+	frameNo = 1
+	frame()
+	ns.Later("terminal", function(pause)
+		for k = 1, 8 do piece("f" .. k, 3)() if k < 8 then pause(true) end end
+	end, true)
+	for k = 2, 9 do
+		frameNo = k
+		frame()
+	end
+	check(table.concat(done, " ") == "c1 f1 f2 f3 f4 f5 f6 f7 f8 c2 c3 c4", "waited for: before the job under way, which then goes on: " .. table.concat(done, " "))
+	check(table.concat(framesSeen, " ") == "1 2 2 2 2 3 3 3 3 4 5 6", "twelve milliseconds of a frame for it, two for the others: " .. table.concat(framesSeen, " "))
+	check(not P.Busy(), "and both are done")
 	-- In combat nothing heavy runs: the queue waits.
 	combat = true
 	done = {}

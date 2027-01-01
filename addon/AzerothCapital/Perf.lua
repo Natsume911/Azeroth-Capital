@@ -197,29 +197,36 @@ end
 -- ------------------------------------------------------- work put off
 
 -- Milliseconds of a frame the work put off may use: a frame at 60 fps
--- lasts about 16, and the game and the other addons need the rest.
-P.BUDGET = 2
+-- lasts about 16, and the game and the other addons need the rest. And what
+-- the player waits for looking at it (a page just opened) may use.
+P.BUDGET, P.RUSH = 2, 12
 
--- The queue: keys and jobs side by side, from `head` to `tail`.
-local keys, runs, head, tail = {}, {}, 1, 0
-local current, currentKey
+-- Two queues, each with its keys and jobs side by side from `head` to
+-- `tail` and the job under way (`job`, `key`; `piece`: what it is at, in a
+-- word). What the player waits for goes first: the other queue's job waits
+-- where it is until that is done.
+local function queue() return { keys = {}, runs = {}, head = 1, tail = 0 } end
+local calm, rush = queue(), queue()
+local now -- the queue whose job runs in this frame
 local began, deadline = 0, 0
 local ticking, again, inTick = false, false, false
-local working -- the piece of the job under way, in a word
 
 -- Inside a job: waits for the next frame once this frame's share is used
--- (or at once, `fresh`). Another addon may restart the clock: a clock gone
--- back counts as the share used. `piece`: a word for the work that comes
--- next, kept with the heaviest frame (which piece it was).
+-- (or at once, `fresh`; what the player waits for uses its whole share
+-- first). Another addon may restart the clock: a clock gone back counts as
+-- the share used. `piece`: a word for the work that comes next, kept with
+-- the heaviest frame (which piece it was).
 local function pause(fresh, piece)
-	if not current then return end
+	local q = now
+	if not (q and q.job) then return end
 	local t = clock()
-	if fresh or t >= deadline or t < began then coroutine.yield() end
-	if piece then working = piece end
+	if (fresh and q == calm) or t >= deadline or t < began then coroutine.yield() end
+	if piece then q.piece = piece end
 end
 P.Pause = pause
 
-local function pending() return current ~= nil or head <= tail end
+local function waits(q) return q.job ~= nil or q.head <= q.tail end
+local function pending() return waits(rush) or waits(calm) end
 
 local tick
 local function schedule(delay)
@@ -249,34 +256,39 @@ function tick()
 	inTick = true
 	repeat
 		again = false
+		local q = waits(rush) and rush or calm
+		now = q
 		began = clock()
-		deadline = began + P.BUDGET
+		deadline = began + (q == rush and P.RUSH or P.BUDGET)
 		while true do
-			if not current then
-				if head > tail then break end
-				currentKey, current = keys[head], coroutine.create(runs[head])
-				keys[head], runs[head] = nil, nil
-				head = head + 1
+			if not q.job then
+				if q.head > q.tail then break end
+				q.key, q.job = q.keys[q.head], coroutine.create(q.runs[q.head])
+				q.keys[q.head], q.runs[q.head] = nil, nil
+				q.head = q.head + 1
 			end
 			local t = clock()
-			local ok, err = coroutine.resume(current, pause)
+			local ok, err = coroutine.resume(q.job, pause)
 			local ms = clock() - t
-			P.Slice(currentKey, ms, working)
-			P.Slice("later", ms, working or currentKey)
-			if not ok or coroutine.status(current) == "dead" then
+			P.Slice(q.key, ms, q.piece)
+			P.Slice("later", ms, q.piece or q.key)
+			if not ok or coroutine.status(q.job) == "dead" then
 				if not ok and ns.RecordError then ns.RecordError(err) end
-				P.Done(currentKey)
-				current, currentKey, working = nil, nil, nil
-				if head > tail then
-					head, tail = 1, 0
-					P.Done("later")
-					-- The login's work done: a memory sample.
-					P.Sample()
+				P.Done(q.key)
+				q.job, q.key, q.piece = nil, nil, nil
+				if q.head > q.tail then
+					q.head, q.tail = 1, 0
+					if not pending() then
+						P.Done("later")
+						-- The login's work done: a memory sample.
+						P.Sample()
+					end
 				end
 			end
-			local now = clock()
-			if current or now >= deadline or now < began then break end
+			local t2 = clock()
+			if q.job or t2 >= deadline or t2 < began then break end
 		end
+		now = nil
 		if pending() then schedule(0) end
 	until not again
 	inTick = false
@@ -285,10 +297,13 @@ end
 -- Puts `run(pause)` off to the next frames: it runs after the jobs before
 -- it, a few milliseconds a frame (P.BUDGET), and may call pause() between
 -- two pieces of its work to wait for the next frame. `key`: the measure
--- it counts under (P.KEYS). Without timers it runs at once.
-function ns.Later(key, run)
-	tail = tail + 1
-	keys[tail], runs[tail] = key, run
+-- it counts under (P.KEYS). `first`: the player waits for it looking at
+-- where it goes: before all others, and more of each frame (P.RUSH).
+-- Without timers it runs at once.
+function ns.Later(key, run, first)
+	local q = first and rush or calm
+	q.tail = q.tail + 1
+	q.keys[q.tail], q.runs[q.tail] = key, run
 	schedule(0)
 end
 

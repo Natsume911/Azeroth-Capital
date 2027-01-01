@@ -121,7 +121,7 @@ end
 -- Returns a function, each item read once (`direct`: read each time, for
 -- a caller that asks for each item once anyway).
 function S.Holdings(direct)
-	local mail = ns.Memo and ns.Memo("sets:mail", waiting) or waiting()
+	local mail = ns.Memo and ns.Memo("sets:mail", waiting, "still") or waiting()
 	if direct then
 		return function(item)
 			return ((C_Item and C_Item.GetItemCount and C_Item.GetItemCount(item, true)) or 0) + (mail[item] or 0)
@@ -916,7 +916,7 @@ end
 -- on a S.Compute() of its own.
 function S.Current()
 	if not ns.Memo then return S.Compute() end
-	return ns.Memo("sets:plan", S.Compute)
+	return ns.Memo("sets:plan", S.Compute, "still")
 end
 
 -- Everything the plan suggests buying now: the sets' lines, then an older

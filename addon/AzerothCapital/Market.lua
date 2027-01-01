@@ -196,7 +196,8 @@ end
 -- calls ns.OwnSalesChanged) and a sale leaves the week only once a day.
 local ownIndex, ownAt = nil, nil
 local OWN_KEEP = 600
-function ns.OwnSalesChanged() ownIndex = nil end
+-- (`ns.ownSales`: moves with them, for what else is kept of them: Guard.lua G.Ask.)
+function ns.OwnSalesChanged() ownIndex, ns.ownSales = nil, (ns.ownSales or 0) + 1 end
 
 local function ownOf(what, itemID, market)
 	if not itemID then return nil end

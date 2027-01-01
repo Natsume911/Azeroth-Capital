@@ -33,6 +33,18 @@ local function readContainers(bagIDs)
 	return out, slots
 end
 
+-- What was read, or the list kept when it says the same: a new list is a
+-- change for all that is worked out from it (Core.lua look), and the client
+-- says the bags changed also when nothing came or went.
+local function unchanged(kept, items)
+	if type(kept) ~= "table" or #kept ~= #items then return items end
+	for k, e in ipairs(items) do
+		local was = kept[k]
+		if type(was) ~= "table" or was.i ~= e.i or was.n ~= e.n or was.b ~= e.b or was.v ~= e.v then return items end
+	end
+	return kept
+end
+
 local function bagIDs()
 	local ids = { 0, 1, 2, 3, 4 }
 	if Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag then
@@ -81,7 +93,7 @@ end
 function ns.CaptureBags()
 	local c = ns.Char()
 	if not c then return end
-	c.bags = readContainers(bagIDs())
+	c.bags = unchanged(c.bags, (readContainers(bagIDs())))
 	c.money = GetMoney()
 	ns.LogMoney(c)
 	ns.Seen(c, "bags")
@@ -95,7 +107,7 @@ function ns.CaptureBank()
 	if not c then return end
 	local items, slots = readContainers(bankIDs())
 	if slots > 0 then
-		c.bank = items
+		c.bank = unchanged(c.bank, items)
 		ns.Seen(c, "bank")
 	end
 end

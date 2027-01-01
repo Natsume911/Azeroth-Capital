@@ -375,7 +375,7 @@ end
 -- N.Needed as it stands now, worked out once per change (ns.Memo); read
 -- only.
 function N.NeededNow()
-	if ns.Memo then return ns.Memo("native:needed", N.Needed) end
+	if ns.Memo then return ns.Memo("native:needed", N.Needed, true) end
 	return N.Needed()
 end
 
@@ -668,7 +668,7 @@ end
 -- changes only with what moves the stamp: worked out once per stamp
 -- (ns.Memo) rather than at each tooltip, and only read here.
 local function kept(key, fn)
-	if ns.Memo then return ns.Memo(key, fn) end
+	if ns.Memo then return ns.Memo(key, fn, "still") end
 	return fn()
 end
 local function readHouse() return (ns.Queue.HouseMatches()) end

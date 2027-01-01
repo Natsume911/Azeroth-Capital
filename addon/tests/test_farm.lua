@@ -130,10 +130,21 @@ do
 	mock.player.level = 12
 	local rows, _, _, pending = W.FarmSpots(12)
 	check(pending and #rows == 0, "the first time: nothing worked out in the draw, the list on its way")
+	check(ns.Terminal.frame:IsShown(), "(the terminal is open: the player waits for it)")
 	local n = frames()
 	ns.Touch()
 	rows, _, _, pending = W.FarmSpots(12)
-	check(n > 3 and not pending and #rows == W.TOP, string.format("worked out over %d frames, then there: %d rows", n, #rows))
+	check(n > 1 and n < 10 and not pending and #rows == W.TOP, string.format("worked out over %d frames, then there: %d rows", n, #rows))
+	-- With the terminal closed nobody waits: less of each frame.
+	ns.Terminal.frame:Hide()
+	W.cache, W.lists = {}, {}
+	ns.Touch()
+	W.FarmSpots(12)
+	local slow = frames()
+	ns.Touch()
+	rows, _, _, pending = W.FarmSpots(12)
+	check(slow > n and not pending and #rows == W.TOP, string.format("the terminal closed: over %d frames", slow))
+	ns.Terminal.frame:Show()
 	check(ns.lastError == nil, "no error on the way: " .. tostring(ns.lastError))
 	-- /ac farm the first time: says it is on it, then the list, once.
 	W.cache, W.lists = {}, {}

@@ -301,21 +301,22 @@ end
 -- app's when it sent one, else the addon's own (`path.own`); only the
 -- steps of its own profession's recipes (L.OwnSteps). None for a
 -- profession the player does not raise (L.Off).
-function L.Path(professionName)
+-- `pause`: called between two pieces of a path worked out here (L.Warm).
+function L.Path(professionName, pause)
 	local slug = ns.ProfessionSlug(professionName)
 	if L.Off(slug) then return nil, slug end
 	local lists = ns.Lists and ns.Lists()
 	local all = type(lists) == "table" and lists.leveling
 	local path = slug and type(all) == "table" and all[slug]
 	if type(path) ~= "table" or type(path.steps) ~= "table" then
-		local own = slug and ns.Planner and ns.Planner.For and ns.Planner.For(slug, professionName)
+		local own = slug and ns.Planner and ns.Planner.For and ns.Planner.For(slug, professionName, pause)
 		return own or nil, slug
 	end
 	path = L.Spoken(L.OwnSteps(path, slug), slug)
 	-- One that makes or asks for an item the player never wants offered
 	-- (chosen since the app worked it out): the addon's own, without it.
 	if L.AsksNever(path) then
-		local own = ns.Planner and ns.Planner.For and ns.Planner.For(slug, professionName)
+		local own = ns.Planner and ns.Planner.For and ns.Planner.For(slug, professionName, pause)
 		if own then return own, slug end
 	end
 	-- Once a session: ask the game for the facts of the path's items (what
@@ -331,6 +332,22 @@ function L.Path(professionName)
 		end
 	end
 	return path, slug
+end
+
+-- The paths of the character's professions worked out ahead, a piece a frame
+-- (one is the longest single sum there is): whoever asks for them next
+-- finds them ready. (Each in a job of its own: nothing waits for the next
+-- frame inside a protected call.)
+function L.Warm(pause)
+	local c = ns.Char and ns.Char()
+	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
+		local job = coroutine.create(function() L.Path(p.name, coroutine.yield) end)
+		repeat
+			local ok, err = coroutine.resume(job)
+			if not ok then ns.RecordError(err) end
+			pause()
+		until coroutine.status(job) == "dead"
+	end
 end
 
 local function knows(spell)

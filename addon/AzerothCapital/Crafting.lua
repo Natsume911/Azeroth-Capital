@@ -26,8 +26,11 @@ function C.Log()
 	return db.crafted
 end
 
+-- (Today and the tooltips ask it for each line of the plan, many times over:
+-- the log is gone through once for every recipe, and again once it, the
+-- app's export or the character is another.)
+local made = {}
 function C.Done(spell)
-	local n = 0
 	-- Every craft made since, whatever window started it (the game's own
 	-- profession window too); the older log of the addon's own batches only
 	-- where that record is still empty (a save from before it existed).
@@ -37,20 +40,29 @@ function C.Done(spell)
 	local d = ns.AppData()
 	local basis = ns.AppBasis(d) or 0
 	local guid = UnitGUID and UnitGUID("player")
-	for _, e in ipairs(log) do
-		if type(e) == "table" and e.s == spell and (tonumber(e.at) or 0) > basis and (not e.c or e.c == guid) then
-			n = n + (tonumber(e.n) or 0)
+	local crafts, count = d and ns.Lists().crafts or nil, #log
+	local last = type(log[count]) == "table" and log[count] or nil
+	local m, n, at = made, last and last.n, last and last.at
+	if not (m.by and m.log == log and m.count == count and m.last == last and m.n == n and m.at == at and m.basis == basis and m.guid == guid and m.crafts == crafts) then
+		local by = {}
+		for _, e in ipairs(log) do
+			if type(e) == "table" and e.s and (tonumber(e.at) or 0) > basis and (not e.c or e.c == guid) then
+				by[e.s] = (by[e.s] or 0) + (tonumber(e.n) or 0)
+			end
 		end
-	end
-	-- Those the plan makes first for other batches are not of the recipe's
-	-- own batch (bolts for the bags, and bolts to sell).
-	for _, line in ipairs(n > 0 and d and ns.Lists().crafts or {}) do
-		for _, r in ipairs(type(line.r) == "table" and line.r or {}) do
-			local m = type(r) == "table" and type(r.mk) == "table" and r.mk or nil
-			if m and tonumber(m.s) == spell then n = n - math.max(0, tonumber(m.n) or 0) end
+		-- Those the plan makes first for other batches are not of the recipe's
+		-- own batch (bolts for the bags, and bolts to sell).
+		for _, line in ipairs(next(by) and crafts or {}) do
+			for _, r in ipairs(type(line.r) == "table" and line.r or {}) do
+				local mk = type(r) == "table" and type(r.mk) == "table" and r.mk or nil
+				local s = mk and tonumber(mk.s)
+				if s and by[s] then by[s] = by[s] - math.max(0, tonumber(mk.n) or 0) end
+			end
 		end
+		m = { by = by, log = log, count = count, last = last, n = n, at = at, basis = basis, guid = guid, crafts = crafts }
+		made = m
 	end
-	return math.max(0, n)
+	return math.max(0, m.by[spell] or 0)
 end
 
 local function record(spell)
@@ -866,28 +878,45 @@ end
 local function mine(s, spell, known, prof)
 	return type(s) == "table" and known[spell] and (not prof or not s.prof or s.prof == prof) and not (ns.Never and ns.Never.InRecipe(s))
 end
+-- (What pays at today's price only after what pays halfway to the usual one
+-- too; what has no price last.)
+local function class(v) return (v.profit == nil and 4 or 0) + (v.onlyToday and 1 or (v.profit or 0) <= 0 and 2 or 0) end
+local function before(a, b)
+	local x, y = class(a), class(b)
+	if x ~= y then return x < y end
+	if a.profit and b.profit and a.profit ~= b.profit then return a.profit > b.profit end
+	return a.name < b.name
+end
+-- `list` in that order. Hundreds of recipes at each change of the bags:
+-- sorted by one number each, those with the same number by the whole rule.
+local function ranked(list)
+	local keys, by, out = {}, {}, {}
+	for _, v in ipairs(list) do
+		local key = class(v) * 1e12 - (v.profit or 0)
+		local same = by[key]
+		if same then
+			same[#same + 1] = v
+		else
+			keys[#keys + 1], by[key] = key, { v, }
+		end
+	end
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		local same = by[key]
+		if #same > 1 then table.sort(same, before) end
+		for _, v in ipairs(same) do out[#out + 1] = v end
+	end
+	return out
+end
 local function recipesOf(prof)
 	local c = ns.Char()
 	local known = c and c.recipes or {}
-	local out, memo, after = {}, valuesMemo(), {}
+	local out, memo = {}, valuesMemo()
 	for spell, s in pairs(ns.db and ns.db.schematics or {}) do
-		if mine(s, spell, known, prof) then
-			local v = keptValue(spell, s, memo)
-			if v then
-				out[#out + 1] = v
-				-- (What pays at today's price only after what pays halfway to the usual one too.)
-				after[v] = v.onlyToday and 1 or (v.profit or 0) <= 0 and 2 or 0
-			end
-		end
+		if mine(s, spell, known, prof) then out[#out + 1] = keptValue(spell, s, memo) end
 	end
 	values.full = values.full or #out > 0
-	table.sort(out, function(a, b)
-		if (a.profit ~= nil) ~= (b.profit ~= nil) then return a.profit ~= nil end
-		if after[a] ~= after[b] then return after[a] < after[b] end
-		if a.profit and b.profit and a.profit ~= b.profit then return a.profit > b.profit end
-		return a.name < b.name
-	end)
-	return out
+	return ranked(out)
 end
 -- One craft of each of these recipes ({ spell } each, with its record as
 -- `rec` where the account's catalogue has none), by spell, whatever their
@@ -905,19 +934,21 @@ end
 -- guide and what is kept to craft look at the character, not at a window).
 function C.Recipes(all)
 	local prof = not all and currentProfession() or nil
-	return ns.Memo("crafts:" .. tostring(prof or ""), function() return recipesOf(prof) end)
+	return ns.Memo("crafts:" .. tostring(prof or ""), function() return recipesOf(prof) end, true)
 end
 
 -- The recipes' values worked out ahead, WARM a time, after a login, a scan
 -- and whatever has all of them worked out again: the first list that asks
--- for them finds them ready. Nothing to do while what they rest on stands.
+-- for them finds them ready. While what they rest on stands, those to look
+-- at again alone (KEEP).
 local WARM = 4
 function C.Warm(pause)
-	if values.key == valuesKey() and values.full then return end
-	local c = ns.Char()
+	local all = not (values.key == valuesKey() and values.full)
+	local c, now = ns.Char(), ns.Now()
 	local known, spells = c and c.recipes or {}, {}
 	for spell, s in pairs(ns.db and ns.db.schematics or {}) do
-		if mine(s, spell, known) then spells[#spells + 1] = spell end
+		local e = not all and values.by[spell]
+		if (all or #spells < FEW and e and now - e.at >= KEEP) and mine(s, spell, known) then spells[#spells + 1] = spell end
 	end
 	for k = 1, #spells, WARM do
 		ns.Steady(function()

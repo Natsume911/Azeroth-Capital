@@ -1057,11 +1057,23 @@ end
 
 -- Whether a result kept at stamp `s`, clock `at`, still holds.
 local oldest = math.huge -- the oldest of those read by the work under way
+local since = math.huge -- ns.Holding's
 function ns.Fresh(s, at)
 	local t = ns.Clock()
-	if not (s == ns.Stamp() and t >= at and t - at < (patient > 0 and ns.PATIENCE or ns.MEMO_TTL)) then return false end
+	if not (s == ns.Stamp() and t >= at and (at >= since or t - at < (patient > 0 and ns.PATIENCE or ns.MEMO_TTL))) then return false end
 	if at < oldest then oldest = at end
 	return true
+end
+
+-- `fn(...)` (no value) with what was worked out from the clock `from` on
+-- still good while nothing moves: one piece of a job spread over frames,
+-- which may last longer than ns.MEMO_TTL, and what it prepared would be
+-- worked out again at its end. An error is recorded.
+function ns.Holding(from, fn, ...)
+	local was = since
+	since = from
+	ns.Safe(fn, ...)
+	since = was
 end
 
 -- `fn(...)` (one value) and the clock it is good from: now, or, in a
@@ -1093,15 +1105,39 @@ end
 
 -- `fn()`, worked out once per stamp (and at most ns.MEMO_TTL seconds old)
 -- and kept under `key`. The value is shared: whoever gets it reads it and
--- never changes it.
-local memos = {}
-function ns.Memo(key, fn)
+-- never changes it. `slow`: it takes long, and a tooltip does not wait for
+-- it: the one kept is told while it is worked out again in the next frames
+-- (ns.Renew, Home.lua), and the tooltip's next drawing has the new one. With
+-- "still", only when nothing moved since (it just got old: how many to buy
+-- is never told as it was before a purchase); with true, also one worked
+-- out less than ns.LATE seconds ago.
+ns.LATE = 60
+ns.stale = {} -- those told so and not worked out again yet: { [key] = fn }
+local memos, renewing = {}, false
+function ns.Memo(key, fn, slow)
 	local m = memos[key]
 	if m and ns.Fresh(m.stamp, m.at) then return m.value end
+	if m and slow and patient > 0 and not renewing and ns.Renew and (m.stamp == ns.Stamp() or slow == true and math.abs(ns.Clock() - m.at) < ns.LATE) then
+		renewing, ns.stale[key] = true, fn
+		local ok, coming = pcall(ns.Renew)
+		renewing = false
+		if ok and coming then
+			-- (Timers that run at once, as the tests', have it ready.)
+			m = memos[key]
+			if m.at < oldest then oldest = m.at end
+			return m.value
+		end
+	end
 	local s = ns.Stamp()
 	local value, from = ns.Dated(ns.Steady, fn)
 	memos[key] = { stamp = s, at = from, value = value }
 	return value
+end
+
+-- Whether what is kept under `key` is good as it is.
+function ns.Kept(key)
+	local m, t = memos[key], ns.Clock()
+	return m ~= nil and m.stamp == ns.Stamp() and t >= m.at and t - m.at < ns.MEMO_TTL
 end
 
 for _, event in ipairs(STAMP_EVENTS) do ns.On(event, HELD_EVENTS[event] and ns.HeldMoved or ns.Moved) end

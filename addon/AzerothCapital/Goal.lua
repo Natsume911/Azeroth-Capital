@@ -576,6 +576,8 @@ function G.Ladder(input)
 	-- The one-offs on the first day with minutes to play.
 	local first = true
 	for day = 0, G.HORIZON - 1 do
+		-- (Spread over frames where the caller can wait: Want.lua.)
+		if type(input.pause) == "function" and day % 8 == 7 then input.pause() end
 		local slot = day % ring
 		cash = cash + pending[slot]
 		pending[slot] = 0
@@ -1768,11 +1770,20 @@ local working, drawing
 function G.Changed()
 	if drawing then return end
 	local function draw()
-		if ns.Terminal and ns.Terminal.Refresh then ns.Terminal.Refresh() end
-		if ns.Hud and ns.Hud.Refresh then ns.Hud.Refresh() end
+		local Te, U = ns.Terminal, ns.Hud
+		if Te and Te.Refresh then (Te.Redraw or Te.Refresh)() end
+		if U and U.Refresh then (U.Redraw or U.Refresh)() end
 		if ns.Welcome and ns.Welcome.RefreshSoon then ns.Welcome.RefreshSoon() end
 	end
 	if ns.Debounce then ns.Debounce("goal.pages", 0.1, draw) else ns.Safe(draw) end
+end
+
+-- What the plan rests on (the crafts, the stock, the rows of Today), worked
+-- out a piece a frame: at the start of a job put off.
+function G.Ready(pause)
+	local H = ns.Home
+	if H and H.Ready and ns.Holding then ns.Holding(H.Ready(pause), G.Activities) end
+	pause(true, "goal")
 end
 
 -- The odds, then the levers and the session's planned gold an hour,
@@ -1783,6 +1794,7 @@ function G.Work()
 	if ns.InCombat and ns.InCombat() then return false end
 	working = ns.Clock()
 	local function job(pause)
+		if pause then G.Ready(pause) end
 		local input, g = G.State()
 		-- (What the spots are worth is still being worked out: World.lua has
 		-- the pages drawn again when it is there, and they ask again.)

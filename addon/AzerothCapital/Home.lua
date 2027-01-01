@@ -288,11 +288,21 @@ end
 -- Units of an item that sell here in a day: the source's own figure
 -- (`day`), else the one its price comes with (observed first), else
 -- History.lua H.Sales'.
-local function salesOf(item, day)
-	day = tonumber(day) or sold(item)
+-- (Asked for every recipe of the character each time the bags change: kept
+-- with the item's price, Guard.lua G.Kept.)
+local function dayNow(item)
+	local day = sold(item)
 	if day then return day end
 	local s = ns.History and ns.History.Sales and ns.History.Sales(item)
 	return type(s) == "table" and tonumber(s.day) or nil
+end
+local function salesOf(item, day)
+	day = tonumber(day)
+	if day then return day end
+	local kept = ns.Guard and ns.Guard.Kept and ns.Guard.Kept(item)
+	if not kept then return dayNow(item) end
+	if kept.day == nil then kept.day = dayNow(item) or false end
+	return kept.day or nil
 end
 
 -- The units of others a buyer takes before ours of an item: at `price`, else
@@ -311,8 +321,7 @@ end
 -- its sales a day. `o`: day (the source's own figure), price (H.Ahead's),
 -- mine (units among those cheaper that are bought first), have (the
 -- player's own units to sell before these), held.
-local function saleOf(item, units, o)
-	o = o or {}
+local function saleNow(item, units, o)
 	local day = salesOf(item, o.day)
 	if not day then return nil end
 	local from, hours
@@ -324,6 +333,23 @@ local function saleOf(item, units, o)
 		sells = day * h.times ^ clamp(math.log(day / h.from) / math.log(h.full / h.from), 0, 1)
 	end
 	return H.SaleChance(sells, units, { ahead = H.Ahead(item, o.price) - num(o.mine) + num(o.have), held = o.held, seen = seen }), day
+end
+
+-- (A recipe's count asks it with what is held alone: kept as its sales are.)
+local function saleOf(item, units, o)
+	o = o or {}
+	local G = ns.Guard
+	local kept = not (o.day or o.price or o.mine or o.held) and G and G.Kept and G.Kept(item)
+	if not kept then return saleNow(item, units, o) end
+	local key = num(o.have) * 1048576 + units
+	if not kept.sale then kept.sale = {} end
+	local chance = kept.sale[key]
+	if chance == nil then
+		chance = saleNow(item, units, o) or false
+		kept.sale[key] = chance
+	end
+	if not chance then return nil end
+	return chance, (salesOf(item))
 end
 
 local function showItem(id, label)
@@ -403,9 +429,7 @@ end
 local function crafts(out)
 	local C = ns.CraftQueue
 	if not (C and ns.db) then return end
-	local d = ns.AppData()
-	if d then
-		local plan = H.PlanLeft()
+	if ns.AppData() then
 		for _, line in ipairs(ns.Lists().crafts or {}) do
 			local sch = ns.db.schematics and ns.db.schematics[line.spell]
 			local total = num(line.n)
@@ -437,10 +461,9 @@ local function crafts(out)
 		end
 		-- The plan was made with the gold and the prices of the app's last
 		-- sync: beside it, what the character can make with those of now.
-		if not (ns.Guard.ForeignHouse and ns.Guard.ForeignHouse()) then H.OwnCrafts(out, plan) end
-		return
+		if ns.Guard.ForeignHouse and ns.Guard.ForeignHouse() then return end
 	end
-	H.OwnCrafts(out)
+	for _, o in ipairs(H.OwnNow()) do out[#out + 1] = o end
 end
 
 -- ------------------------------------------------- the crafts worked out here
@@ -557,16 +580,29 @@ local function gains(v, held)
 		if not stock[i] then stock[i] = num(held(i)) end
 		return stock[i]
 	end
+	-- (With no material to make first, what C.Takes would say of each count
+	-- is its share of a craft times the count: fifty are tried for each
+	-- recipe.)
+	local plain = {}
+	for _, x in ipairs(v.reagents or {}) do
+		if x.make then plain = nil break end
+		plain[#plain + 1] = { per = num(x.n) / math.max(1, tonumber(v.crafts) or 1), have = have(x.i), held = num(x.heldUnit or x.unit), unit = num(x.unit) }
+	end
 	return function(n)
 		local gain = each * n
 		if auction then
 			local units = math.max(1, math.floor(yield * n + 0.5))
 			gain = math.max(gain - G.ExpectedDepositLoss(vendor, units, G.SellThrough(v.sold, units), neutral), vendor * yield * n)
 		end
-		C.Takes(v, n, have, function(i, need, x)
+		for _, x in ipairs(plain or {}) do
+			local need = x.per * n
+			local own = x.have < need and x.have or need
+			gain = gain - own * x.held - (need - own) * x.unit
+		end
+		if not plain then C.Takes(v, n, have, function(i, need, x)
 			local own = math.min(have(i), need)
 			gain = gain - own * num(x.heldUnit or x.unit) - (need - own) * num(x.unit)
-		end)
+		end) end
 		return gain
 	end
 end
@@ -610,10 +646,7 @@ end
 -- the chance the product sells in time (nil: nothing says it) and the sales
 -- a day. `mine(item)`: the units of it already made, on sale or in the bags.
 -- `ready`: counted as if its cooldown were over.
-function H.CraftCount(v, mine, most, ready)
-	local slow, running = H.Cooldown(v.spell)
-	if running and not ready then return 0 end
-	local have = mine and v.outlet ~= "merchant" and v.outlet ~= "disenchant" and num(mine(v.out)) or 0
+local function countNow(v, have, most, slow)
 	most = slow and 1 or most or H.Most(v, have)
 	local yield = math.max(1, num(v.yield))
 	if v.outlet == "merchant" then return most, 1 end
@@ -626,6 +659,29 @@ function H.CraftCount(v, mine, most, ready)
 	if have > 0 and want < 1 then return 0 end
 	local n = math.max(1, math.min(most, math.floor(want / yield + 0.5)))
 	return n, (saleOf(v.out, n * yield, { have = have })), day
+end
+-- (For a product sold at auction the answer rests on its sales and on what
+-- is made already: kept with the item's price, Guard.lua G.Kept, for each
+-- recipe asks it three times over at each change of the bags.)
+function H.CraftCount(v, mine, most, ready)
+	local slow, running = H.Cooldown(v.spell)
+	if running and not ready then return 0 end
+	if v.outlet == "merchant" or v.outlet == "disenchant" then return countNow(v, 0, most, slow) end
+	local have = mine and num(mine(v.out)) or 0
+	local kept = not most and ns.Guard and ns.Guard.Kept and ns.Guard.Kept(v.out)
+	if not kept then return countNow(v, have, most, slow) end
+	local by, yield = kept.count, num(v.yield)
+	if not by then
+		by = {}
+		kept.count = by
+	end
+	local e = by[yield]
+	if not (e and e.have == have and e.slow == slow) then
+		e = { have = have, slow = slow }
+		e.n, e.sale, e.day = countNow(v, have, nil, slow)
+		by[yield] = e
+	end
+	return e.n, e.sale, e.day
 end
 
 -- What the bags hold that a recipe of the character turns into more gold
@@ -680,7 +736,7 @@ local function craftKeep()
 	return out
 end
 function H.CraftKeep(itemID)
-	local all = ns.Memo and ns.Memo("home:keep", craftKeep) or craftKeep()
+	local all = ns.Memo and ns.Memo("home:keep", craftKeep, true) or craftKeep()
 	return all[itemID]
 end
 
@@ -915,6 +971,18 @@ function H.OwnCrafts(out, plan)
 			change = v.outlet == "auction" and ns.Why and ns.Why.Change(nil, ns.Why.Even(w.ask or v.ask, gold, (v.yield or 1) * n, ns.Guard.Cut())) or nil,
 		}
 	end
+end
+
+-- Those rows now, beside what is left of the app's plan, kept (ns.Memo):
+-- the list of opportunities, Today and what the bags keep for a craft read
+-- the same. Shared: who changes a row changes a copy (gather, below).
+local function ownNow()
+	local out = {}
+	H.OwnCrafts(out, H.PlanLeft())
+	return out
+end
+function H.OwnNow()
+	return ns.Memo and ns.Memo("home:own", ownNow) or ownNow()
 end
 
 -- The vendor flips a fresh scan of this house found: one row for them all,
@@ -1311,7 +1379,27 @@ local function orders(out, extra)
 	end
 end
 
-local SOURCES = { crafts, flips, resales, bargains, posts, junk, farms, services, orders, paths }
+-- (Not the paths: they read the crafts' rows, and say on one that it levels
+-- too. gather calls them.)
+local SOURCES = { crafts, flips, resales, bargains, posts, junk, farms, services, orders }
+-- (Each in a word, for the measures: Perf.lua.)
+local WORDS = { "crafts", "flips", "resales", "bargains", "posts", "grey items", "farms", "services", "orders", }
+-- The rows of one source, kept apart (ns.Memo), so that they are worked out
+-- one source a frame (H.Ready): { rows, rows with no figure yet }.
+local function rowsOf(k)
+	return ns.Memo("home:source:" .. k, function()
+		local out, extra = {}, {}
+		ns.Safe(SOURCES[k], out, extra)
+		return { out, extra }
+	end)
+end
+local function copied(rows, to)
+	for _, o in ipairs(rows) do
+		local copy = {}
+		for key, v in pairs(o) do copy[key] = v end
+		to[#to + 1] = copy
+	end
+end
 -- What does not rest on the auction house's prices of today.
 local FRESH = { farm = true, service = true, path = true, junk = true, order = true }
 
@@ -1334,7 +1422,13 @@ end
 local function gather()
 	return ns.Memo("home.opportunities", function()
 		local out, extra, seen = {}, {}, {}
-		for _, source in ipairs(SOURCES) do ns.Safe(source, out, extra) end
+		-- (Copies: some are changed below.)
+		for k = 1, #SOURCES do
+			local rows = rowsOf(k)
+			copied(rows[1], out)
+			copied(rows[2], extra)
+		end
+		ns.Safe(paths, out)
 		for _, o in ipairs(out) do seen[o.key] = true end
 		ns.Safe(restocks, out, seen)
 		-- One row a thing: the first source that names it. What the player
@@ -1395,36 +1489,105 @@ local function gather()
 	end)
 end
 
+local COUNTS = 12
 -- What the lists above rest on, worked out a piece a frame (`pause(true)`:
 -- the next one's) and kept (ns.Memo): the draw that follows finds it ready
 -- instead of doing all of it in one frame.
-function H.Ready(pause)
-	local N, T, C, Q = ns.Native, ns.Terminal, ns.CraftQueue, ns.Queue
-	if C and C.Warm then C.Warm(pause) end
-	local pieces = {
-		N and N.NeededNow, C and C.Recipes, T and T.LocalStock and function() T.LocalStock() end, Q and Q.KeptBuyList, gather,
-	}
-	for k = 1, 5 do
-		if pieces[k] then
-			ns.Safe(pieces[k])
-			pause(true)
-		end
+-- `brief`: what a tooltip reads alone.
+function H.Ready(pause, brief)
+	local N, T, C, Q, S = ns.Native, ns.Terminal, ns.CraftQueue, ns.Queue, ns.Session
+	-- (Each piece has its word, for the measure of the heaviest frame.)
+	local from, stamp
+	local function piece(word, fn, ...)
+		if not fn then return end
+		pause(true, word)
+		ns.Holding(from, fn, ...)
 	end
+	-- (How many of each to make, COUNTS recipes a time: kept with the prices.)
+	local list, mine
+	local function counts(first)
+		for k = first, math.min(#list, first + COUNTS - 1) do H.CraftCount(list[k], mine) end
+	end
+	local function round()
+		if C and C.Warm then C.Warm(pause) end
+		pause(nil, "paths")
+		if ns.Leveling and ns.Leveling.Warm then ns.Leveling.Warm(pause) end
+		from = from or ns.Clock()
+		piece("needed", N and N.NeededNow)
+		piece("recipes", C and C.Recipes)
+		piece("recipes, all", C and C.Recipes, true)
+		list, mine = {}, H.Made()
+		piece("how many", T and T.Recipes and ns.db and function() list = T.Recipes(nil, true) end)
+		for k = 1, #list, COUNTS do
+			ns.Holding(from, ns.Steady, counts, k)
+			pause()
+		end
+		if C then
+			piece("own crafts", H.OwnNow)
+			piece("own crafts", T and T.OwnCrafts)
+			piece("crafts", S and S.Crafts)
+			piece("kept for crafts", H.CraftKeep, 0)
+		end
+		piece("buy list", Q and Q.KeptBuyList)
+		if brief then return end
+		piece("stock", T and T.LocalStock)
+		for k = 1, #SOURCES do piece(WORDS[k], rowsOf, k) end
+	end
+	-- (What they rest on moved in the meantime: again, or the last piece
+	-- would do it all in one frame. A third time is the last.)
+	for _ = 1, 3 do
+		stamp = ns.Stamp()
+		round()
+		if ns.Stamp() == stamp then break end
+	end
+	if brief then return from end
+	piece("opportunities", gather)
+	pause(true, "drawn")
+	return from
 end
+-- Whether a page that rests on them can be drawn at once.
+function H.IsReady() return ns.Kept("home.opportunities") end
 
 -- `draw()` in the frames after this one, once what it rests on is ready
 -- (H.Ready); a second call while one waits is the same one. In combat, where
--- nothing is put off (Perf.lua), and without timers: at once.
+-- nothing is put off (Perf.lua), and without timers: at once. `first`: the
+-- player waits for it (ns.Later's).
 local drawing = {}
-function H.Soon(key, draw)
+function H.Soon(key, draw, first)
 	if not ns.Later or ns.InCombat() then return ns.Safe(draw) end
-	if drawing[key] then return end
-	drawing[key] = true
+	local was = drawing[key]
+	if was and (was.first or not first) then return end
+	local this = { first = first }
+	drawing[key] = this
 	ns.Later(key, function(pause)
+		-- (Asked for again in a hurry since: that one draws.)
+		if drawing[key] ~= this then return end
 		drawing[key] = nil
-		H.Ready(pause)
-		ns.Safe(draw)
+		ns.Holding(H.Ready(pause), draw)
+	end, first)
+end
+
+-- What a tooltip did not wait for (ns.Memo's `slow`), worked out again in
+-- the next frames; in a fight, by the first one after it. False when it
+-- cannot be put off.
+local asked -- since when it waits
+function ns.Renew()
+	if ns.InCombat() then return true end
+	if not ns.Later then return false end
+	-- (A job that never came back is asked for again after a minute.)
+	if asked and ns.Clock() - asked < 60 then return true end
+	asked = ns.Clock()
+	ns.Later("keep", function(pause)
+		local from = H.Ready(pause, true)
+		while next(ns.stale) do
+			local key, fn = next(ns.stale)
+			ns.stale[key] = nil
+			pause(true, key)
+			ns.Holding(from, ns.Memo, key, fn)
+		end
+		asked = nil
 	end)
+	return true
 end
 
 -- Every opportunity with a figure, ranked (H.Rank), at most `limit`
@@ -2286,8 +2449,8 @@ function H.WantWorld()
 			ns.Touch()
 			if ns.Debounce then
 				ns.Debounce("home.world", 0.2, function()
-					if ns.Terminal and ns.Terminal.Refresh then ns.Terminal.Refresh() end
-					if ns.Hud and ns.Hud.Refresh then ns.Hud.Refresh() end
+					if ns.Terminal and ns.Terminal.Redraw then ns.Terminal.Redraw() end
+					if ns.Hud and ns.Hud.Redraw then ns.Hud.Redraw() end
 				end)
 			end
 		end

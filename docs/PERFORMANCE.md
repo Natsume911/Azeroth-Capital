@@ -75,6 +75,21 @@ At 60 frames a second a frame lasts 16.7 ms: anything near it is a hitch you see
 
 An item's tooltip when the mouse goes from one item to another three seconds apart, which the gestures above did not measure: 3.9 → 0.35 ms after 0.29.0. What it reads (the plan, the buy list, the recipes) was kept for one second even when nothing had moved; inside a tooltip it is now kept for fifteen (`ns.Patiently`), and the moment bags, prices, plan or settings move it is still worked out again.
 
+The frame a gesture costs, and the heaviest of the 90 after it, with a character as big as one seen in the game (after 0.29.0; 492 recipes known, four professions, a house's whole scan, the app's data; median, ms):
+
+| | its own frame | the heaviest after it |
+|---|---|---|
+| *Today* opened, 20 s after anything | 84.9 → 0.5 | 53.7 → 15.4 |
+| *Today* opened, prices just moved | 85.3 → 0.5 | 0 → 17.8 |
+| The bags moved, the next-step bar on | 1.4 → 1.2 | 26.0 → 7.3 |
+| A tooltip, 20 s after the last | 24.9 → 3.9 | 0 → 5.4 |
+| A tooltip, the bags just moved | 16.7 → 6.4 | 14.5 → 4.7 |
+| A tooltip of a material, prices just moved | 50.3 → 9.7 | 0 → 6.9 |
+| *Sell* opened | 112.5 → 44.8 | 0 → 3.6 |
+| The goal's odds | | 91.8 → 9.3 |
+
+How: a page that rests on everything is not drawn in the click. The window is, and the page once its parts were worked out a piece a frame (`Home.lua` `H.Ready`, `H.Soon`); what the player waits for looking at it uses up to 12 ms of each frame (`P.RUSH`), before the work nobody looks at, which keeps to 2. Parts that moved on the way are worked out again a piece a frame too, not all in the last one. A tooltip never waits for the plan or the buy list only because they got old: it says the last ones, and the next drawing has the new ones (`ns.Memo`, `slow`); quantities are never told as they were before something moved. In a fight nothing is put off and nothing new is started. The texts of ten pages, the bar and hundreds of tooltips were compared line by line with those of the version before: the same.
+
 ## The start, on the test harness
 
 `addon/tests/bench_start.lua` measures the login's frame, the frames of the first 30 seconds and the auction house's opening frame, with the same export and record. Median of 9 runs, 0.20.0 → 0.21.0: the login's frame 0.42 → 0.40 ms, the heaviest frame of the first 30 seconds 7.9 → 4.8 ms, all their work 15.9 → 12.2 ms, the auction house's opening frame 0.18 → 0.16 ms. What is put off runs in the queue of `ns.Later`, at most 2 ms a frame where it can be split, never in combat: the readings of the bags, gear and professions, the quiet self-test, the zone maps, what the game says of the app's items, the options page, the other addons' check.

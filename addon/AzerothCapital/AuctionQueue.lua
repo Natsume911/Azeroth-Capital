@@ -119,7 +119,7 @@ local function prune(log)
 	return keep
 end
 
-function Q.Ledger()
+local function ledger()
 	local d = ns.AppData()
 	local db = ns.db
 	if not (d and db) then return { spent = 0, bought = {} } end
@@ -145,6 +145,11 @@ function Q.Ledger()
 	end
 	return { spent = spent, bought = bought }
 end
+-- (Read only: one for a whole piece of work, ns.Steady. So the bargains
+-- below.)
+function Q.Ledger()
+	return ns.Once and ns.Once("queue:ledger", ledger) or ledger()
+end
 
 -- The bargains for this character. With the app: its list (the
 -- character's own when the app sent one), the gear to disenchant only
@@ -152,7 +157,7 @@ end
 -- cannot be (Disenchant.lua's D.Never: learned since the app's data was
 -- made). Without: the addon's own from its scans of this house, then the
 -- gear to disenchant (Disenchant.lua).
-function Q.AppDeals()
+local function appDeals()
 	local d = ns.AppData()
 	if not d then return {} end
 	local mine = ns.Lists()
@@ -165,8 +170,11 @@ function Q.AppDeals()
 	-- (As they stand at the last scan or search of this house: Spots.lua.)
 	return ns.Spots and Q.HouseMatches() and ns.Spots.Merge(out, ns.AppPriced(d)) or out
 end
+function Q.AppDeals()
+	return ns.Once and ns.Once("queue:app", appDeals) or appDeals()
+end
 
-function Q.OwnDeals()
+local function ownDeals()
 	local out = {}
 	for _, l in ipairs(ns.History and ns.History.Deals() or {}) do out[#out + 1] = l end
 	for _, l in ipairs(ns.Disenchant and ns.Disenchant.Deals and ns.Disenchant.Deals(20) or {}) do out[#out + 1] = l end
@@ -174,6 +182,9 @@ function Q.OwnDeals()
 	-- (Found at the last scan's prices: a search since says more.)
 	local scan = ns.Spots and ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
 	return scan and ns.Spots.Merge(out, scan.at) or out
+end
+function Q.OwnDeals()
+	return ns.Once and ns.Once("queue:own", ownDeals) or ownDeals()
 end
 
 -- What a bargain is expected to earn, `n` of its units (all by default):
@@ -405,7 +416,7 @@ end
 local function buyList() return (Q.BuyList()) end
 function Q.KeptBuyList()
 	if not ns.Memo then return buyList() end
-	return ns.Memo("queue:buy", buyList)
+	return ns.Memo("queue:buy", buyList, "still")
 end
 function Q.KeptLedger()
 	if not ns.Memo then return Q.Ledger() end
