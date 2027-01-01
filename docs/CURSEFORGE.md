@@ -78,25 +78,23 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 *Professions* with *All recipes*, *Crates and writs* and *Quests and goods*, *Trade* and *Crafters* (*Services*, with the
 enchanting requests too, if you enchant). Every command is a button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, with the game's own frames.
 
-## New in 0.29: advice that knows what really sells
+## New in 0.30: it warns you before a craft turns into a loss
 
-- **How likely your auction is to sell, measured.** 284,000 real auctions at all 36 houses, followed for up to a day. The
-  length to post for, auction or merchant, how many to craft: all of it now rests on what happened to them.
-- **Little gold goes further.** The bargains that bring most for what you have come first: on two evenings of real
-  auction houses, a third more gold for who starts with 10g.
-- **The next step is always one you can do, here and now.** It counts what is left, says what it costs and what for, names
-  the auction house, keeps the gold of the deposit aside, and passes on when a thing is gone.
-- **My gold.** Where your gold comes from and where it goes, day by day, for all your characters, and what you gained on
-  everything you sold: `/ac gold`.
-- **Make it again, in one click.** What sold and still pays goes back on the shopping list, as many as pay now, and you
-  are followed to the sale: `/ac again`.
-- **The price check, sharper.** One bait auction no longer spoils the advice, the length written for one item no longer
-  stays for the next, and a price that goes up while you buy is said in red before you confirm.
-- **Orders between players stay open until both sides are paid**, and say what is owed.
-- **With the free app**: your own fresh scan wins over old prices, each sale is counted once, and the gold waiting in the
-  mail is exact.
-- **Since 0.28**: *Take me to 300*, one click and a bar takes you there one step at a time (`/ac follow alchemy`); recipes
-  to learn have their place on the map; the space bar can post, if you turn it on.
+- **A craft that stops paying is said before you buy.** Prices move while you walk to the auction house. When a search,
+  Auctionator's too, finds a material so dear that the craft now loses, one line in the middle of the screen says which
+  price moved, from what to what, and how much each craft would lose. Buying stays your click.
+- **The newest price wins, everywhere.** What you searched last counts until something newer is seen: on *Today*, in the
+  profession window, in the tooltips, when you sell.
+- **One click opens the recipe.** Press *40 × Enchanted Leather* and Enchanting opens right on it, with the number to
+  make; *Buy the materials* counts for the same forty.
+- **Never more crafts than pay.** Of a batch you are told the count that brings the most gold, and when the materials in
+  your bags are worth more sold as they are, it says so.
+- **Lighter.** The window opens at once and its pages are drawn a piece a frame; tooltips no longer work everything out
+  again.
+- **The full check, `/ac check`.** One click and the addon goes through itself in your game, page by page and sum by sum,
+  and makes one text to send us if something is wrong. No character's name is in it.
+- **Since 0.29**: where your gold comes from and where it goes (`/ac gold`), what sold and still pays made again in one
+  click (`/ac again`), and the chance that an auction sells, measured on 284,000 real ones.
 
 After the update quit the game and start it again: there are new files, and `/reload` does not load them.
 

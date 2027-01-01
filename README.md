@@ -26,19 +26,14 @@
 
 ---
 
-## New in 0.29: advice that knows what really sells
+## New in 0.30: it warns you before a craft turns into a loss
 
-- **How likely your auction is to sell, measured.** 284,000 real auctions at all 36 houses, followed for up to a day. The length to post for, *auction or merchant*, how many to craft: all of it now rests on what happened to them, not on a guess.
-- **Little gold goes further.** The bargains that bring most for what you have come first: on two evenings of real auction houses, a third more gold for who starts with 10g.
-- **The next step is always one you can do, here and now.** It counts what is left, says what it costs and what for, names the auction house, keeps the gold of the deposit aside, and passes on when a thing is gone.
-- **Your own fresh scan wins.** When the app's prices are over a day old and yours are newer, the advice comes from yours, and says so.
-- **My gold.** Where your gold comes from and where it goes, day by day, for all your characters: sales, merchants, quests, loot, repairs, flights. What you sold, with what it cost and what you gained (`/ac gold`).
-- **Make it again, in one click.** What sold and still pays goes back on the shopping list, as many as pay now, and you are followed to the sale (`/ac again`).
-- **Orders between players stay open until both sides are paid,** and say what is owed.
-- **Your numbers are right.** Each sale counted once and all of them, the gold waiting in the mail exact, and data damaged by a power cut put back from the last good copy.
-- **The two apps are easier to live with.** A number alone is gold, *Back* gives the page back as you left it, prices too old are said where the advice is.
-
-Behind it there is a review of the whole program, piece by piece: safety, speed, maths, and what a player sees and clicks.
+- **A craft that stops paying is said before you buy.** Prices move while you walk to the auction house. When a search finds a material so dear that the craft now loses, one line in the middle of the screen says which price moved, from what to what, and how much each craft would lose. It happens: a Black Lotus went from 2g 34s to over 6g within an hour. Buying stays your click.
+- **The newest price wins, everywhere.** What you searched last counts until something newer is seen: on *Today*, in the profession window, in the tooltips, when you sell. It used to go back to the older scan after three minutes.
+- **One click opens the recipe.** Press *40 × Enchanted Leather* and Enchanting opens right on it, with the number to make; *Buy the materials* counts for the same forty.
+- **Never more crafts than pay.** Of a batch the addon now says the count that brings the most gold, and when the materials in your bags are worth more sold as they are, it says so.
+- **Lighter.** The window opens at once and its pages are drawn a piece a frame: on a character with hundreds of recipes, opening *Today* weighed 85 ms on a single frame of our bench and weighs 15 now.
+- **The full check, `/ac check`.** One click and the addon goes through itself in your game: every page, every sum, what it touches in the game's windows, its errors and what came before them, in one text to send us. No character's name is in it.
 
 Every version's changes: [CHANGELOG.md](CHANGELOG.md).
 
@@ -142,7 +137,7 @@ The app opens on **Today**: what to do now to make gold, in plain words, at one 
 - **Items straight to the auction house**: right-click an item anywhere in the terminal and its page opens at the auction house, listings and all; with the house closed its name (in your client's language) is ready to copy and paste into the search.
 - **Where things are, without the app**: the addon's world catalogue (a second folder in the same download, loaded only when needed) knows merchants and their goods, trainers and what creatures, nodes and fishing spots drop. Shift on an item's tooltip says *Where to find it*: the cheapest merchant of your side and the best place it drops, with its chance once enough was seen (*seen dropping 2 times in 5* before that); a creature's tooltip says *Worth about 12s a kill (from 140 kills)* at your house's prices; `/ac farm` lists the five best spots for your level, the nearby ones first, each with its gold an hour, where that figure comes from and *Take me there*: your own pace, which the addon measures by itself, or arithmetic said as such with its range (*at 60 kills an hour: about 1g 20s*).
 - **Farming sessions, measured by themselves**: no button. *Take me there* on a farm spot keeps a small meter on screen, in fights too: the gold made, the gold an hour, and whether it beats your best elsewhere. A session starts with the first kill, loot or gathering in the open world and ends after 10 minutes without one, on a change of zone or at logout; its active time leaves out breaks over 3 minutes and time away. It counts kills (never the same creature twice), nodes, casts, the items and coins they gave, the XP and the repair after it, and says one line at the end: *Session in Elwynn Forest: 38 min, 51 kills, loot ~4g 20s at today's prices (~6g 38s an hour)*. Then `/ac farm` adds *your pace here: 46 kills an hour, from 2 sessions: about 6g 38s an hour*, and a creature's tooltip *(you: 12 kills)*. Nothing is recorded in instances or under the game's addon restrictions.
-- **Self-test** at every login: the app shows the result in Settings → *Addon health* (`/ac selftest` runs it in game).
+- **Self-test** at every login: the app shows the result in Settings → *Addon health* (`/ac selftest` runs it in game). `/ac check` goes through the whole addon on your own data, page by page, and makes one text to send.
 
 ### Trade
 - **Bargains**: what can be resold with at least a fifth earned after the cut and the deposits, and sells enough a day to go again. Each says how the ones like it turned out (*93 in 100 worked*), how likely it is to be still there, and when far too many of the same item are on sale. *Recurring bargains* lists the items that are one again and again at your house, with the most to pay today.
@@ -357,7 +352,7 @@ Details, threat model and the latest audit (with fixes) in [`docs/SECURITY.md`](
 
 - **Discord:** [discord.gg/Mbw7CKqhy](https://discord.gg/Mbw7CKqhy): release news, help and ideas.
 - **Feedback:** [azerothcapital.com/feedback](https://azerothcapital.com/feedback/), or `/ac feedback` in game and *Send feedback…* in the app (Help menu on the Mac, Settings › About on both), which fill in your version. Messages reach the project's Discord.
-- **Bugs and ideas on GitHub:** [open an issue](https://github.com/Natsume911/Azeroth-Capital/issues/new/choose); for a bug, paste the report of `/ac selftest`.
+- **Bugs and ideas on GitHub:** [open an issue](https://github.com/Natsume911/Azeroth-Capital/issues/new/choose); for a bug, paste the text of `/ac check`.
 
 ## Documentation
 

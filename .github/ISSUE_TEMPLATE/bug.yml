@@ -42,8 +42,8 @@ body:
   - type: textarea
     id: selftest
     attributes:
-      label: Self-test report
-      description: In game type `/ac selftest`, press «Select all», copy (Ctrl+C or Cmd+C) and paste it here; or in the app, Settings › Game & addon › Self-test › Copy the report.
+      label: Full check or self-test
+      description: In game type `/ac check` (from 0.30; `/ac selftest` before), press «Select all», copy (Ctrl+C or Cmd+C) and paste it here; or in the app, Settings › Game & addon › Self-test › Copy the report.
       render: text
   - type: textarea
     id: screenshots
