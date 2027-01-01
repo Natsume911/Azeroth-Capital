@@ -92,8 +92,19 @@ function Widget:GetText() return self.text end
 function Widget:Enable() self.enabled = true end
 function Widget:Disable() self.enabled = false end
 function Widget:IsEnabled() return self.enabled end
-function Widget:CreateFontString() return M.widget() end
-function Widget:CreateTexture() return M.widget() end
+-- (What a frame holds: its regions, its frames, what each is.)
+local function region(self, kind)
+	local r, list = M.widget(), rawget(self, "mockRegions") or {}
+	r.mockKind, list[#list + 1] = kind, r
+	rawset(self, "mockRegions", list)
+	return r
+end
+function Widget:CreateFontString() return region(self, "FontString") end
+function Widget:CreateTexture() return region(self, "Texture") end
+function Widget:GetRegions() return unpack(rawget(self, "mockRegions") or {}) end
+function Widget:GetChildren() return unpack(rawget(self, "mockKids") or {}) end
+function Widget:GetObjectType() return rawget(self, "mockKind") or "Frame" end
+function Widget:GetScript(name) return rawget(self, name) end
 function Widget:CreateLine() return M.widget() end
 function Widget:GetPoint() return self.point end
 -- A click is a hardware event: restricted calls are allowed inside it,
@@ -112,9 +123,14 @@ function M.widget()
 	return setmetatable({ registered = {}, shown = true, enabled = true }, widgetMeta)
 end
 
-function CreateFrame(_, name, parent)
+function CreateFrame(kind, name, parent)
 	local f = M.widget()
-	f.createdIn = parent
+	f.createdIn, f.mockKind = parent, kind
+	if type(parent) == "table" then
+		local kids = rawget(parent, "mockKids") or {}
+		kids[#kids + 1] = f
+		rawset(parent, "mockKids", kids)
+	end
 	M.frames[#M.frames + 1] = f
 	if name then _G[name] = f end
 	return f

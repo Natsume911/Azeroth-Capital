@@ -5747,10 +5747,11 @@ fn the_addons_errors_by_place_reach_the_diagnostics() {
 		},
 	},
 	["errors"] = {
-		{ ["at"] = 1796399000, ["m"] = "Guard.lua:12: boom", ["n"] = 4, ["v"] = "0.18.0" },
+		{ ["at"] = 1796399000, ["m"] = "Guard.lua:12: boom", ["n"] = 4, ["v"] = "0.18.0", ["t"] = { "-2.0s page sell" } },
 		{ ["at"] = 1796398000, ["m"] = "blocked: UseContainerItem() (combat)", ["n"] = 1, ["v"] = "0.17.0" },
 	},
 	["addon"] = "0.18.0",
+	["check"] = { ["at"] = 1796399100, ["v"] = "0.18.0", ["n"] = 1, ["look"] = { "sell: nil x1" }, ["l"] = { "== pages", "sell: 1.2 ms", "!! sell: nil x1" } },
 	["selftest"] = { ["at"] = 1796399100, ["v"] = "0.17.0", ["b"] = "50-abc", ["ok"] = 2, ["total"] = 2, ["r"] = {}, ["notes"] = {} },
 }
 "#;
@@ -5762,6 +5763,9 @@ fn the_addons_errors_by_place_reach_the_diagnostics() {
     let text = e.diagnostics_report(&diagnostics::DiagnosticsContext::default(), NOW).unwrap();
     assert!(text.contains("  7 in all under addon 0.18.0, by place: Guard.lua:12 ×4, craft:watch ×2, Sets.lua:40 ×1"), "{text}");
     assert!(!text.contains("Mario"), "{text}");
+    // The addon's full check, whole, and the steps before an error.
+    assert!(text.contains("== Addon full check (/ac check)\n") && text.contains("addon 0.18.0: 1 to look at\n  !! sell: nil x1\n  -- pages\n  sell: 1.2 ms\n"), "{text}");
+    assert!(text.contains("Guard.lua:12: boom\n      -2.0s page sell\n"), "{text}");
     // Another version's error is listed as such: its cause may be gone.
     assert_eq!(d.errors.iter().map(|x| d.older(x)).collect::<Vec<_>>(), vec![false, true]);
     assert!(text.contains("Errors recorded: 2 (1 by another version of the addon)") && text.contains("(addon 0.17.0)  blocked: UseContainerItem() (combat)"), "{text}");

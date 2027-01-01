@@ -594,5 +594,39 @@ do
 	ns.Char().professions = saved
 end
 
+-- ------------------------------------------- as many as each still pays
+do
+	-- One herb each, five held: those pay (what is held counts at what it
+	-- would net on sale), the next ones are bought for at a loss.
+	local HERB, FLASK, SPELL = 990101, 990102, 990103
+	local H, app = ns.Home, AzerothCapitalAppData
+	AzerothCapitalAppData = nil
+	mock.itemInfo[HERB] = { "Plain Herb", 1, 10, 0, 20, 0, 7, 9, 0 }
+	mock.itemInfo[FLASK] = { "Plain Flask", 1, 10, 0, 20, 0, 7, 8, 0 }
+	mock.cachedItems[HERB], mock.cachedItems[FLASK] = true, true
+	AzerothCapitalDB.schematics[SPELL] = { name = "Plain Flask", prof = "Enchanting", out = FLASK, min = 1, max = 1, r = { { HERB, 1 } } }
+	ns.Char().recipes[SPELL] = true
+	local function market(herb, held)
+		AzerothCapitalDB.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 10, items = { [HERB] = { herb, 4000, 100, herb }, [FLASK] = { 100000, 900, 300, 100000 } } }
+		counts = { [HERB] = held }
+		mock.now = mock.now + 30
+		ns.Touch()
+		ns.Moved()
+		ns.HeldMoved()
+		return C.Value(SPELL)
+	end
+	local function gain(n) return C.Value(SPELL, {}, n).profit end
+	local v = market(97000, 5)
+	check(v and v.profit > 0 and gain(5) > gain(4) and gain(6) < gain(5), "five pay, the sixth does not: " .. tostring(v and v.profit) .. " " .. tostring(gain(5)) .. " " .. tostring(gain(6)))
+	check(H.Pays(v, 20) == 5 and H.Pays(v, 6) == 5, "of twenty, the five that pay: " .. H.Pays(v, 20))
+	check(H.Pays(v, 5) == 5 and H.Pays(v, 3) == 3 and H.Pays(v, 1) == 1, "never more than asked")
+	v = market(50000, 5)
+	check(H.Pays(v, 20) == 20, "bought for, they pay too: all of them")
+	v = market(97000, 0)
+	check(v.profit < 0 and H.Pays(v, 20) == 20, "one that pays nothing is not its business")
+	AzerothCapitalDB.scan, AzerothCapitalAppData = nil, app
+	AzerothCapitalDB.schematics[SPELL], ns.Char().recipes[SPELL] = nil, nil
+end
+
 io.write(string.format("economy tests: %d passed, %d failed\n", passed, failures))
 if failures > 0 then os.exit(1) end

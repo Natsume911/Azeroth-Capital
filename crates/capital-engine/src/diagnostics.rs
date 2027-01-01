@@ -324,6 +324,30 @@ impl Engine {
                 }
                 for e in d.errors.iter().rev().take(20) {
                     line(format!("  {} ×{}{}  {}", when(e.at), e.count, e.version.as_deref().map(|v| format!(" (addon {v})")).unwrap_or_default(), e.message));
+                    for s in &e.steps {
+                        line(format!("      {s}"));
+                    }
+                }
+            }
+        }
+
+        line(String::new());
+        line("== Addon full check (/ac check)".into());
+        match addon.as_ref().and_then(|d| d.check.as_ref()) {
+            None => line("None yet: /ac check in the game, then /reload or log out.".into()),
+            Some(c) => {
+                line(format!(
+                    "Check of {}{}: {} to look at",
+                    c.at.map(when).unwrap_or_else(|| "?".into()),
+                    c.version.as_deref().map(|v| format!(", addon {v}")).unwrap_or_default(),
+                    c.problems
+                ));
+                for l in &c.look {
+                    line(format!("  !! {l}"));
+                }
+                for l in &c.lines {
+                    // (Its headings are not the file's.)
+                    line(if l.is_empty() { String::new() } else { format!("  {}", l.replacen("== ", "-- ", 1)) });
                 }
             }
         }

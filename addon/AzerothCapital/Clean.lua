@@ -141,12 +141,16 @@ function C.AfterAuction()
 	local ah = at("AuctionHouseFrame")
 	if not ah or shown(ah) or #(C.marked or {}) == 0 then return end
 	if C.Writer(ah, "displayMode") then C.Forget(ah, "displayMode") end
+	ns.Trail.Add("cleans the auction window")
 	local visit = {}
 	C.visit = visit
 	for _, wait in ipairs(C.TRIES) do
 		C_Timer.After(wait, function()
 			if C.visit ~= visit or shown(ah) then return end
-			if C.ForgetBags() then C.visit = nil end
+			if C.ForgetBags() then
+				C.visit = nil
+				ns.Trail.Add("the bags forget who opened them")
+			end
 		end)
 	end
 end

@@ -579,6 +579,7 @@ end
 local function pick(p, spell)
 	local S = C_TradeSkillUI
 	if type(S) ~= "table" then return false end
+	ns.Trail.Add("picks recipe " .. tostring(spell))
 	if type(S.OpenRecipe) ~= "function" then
 		-- (A client without it: the page's own, the only way left.)
 		local info = type(S.GetRecipeInfo) == "function" and S.GetRecipeInfo(spell)

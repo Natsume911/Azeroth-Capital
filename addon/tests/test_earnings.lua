@@ -563,11 +563,12 @@ do
 	local function moved() ns.Touch() ns.Moved() wait(2) end
 	local function said(spell) for _, k in ipairs(T.OwnCrafts()) do if k.spell == spell and not k.later then return k end end end
 	local A, B2, M = 2454, 3390, 2447
-	-- One craft's herbs held: the first pays, ten lose.
+	-- One craft's herbs held: the first pays, ten lose: the one that pays.
 	world({ prices = { [A] = { 9400, 9400, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Potion", A, { { M, 9 } } } }, sold = { A }, held = { [M] = 9 } })
 	check(ns.CraftQueue.Valued({ { spell = 1 } })[1].profit > 0, "one craft pays")
-	eq(said(1), nil, "Today says none")
-	eq(#E.Again(), 0, "nor does this: ten would lose")
+	check(ns.CraftQueue.Value(1, {}, 10).profit < 0, "ten lose")
+	eq(said(1) and said(1).n, 1, "Today says that one")
+	eq(#E.Again() == 1 and E.Again()[1].n, 1, "so does this")
 	-- The gain is the batch's, the one Today says.
 	world({ prices = { [A] = { 5000, 5000, 900 }, [M] = { 1000, 1000, 9000 } }, recipes = { [1] = { "Potion", A, { { M, 4 } } } }, sold = { A }, held = { [M] = 4 } })
 	local e, k = E.Again()[1], said(1)

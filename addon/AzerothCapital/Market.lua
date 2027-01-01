@@ -1136,7 +1136,7 @@ function ns.OnLoad()
 		end)
 		if N then N.Set("tooltip", "attached") end
 	elseif GameTooltip and GameTooltip.HookScript then
-		GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
+		ns.HookScript(GameTooltip, "OnTooltipSetItem", function(tooltip)
 			local t = clock and clock()
 			local _, link = tooltip:GetItem()
 			local id = link and tonumber(link:match("item:(%d+)"))

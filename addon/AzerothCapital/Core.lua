@@ -66,11 +66,10 @@ local MAX_PLACES = 30
 -- line in place of the path the client gives (any folder before it, the
 -- player's own included), no name of the account's characters nor of the
 -- realm, no character's GUID.
-function ns.CleanError(err)
-	local msg = tostring(err)
-	msg = msg:gsub("%a:([\\/])", "%1")
-	msg = msg:gsub("[%w_%-%.]*[\\/][^:\n\"]*[\\/]([%w_%-%.]+%.lua)", "%1")
-	msg = msg:gsub("Player%-%d+%-%x+", "Player-?")
+function ns.CleanError(err) return ns.Cleaner()(err) end
+
+-- What cleans a text so: one for many texts looks the names up once.
+function ns.Cleaner()
 	local names = {}
 	local function name(n, as)
 		if type(n) == "string" and #n >= 2 then names[#names + 1] = { n, as } end
@@ -92,10 +91,15 @@ function ns.CleanError(err)
 	end
 	-- (Longest first: a name inside another goes after it.)
 	table.sort(names, function(a, b) return #a[1] > #b[1] end)
-	for _, n in ipairs(names) do
-		msg = msg:gsub(n[1]:gsub("%W", "%%%0"), n[2])
+	for _, n in ipairs(names) do n[1] = n[1]:gsub("%W", "%%%0") end
+	return function(err)
+		local msg = tostring(err)
+		msg = msg:gsub("%a:([\\/])", "%1")
+		msg = msg:gsub("[%w_%-%.]*[\\/][^:\n\"]*[\\/]([%w_%-%.]+%.lua)", "%1")
+		msg = msg:gsub("Player%-%d+%-%x+", "Player-?")
+		for _, n in ipairs(names) do msg = msg:gsub(n[1], n[2]) end
+		return msg
 	end
-	return msg
 end
 
 -- The errors of this version by place: the total, then { place, count }
@@ -147,7 +151,8 @@ function ns.RecordError(err, where)
 			return
 		end
 	end
-	db.errors[#db.errors + 1] = { at = ns.Now(), m = msg, n = 1, v = ns.version }
+	-- (What came before it, the first time: Trail.lua.)
+	db.errors[#db.errors + 1] = { at = ns.Now(), m = msg, n = 1, v = ns.version, t = ns.Trail and ns.Trail.Last() or nil }
 	while #db.errors > MAX_ERRORS do table.remove(db.errors, 1) end
 end
 
@@ -221,6 +226,29 @@ function ns.Safe(f, ...)
 	local ok, err = pcall(f, ...)
 	if not ok then ns.RecordError(err) end
 	return ok
+end
+
+-- The hooks on the game's functions and windows (the originals run
+-- untouched): made here, so that the full check can list them all
+-- (Traces.lua): the client does not tell who watches a function.
+ns.hooks = {}
+local function named(obj)
+	if obj == _G then return "" end
+	for _, name in ipairs({ "C_AuctionHouse", "C_Container", "C_TradeSkillUI", "GameTooltip", "AuctionHouseUtil", }) do
+		if _G[name] == obj then return name .. "." end
+	end
+	local ok, name = pcall(function() return obj.GetDebugName and obj:GetDebugName() or obj.GetName and obj:GetName() end)
+	return (ok and type(name) == "string" and name or "?") .. "."
+end
+function ns.HookGame(obj, name, fn)
+	if type(obj) == "string" then obj, name, fn = _G, obj, name end
+	ns.hooks[#ns.hooks + 1] = named(obj) .. tostring(name)
+	hooksecurefunc(obj, name, fn)
+end
+-- The same for a script of a game's frame (OnShow, OnEnter…).
+function ns.HookScript(frame, script, fn)
+	ns.hooks[#ns.hooks + 1] = named(frame) .. script
+	frame:HookScript(script, fn)
 end
 
 -- The item at a place of the bags (an ItemLocation), or nil. The client
@@ -673,6 +701,7 @@ function ns.Blocked(addon, fn, what)
 	-- With the fields of the game's windows an addon wrote last (Clean.lua):
 	-- what the game held against the addon is among them.
 	local marks = ns.Clean and ns.Clean.Names(ns.Clean.Marks()) or ""
+	ns.Trail.Add("refused by the game: " .. tostring(fn or "?"))
 	ns.RecordError(string.format("blocked: %s%s%s", tostring(fn or "?"), #where > 0 and (" (" .. table.concat(where, ", ") .. ")") or "",
 		marks ~= "" and ("; written by addons: " .. marks) or ""))
 	local off = {}

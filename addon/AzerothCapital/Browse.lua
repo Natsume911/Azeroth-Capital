@@ -11,6 +11,7 @@ local B = {}
 ns.Browse = B
 
 B.CARDS, B.BARS, B.CHIPS, B.BUTTONS = 4, 3, 12, 2
+B.pages = {} -- every view made here, by its tab (Checkup.lua goes through them)
 
 local function W() return T.W end
 local function dim(s) return W().GREY .. s .. "|r" end
@@ -67,6 +68,8 @@ end
 --            click }, … }, or nil: no cards
 --   bars     function(view): rows of chips under the views' own:
 --            { { { key, label or icon, tip = lines, on, click }, … }, … }
+--            (a row of several is a filter, and the full check presses
+--            each: a chip that does something stands alone in its row)
 --   search   function(): what the search box says while empty; nil: no box
 --   beside   function(): one chip on the box's right: { label, tip, on, click }
 --   list     function(view): the lines (each with its `key`), their title
@@ -83,7 +86,7 @@ function B.New(o)
 	local size = o.sizes or {}
 	-- Where the parts sit, each on a card (`pad` in).
 	local P = { x = 16, w = 330, rx = 384, pad = 12, top = 66, chip = 22, right = size.right or 104, rows = size.list or 24, parts = 20, partsRight = size.partsRight or 150, head = o.head or 126, gap = 8, beside = 96 }
-	local U = { P = P, VIEWS = o.views, mode = o.views[1], pick = {}, at = { list = 0, parts = 0 }, query = "", lw = P.w }
+	local U = { P = P, VIEWS = o.views, Lines = o.list, mode = o.views[1], pick = {}, at = { list = 0, parts = 0 }, query = "", lw = P.w }
 
 	function U.IsOpen() return T.frame ~= nil and T.frame:IsShown() and T.tab == o.id and not T.IsMini() end
 	function U.Refresh() if U.IsOpen() then T.Refresh() end end
@@ -103,6 +106,7 @@ function B.New(o)
 	function U.View(mode)
 		if mode == U.mode then return end
 		U.mode = mode
+		ns.Trail.Add("list " .. o.id .. " " .. tostring(mode))
 		U.Again()
 	end
 
@@ -227,6 +231,8 @@ function B.New(o)
 		p.list:Resize(P.x, lw)
 		p.list:Place(-y - 6, math.max(3, math.min(P.rows, math.floor((p.h - y - 6 - 26) / 20))))
 	end
+
+	function U.Bars(view) return o.bars and o.bars(view) or {} end
 
 	function U.Layout(p, w, h)
 		p.w, p.h = w, h
@@ -382,6 +388,7 @@ function B.New(o)
 	for _, event in ipairs(o.events or {}) do
 		ns.On(event, function() if U.IsOpen() then ns.Debounce("page:" .. o.id, 0.5, U.Refresh) end end)
 	end
+	B.pages[o.id] = U
 	return U
 end
 

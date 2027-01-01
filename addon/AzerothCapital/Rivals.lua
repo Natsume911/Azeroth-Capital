@@ -481,10 +481,10 @@ if hooksecurefunc and C_AuctionHouse then
 		if itemID then R.Posted(itemID, unit) end
 	end
 	if type(C_AuctionHouse.PostCommodity) == "function" then
-		hooksecurefunc(C_AuctionHouse, "PostCommodity", function(location, _, _, unit) ns.Safe(posted, location, unit) end)
+		ns.HookGame(C_AuctionHouse, "PostCommodity", function(location, _, _, unit) ns.Safe(posted, location, unit) end)
 	end
 	if type(C_AuctionHouse.PostItem) == "function" then
-		hooksecurefunc(C_AuctionHouse, "PostItem", function(location, _, qty, bid, buyout)
+		ns.HookGame(C_AuctionHouse, "PostItem", function(location, _, qty, bid, buyout)
 			local total = tonumber(buyout or bid)
 			if total then ns.Safe(posted, location, ns.OwnUnitPrice(total, tonumber(qty) or 1)) end
 		end)

@@ -55,6 +55,7 @@ P.KEYS = {
 	{ "later", "Lavoro rimandato ai frame seguenti", "Work put off to the next frames", "job" },
 	{ "capture", "Borse, equipaggiamento e valute all'accesso", "Bags, gear and currencies at login", "job" },
 	{ "selftest", "Autodiagnosi silenziosa", "Quiet self-test", "job" },
+	{ "check", "Controllo completo", "Full check", "job" },
 	{ "mapart", "Mappe delle zone", "Zone maps", "job" },
 	{ "pack", "Prezzi di partenza letti", "Starting prices read", "job" },
 	{ "facts", "Cosa dice il gioco degli oggetti dell'app", "What the game says of the app's items", "job" },

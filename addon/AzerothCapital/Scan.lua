@@ -198,6 +198,7 @@ function S.Start()
 		S.status = ns.T("Questo client non permette la scansione completa.", "This client does not allow a full scan.")
 		return false
 	end
+	ns.Trail.Add("a scan asked for")
 	if not S.atAuctionHouse then
 		S.status = ns.T("Apri la casa d'aste per la scansione.", "Open the auction house to scan.")
 		return false

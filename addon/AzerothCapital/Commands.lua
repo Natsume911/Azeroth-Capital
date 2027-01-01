@@ -93,6 +93,7 @@ local function help(all)
 	print("  /ac ruleset <auto|normal|pvp|rp|rp-pvp> — " .. T("il tipo di reame, se non riconosciuto", "the realm type, if not detected"))
 	print("  /ac status — " .. T("cosa è stato registrato", "what has been recorded"))
 	print("  /ac selftest — " .. T("verifica l'addon e mostra gli errori registrati, in una finestra da copiare", "checks the addon and shows the errors recorded, in a window to copy"))
+	print("  /ac check — " .. T("il controllo completo: ogni pagina, i conti sui tuoi dati, cosa l'addon tocca nel gioco, in un testo da copiare", "the full check: every page, the sums on your data, what the addon touches in the game, in one text to copy"))
 	print("  /ac perf [reset] — " .. T("quanto costa l'addon: memoria, tempi del suo lavoro, processore; reset azzera i conteggi", "what the addon costs: memory, the time of its work, CPU; reset zeroes the counts"))
 	print("  /ac feedback — " .. T("un problema o un'idea: il link della pagina per scrivercelo (con versione e client) e il Discord, da copiare", "a problem or an idea: the link of the page to tell us (with version and client) and the Discord, to copy"))
 	print("  /ac share — " .. T("i tuoi risultati della settimana, senza nomi, da copiare e inviare tu su azerothcapital.com/it/share", "your week's results, with no names, to copy and send yourself on azerothcapital.com/share"))
@@ -400,6 +401,9 @@ local function handler(msg)
 		switch("nodes")
 	elseif cmd == "selftest" or cmd == "log" then
 		ns.Selftest()
+	elseif cmd == "check" or cmd == "controllo" then
+		-- The addon goes through itself, every page and sum (Checkup.lua).
+		if not ns.Waits("Checkup") then ns.Checkup.Start() end
 	elseif cmd == "errors" or cmd == "errori" then
 		ns.ShowErrors()
 	elseif cmd == "perf" or cmd == "prestazioni" then
@@ -670,6 +674,9 @@ ns.COMMAND_GROUPS = {
 			tip = { "La versione e da dove vengono i dati.", "The version and where the data comes from." } },
 		{ cmd = "selftest", label = { "Autodiagnosi", "Self-test" },
 			tip = { "Verifica l'addon e mostra gli errori registrati, in una finestra da copiare.", "Checks the addon and shows the errors recorded, in a window to copy." } },
+		{ cmd = "check", label = { "Controllo completo", "Full check" },
+			tip = { "L'addon controlla se stesso: apre ogni pagina, rifà i conti sui tuoi dati, cerca cosa ha toccato nel gioco e mette tutto in un testo da copiare. Non compra, non vende e non invia niente.",
+				"The addon checks itself: it opens every page, does the sums again on your data, looks for what it touched in the game and puts it all in one text to copy. It buys, sells and sends nothing." } },
 		{ cmd = "perf", label = { "Prestazioni", "Performance" },
 			tip = { "Quanto costa l'addon: la sua memoria, il tempo del suo lavoro più pesante, il processore se lo misuri. Salvato anche per l'app.", "What the addon costs: its memory, the time of its heaviest work, the CPU if you measure it. Also saved for the app." } },
 		{ cmd = "feedback", main = true, label = { "Problema o idea", "Problem or idea" },
@@ -734,7 +741,7 @@ local SAME = {
 	aiuto = "help", tutti = "all", rivali = "rivals", vai = "go", chiudi = "close", versione = "version", info = "about",
 	opzioni = "options", config = "options", npc = "vendor", arbitraggio = "vendor", avvisi = "alerts",
 	suono = "sound", riserva = "reserve", borse = "bags", enchant = "ench", incanti = "ench", richieste = "ench",
-	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", errori = "errors", prestazioni = "perf", esporta = "export", dump = "export",
+	services = "servizi", bug = "feedback", segnala = "feedback", log = "selftest", controllo = "check", errori = "errors", prestazioni = "perf", esporta = "export", dump = "export",
 	oro = "gold", rifai = "again", casse = "crates", missioni = "quests", ricette = "recipes", tutte = "all", cerco = "buy", annuncio = "ad", tariffa = "fee", inizia = "start", oggi = "today", tema = "theme", stile = "theme", tieni = "keep", artigiani = "crafters", rete = "network", ordini = "chat", orders = "chat",
 }
 

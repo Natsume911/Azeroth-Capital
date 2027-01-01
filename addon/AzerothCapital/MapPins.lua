@@ -182,10 +182,10 @@ end
 -- The world map is the game's; it is only listened to.
 ns.On("PLAYER_LOGIN", function()
 	if not WorldMapFrame then return end
-	WorldMapFrame:HookScript("OnShow", function() ns.Safe(M.Refresh) end)
+	ns.HookScript(WorldMapFrame, "OnShow", function() ns.Safe(M.Refresh) end)
 	if WorldMapFrame.OnMapChanged and hooksecurefunc then
-		hooksecurefunc(WorldMapFrame, "OnMapChanged", function() ns.Safe(M.Refresh) end)
+		ns.HookGame(WorldMapFrame, "OnMapChanged", function() ns.Safe(M.Refresh) end)
 	end
 	local child = canvas()
-	if child and child.HookScript then child:HookScript("OnSizeChanged", function() ns.Safe(M.Refresh) end) end
+	if child and child.HookScript then ns.HookScript(child, "OnSizeChanged", function() ns.Safe(M.Refresh) end) end
 end)

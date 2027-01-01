@@ -168,6 +168,7 @@ end
 -- "idle", "refused", "look", "unchecked", "wrong", "disabled".
 function P.Press()
 	local A, G = ns.NativeAuction, ns.Guard
+	ns.Trail.Add("the key that posts")
 	if not P.On() then
 		return said("off", T("Il tasto che mette in vendita è spento: lo accendi in Opzioni › Avanzate.", "The key that posts is off: turn it on in Options › Advanced."))
 	end
@@ -263,8 +264,8 @@ function P.Attach()
 			{ "SetOverrideBinding", "function" }, { "ClearOverrideBindings", "function" } })
 		if missing then return false, missing end
 		for _, f in ipairs(ns.NativeAuction.SellFrames()) do
-			f:HookScript("OnShow", function() ns.Safe(P.Hold) end)
-			f:HookScript("OnHide", function() ns.Safe(P.Hold) end)
+			ns.HookScript(f, "OnShow", function() ns.Safe(P.Hold) end)
+			ns.HookScript(f, "OnHide", function() ns.Safe(P.Hold) end)
 		end
 		return true
 	end)

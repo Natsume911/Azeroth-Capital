@@ -21,6 +21,7 @@ Locales\de.lua
 Locales\es.lua
 Locales\fr.lua
 Core.lua
+Trail.lua
 News.lua
 Windows.lua
 Theme.lua
@@ -112,4 +113,6 @@ Welcome.lua
 Minimap.lua
 Options.lua
 Selftest.lua
+Traces.lua
+Checkup.lua
 Commands.lua

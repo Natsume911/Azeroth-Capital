@@ -550,6 +550,13 @@ if wants("selftest") then
 	ns.SelftestWindow()
 	open("selftest", _G.AzerothCapitalSelftestWindow, 30)
 end
+-- Not a drawing: the addon's full check (/ac check), every page measured
+-- as drawn here; its report to the terminal.
+if wanted["check"] then
+	ns.Checkup.Start()
+	for _, line in ipairs(ns.Checkup.Report()) do io.stdout:write(line, "\n") end
+	open("check", _G.AzerothCapitalSelftestWindow, 30)
+end
 if wants("options") or wants("advanced") then
 	ns.Options.Layout()
 	local f = ns.Options.frame

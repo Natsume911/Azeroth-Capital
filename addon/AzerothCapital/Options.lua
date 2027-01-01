@@ -439,7 +439,7 @@ end
 function O.LevelsText()
 	local names = {}
 	for _, slug in ipairs(ns.Leveling and ns.Leveling.OffList() or {}) do names[#names + 1] = ns.ProfessionLabel(slug) end
-	return string.format(ns.T("Professioni che non sali: %s", "Professions you are not levelling: %s"), #names > 0 and table.concat(names, ", ") or ns.T("nessuna", "none"))
+	return string.format(ns.T("Professioni che non sali: %s", "Professions you are not levelling: %s"), #names > 2 and #names or #names > 0 and table.concat(names, ", ") or ns.T("nessuna", "none"))
 end
 
 -- The size of the terminal: 80 % to 130 %.
@@ -551,6 +551,7 @@ local function layout(f)
 	place(f.perf, f.advanced, 312, y)
 	y = y - 26
 	place(f.levels, f.advanced, 16, y)
+	place(f.check, f.advanced, 312, y)
 	y = y - 26
 	out.advancedBottom = y
 	local footer = math.min(out.mainBottom, out.advancedBottom) - GAP - 6
@@ -715,7 +716,11 @@ function fill(f)
 		function() if ns.Never then ns.Never.ShowList() end end)
 	-- The professions not raised (Leveling.lua L.Off): a click opens their
 	-- cards, where each is left out or raised again.
-	f.levels = button(f.advanced, 510, O.LevelsText, function() if ns.Terminal then ns.Terminal.ShowTab("professions") end end)
+	f.levels = button(f.advanced, 280, O.LevelsText, function() if ns.Terminal then ns.Terminal.ShowTab("professions") end end)
+	-- The addon goes through itself (Checkup.lua), as /ac check does.
+	f.check = button(f.advanced, 214, function() return ns.T("Controllo completo dell'addon", "Full check of the addon") end, function()
+		if not ns.Waits("Checkup") then ns.Checkup.Start() end
+	end)
 	-- What the addon costs (Perf.lua): the report, as /ac perf gives it.
 	f.perf = button(f.advanced, 214, function() return ns.T("Prestazioni dell'addon", "Addon performance") end, function()
 		if ns.Typed then ns.Typed("perf") elseif ns.Perf then ns.Perf.Show() end

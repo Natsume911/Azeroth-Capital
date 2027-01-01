@@ -443,6 +443,15 @@ function W:GetParent() return P[self].parent end
 function W:GetName() return P[self].name end
 function W:GetObjectType() return P[self].kind end
 function W:IsObjectType(k) return P[self].kind == k end
+-- (A frame's children are its frames; its texts and textures its regions.)
+local REGION = { FontString = true, Texture = true, Line = true }
+local function under(self, regions)
+	local out = {}
+	for _, c in ipairs(P[self].children) do if (REGION[P[c].kind] or false) == regions then out[#out + 1] = c end end
+	return unpack(out)
+end
+function W:GetChildren() return under(self, false) end
+function W:GetRegions() return under(self, true) end
 function W:IsForbidden() return false end
 function W:IsProtected() return P[self].secure or false end
 
@@ -618,6 +627,8 @@ function W:SetShadowColor(r, g, b, a) P[textOf(self)].shadow = { r, g, b, a or 1
 function W:SetShadowOffset(x, y) P[textOf(self)].sx, P[textOf(self)].sy = x, y end
 function W:SetJustifyH(j) P[textOf(self)].justify = j end
 function W:SetJustifyV(j) P[textOf(self)].justifyV = j end
+function W:GetJustifyH() return P[textOf(self)].justify or "CENTER" end
+function W:GetJustifyV() return P[textOf(self)].justifyV or "MIDDLE" end
 function W:SetWordWrap(on) P[textOf(self)].wrap = on and true or false touch() end
 function W:SetNonSpaceWrap() end
 function W:SetMaxLines(n) P[textOf(self)].maxLines = n touch() end

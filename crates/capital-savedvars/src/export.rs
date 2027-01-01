@@ -620,12 +620,27 @@ pub struct AddonDiagnostics {
     /// The last `/ac perf` report (also written at logout).
     #[serde(default)]
     pub perf: Option<AddonPerf>,
+    /// The last full check (`/ac check`).
+    #[serde(default)]
+    pub check: Option<AddonCheck>,
     /// The well-known addons running beside it, as last noted, and what it
     /// adapted for them.
     #[serde(default)]
     pub coexist: Vec<String>,
     #[serde(default)]
     pub coexist_adapted: Vec<String>,
+}
+
+/// The addon's full check of itself in the game (`/ac check`,
+/// `db.check`): what to look at first, then every line of its report.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AddonCheck {
+    pub at: Option<Timestamp>,
+    pub version: Option<String>,
+    /// How many things to look at.
+    pub problems: u32,
+    pub look: Vec<String>,
+    pub lines: Vec<String>,
 }
 
 /// What the addon measured of itself (`/ac perf`, `db.perf`).
@@ -668,6 +683,9 @@ pub struct AddonError {
     pub message: String,
     pub count: u32,
     pub version: Option<String>,
+    /// The addon's last steps before its first time.
+    #[serde(default)]
+    pub steps: Vec<String>,
 }
 
 impl AddonDiagnostics {
@@ -987,6 +1005,18 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
     if let Some(p) = db.get("perf").and_then(LuaValue::as_table) {
         out.diagnostics.perf = Some(perf_report(p));
     }
+    let texts = |t: &LuaTable, key: &str, max: usize| -> Vec<String> {
+        t.get(key).and_then(LuaValue::as_table).map(|l| l.entries.values().filter_map(|v| text(v, 300)).take(max).collect()).unwrap_or_default()
+    };
+    if let Some(c) = db.get("check").and_then(LuaValue::as_table) {
+        out.diagnostics.check = Some(AddonCheck {
+            at: int(c, "at"),
+            version: string(c, "v").filter(|v| v.len() <= 24),
+            problems: int(c, "n").and_then(|n| u32::try_from(n).ok()).unwrap_or(0),
+            look: texts(c, "look", 60),
+            lines: texts(c, "l", 800),
+        });
+    }
     if let Some(c) = db.get("coexist").and_then(LuaValue::as_table) {
         // Addon folder names only: letters, digits, `_` and `-`.
         let names = |key: &str| -> Vec<String> {
@@ -1032,6 +1062,7 @@ pub fn decode_db(db: &LuaTable) -> Result<AddonExport, ExportError> {
                     message: e.get("m").and_then(|m| text(m, 300))?,
                     count: int(e, "n").and_then(|v| u32::try_from(v).ok()).unwrap_or(1),
                     version: string(e, "v"),
+                    steps: texts(e, "t", 20),
                 })
             })
             .collect();
@@ -2733,6 +2764,20 @@ mod tests {
         assert_eq!(p.events[0].key, "BAG_UPDATE_DELAYED");
         assert_eq!(e.diagnostics.coexist, vec!["Auctionator".to_string(), "ElvUI".to_string()]);
         assert_eq!(e.diagnostics.coexist_adapted.len(), 1);
+    }
+
+    #[test]
+    fn decodes_the_addons_full_check_and_the_steps_before_an_error() {
+        let text = r#"AzerothCapitalDB = { schema = 2, characters = {}, addon = "0.30.0",
+            errors = { { at = 1765000000, m = "Guard.lua:12: boom", n = 2, v = "0.30.0", t = { "-3.2s page sell", "-0.1s merchant opens" } }, { at = 1765000001, m = "Sets.lua:3: x" } },
+            check = { at = 1765000100, v = "0.30.0", b = "400-abc", n = 2, s = 12, look = { "the scan: item 5: cheapest 0", "sell: nil x1" },
+                l = { "", "== client", "level 58", 7, "== pages" } } }"#;
+        let d = decode_file(text).unwrap().diagnostics;
+        assert_eq!(d.errors[0].steps, vec!["-3.2s page sell".to_string(), "-0.1s merchant opens".to_string()]);
+        assert!(d.errors[1].steps.is_empty());
+        let c = d.check.expect("read");
+        assert_eq!((c.at, c.version.as_deref(), c.problems, c.look.len()), (Some(1_765_000_100), Some("0.30.0"), 2, 2));
+        assert_eq!(c.lines, ["", "== client", "level 58", "== pages"], "in order, texts alone");
     }
 
     #[test]

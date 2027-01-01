@@ -524,7 +524,7 @@ ns.On("CURSOR_CHANGED", cursor)
 ns.On("CURSOR_UPDATE", cursor)
 -- A destroy: whatever drops next is no use.
 if type(DeleteCursorItem) == "function" and hooksecurefunc then
-	hooksecurefunc("DeleteCursorItem", function() quietUntil = clock() + R.QUIET end)
+	ns.HookGame("DeleteCursorItem", function() quietUntil = clock() + R.QUIET end)
 end
 
 -- A loading screen closes every window: none is left open by a closing

@@ -57,7 +57,7 @@ local CHECKS = {
 local MODULES = {
 	{ "Theme.lua", "Theme" }, { "Sets.lua", "Sets" }, { "Never.lua", "Never" }, { "NotNow.lua", "NotNow" }, { "Pack.lua", "Pack" }, { "History.lua", "History" }, { "Gather.lua", "Gather" }, { "Learn.lua", "Learn" },
 	{ "Share.lua", "Share" }, { "Export.lua", "Export" }, { "Hud.lua", "Hud" }, { "Meter.lua", "Meter" }, { "Goal.lua", "Goal" }, { "Want.lua", "Want" },
-	{ "Perf.lua", "Perf" }, { "PerfMark.lua", "PerfMark" }, { "Locale.lua", "AddCatalogue" }, { "News.lua", "Notify" }, { "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
+	{ "Trail.lua", "Trail" }, { "Traces.lua", "Traces" }, { "Checkup.lua", "Checkup" }, { "Perf.lua", "Perf" }, { "PerfMark.lua", "PerfMark" }, { "Locale.lua", "AddCatalogue" }, { "News.lua", "Notify" }, { "Capture.lua", "BagIDs" }, { "Character.lua", "CaptureGear" }, { "Merchant.lua", "CaptureMerchant" },
 	{ "Market.lua", "GetPrice" }, { "Items.lua", "Items" }, { "Routes.lua", "Mark" }, { "Places.lua", "Places" }, { "AuctionQueue.lua", "Queue" }, { "Auctions.lua", "Auctions" },
 	{ "Windows.lua", "Windows" }, { "Leveling.lua", "Leveling" }, { "Trainer.lua", "Trainer" }, { "SkillData.lua", "SkillData" }, { "RankGuide.lua", "RankGuide" }, { "Planner.lua", "Planner" }, { "MapArt.lua", "MapArt" }, { "MapPins.lua", "MapPins" }, { "Auctionator.lua", "Auctionator" }, { "Coexist.lua", "Coexist" }, { "Scan.lua", "Scan" }, { "Vendor.lua", "Vendor" }, { "HotfixData.lua", "HotfixData" }, { "Proof.lua", "Proof" }, { "Spots.lua", "Spots" }, { "Guard.lua", "Guard" }, { "Anomaly.lua", "Anomaly" }, { "Why.lua", "Why" }, { "Crafting.lua", "CraftQueue" }, { "RecipeItems.lua", "RecipeItems" },
 	{ "Errands.lua", "Errands" }, { "Session.lua", "Session" }, { "Follow.lua", "Follow" }, { "Updates.lua", "Updates" }, { "Clean.lua", "Clean" }, { "Native.lua", "Native" }, { "NativeAuction.lua", "NativeAuction" }, { "PostKey.lua", "PostKey" }, { "Cancel.lua", "Cancel" }, { "Rivals.lua", "Rivals" }, { "Alts.lua", "Alts" }, { "NativeCraft.lua", "NativeCraft" }, { "Disenchant.lua", "Disenchant" }, { "Resale.lua", "Resale" }, { "Facts.lua", "Facts" }, { "CrateFavor.lua", "CrateFavor" }, { "FavorData.lua", "FavorData" }, { "Favor.lua", "Favor" }, { "Browse.lua", "Browse" }, { "FavorUI.lua", "FavorUI" }, { "QuestData.lua", "QuestData" }, { "Levels.lua", "Levels" }, { "Quests.lua", "QuestGoods" }, { "Recipes.lua", "AllRecipes" }, { "QuestsUI.lua", "QuestsUI" }, { "RecipesUI.lua", "RecipesUI" }, { "Earnings.lua", "Earnings" }, { "EarningsUI.lua", "EarningsUI" }, { "World.lua", "World" }, { "Sessions.lua", "Farming" }, { "Services.lua", "Services" }, { "Artisans.lua", "Artisans" }, { "Network.lua", "Network" }, { "Orders.lua", "Orders" }, { "Calendar.lua", "Calendar" }, { "Raid.lua", "Raid" }, { "Home.lua", "Home" }, { "Terminal.lua", "Terminal" }, { "Recap.lua", "Recap" }, { "VendorUI.lua", "VendorUI" }, { "OrdersUI.lua", "OrdersUI" }, { "ArtisansUI.lua", "ArtisansUI" }, { "Results.lua", "Results" }, { "Welcome.lua", "Welcome" }, { "Minimap.lua", "MinimapButton" }, { "Options.lua", "Options" }, { "Commands.lua", "Command" },
@@ -344,7 +344,7 @@ local win
 
 local function buildWindow()
 	local Th = ns.Theme
-	local f = Th.Window("AzerothCapitalSelftestWindow", 620, 460, "DIALOG", ns.T("Azeroth Capital · autodiagnosi", "Azeroth Capital · self-test"))
+	local f = Th.Window("AzerothCapitalSelftestWindow", 700, 460, "DIALOG", "")
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
@@ -370,7 +370,7 @@ local function buildWindow()
 	edit:SetMaxLetters(0)
 	edit:EnableMouse(true)
 	edit:SetFontObject(ChatFontNormal or GameFontHighlightSmall)
-	edit:SetWidth(560)
+	edit:SetWidth(640)
 	edit:SetScript("OnEscapePressed", function() f:Hide() end)
 	edit:SetScript("OnTextChanged", function(self, user)
 		if user and self:GetText() ~= f.text then self:SetText(f.text or "") end
@@ -385,18 +385,17 @@ local function buildWindow()
 		b:SetScript("OnClick", function() ns.Safe(run) end)
 		return b
 	end
-	f.pick = button(170, 14, ns.T("Seleziona tutto", "Select all"), function()
+	f.pick = button(150, 14, ns.T("Seleziona tutto", "Select all"), function()
 		edit:SetFocus()
 		edit:HighlightText()
 	end)
-	f.again = button(150, 190, ns.T("Rifai il controllo", "Check again"), function()
-		ns.Selftest(true)
-		ns.SelftestWindow()
-	end)
-	f.clear = button(150, 346, ns.T("Svuota gli errori", "Clear the errors"), function()
+	f.again = button(140, 168, ns.T("Rifai il controllo", "Check again"), function() f.run() end)
+	f.clear = button(140, 312, ns.T("Svuota gli errori", "Clear the errors"), function()
 		ns.db.errors, ns.db.errorCount = {}, nil
 		ns.SelftestWindow()
 	end)
+	-- The full check (Checkup.lua), from the self-test's report.
+	f.full = button(150, 456, ns.T("Controllo completo", "Full check"), function() if not ns.Waits("Checkup") then ns.Checkup.Start() end end)
 	f.hint = Th.Text(f, "muted")
 	f.hint:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 20)
 	f.hint:SetText(IsMacClient and IsMacClient() and ns.T("Cmd+C copia", "Cmd+C copies") or ns.T("Ctrl+C copia", "Ctrl+C copies"))
@@ -405,15 +404,31 @@ local function buildWindow()
 	return f
 end
 
--- Shows the last report, from the top. /ac selftest opens it.
-function ns.SelftestWindow()
+-- A report in the window, from the top: `again` runs its check anew. The
+-- self-test's own has the errors to clear and the full check beside.
+function ns.ReportWindow(title, lines, again)
 	win = win or buildWindow()
-	win.text = table.concat(ns.SelftestReport(), "\n")
+	win.title:SetText(title)
+	win.run = again
+	win.text = table.concat(lines, "\n")
 	win.edit:SetText(win.text)
 	win.edit:SetCursorPosition(0)
 	win.scroll:SetVerticalScroll(0)
-	if ns.db.errors and #ns.db.errors > 0 then win.clear:Enable() else win.clear:Disable() end
+	win.clear:Hide()
+	win.full:Hide()
 	win:Show()
+	return win
+end
+
+-- Shows the last report. /ac selftest opens it.
+function ns.SelftestWindow()
+	ns.ReportWindow(ns.T("Azeroth Capital · autodiagnosi", "Azeroth Capital · self-test"), ns.SelftestReport(), function()
+		ns.Selftest(true)
+		ns.SelftestWindow()
+	end)
+	win.clear:Show()
+	win.full:Show()
+	if ns.db.errors and #ns.db.errors > 0 then win.clear:Enable() else win.clear:Disable() end
 	return win
 end
 

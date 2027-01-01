@@ -1492,7 +1492,7 @@ function V.OnStarted(itemID, quantity)
 	V.Changed()
 end
 if hooksecurefunc and C_AuctionHouse and type(C_AuctionHouse.StartCommoditiesPurchase) == "function" then
-	hooksecurefunc(C_AuctionHouse, "StartCommoditiesPurchase", function(...) ns.Safe(V.OnStarted, ...) end)
+	ns.HookGame(C_AuctionHouse, "StartCommoditiesPurchase", function(...) ns.Safe(V.OnStarted, ...) end)
 end
 
 -- The Confirm button's click (a commodity's second click).

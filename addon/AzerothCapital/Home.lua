@@ -516,6 +516,35 @@ local function paid(v, n, held, money)
 	return low
 end
 
+-- Of `n` crafts at once, as many as each still adds to the gain of the
+-- whole: those made of what is held may pay and the next ones, bought for,
+-- not; and the more are posted together, the more deposits are lost. One at
+-- least. (Each craft adds no more than the one before: looked for by
+-- halves, and only when the last one adds nothing.)
+function H.Pays(v, n)
+	local C, one = ns.CraftQueue, num(v.profit)
+	if n <= 1 or one <= 0 or not (C and C.Value) then return n end
+	local function work()
+		local memo, gains = {}, { one }
+		local function gain(k)
+			if not gains[k] then
+				local w = C.Value(v.spell, memo, k)
+				gains[k] = w and tonumber(w.profit) or false
+			end
+			return gains[k]
+		end
+		-- (One without a price further on is for the one who asked.)
+		if not gain(n) or gain(n) > num(gain(n - 1)) then return n end
+		local low, high = 1, n + 1
+		while high - low > 1 do
+			local mid = math.floor((low + high) / 2)
+			if num(gain(mid)) > num(gain(mid - 1)) then low = mid else high = mid end
+		end
+		return low
+	end
+	return ns.Memo and ns.Memo("home:pays:" .. tostring(v.spell) .. ":" .. n, work) or work()
+end
+
 -- The units of a product the character can count on selling in a day: a
 -- tenth of what the house sells, or what it sells itself on a day it sells
 -- any, when more (the app's rule, ns.DayRoom). Second value: true when it is
@@ -742,7 +771,8 @@ end
 -- How many of a valued recipe to make now, the same number wherever it is
 -- said (Today, All recipes, the sheet to copy): the app's plan's when it has
 -- some, else H.CraftCount's as far as the gold goes for the materials still
--- to buy, one at least when it says any.
+-- to buy and as each craft more still adds to the gain, one at least when
+-- it says any.
 function H.ToMake(v, mine)
 	local function work()
 		local plan = H.PlanLeft()
@@ -751,7 +781,7 @@ function H.ToMake(v, mine)
 	end
 	local b = ns.Memo and ns.Memo("home:beside", work) or work()
 	if b.plan[v.spell] then return b.plan[v.spell] end
-	return paid(v, (H.CraftCount(v, mine)), b.held, b.money)
+	return H.Pays(v, paid(v, (H.CraftCount(v, mine)), b.held, b.money))
 end
 
 -- `plan`: the crafts of the app's plan still to make (H.PlanLeft): listed
@@ -774,7 +804,7 @@ function H.OwnCrafts(out, plan)
 			if one > money then n = 1 end
 			-- (Nor those one of whose reagents runs out and has no price:
 			-- what is held may cover one craft and not the next.)
-			n = paid(v, n, held, money)
+			n = H.Pays(v, paid(v, n, held, money))
 			if n < most then n, sale, day = H.CraftCount(v, mine, n) end
 			local gain = num(v.profit)
 			if n > 1 then

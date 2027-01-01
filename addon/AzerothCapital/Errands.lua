@@ -332,13 +332,14 @@ function E.BoughtHere(index, qty)
 	bought(id, qty, cost, count(id), (GetMoney() or 0) - cost).entries[1].rs = not reagent or nil
 end
 if type(BuyMerchantItem) == "function" and hooksecurefunc then
-	hooksecurefunc("BuyMerchantItem", function(index, qty) ns.Safe(E.BoughtHere, index, qty) end)
+	ns.HookGame("BuyMerchantItem", function(index, qty) ns.Safe(E.BoughtHere, index, qty) end)
 end
 
 -- The next line bought, all of it with the one click the button names.
 function E.BuyNext()
 	local e = E.VendorList()[1]
 	if not e then return false end
+	ns.Trail.Add("buys from the merchant")
 	if freeSlots() == 0 then
 		E.merchantStatus = ns.T("Borse piene.", "Bags full.")
 		return false
@@ -576,6 +577,7 @@ end
 -- Starts collecting (`auto`: by itself, when the mailbox opened).
 function E.StartCollect(auto)
 	if E.mailRunning then return false end
+	ns.Trail.Add("collects the mail" .. (auto and " by itself" or ""))
 	-- Read the invoices first: once the gold is taken, the letter is gone.
 	if ns.CaptureMail then ns.CaptureMail() end
 	E.mailRunning, mailSteps, E.mailLeft, E.mailFailed = true, 0, nil, nil
@@ -844,6 +846,7 @@ end
 -- Starts taking from the bank (`auto`: by itself, when the bank opened).
 function E.StartBank(auto)
 	if E.bankRunning then return false end
+	ns.Trail.Add("takes from the bank" .. (auto and " by itself" or ""))
 	local items = E.BankNeeds()
 	E.bankRunning, bankSteps, E.bankLeft = true, 0, nil
 	-- `counted`: the game's count of the bags can tell whether a move worked.

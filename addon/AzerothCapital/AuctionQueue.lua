@@ -1187,7 +1187,7 @@ end
 
 local function hookAH(name, fn)
 	if hooksecurefunc and C_AuctionHouse and type(C_AuctionHouse[name]) == "function" then
-		hooksecurefunc(C_AuctionHouse, name, function(...) ns.Safe(fn, ...) end)
+		ns.HookGame(C_AuctionHouse, name, function(...) ns.Safe(fn, ...) end)
 		return true
 	end
 	return false

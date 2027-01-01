@@ -1145,4 +1145,14 @@ AzerothCapitalDB = {
 			},
 		},
 	},
+	["visits"] = {
+		["auction"] = 1,
+		["bank"] = 1,
+		["mail"] = 1,
+		["merchant"] = 1,
+		["profession"] = 1,
+		["trade"] = 1,
+		["trainer"] = 1,
+		["v"] = "0.7.0",
+	},
 }

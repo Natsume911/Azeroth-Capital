@@ -1962,7 +1962,7 @@ function W.Attach()
 			return true
 		end
 		if GameTooltip and GameTooltip.HookScript then
-			GameTooltip:HookScript("OnTooltipSetUnit", function(tooltip)
+			ns.HookScript(GameTooltip, "OnTooltipSetUnit", function(tooltip)
 				ns.Safe(W.OnUnit, tooltip)
 				tooltip:Show()
 			end)

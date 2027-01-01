@@ -76,7 +76,7 @@ read_globals = {
 	"ITEM_DISENCHANT_NOT_DISENCHANTABLE", "ITEM_SOULBOUND", "InCombatLockdown", "InRepairMode", "InterfaceOptions_AddCategory",
 	"InviteUnit", "IsAddOnLoaded", "IsEquippedItem", "IsFishingLoot", "IsInGroup", "IsInGuild", "IsInInstance",
 	"IsInRaid", "IsMacClient", "IsPlayerSpell", "IsResting", "IsShiftKeyDown", "IsTradeskillTrainer",
-	"ItemLocation", "ContainerFrameCombinedBagsMixin", "issecurevariable", "LE_PARTY_CATEGORY_INSTANCE", "LoadAddOn", "MERCHANT_ITEMS_PER_PAGE", "MailFrame",
+	"ItemLocation", "ContainerFrameCombinedBagsMixin", "issecurevariable", "issecrettable", "canaccesstable", "ScriptErrorsFrame", "BugGrabber", "WorldFrame", "GetPhysicalScreenSize", "LE_PARTY_CATEGORY_INSTANCE", "LoadAddOn", "MERCHANT_ITEMS_PER_PAGE", "MailFrame",
 	"MerchantFrame", "MerchantSellAllJunkButton", "Minimap", "PRICE_DISPLAY_WIDTH", "PlaySound", "ProfessionsFrame", "RaidNotice_AddMessage",
 	"RaidWarningFrame", "ReloadUI", "SOUNDKIT", "ScrollUtil", "Settings", "TRADE_ENCHANT_SLOT", "TakeInboxItem",
 	"TakeInboxMoney", "TomTom", "TooltipDataProcessor", "TradeFrame", "TradeSkillFrame", "UIErrorsFrame",

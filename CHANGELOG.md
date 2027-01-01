@@ -5,7 +5,11 @@ The addon's section is also its release notes on CurseForge.
 
 ## Unreleased
 
+### Added
+- **Addon: the full check, `/ac check`.** One click and the addon goes through itself in the real game, on your own data: it opens every page, list and filter of its window, passes the pointer over everything, writes the tooltips of your goods, does the sums again by rules that always hold, looks through the game's own tables for anything it wrote there, and gathers its errors with the steps that came before each. It makes one text to copy, with what to look at first; the app's diagnostics file carries it too. It buys, posts, crafts and sends nothing, puts back what it moved, and no character's name is in the text. Also in the self-test's window and in the Advanced options.
+
 ### Fixed
+- **Addon: never more crafts than pay.** Of a batch, the first crafts may use what you already hold and the next ones have to buy, and the more you post together the more deposits are lost: the count could go past the point where one more craft loses gold. It happened to about 1 batch in 16 on made-up markets; now it stops at the craft that still adds to the gain, on *Today*, *All recipes*, the sheet and the next step.
 - **Addon: items in the bags and the bank's free tab no longer refused by the game.** With the profession window open beside the bank, or after a visit to the auction house, the game could block the bank's first tab, or an item used from the bags in a fight, and name Azeroth Capital: it held against the addon the recipe, the quantity or the length the addon had written in its windows. The addon now asks the game to pick the recipe and sets the quantity as if typed, and once the auction house is closed it takes away what was left. Should the game still refuse one, the news says at once what puts it right (`/reload`), and the record names the field.
 - **Addon: lighter tooltips.** Going from one item to another a few seconds apart, the plan, the buy list and the recipes were worked out again at each, though nothing had moved: on the test harness an item's tooltip took 3.9 ms, and takes 0.35 now.
 - **Addon: no more hidden error when the sell window empties** just as its prices arrive.

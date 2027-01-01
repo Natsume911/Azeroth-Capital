@@ -78,7 +78,7 @@ end
 -- error in `fn` is caught). False when there is nothing to hook.
 function N.Hook(obj, method, fn)
 	if not (hooksecurefunc and type(obj) == "table" and type(obj[method]) == "function") then return false end
-	hooksecurefunc(obj, method, function(...) ns.Safe(fn, ...) end)
+	ns.HookGame(obj, method, function(...) ns.Safe(fn, ...) end)
 	return true
 end
 

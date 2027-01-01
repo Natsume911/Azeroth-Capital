@@ -5550,6 +5550,7 @@ end
 local function choose(id)
 	id = T.ViewFor(id)
 	T.tab = id
+	ns.Trail.Add("page " .. id)
 	local g = T.GroupOf(id)
 	if g then
 		T.lastView = T.lastView or {}

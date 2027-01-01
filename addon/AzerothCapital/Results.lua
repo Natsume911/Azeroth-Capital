@@ -288,6 +288,8 @@ function R.Run(msg)
 	msg = trim(msg)
 	local run = ns.Command
 	if not run then return nil end
+	-- (Its first word: what follows may be a name.)
+	ns.Trail.Add("types /ac " .. (msg:match("^%a+") or ""))
 	local lines, ok, err = R.Capture(run, msg)
 	if not lines then return nil end
 	if not ok then

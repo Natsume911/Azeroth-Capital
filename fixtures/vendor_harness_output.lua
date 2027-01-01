@@ -1155,4 +1155,9 @@ AzerothCapitalDB = {
 		["eu/normal/alliance"] = {
 		},
 	},
+	["visits"] = {
+		["auction"] = 1,
+		["merchant"] = 2,
+		["v"] = "0.7.0",
+	},
 }

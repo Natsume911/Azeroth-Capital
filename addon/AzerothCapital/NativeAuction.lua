@@ -754,6 +754,7 @@ end)
 -- buy page gets the quantity written.
 function A.Search(e)
 	if not e then return nil end
+	ns.Trail.Add("searches item " .. tostring(e.i))
 	A.lastChip = e.i
 	A.opened = A.opened or {}
 	A.opened[e.i] = true
@@ -1159,6 +1160,7 @@ end
 -- in a game sell window, as the player would type it.
 function A.WritePrice(frame, s, itemID, withDuration, plan)
 	if not ns.WriteBoxes() then return false end
+	ns.Trail.Add("writes the price of item " .. tostring(itemID))
 	frame.PriceInput:SetAmount(s.price)
 	if withDuration then A.WriteLength(frame, s.duration) end
 	-- The quantity, written with the first price only: the sell list's
@@ -1883,8 +1885,8 @@ local function hookHover(frame)
 	if hovered[frame] or type(frame.HookScript) ~= "function" then return end
 	hovered[frame] = true
 	-- Added after the game's own hover script, never in place of it.
-	frame:HookScript("OnEnter", function(self) ns.Safe(A.RowTooltip, self) end)
-	frame:HookScript("OnLeave", function(self)
+	ns.HookScript(frame, "OnEnter", function(self) ns.Safe(A.RowTooltip, self) end)
+	ns.HookScript(frame, "OnLeave", function(self)
 		if A.tipOwner == self and GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
 		A.tipOwner = nil
 	end)
@@ -2395,7 +2397,7 @@ if hooksecurefunc and C_AuctionHouse then
 	end
 	for _, name in ipairs({ "PostCommodity", "PostItem" }) do
 		if type(C_AuctionHouse[name]) == "function" then
-			hooksecurefunc(C_AuctionHouse, name, function(location) ns.Safe(posting, location) end)
+			ns.HookGame(C_AuctionHouse, name, function(location) ns.Safe(posting, location) end)
 		end
 	end
 end
@@ -2488,7 +2490,7 @@ function A.Attach()
 			TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt) ns.Safe(A.OnItemTooltip, tt) end)
 		end
 		if type(f.HookScript) == "function" then
-			f:HookScript("OnShow", function()
+			ns.HookScript(f, "OnShow", function()
 				ns.Safe(A.CheckOwned)
 				paintAuctionsSoon()
 			end)
@@ -2503,7 +2505,7 @@ local function attachBags()
 		if not (ns.Clean and ns.Clean.BagFrames()) then return false, "ContainerFrameContainer.ContainerFrames" end
 		-- Bags opened while the house is open are painted too.
 		if type(ContainerFrame_GenerateFrame) == "function" and hooksecurefunc then
-			hooksecurefunc("ContainerFrame_GenerateFrame", function() paintBagsSoon() end)
+			ns.HookGame("ContainerFrame_GenerateFrame", function() paintBagsSoon() end)
 		end
 		return true
 	end)

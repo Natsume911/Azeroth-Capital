@@ -358,7 +358,7 @@ ns.On("MAIL_CLOSED", function() ns.Safe(settle) end)
 -- ---------------------------------------------------- what the player does
 
 local function after(name, fn)
-	if hooksecurefunc and type(_G[name]) == "function" then hooksecurefunc(name, function(...) ns.Safe(fn, ...) end) end
+	if hooksecurefunc and type(_G[name]) == "function" then ns.HookGame(name, function(...) ns.Safe(fn, ...) end) end
 end
 after("TakeInboxMoney", taken)
 after("AutoLootMailItem", taken)
@@ -390,7 +390,7 @@ end
 if hooksecurefunc and C_AuctionHouse then
 	for _, name in ipairs({ "PostItem", "PostCommodity", "ConfirmPostItem", "ConfirmPostCommodity", }) do
 		local commodity = name:find("Commodity", 1, true) ~= nil
-		if type(C_AuctionHouse[name]) == "function" then hooksecurefunc(C_AuctionHouse, name, function(...) ns.Safe(posted, commodity, ...) end) end
+		if type(C_AuctionHouse[name]) == "function" then ns.HookGame(C_AuctionHouse, name, function(...) ns.Safe(posted, commodity, ...) end) end
 	end
 end
 -- A post the game refused, or asks about first: no deposit goes.

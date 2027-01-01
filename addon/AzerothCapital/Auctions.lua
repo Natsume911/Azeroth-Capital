@@ -1086,12 +1086,12 @@ end
 
 if hooksecurefunc and C_AuctionHouse then
 	if type(C_AuctionHouse.PostCommodity) == "function" then
-		hooksecurefunc(C_AuctionHouse, "PostCommodity", function(location, duration, qty, unit)
+		ns.HookGame(C_AuctionHouse, "PostCommodity", function(location, duration, qty, unit)
 			ns.Safe(A.RecordPost, location, duration, qty, unit, true)
 		end)
 	end
 	if type(C_AuctionHouse.PostItem) == "function" then
-		hooksecurefunc(C_AuctionHouse, "PostItem", function(location, duration, qty, bid, buyout)
+		ns.HookGame(C_AuctionHouse, "PostItem", function(location, duration, qty, bid, buyout)
 			ns.Safe(A.RecordPost, location, duration, qty, buyout or bid, false)
 		end)
 	end
