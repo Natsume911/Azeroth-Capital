@@ -5552,6 +5552,25 @@ function T.MarketText()
 	return d and S and S.MarketText and S.MarketText(d.market) or ""
 end
 
+-- Over a page that stays as it was last drawn until it is ready: a click
+-- on a row of then (a craft made meanwhile) does nothing.
+function T.Veil(pane)
+	local v = T.veil
+	if not pane then
+		if v then v:Hide() end
+		return
+	end
+	if not v then
+		v = CreateFrame("Frame", nil, T.frame)
+		v:EnableMouse(true)
+		T.veil = v
+	end
+	v:ClearAllPoints()
+	v:SetAllPoints(pane)
+	v:SetFrameLevel((tonumber((pane:GetFrameLevel())) or 1) + 200)
+	v:Show()
+end
+
 -- (`bare`: the window round the page, which stays as it was last drawn.)
 local draw = ns.Steadily(function(bare)
 	local f = T.frame
@@ -5570,6 +5589,7 @@ local draw = ns.Steadily(function(bare)
 		if tab.id == T.tab then
 			pane:Show()
 			if not bare then tab.fill(pane) end
+			T.Veil(bare and pane or nil)
 		else
 			pane:Hide()
 		end

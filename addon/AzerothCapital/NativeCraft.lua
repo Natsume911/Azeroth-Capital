@@ -239,14 +239,17 @@ end
 
 -- The craft the player opened from the addon's own pages (K.Open, the
 -- buttons that open a profession): { spell, n }, one less at each made;
--- `first`: the same of a material it has made before it.
-K.chosen = nil
+-- `first`: the same of a material it has made before it; `at`: when, or of
+-- the last one made. Good for K.CHOSEN seconds (the trip to the auction
+-- house and back), and until a page opens one without saying how many.
+K.chosen, K.CHOSEN = nil, 1800
 function K.Choose(spell, n)
 	spell, n = tonumber(spell), math.floor(tonumber(n) or 0)
-	K.chosen = spell and n > 0 and { spell = spell, n = n } or nil
+	K.chosen = spell and n > 0 and { spell = spell, n = n, at = ns.Now() } or nil
 end
 function K.ChosenLeft(spell)
 	local c = K.chosen
+	if c and ns.Now() - c.at > K.CHOSEN then K.chosen, c = nil, nil end
 	if c and c.first and c.first.spell == spell then c = c.first end
 	return c and c.spell == spell and c.n > 0 and c.n or nil
 end
@@ -255,10 +258,10 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
 	if unit ~= "player" or not c or ns.Secret(spellID) then return end
 	local f = c.first
 	if f and f.spell == spellID then
-		f.n = f.n - 1
+		f.n, c.at = f.n - 1, ns.Now()
 		if f.n <= 0 then c.first = nil end
 	elseif spellID == c.spell then
-		c.n = c.n - 1
+		c.n, c.at = c.n - 1, ns.Now()
 		if c.n <= 0 then K.chosen = nil end
 	end
 end)
@@ -267,8 +270,8 @@ end)
 -- the material it has made first when that is what the bags allow, saying so.
 -- True when picked.
 function K.PickFor(spell, n)
-	if not n then return K.Pick(spell) end
 	K.Choose(spell, n)
+	if not n then return K.Pick(spell) end
 	local first, many = ns.CraftQueue.PickFirst(spell, n)
 	if first ~= spell and K.chosen then K.chosen.first = { spell = first, n = many } end
 	if not K.Pick(first) then return false end

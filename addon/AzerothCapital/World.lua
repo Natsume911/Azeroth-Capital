@@ -969,7 +969,8 @@ local function workOn(pause)
 		if not c.own[key] then c.own[key] = { at = ns.Now(), v = { per_kill = 0, own = 0, kills = 0, windows = 0, unpriced = 0, values = {} } } end
 		if (W.asked or 0) >= ASKED then
 			W.asked = 0
-			pause(true)
+			-- (The server's answers are waited for, whoever looks.)
+			pause("next")
 		else
 			pause()
 		end

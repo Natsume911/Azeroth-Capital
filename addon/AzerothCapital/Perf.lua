@@ -214,14 +214,14 @@ local ticking, again, inTick = false, false, false
 
 -- Inside a job: waits for the next frame once this frame's share is used
 -- (or at once, `fresh`; what the player waits for uses its whole share
--- first). Another addon may restart the clock: a clock gone back counts as
+-- first, unless the server is waited for too: "next"). Another addon may restart the clock: a clock gone back counts as
 -- the share used. `piece`: a word for the work that comes next, kept with
 -- the heaviest frame (which piece it was).
 local function pause(fresh, piece)
 	local q = now
 	if not (q and q.job) then return end
 	local t = clock()
-	if (fresh and q == calm) or t >= deadline or t < began then coroutine.yield() end
+	if fresh == "next" or (fresh and q == calm) or t >= deadline or t < began then coroutine.yield() end
 	if piece then q.piece = piece end
 end
 P.Pause = pause
@@ -307,6 +307,20 @@ function ns.Later(key, run, first)
 	q.tail = q.tail + 1
 	q.keys[q.tail], q.runs[q.tail] = key, run
 	schedule(0)
+end
+
+-- A part of a job that may fail without ending it: `fn(pause)` on a
+-- coroutine of its own (Lua 5.1 lets no job wait inside a protected call),
+-- its error recorded. Whether it came to its end.
+function ns.Apart(fn, wait)
+	local part = coroutine.create(fn)
+	local ok, err = coroutine.resume(part, wait)
+	while ok and coroutine.status(part) ~= "dead" do
+		coroutine.yield()
+		ok, err = coroutine.resume(part)
+	end
+	if not ok and ns.RecordError then ns.RecordError(err) end
+	return ok
 end
 
 -- Whether work put off is still waiting.

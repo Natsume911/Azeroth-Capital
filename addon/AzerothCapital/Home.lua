@@ -1513,13 +1513,14 @@ function H.Ready(pause, brief)
 		for k = first, math.min(#ids, first + COUNTS - 1) do ns.Guard.Ask(ids[k]) end
 	end
 	local function round()
-		if C and C.Warm then C.Warm(pause) end
+		-- (Each on its own: one that fails is recorded, and the page is drawn.)
+		if C and C.Warm then ns.Apart(C.Warm, pause) end
 		-- (Without the app: the week of every item of the house for its
 		-- bargains, and below every merchant's goods to resell.)
 		pause(nil, "bargains")
-		if ns.History and ns.History.WarmDeals then ns.History.WarmDeals(pause) end
+		if ns.History and ns.History.WarmDeals then ns.Apart(ns.History.WarmDeals, pause) end
 		pause(nil, "paths")
-		if ns.Leveling and ns.Leveling.Warm then ns.Leveling.Warm(pause) end
+		if ns.Leveling and ns.Leveling.Warm then ns.Apart(ns.Leveling.Warm, pause) end
 		from = from or ns.Clock()
 		piece("needed", N and N.NeededNow)
 		piece("recipes", C and C.Recipes)
@@ -1547,7 +1548,7 @@ function H.Ready(pause, brief)
 		end
 		piece("stock", T and T.LocalStock)
 		pause(true, "merchants' goods")
-		if ns.Resale and ns.Resale.Warm then ns.Resale.Warm(pause) end
+		if ns.Resale and ns.Resale.Warm then ns.Apart(ns.Resale.Warm, pause) end
 		for k = 1, #SOURCES do piece(WORDS[k], rowsOf, k) end
 	end
 	-- (The world's data first, for whoever has prices to weigh it with: the

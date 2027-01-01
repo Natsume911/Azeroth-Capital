@@ -86,10 +86,11 @@ local function work()
 	asked = ns.Clock()
 	local function job(pause)
 		if pause then G.Ready(pause) end
-		local input = G.InputTo(W.TOP)
+		-- (The gold the path starts from: more may come while it is worked out.)
+		local from, input = gold(), G.InputTo(W.TOP)
 		if input then input.pause = pause end
 		local p = input and G.Measured(input.activities) and G.Ladder(input) or nil
-		path = { at = ns.Now(), gold = gold(), days = p and p.today_gold and p.today_gold > 0 and p.projection or nil }
+		path = { at = ns.Now(), gold = from, days = p and p.today_gold and p.today_gold > 0 and p.projection or nil }
 		asked = nil
 		if path.days then G.Changed() end
 	end

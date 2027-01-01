@@ -1057,6 +1057,7 @@ end
 
 -- Whether a result kept at stamp `s`, clock `at`, still holds.
 local oldest = math.huge -- the oldest of those read by the work under way
+local least = math.huge -- the lowest stamp of those told it from before a move
 local since = math.huge -- ns.Holding's
 function ns.Fresh(s, at)
 	local t = ns.Clock()
@@ -1094,7 +1095,7 @@ end
 -- `fn(...)` with the kept results good for ns.PATIENCE seconds.
 local function hurried(ok, ...)
 	patient = patient - 1
-	if patient == 0 then oldest = math.huge end
+	if patient == 0 then oldest, least = math.huge, math.huge end
 	if not ok then error((...), 0) end
 	return ...
 end
@@ -1110,8 +1111,10 @@ end
 -- (ns.Renew, Home.lua), and the tooltip's next drawing has the new one. With
 -- "still", only when nothing moved since (it just got old: how many to buy
 -- is never told as it was before a purchase); with true, also one worked
--- out less than ns.LATE seconds ago.
-ns.LATE = 60
+-- out less than ns.LATE seconds ago: what rests on it is kept under its
+-- stamp, not the one of now (good for nobody else), and ns.told counts it,
+-- for who cannot say a thing that moved (Native.lua N.Verdict).
+ns.LATE, ns.told = 60, 0
 ns.stale = {} -- those told so and not worked out again yet: { [key] = fn }
 local memos, renewing = {}, false
 function ns.Memo(key, fn, slow)
@@ -1125,12 +1128,16 @@ function ns.Memo(key, fn, slow)
 			-- (Timers that run at once, as the tests', have it ready.)
 			m = memos[key]
 			if m.at < oldest then oldest = m.at end
+			if m.stamp ~= ns.Stamp() then ns.told = ns.told + 1 end
+			if m.stamp < least then least = m.stamp end
 			return m.value
 		end
 	end
-	local s = ns.Stamp()
+	local s, before = ns.Stamp(), least
+	least = math.huge
 	local value, from = ns.Dated(ns.Steady, fn)
-	memos[key] = { stamp = s, at = from, value = value }
+	memos[key] = { stamp = math.min(s, least), at = from, value = value }
+	least = patient > 0 and math.min(before, least) or math.huge
 	return value
 end
 

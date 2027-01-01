@@ -9,10 +9,12 @@
 -- would say drawn at once; ready, or in a fight, or folded, at once; asked
 -- twice, drawn once; what the player waits for before what nobody looks
 -- at; something that moves on the way worked out again a piece a frame,
--- not all in the last one; the plan of a goal prepared the same way; the
--- bags read again and found as they were: nothing to work out again; the
--- crafts made and what is kept with an item's price the same as counted
--- now.
+-- not all in the last one, and one that fails leaves the page drawn; the
+-- plan of a goal prepared the same way; the bags read again and found as
+-- they were: nothing to work out again; the crafts made and what is kept
+-- with an item's price the same as counted now; of materials that just
+-- came a tooltip says neither sell nor keep until it is known, and nothing
+-- made of an old answer is kept as new.
 
 package.path = "./?.lua;" .. package.path
 local mock = dofile("wow_mock.lua")
@@ -27,6 +29,8 @@ local function check(cond, msg)
 		io.stderr:write("FAIL: " .. msg .. "\n")
 	end
 end
+
+local function has(text, part) return tostring(text):find(part, 1, true) ~= nil end
 
 -- Timers by frame, the game's clocks with them; the profiling clock moves
 -- by a tenth of a millisecond each time it is read.
@@ -54,6 +58,7 @@ mock.installBlizzardFrames()
 AuctionHouseFrame:Hide()
 local ns = mock.loadAddon("../AzerothCapital")
 AzerothCapitalAppData = W.data(mock)
+AzerothCapitalAppData.prices[2447] = { 500, 500, 1000 } -- a herb of nobody's plan
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
 mock.fire("PLAYER_ENTERING_WORLD", true, false)
@@ -102,7 +107,9 @@ do
 	T.ShowTab("today")
 	check(T.tab == "today" and T.panes.today:IsShown() and not T.panes.market:IsShown(), "the click: the page is on screen")
 	check(drawn == 0 and P.Busy(), "not drawn in the click: on its way")
+	check(T.veil and T.veil:IsShown(), "its rows of before cannot be clicked")
 	local n = rest()
+	check(not T.veil:IsShown(), "drawn: they can")
 	check(drawn == 1 and n and n >= 1, "drawn once, " .. tostring(n) .. " frames later")
 	local said = page()
 	T.Refresh()
@@ -206,6 +213,25 @@ do
 	check(done == 1 and times == 3, "moving all the time: three rounds, then drawn: " .. times)
 end
 
+-- ------------------------------------------ a piece that cannot be read
+do
+	mock.expectErrors("broken piece")
+	for name, module in pairs({ CraftQueue = ns.CraftQueue, History = ns.History, Leveling = ns.Leveling, Resale = ns.Resale }) do
+		local key = name == "History" and "WarmDeals" or "Warm"
+		local warm = module[key]
+		module[key] = function(pause) pause(true) error("broken piece of " .. name, 0) end
+		away()
+		ns.Touch()
+		ns.lastError = nil
+		T.ShowTab("today")
+		rest()
+		module[key] = warm
+		check(drawn == 1 and has(table.concat(mock.recorded, "\n"), "broken piece of " .. name), name .. ": its error recorded, and the page drawn: " .. drawn)
+		frames(20)
+	end
+	ns.lastError = nil
+end
+
 -- ------------------------------------------------- the plan of a goal
 do
 	frames(120)
@@ -245,6 +271,64 @@ do
 	ns.CaptureBags()
 	check(#c.bags == 1 and c.bags ~= was, "a stack gone: new")
 	C_Container.GetContainerNumSlots, C_Container.GetContainerItemInfo = slotsOf, info
+end
+
+-- ------------------------------------- materials that just came
+do
+	rest()
+	frames(120)
+	rest()
+	local id = 2447
+	local held, count, keep = 0, C_Item.GetItemCount, ns.Home.CraftKeep
+	C_Item.GetItemCount = function(i, ...) if i == id then return held end return count(i, ...) end
+	-- Kept for a craft once the bags hold it, as H.CraftKeep's own list.
+	local function crafts() return held > 0 and { [id] = { n = held, name = "Elixir", gain = 500 } } or {} end
+	ns.Home.CraftKeep = function(i) return ns.Memo("test:keep", crafts, true)[i] end
+	local tooltip = mock.newTooltip(mock.link(id))
+	local function tip()
+		tooltip.lines = {}
+		for _, hook in ipairs(mock.tooltipHooks) do hook(tooltip, { id = id, hyperlink = tooltip.link }) end
+		return tostring(tooltip.lines[1])
+	end
+	tip()
+	rest()
+	frames(30)
+	held = 40
+	ns.HeldMoved()
+	local first = tip()
+	check(has(first, "Vendere o tenere: un attimo"), "40 arrived: neither sell nor keep before it is known: " .. first)
+	check(ns.Kept("test:keep") == false, "what was told is not good for a page")
+	-- What is made of it in that tooltip is no newer.
+	ns.Patiently(function() ns.Memo("test:outer", function() return ns.Home.CraftKeep(id) ~= nil end) end)
+	check(ns.Kept("test:outer") == false, "nor what was made of it")
+	rest()
+	check(ns.Kept("test:keep") and ns.Memo("test:outer", function() return ns.Home.CraftKeep(id) ~= nil end) == true and ns.Kept("test:outer"), "worked out again: good")
+	local second = tip()
+	check(has(second, "Tienilo per creare Elixir"), "the same tooltip drawn again, the same second: the answer: " .. second)
+	-- Something else moved, as many of it as before: the last word stays.
+	ns.Moved()
+	check(has(tip(), "Tienilo per creare Elixir"), "another thing moved: the word it had, no flicker")
+	rest()
+	-- In a fight nothing is worked out: said so.
+	fighting = true
+	held = 60
+	ns.HeldMoved()
+	check(has(tip(), "Vendere o tenere: dopo il combattimento"), "in a fight: after it")
+	fighting = false
+	frames(120)
+	rest()
+	tip()
+	rest()
+	check(has(tip(), "Tienilo per creare Elixir"), "after it: the answer")
+	C_Item.GetItemCount, ns.Home.CraftKeep = count, keep
+end
+
+-- Something asked of the server a few at a time, in a hurry too.
+do
+	local at, n = {}, 0
+	ns.Later("farm", function(pause) for k = 1, 4 do at[k] = n pause("next") end end, true)
+	while P.Busy() and n < 50 do n = n + 1 frame() end
+	check(at[2] > at[1] and at[3] > at[2] and at[4] > at[3], "one piece a frame: " .. table.concat(at, ","))
 end
 
 -- ------------------------------------- what is counted once, kept right

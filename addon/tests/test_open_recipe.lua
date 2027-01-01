@@ -255,6 +255,37 @@ wait(1)
 box.value = 0
 check(K.Crafts(POTION) == 40 and select(2, K.Crafts(POTION)) == "chosen", "its materials: for 40, whatever the game's box holds")
 close()
+-- To the auction house and back: still 40. Hours later the window opened by
+-- hand is for the number in its box.
+do
+	local was = mock.now
+	local function byHand(minutes)
+		mock.now = mock.now + minutes * 60
+		ProfessionsFrame:Show()
+		mock.fire("TRADE_SKILL_SHOW")
+		K.Pick(POTION)
+		wait(1)
+		box.value = 5
+		local n, from = K.Crafts(POTION)
+		close()
+		return n, from
+	end
+	check(byHand(10) == 40, "ten minutes later: still for 40")
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", POTION)
+	check(byHand(25) == 39, "one made meanwhile: 39, and the time starts again")
+	local n, from = byHand(31)
+	check(n == 5 and from == "box" and K.chosen == nil and K.Want(POTION) ~= 39, "half an hour of nothing: as many as the box says, " .. tostring(n) .. " " .. tostring(from))
+	-- Opened from a page that says no number: the one of before is gone.
+	H.OpenRecipe(POTION, 40)
+	wait(1)
+	check(K.ChosenLeft(POTION) == 40, "for 40")
+	H.OpenRecipe(POTION)
+	wait(1)
+	box.value = 2
+	check(K.Crafts(POTION) == 2, "opened without a number, the window there already: the box's " .. tostring(K.Crafts(POTION)))
+	close()
+	mock.now = was
+end
 K.chosen = nil
 ns.Flash = flash
 

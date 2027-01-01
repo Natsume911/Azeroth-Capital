@@ -1904,6 +1904,8 @@ ns.AddCatalogue("fr", {
 	["Sell it at auction"] = "Le vendre aux enchères",
 	["Sell it to a merchant"] = "Le vendre à un marchand",
 	["Sell one lot today at %s"] = "Vends un lot aujourd'hui à %s",
+	["Sell or keep: after the fight"] = "Vendre ou garder : après le combat",
+	["Sell or keep: one moment, working it out"] = "Vendre ou garder : un instant, je calcule",
 	["Sell to any merchant at %s each: a sure profit, with no cut."] = "Revends à n'importe quel marchand à %s pièce : un bénéfice sûr, sans taxe.",
 	["Selling %s is not enough"] = "Vendre %s ne suffit pas",
 	["Selling the materials you hold brings %s a craft more than crafting"] = "Vendre les composants que tu as rapporte %s par fabrication de plus que fabriquer",

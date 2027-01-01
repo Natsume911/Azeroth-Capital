@@ -1105,10 +1105,12 @@ local function addLines(tooltip, itemID, link, data)
 		return
 	end
 	said[tooltip] = nil
-	local s, t = ns.Stamp(), ns.Clock()
+	local s, t, told = ns.Stamp(), ns.Clock(), ns.told
 	local calls = {}
 	ns.Patiently(build, recorder(tooltip, calls), itemID, link, data, state, shift, where)
-	if not calls.other then said[tooltip] = { key = key, stamp = s, at = t, calls = calls } end
+	-- (Told as it was before something moved: not kept, its next drawing has
+	-- the new one. In a fight that comes after it.)
+	if not calls.other and (ns.told == told or ns.InCombat()) then said[tooltip] = { key = key, stamp = s, at = t, calls = calls } end
 	if same and not sameCalls(e.calls, calls) then
 		still.changed, still.item = still.changed + 1, itemID
 	end

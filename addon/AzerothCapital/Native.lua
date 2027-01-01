@@ -683,6 +683,7 @@ local function elsewhere(v)
 	return v
 end
 
+local weighed = {} -- how many the bags held at an item's last word
 function N.Verdict(itemID, link, o)
 	if not itemID then return nil end
 	o = o or {}
@@ -784,6 +785,20 @@ function N.Verdict(itemID, link, o)
 		if n >= bags(itemID) then return { text = string.format(T("Tienilo per la missione «%s»", "Keep it for the quest \"%s\""), ns.QuestGoods.Title(q)), color = GREEN, kind = "keep" } end
 	end
 
+	-- How many of it are free to sell. What they are kept for is worked out
+	-- again when the bags move, in the frames after the first look (ns.Memo's
+	-- `slow`): until then, with another number of them in the bags than when
+	-- it was, neither "sell" nor "keep", which materials just bought were
+	-- told wrong.
+	local told, inBags = ns.told, bags(itemID)
+	local spare = N.Spare(itemID, math.max(1, inBags))
+	if ns.told == told then
+		weighed[itemID] = inBags
+	elseif inBags > 0 and inBags ~= weighed[itemID] and not bound then
+		return { text = ns.InCombat() and T("Vendere o tenere: dopo il combattimento", "Sell or keep: after the fight") or T("Vendere o tenere: un attimo, faccio i conti", "Sell or keep: one moment, working it out"),
+			color = GREY, kind = "wait", late = true }
+	end
+
 	-- All of it better crafted than sold (Home.lua H.CraftKeep).
 	local craft = bags(itemID) > 0 and not bound and ns.Home and ns.Home.CraftKeep and ns.Home.CraftKeep(itemID) or nil
 	if craft and craft.n >= bags(itemID) then
@@ -796,7 +811,6 @@ function N.Verdict(itemID, link, o)
 	-- read may need (N.UnreadFor): its line comes below, with the needs.
 	local toDisenchant = (ns.Disenchant and ns.Disenchant.Held and kept("native:held", readHeld) or {})[itemID] ~= nil
 	local unread = N.UnreadFor(itemID)
-	local spare = N.Spare(itemID, math.max(1, bags(itemID)))
 	local noSale = bound or toDisenchant or unread ~= nil or spare <= 0
 	for _, l in ipairs(noSale and {} or lists.posts or {}) do
 		if l.i == itemID and positive(l.normal) then
