@@ -731,6 +731,9 @@ A.RefreshChips = ns.Steadily(function()
 		-- Nothing to buy only because the gold does not pay the bargains.
 		if not why and sets and #lines == 0 then why = sets.dealNote end
 	end
+	-- (What it loses at the prices of now comes before anything else.)
+	local loss = ns.Caution and ns.Caution.LossText(rec or mem)
+	if loss then why, horizon = N.HEX.red .. loss .. "|r", nil end
 	A.why, A.horizon = why, horizon
 	if bar.why then
 		bar.why:ClearAllPoints()

@@ -791,7 +791,7 @@ do
 	s = G.SellPrice(15210, 1, monkey)
 	check(s and s.price == 7999, "the price written: under the search's 80s, not the older scan's 90s: " .. tostring(s and s.price))
 	a = G.Evaluate(15210, 7999, 1, { link = monkey, commodity = false })
-	check(a and a.source == "search" and has(G.SourceText(a.source), "your last search of this variant"), "the guard: against that search, said so: " .. tostring(a and a.source))
+	check(a and a.source == "search" and has(G.SourceText(a.source), "compared with your last search"), "the guard: against that search, said so: " .. tostring(a and a.source))
 	local t = tooltip(15210, true, monkey)
 	check(lineWith(t, "Price | 8000c") and has(t.lines[1], "Sell it at auction"), "the tooltip and its disenchant line agree on it: " .. joined(t.lines))
 	-- After a reload (the search's own levels gone), its lowest price and

@@ -413,9 +413,15 @@ function P.Env(slug)
 		local asks, about = P.MerchantPrice(item)
 		if asks then b.vendor, b.about = asks, about elseif about then wait(item) end
 		-- The scan's price levels, when the scan is of this house and newer
-		-- than the app's data.
+		-- than the app's data; those a search saw since in their place
+		-- (Guard.lua G.Newest).
 		local p = env.source == "scan" and ns.Scan.Price(item) and scan.items[item]
-		if type(p) == "table" then
+		local seen, from = nil, nil
+		if p and G and G.Newest and scan.market == ns.Scan.Market() then seen, from = G.Newest(item, math.huge) end
+		if seen and from ~= "scan" and #seen.levels > 0 then
+			b.levels, b.listed = seen.levels, num(seen.total)
+			b.price = num(select(2, G.Ask(item, memo)))
+		elseif type(p) == "table" then
 			b.levels, b.listed, b.price = {}, num(p[2]), num(p[4]) > 0 and num(p[4]) or num(p[1])
 			local flat = ns.Scan.ToBuy(scan, item)
 			for i = 1, #flat - 1, 2 do b.levels[#b.levels + 1] = { num(flat[i]), num(flat[i + 1]) } end

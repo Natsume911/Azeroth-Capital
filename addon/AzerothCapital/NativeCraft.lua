@@ -285,6 +285,23 @@ function K.MakeText(v)
 	return text and string.format(T("Il costo conta %s creati da te: comprarli costa di più.", "The cost counts %s made by you: buying them costs more."), text) or nil
 end
 
+-- With everything it takes at hand: what selling the materials as they are
+-- brings over crafting; nil when crafting brings as much, or some are still
+-- to buy.
+function K.ResaleText(v)
+	if not (v and v.sellReagents and tonumber(v.resale) and tonumber(v.revenue)) then return nil end
+	local held = false
+	for _, x in ipairs(v.reagents or {}) do
+		if not (x.vendor or x.basis == "merchant") then
+			if x.basis ~= "held" then return nil end
+			held = true
+		end
+	end
+	local more = math.floor(v.resale - v.revenue + 0.5)
+	if not held or more <= 0 then return nil end
+	return AMBER .. string.format(T("Hai già i materiali: venderli così come sono rende %s in più che creare.", "You have the materials: selling them as they are brings %s more than crafting."), ns.Coins(more)) .. "|r"
+end
+
 -- How old an item's price is, in seconds (nil when unknown), as the
 -- tooltip tells it (Market.lua): a search newer than your scan, else the
 -- scan; the app's export; Auctionator's by the day (today counts as
@@ -375,6 +392,7 @@ function K.DetailText(spell)
 	local C = ns.CraftQueue
 	local info = K.Info(spell)
 	local v = value(spell)
+	if ns.Caution then ns.Caution.Say(spell, v) end
 	local out = {}
 	if info.plan then
 		local outlet = C and C.OutletText and C.OutletText(info) or ""
@@ -398,6 +416,7 @@ function K.DetailText(spell)
 		if facts and age then facts = facts .. " · " .. age end
 		out[#out + 1] = facts
 		out[#out + 1] = K.MakeText(v)
+		out[#out + 1] = K.ResaleText(v)
 	end
 	local missing = C and C.MissingTool and C.MissingTool(spell)
 	if missing then out[#out + 1] = string.format(T("Serve %s: non ce l'hai.", "Needs %s: you do not have it."), C.ToolName(missing)) end
@@ -1031,6 +1050,10 @@ function K.BuyMaterials(spell)
 		return "remembered"
 	end
 	if ns.Follow then ns.Follow.Craft(r) end
+	-- (Done all the same: the click is the player's, who may want it for
+	-- himself.)
+	local loss = ns.Caution and ns.Caution.LossText(r)
+	if loss then ns.Flash(loss) end
 	if st.mode == "auctionator" then
 		local Au = ns.Auctionator
 		local out = Au.Shop(r.lines, A and A.RecipeFor and A.RecipeFor(r) or nil)
@@ -1101,6 +1124,8 @@ local function buyTooltip(owner)
 		tt:AddLine(st.why, amber[1], amber[2], amber[3], true)
 	end
 	local r = st.set
+	local loss = st.enabled and not st.off and ns.Caution and ns.Caution.LossText(r)
+	if loss then tt:AddLine(loss, N.COLORS.red[1], N.COLORS.red[2], N.COLORS.red[3], true) end
 	local source = (r.from == "plan" and T("quelle rimaste nel piano", "those left in the plan"))
 		or (r.from == "path" and T("il tratto del percorso", "the path's stretch"))
 		or T("il numero nel riquadro del gioco", "the number in the game's box")

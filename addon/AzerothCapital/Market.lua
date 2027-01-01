@@ -218,7 +218,8 @@ function ns.OwnPace(itemID, market) return ownOf("pace", itemID, market) end
 -- minBuyout, marketValue, soldPerDay (nil when unknown) in copper. A full
 -- scan of this house newer than the app's data gives the prices, and a
 -- search newer than both the lowest price (Scan.lua S.Price: the market
--- value stays the scan's, else the app's); sales a day are the app's,
+-- value stays the scan's, else the app's, never under that lowest price);
+-- sales a day are the app's,
 -- else the estimate from the addon's own scans, never under this
 -- account's own sales here (ns.OwnFloor). Without a scan, the app nor
 -- Auctionator: the starting price shipped with the addon (Pack.lua), a
@@ -234,7 +235,7 @@ function ns.GetPrice(itemID)
 	if ns.Scan then
 		local min, market, _, from = ns.Scan.Price(itemID)
 		if min then
-			if from == "search" and p and tonumber(p[2]) and not (ns.Scan.Current and ns.Scan.Current()) then market = tonumber(p[2]) end
+			if from == "search" and p and tonumber(p[2]) and not (ns.Scan.Current and ns.Scan.Current()) then market = math.max(tonumber(p[2]), min) end
 			return min, market, sold
 		end
 	end

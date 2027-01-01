@@ -741,7 +741,7 @@ function C.Value(spell, memo, crafts, rec)
 	if w.profit then
 		v.margin = (w.cost and w.cost > 0) and w.profit / w.cost or nil
 		-- Selling the reagents as they are would bring more than the product.
-		v.sellReagents = resale > w.revenue
+		v.sellReagents, v.resale = resale > w.revenue, resale
 		-- The figure shown counts the product halfway to its usual price when
 		-- that is lower (Guard.lua G.Shown); the path to 300 stays at today's, as the
 		-- app's does.

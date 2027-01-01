@@ -52,6 +52,7 @@ Spots.lua
 Guard.lua
 Anomaly.lua
 Why.lua
+Caution.lua
 Crafting.lua
 Leveling.lua
 Trainer.lua

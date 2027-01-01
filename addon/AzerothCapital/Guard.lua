@@ -24,7 +24,7 @@ local G = {}
 ns.Guard = G
 
 local LIVE = 180              -- seconds a book read from a search counts as current
-local SCAN_MAX_AGE = 2 * 3600 -- the scan's price levels are used up to this age
+local SCAN_MAX_AGE = 2 * 3600 -- a scan's price levels, or a search's past LIVE, are used up to this age
 local WALL_SHARE, WALL_MIN = 0.02, 2
 local GAP_COMMODITY, GAP_ITEM = 0.10, 0.25
 local LOW = 0.20              -- this far under today's value looks low
@@ -33,7 +33,7 @@ local DEPOSIT_HEAVY = 0.20    -- a deposit over this share of the takings
 local THIN = 20               -- fewer units than this on sale: a thin market
 local RANK = { none = 0, ok = 1, warn = 2, bad = 3 }
 
-G.live = {} -- [itemID] = { at, levels, total, commodity }
+G.live = {} -- [itemID] = { at, levels, total, commodity, mine, full, market }
 -- A piece of gear's variants in the same searches, each its own book:
 -- [itemID] = { [variant] = { at, levels, total } }.
 G.liveVariants = {}
@@ -89,7 +89,7 @@ function G.OnlyOurs(itemID)
 	local s = S and S.ForHouse(S.Market())
 	local at = s and tonumber(s.at) or 0
 	local live = G.live[itemID]
-	if live and live.at >= at and ns.Now() - live.at <= SCAN_MAX_AGE then
+	if live and live.at >= at and ns.Now() - live.at <= SCAN_MAX_AGE and (live.market == nil or live.market == S.Market()) then
 		return #live.levels == 0 and live.mine or nil
 	end
 	local p = s and s.items[itemID]
@@ -374,35 +374,114 @@ function G.VariantBook(itemID, variant, sold)
 	return G.Book(levels, qty, { commodity = false, sold = sold, mv = mv }), "scan"
 end
 
--- The book of an item: the search the client just received, else the last
--- scan of this house. Second value: where it comes from.
-function G.BookFor(itemID, sold, commodity)
-	local live = G.live[itemID]
-	if live and ns.Now() - live.at <= LIVE then
-		return G.Book(live.levels, live.total, { commodity = live.commodity, sold = sold }), "live"
-	end
-	-- (This house's: the newest scan may be another's, Blackwater's or the
-	-- other faction's.)
-	local s = ns.Scan and ns.Scan.ForHouse(ns.Scan.Market())
-	local p = s and s.items[itemID]
-	if type(p) == "table" and ns.Now() - (tonumber(s.at) or 0) <= SCAN_MAX_AGE then
-		-- A level only the player's own characters sell at (the scan says
-		-- who sells at its levels) is left out, as a search's own rows are.
-		local who = ns.Scan.Sellers and ns.Scan.Sellers(s, itemID)
-		local levels, flat, total = {}, type(p[5]) == "table" and p[5] or {}, p[2]
-		for i = 1, #flat - 1, 2 do
-			if tonumber(flat[i]) and tonumber(flat[i + 1]) then
-				if who and who.levels[(i + 1) / 2] == false then
-					total = (tonumber(total) or 0) - flat[i + 1]
-				else
-					levels[#levels + 1] = { flat[i], flat[i + 1] }
-				end
+-- The price levels of a scan's line that others sell at, { { unit, units },
+-- … }, and the units listed in all. A level only the player's own characters
+-- sell at (the scan says who sells at its levels) is left out, as a search's
+-- own rows are.
+local function scanLevels(s, itemID)
+	local p = s.items[itemID]
+	local who = ns.Scan.Sellers and ns.Scan.Sellers(s, itemID)
+	local levels, flat, total = {}, type(p[5]) == "table" and p[5] or {}, tonumber(p[2]) or 0
+	for i = 1, #flat - 1, 2 do
+		if tonumber(flat[i]) and tonumber(flat[i + 1]) then
+			if who and who.levels[(i + 1) / 2] == false then
+				total = total - flat[i + 1]
+			else
+				levels[#levels + 1] = { flat[i], flat[i + 1] }
 			end
 		end
-		if #levels == 0 and tonumber(p[1]) and not who then levels[1] = { p[1], 1 } end
-		return G.Book(levels, total, { commodity = commodity, sold = sold, mv = p[4] }), "scan"
 	end
-	return nil, nil
+	if #levels == 0 and tonumber(p[1]) and not who then levels[1] = { p[1], 1 } end
+	return levels, total
+end
+
+-- Whether `unit` is what one of the player's characters asks for the item at
+-- this house: the lowest price a browse tells does not say whose it is.
+local function asked()
+	local out, A = {}, ns.Auctions
+	local house = ns.CurrentHouse and ns.CurrentHouse() == "neutral" and "n" or "f"
+	for _, c in pairs(A and A.Open and ns.db and type(ns.db.characters) == "table" and ns.db.characters or {}) do
+		for _, p in ipairs(type(c) == "table" and A.Open(c) or {}) do
+			if p.item and p.price and (p.house == "n" and "n" or "f") == house then out[p.item .. ":" .. p.price] = true end
+		end
+	end
+	return out
+end
+local function asksIt(itemID, unit)
+	local all = ns.Memo and ns.Memo("guard:asked", asked) or asked()
+	return all[itemID .. ":" .. unit] == true
+end
+
+-- What others sell of an item at the house the player is at, as last seen:
+-- the newest word wins. { levels ({ { unit, units }, … }, cheapest first),
+-- total, commodity, mv (the scan's market value), whole (the levels are a
+-- search's own, all of them) }, where it comes from and when:
+--   "live"    the search the client received in the last LIVE seconds;
+--   "search"  a search older than that, and newer than the last scan: of its
+--             own levels while they are at hand, else the scan's put right
+--             by the lowest price it saw (those under it are gone, one
+--             cheaper than them all is added);
+--   "scan"    the last scan of this house, `age` seconds old at most
+--             (SCAN_MAX_AGE), when nothing searched since.
+-- (A search used to count for LIVE seconds and the older scan came back
+-- after them: a flask that lost 1g 50s a craft was said to bring 2g 82s
+-- three minutes later.)
+function G.Newest(itemID, age)
+	local S, now, live = ns.Scan, ns.Now(), G.live[itemID]
+	if not (S and S.Market) then
+		if live and now - live.at <= LIVE then return { levels = live.levels, total = live.total, commodity = live.commodity, whole = true }, "live", live.at end
+		return nil
+	end
+	local market = S.Market()
+	-- (This house's: the newest scan may be another's, Blackwater's or the
+	-- other faction's.)
+	local s = S.ForHouse(market)
+	local at = s and tonumber(s.at) or 0
+	local min, qty, seen = S.Seen(itemID, market, 0)
+	local b, from
+	-- (An answer with nothing in it says that nobody sells it only when the
+	-- client said it was whole, or showed the player's own.)
+	if live and #live.levels == 0 and not (live.full or live.mine) then live = nil end
+	if live and now - live.at <= LIVE then
+		b, from, at = { levels = live.levels, total = live.total, commodity = live.commodity, whole = true }, "live", live.at
+	elseif live and live.at > at and live.market == market and now - live.at <= SCAN_MAX_AGE and (live.commodity or seen == live.at) then
+		-- (Of goods sold one by one, only a search that showed them all: one
+		-- of a suffix says nothing of the plain copies, Scan.lua
+		-- S.OnItemSearch.)
+		b, from, at = { levels = live.levels, total = live.total, commodity = live.commodity, whole = true }, "search", live.at
+	elseif s and now - at <= (age or SCAN_MAX_AGE) then
+		if type(s.items[itemID]) == "table" then
+			local levels, total = scanLevels(s, itemID)
+			b, from = { levels = levels, total = total, mv = tonumber(s.items[itemID][4]) }, "scan"
+		elseif min and seen > at then
+			-- (None on sale at the scan: listed since.)
+			b, from = { levels = {}, total = 0 }, "scan"
+		end
+	end
+	if not b then return nil end
+	if not (min and seen > at) then return b, from, at end
+	local levels, gone = {}, 0
+	for _, l in ipairs(b.levels) do
+		if l[1] >= min then levels[#levels + 1] = l else gone = gone + l[2] end
+	end
+	local total, kept = math.max(0, tonumber(qty) or 0), math.max(0, (tonumber(b.total) or 0) - gone)
+	if not (levels[1] and levels[1][1] == min) and not asksIt(itemID, min) then
+		-- (How many are at it, the browse does not say: those on sale now
+		-- that the levels do not account for, one at least.)
+		table.insert(levels, 1, { min, math.max(1, total - kept) })
+	end
+	return { levels = levels, total = total > 0 and total or kept, commodity = b.commodity, mv = math.max(b.mv or 0, min) }, "search", seen
+end
+
+-- The book of an item, read from what was last seen of it (G.Newest).
+-- Second value: where it comes from; third: when.
+function G.BookFor(itemID, sold, commodity)
+	local b, from, at = G.Newest(itemID)
+	if not b then return nil, nil end
+	if b.commodity ~= nil then commodity = b.commodity end
+	local book = G.Book(b.levels, b.total, { commodity = commodity, sold = sold, mv = b.mv })
+	if book then book.whole = b.whole end
+	return book, from, at
 end
 
 function G.VendorPrice(itemID)
@@ -899,9 +978,10 @@ end
 local function askNow(itemID, ctx)
 	local value, sold, source = valueHere(itemID, ctx)
 	local book, bookSource = G.BookFor(itemID, sold)
-	-- A book searched just now says what buying costs better than any
-	-- value worked out earlier.
-	if book and book.first then return heldToUsual(itemID, book.first, ctx), (bookSource == "live" and book.real) or value or book.real, sold, bookSource end
+	-- A search's own book says what buying costs better than any value
+	-- worked out earlier; only its lowest price known, the value is never
+	-- under it (Scan.lua S.Price).
+	if book and book.first then return heldToUsual(itemID, book.first, ctx), (book.whole and book.real) or value or book.real, sold, bookSource end
 	if not value then return nil, nil, sold, nil end
 	local min = ns.GetPrice(itemID)
 	if min and min >= value * (1 - GAP_COMMODITY) then return heldToUsual(itemID, math.min(min, value), ctx), value, sold, source end
@@ -1189,9 +1269,8 @@ function G.Following(itemID)
 	if even then back = math.min(even, usual or even) end
 	local over = ns.Now() - at > G.FOLLOW_DAYS * 86400
 	if back and not over then
-		local book, from = G.BookFor(itemID)
-		local s = ns.Scan.Last()
-		local seen = from == "live" and G.live[itemID].at or from == "scan" and s and tonumber(s.at) or 0
+		local book, _, seen = G.BookFor(itemID)
+		seen = tonumber(seen) or 0
 		local first = book and (book.first or book.lowest)
 		over = seen > at and first ~= nil and first >= back
 		for _, d in ipairs(ns.History and ns.History.Days and ns.History.Days(itemID) or {}) do
@@ -1389,7 +1468,7 @@ function G.SellPrice(itemID, qty, link)
 	local ours = G.OnlyOurs(itemID)
 	if ours then
 		price = ours
-	elseif ask and (source == "live" or source == "scan") then
+	elseif ask and (source == "live" or source == "search" or source == "scan") then
 		price = ask - 1
 	end
 	if not price and band then price = band.normal end
@@ -1423,14 +1502,13 @@ function G.SellPrice(itemID, qty, link)
 end
 
 -- The market reset of an item at the house the player is at
--- (Anomaly.lua), on the search the sell window just made when there is
--- one (the player's own units left out), else on the last scan.
+-- (Anomaly.lua), on the last search of it when it is newer than the scan
+-- (the player's own units left out), else on the last scan.
 function G.ResetHere(itemID)
 	local A = ns.Anomaly
 	if not (A and A.At and itemID) then return nil end
-	local live = G.live[itemID]
-	local book = live and ns.Now() - live.at <= LIVE and { levels = live.levels, total = live.total } or nil
-	return A.At(itemID, nil, book)
+	local b, from = G.Newest(itemID)
+	return A.At(itemID, nil, from ~= "scan" and b or nil)
 end
 
 -- The advice for posting `qty` of an item at `price` each, from everything
@@ -1491,7 +1569,7 @@ function G.SourceText(source)
 	end
 	if source == "auctionator" then return T("confronto con i prezzi di Auctionator", "compared with Auctionator's prices") end
 	if source == "pack" then return string.format(T("confronto con i prezzi di partenza (%s)", "compared with the starting prices (%s)"), ns.Pack.WeekText()) end
-	if source == "search" then return T("confronto con la tua ultima ricerca di questa variante", "compared with your last search of this variant") end
+	if source == "search" then return T("confronto con la tua ultima ricerca", "compared with your last search") end
 	if source == "variant" then return T("oggetto con variante: le altre varianti non fanno testo", "an item with a variant: other variants are no reference") end
 	return T("nessun prezzo di confronto: cerca l'oggetto (all'apertura della casa d'aste la scansione parte da sola)", "no price to compare with: search the item (opening the auction house scans it by itself)")
 end
@@ -1506,7 +1584,7 @@ function G.Remember(itemID, rows, commodity, full)
 	if not itemID then return end
 	if full == false and #(rows or {}) == 0 then return end
 	local levels, total = G.Levels(rows)
-	G.live[itemID] = { at = ns.Now(), levels = levels, total = total, commodity = commodity, mine = G.Mine(rows) }
+	G.live[itemID] = { at = ns.Now(), levels = levels, total = total, commodity = commodity, mine = G.Mine(rows), full = full == true or nil, market = ns.Scan and ns.Scan.Market and ns.Scan.Market() or nil }
 	-- A piece of gear's variants, each its own book (the rows carry links).
 	local byVariant
 	if not commodity then

@@ -302,7 +302,7 @@ function H.Ahead(item, price)
 	local G = ns.Guard
 	if not (item and G and G.Ask and G.BookFor) then return 0 end
 	local ask, _, day, source = G.Ask(item)
-	if source ~= "live" and source ~= "scan" then return 0 end
+	if source ~= "live" and source ~= "search" and source ~= "scan" then return 0 end
 	local book = G.BookFor(item, day)
 	return book and G.Front(book, tonumber(price) or ask - 1) or 0
 end
@@ -856,6 +856,8 @@ function H.OwnCrafts(out, plan)
 		-- The batch by the one valuation of a craft.
 		local w = n > 1 and C.Value and C.Value(v.spell, memo, n) or v
 		if not (w and tonumber(w.profit)) then w = v end
+		-- (Said to pay: weighed again when a search moves a price of it.)
+		if ns.Caution and not e.later then ns.Caution.Say(v.spell, v) end
 		local gold = w == v and num(v.profit) * n or w.profit
 		local plain, other = toBuy(v, n, held)
 		local cost = (other and other <= money) and other or plain

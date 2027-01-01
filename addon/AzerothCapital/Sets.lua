@@ -149,8 +149,8 @@ end
 -- Units others sell within `max` (never the player's other characters'),
 -- cheapest first ({ unit, units }), and where that comes from: the game's
 -- search the client holds ("search"), else the scan's cheapest price
--- levels ("scan": an item the scan did not see is not on sale). nil when
--- nothing tells.
+-- levels, put right by a search made after it (Guard.lua G.Newest: "scan";
+-- an item the scan did not see is not on sale). nil when nothing tells.
 function S.OnSale(item, max, scan)
 	local Q = ns.Queue
 	if C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults and Q and Q.CommodityRows
@@ -165,7 +165,13 @@ function S.OnSale(item, max, scan)
 	if not scan then return nil end
 	local p = type(scan.items) == "table" and scan.items[item]
 	local out = {}
-	if type(p) == "table" then
+	local G, now, from = ns.Guard, nil, nil
+	if G and G.Newest and ns.Scan and scan.market == ns.Scan.Market() then now, from = G.Newest(item, S.SCAN_HOURS * 3600) end
+	if now and from ~= "scan" then
+		for _, l in ipairs(now.levels) do
+			if l[1] > 0 and l[1] <= max and l[2] > 0 then out[#out + 1] = { l[1], l[2] } end
+		end
+	elseif type(p) == "table" then
 		-- (Another addon's lists, as a scan, name no seller.)
 		local flat = ns.Scan and ns.Scan.ToBuy and ns.Scan.ToBuy(scan, item) or type(p[5]) == "table" and p[5] or { p[1], p[2] }
 		for k = 1, #flat - 1, 2 do

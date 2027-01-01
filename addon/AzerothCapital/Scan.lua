@@ -657,6 +657,7 @@ local function work()
 	local first = S.first
 	firstEnd(count)
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
+	if ns.Caution then ns.Caution.Moved() end
 	-- The account's very first scan: the welcome's first opportunity.
 	if first and ns.Welcome and ns.Welcome.FirstScan then ns.Safe(ns.Welcome.FirstScan) end
 	-- What is on sale decides which of the plan's sets can be completed.
@@ -865,6 +866,8 @@ function S.OnBrowse(results)
 		if S.Saw(id, min, units[id], true) then n = n + 1 end
 	end
 	if n > 0 and ns.Touch then ns.Touch() end
+	-- (A craft one of them turned into a loss: Caution.lua.)
+	if n > 0 and ns.Caution then ns.Caution.Moved(low) end
 	return n
 end
 
@@ -906,6 +909,7 @@ function S.OnCommoditySearch(itemID)
 	if all and all > units then units = all end
 	local saw = min ~= nil and S.Saw(itemID, min, units)
 	if saw and ns.Touch then ns.Touch() end
+	if saw and ns.Caution then ns.Caution.Moved({ [itemID] = true }) end
 	return saw
 end
 
@@ -952,18 +956,22 @@ function S.OnItemSearch(itemKey)
 		if S.Saw(S.VariantKey(id, v), m, vunits[v], true) then saw = true end
 	end
 	if saw and ns.Touch then ns.Touch() end
+	if saw and ns.Caution then ns.Caution.Moved({ [id] = true }) end
 	return saw
 end
 
 -- The scan's prices for an item: lowest, market value, units on sale; a
 -- search of the same house newer than the scan gives the lowest price and
--- the units (the scan's market value stays), and "search" fourth.
+-- the units, and "search" fourth. The scan's market value stays, never
+-- under that lowest price: what the cheap units cost says nothing once they
+-- are gone (Black Lotus bought out between the scan and the search, 2g 34s
+-- to 6g 16s, was still counted at 2g 34s in what a flask costs).
 function S.Price(itemID)
 	local s = S.Current()
 	local p = s and itemID and s.items[itemID]
 	if type(p) ~= "table" then p = nil end
 	local min, qty = S.Seen(itemID, pricedSince(s))
-	if min then return min, p and (p[4] or p[1]) or min, qty, "search" end
+	if min then return min, math.max(p and tonumber(p[4] or p[1]) or min, min), qty, "search" end
 	if not p then return nil end
 	return p[1], p[4] or p[1], p[2]
 end
@@ -997,7 +1005,7 @@ function S.VariantPrice(itemID, variant)
 	local row = s and type(s.variants) == "table" and type(s.variants[itemID]) == "table" and s.variants[itemID][variant]
 	local min, qty, _, mv, flat = S.ParseVariant(row)
 	local smin, sqty, sat = S.Seen(S.VariantKey(itemID, variant), s and s.market or S.Market(), s and s.at or 0)
-	if smin then return smin, mv or smin, sqty, nil, "search", sat end
+	if smin then return smin, math.max(mv or smin, smin), sqty, nil, "search", sat end
 	if not min then return nil end
 	return min, mv or min, qty, flat, "scan", tonumber(s.at)
 end

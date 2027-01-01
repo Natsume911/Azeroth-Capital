@@ -853,13 +853,20 @@ function A.Record(spell)
 end
 
 -- What `units` of an item cost at this auction house, already made: the
--- cheapest levels of the last scan one after the other, the player's own
--- auctions left out (past the levels it kept, at the dearest of them);
--- without a scan, so many at the lowest price.
+-- cheapest levels of the last scan (or of a search made after it, Guard.lua
+-- G.Newest) one after the other, the player's own auctions left out (past
+-- the levels it kept, at the dearest of them); without a scan, so many at
+-- the lowest price.
 local function bought(item, units, low)
 	local Scan = ns.Scan
 	local scan = ns.PriceSource and ns.PriceSource(item) == "scan" and Scan and Scan.Current and Scan.Current() or nil
 	local flat = scan and Scan.ToBuy and Scan.ToBuy(scan, item) or NONE
+	local G, now, seen = ns.Guard, nil, nil
+	if scan and G and G.Newest and Scan.Market and scan.market == Scan.Market() then now, seen = G.Newest(item, math.huge) end
+	if now and seen ~= "scan" then
+		flat = {}
+		for _, l in ipairs(now.levels) do flat[#flat + 1], flat[#flat + 2] = l[1], l[2] end
+	end
 	local cost, need, last = 0, units, nil
 	for k = 1, #flat - 1, 2 do
 		local unit, n = tonumber(flat[k]), tonumber(flat[k + 1])
