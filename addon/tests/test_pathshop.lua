@@ -218,11 +218,14 @@ do
 	hold({})
 	check(merchantTask() == nil, "herbs still to buy: the vials wait")
 	hold({ [MAGE] = 50, [SILVER] = 50 })
+	mock.merchant = { { itemID = VIAL, name = "Empty Vial", price = 20, stackCount = 5, numAvailable = -1 } }
+	mock.fire("MERCHANT_SHOW")
+	-- (Nobody asked for them yet: a profession not followed buys nothing.)
+	check(merchantTask() == nil and #E.VendorList() == 0, "no profession followed: no vials, neither in the guide nor at the merchant")
+	check(ns.Follow.Path("alchemy"), "followed")
 	local t = merchantTask()
 	check(t and has(t.title, "Empty Vial") and t.costs == true, "only the vials are missing: a task says so: " .. tostring(t and t.title))
 	local n = t and tonumber(t.title:match("(%d+)"))
-	mock.merchant = { { itemID = VIAL, name = "Empty Vial", price = 20, stackCount = 5, numAvailable = -1 } }
-	mock.fire("MERCHANT_SHOW")
 	local line
 	for _, l in ipairs(E.VendorList()) do if l.i == VIAL then line = l end end
 	check(line and line.need == n, "and at the merchant the errand has as many: " .. tostring(line and line.need) .. " of " .. tostring(n))
@@ -303,6 +306,7 @@ do
 	check(merchantTask() == nil and #E.VendorList() == 0, "bought: neither the task nor the errand")
 	mock.fire("MERCHANT_CLOSED")
 	mock.merchant = {}
+	ns.Follow.Stop()
 end
 
 -- ---------------------------------------------------- the lines the gold pays

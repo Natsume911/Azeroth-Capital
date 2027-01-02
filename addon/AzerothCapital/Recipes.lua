@@ -537,7 +537,7 @@ function R.Want(e)
 	else
 		local r = R.Lacks(e, (R.Crafts(e)))
 		if not r then return nil end
-		r.from, r.name = "box", e.name
+		r.from, r.name = "chosen", e.name
 		out = K.Remember(r) and "on" or "full"
 	end
 	if ns.Moved then ns.Moved() end

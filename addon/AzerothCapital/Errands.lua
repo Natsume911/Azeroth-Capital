@@ -233,10 +233,15 @@ function E.VendorList()
 		if key and not e[key] then e[key] = value end
 	end
 	local held = S and S.Holdings and S.Holdings(true) or count
+	local path, said = F and F.PathState and F.PathState(), {}
+	-- (Of the path's own recipe, when the plan has it too or the player asked
+	-- for so many of it, only the crafts beyond the path's: made once, for
+	-- both.)
 	local function crafts(batches, key, line, skip)
 		for _, b in ipairs(batches or {}) do
+			local less = path and path.spell == b.spell and math.min(tonumber(path.fit) or 0, tonumber(b.fit) or 0) or 0
 			for _, g in ipairs(not (skip and skip(b.spell)) and (tonumber(b.fit) or 0) > 0 and b.leaves or {}) do
-				if g.vendor then ask(g.i, g.name, (g.held or 0) + (g.buy or 0), false, key, line(g.i)) end
+				if g.vendor then ask(g.i, g.name, (g.held or 0) + (g.buy or 0) - less * (tonumber(g.per) or 0), false, key, line(g.i)) end
 			end
 		end
 	end
@@ -249,7 +254,6 @@ function E.VendorList()
 	-- (A path says what is missing of its step: with what is held, all it
 	-- takes. Nothing missing said: what its step takes is there already, and
 	-- is not the recipes'; what the gold does not pay yet is not asked for.)
-	local path, said = F and F.PathState and F.PathState(), {}
 	for _, l in ipairs(L and L.MerchantLines and L.MerchantLines() or {}) do
 		said[l.i] = true
 		ask(l.i, l.name, l.n + held(l.i), false, "level", true)
@@ -279,9 +283,16 @@ E.merchantStatus = ""
 -- what the merchant has left and the free slots (a purchase fills at most
 -- one: the merchant's own limit is a stack), at most E.CALLS purchases.
 E.CALLS = 18
+-- (The last free slot is not for goods once something can be made of those
+-- there: what is made goes there, and with none the game refuses to craft.)
+local function full()
+	local n = freeSlots()
+	return n == 0 or n == 1 and ns.Follow ~= nil and ns.Follow.Ready()
+end
+local function shelf() return full() and 0 or math.max(1, freeSlots() - 1) end
 -- (`money`, `slots`: what the lines before it leave, when several are bought.)
 local function batch(e, money, slots)
-	money, slots = money or (GetMoney() or 0), slots or math.max(1, freeSlots())
+	money, slots = money or (GetMoney() or 0), slots or math.max(1, shelf())
 	local most = tonumber(GetMerchantItemMaxStack and GetMerchantItemMaxStack(e.index)) or 20
 	local per = math.max(1, math.floor(most / e.stack))
 	local n = math.min(math.ceil(e.need / e.stack), per * math.min(E.CALLS, slots), math.floor(money / math.max(1, e.price)))
@@ -297,7 +308,7 @@ end
 -- says before the click.
 E.ALL = E.CALLS
 local function trolley(list)
-	local out, total, money, slots, calls = {}, 0, GetMoney() or 0, freeSlots(), E.ALL
+	local out, total, money, slots, calls = {}, 0, GetMoney() or 0, shelf(), E.ALL
 	local function put(e, gold)
 		if slots <= 0 or calls <= 0 then return end
 		local qty, cost, per = batch(e, gold, math.min(slots, calls))
@@ -318,7 +329,7 @@ end
 -- Session.lua S.MakeRoom).
 function E.Buys()
 	local list = E.VendorList()
-	return #list > 0 and (freeSlots() == 0 or list[1].price <= (GetMoney() or 0) or #trolley(list) > 0)
+	return #list > 0 and (full() or list[1].price <= (GetMoney() or 0) or #trolley(list) > 0)
 end
 -- What is said of a purchase the reserve pays (here and at the trainer's:
 -- Trainer.lua): what is left once it is made.
@@ -417,7 +428,7 @@ function E.BuyNext()
 	local e = E.VendorList()[1]
 	if not e then return false end
 	ns.Trail.Add("buys from the merchant")
-	if freeSlots() == 0 then
+	if full() then
 		E.merchantStatus = ns.T("Borse piene.", "Bags full.")
 		return false
 	end
@@ -479,7 +490,7 @@ local function refreshMerchant()
 		if #goods > 0 then
 			f.button:Enable()
 		else
-			stuck = freeSlots() == 0 and ns.T("Borse piene.", "Bags full.") or ns.T("Oro insufficiente.", "Not enough gold.")
+			stuck = full() and ns.T("Borse piene.", "Bags full.") or ns.T("Oro insufficiente.", "Not enough gold.")
 			-- (What makes room, or what else there is to do, on this button.)
 			local a = ns.Session and ns.Session.Onward()
 			if a and a.button.kind ~= "none" and not a.task.here then
@@ -596,7 +607,8 @@ local function letterKey(i)
 end
 
 -- A letter from a player (it can be answered) or with cash on delivery:
--- never touched.
+-- never touched, but for what the step followed waits for in one the player
+-- sent from another character (`fromMine`).
 local function personal(i)
 	local _, _, _, _, _, cod, _, _, _, _, _, canReply = GetInboxHeaderInfo(i)
 	return (cod or 0) > 0 or canReply and true or false
@@ -610,8 +622,32 @@ local function auctionMail(i)
 	return (money or 0) > 0 or (itemCount or 0) > 0
 end
 
+-- What the step followed waits for and the bags lack (Follow.lua).
+local function waits()
+	local st = ns.Follow and ns.Follow.State()
+	local need = st and type(st.need) == "table" and st.need or {}
+	local recipe = st and type(st.learn) == "table" and st.learn.item or nil
+	return function(item) return item ~= nil and (bagCount(item) < (tonumber(need[item]) or 0) or item == recipe and bagCount(item) == 0) end
+end
+-- The materials a letter brings that the step followed is waiting for.
+local function wanted(i, lacks)
+	for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
+		local _, item = GetInboxItem(i, a)
+		if item and lacks(item) then return true end
+	end
+	return false
+end
+
+-- A letter the player sent from another character of theirs (known by the
+-- whole name), nothing to pay: what the step followed waits for is taken
+-- from it, and nothing else.
+local function fromMine(i)
+	local _, _, sender, _, _, cod = GetInboxHeaderInfo(i)
+	return (cod or 0) <= 0 and ns.Rivals ~= nil and (ns.Rivals.Mine(sender, true)) or false
+end
+
 local function collectable(i)
-	return auctionMail(i) and (stuck[letterKey(i)] or 0) < 2
+	return (auctionMail(i) or fromMine(i) and wanted(i, waits())) and (stuck[letterKey(i)] or 0) < 2
 end
 
 function E.MailCount()
@@ -625,39 +661,36 @@ end
 -- Whether a letter there brings gold.
 function E.GoldMail()
 	for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
-		if collectable(i) and (select(5, GetInboxHeaderInfo(i)) or 0) > 0 then return true end
+		if auctionMail(i) and collectable(i) and (select(5, GetInboxHeaderInfo(i)) or 0) > 0 then return true end
 	end
 	return false
 end
 
 -- Letters from players left in the mailbox, for the panel and the guide.
+-- Second value: whether one of them holds what the step followed waits for
+-- (the player opens it).
 function E.PlayerLetters()
-	local n = 0
+	local n, asked, lacks = 0, false, nil
 	for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
-		if personal(i) then n = n + 1 end
+		if personal(i) and not collectable(i) then
+			n = n + 1
+			lacks = lacks or waits()
+			asked = asked or wanted(i, lacks)
+		end
 	end
-	return n
+	return n, asked
 end
 
 -- Gold letters and items still in the auction mail: what a run takes.
 local function mailThings()
 	local n = 0
 	for i = 1, (GetInboxNumItems and GetInboxNumItems() or 0) do
-		if auctionMail(i) then
+		if auctionMail(i) or fromMine(i) then
 			local _, _, _, _, money, _, _, itemCount = GetInboxHeaderInfo(i)
 			n = n + ((money or 0) > 0 and 1 or 0) + (itemCount or 0)
 		end
 	end
 	return n
-end
-
--- The materials a letter brings that the step followed is waiting for.
-local function wanted(i, need)
-	for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
-		local _, item = GetInboxItem(i, a)
-		if item and need[item] then return true end
-	end
-	return false
 end
 
 -- One thing out of the first collectable mail: its gold, else one item. In
@@ -672,12 +705,11 @@ function E.CollectStep()
 	for i = 1, (GetInboxNumItems() or 0) do
 		if collectable(i) then order[#order + 1] = i end
 	end
+	local lacks = waits()
 	if #order > freeSlots() then
-		local st = ns.Follow and ns.Follow.State()
-		local need = st and type(st.need) == "table" and st.need or {}
 		local first = { {}, {}, {} }
 		for _, i in ipairs(order) do
-			local into = first[((select(5, GetInboxHeaderInfo(i))) or 0) > 0 and 1 or wanted(i, need) and 2 or 3]
+			local into = first[((select(5, GetInboxHeaderInfo(i))) or 0) > 0 and 1 or wanted(i, lacks) and 2 or 3]
 			into[#into + 1] = i
 		end
 		order = {}
@@ -690,14 +722,16 @@ function E.CollectStep()
 		stuck[key] = (stuck[key] or 0) + 1
 		last = { key = key, things = things }
 		local _, _, _, _, money, _, _, itemCount = GetInboxHeaderInfo(i)
-		if (money or 0) > 0 then
+		local own = not auctionMail(i)
+		if (money or 0) > 0 and not own then
 			TakeInboxMoney(i)
 			return true
 		end
 		if (itemCount or 0) > 0 then
-			if freeSlots() == 0 then return false, ns.T("Borse piene: libera spazio e premi Ritira.", "Bags full: make room and press Collect.") end
+			if full() then return false, ns.T("Borse piene: libera spazio e premi Ritira.", "Bags full: make room and press Collect.") end
 			for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
-				if GetInboxItem(i, a) then
+				local there, item = GetInboxItem(i, a)
+				if there and (not own or item and lacks(item)) then
 					TakeInboxItem(i, a)
 					return true
 				end
@@ -1042,7 +1076,7 @@ local function bankStep()
 	if bag and not (E.atBank and isBank(bag) and not (info and usable(info.itemID))) then
 		return endBank(nil, "not a bank slot")
 	end
-	if bag and freeSlots() > 0 and bankSteps < MAX_STEPS then
+	if bag and not full() and bankSteps < MAX_STEPS then
 		-- With the bank open, using a bank slot moves its stack to the bags.
 		local ok, err = pcall(C_Container.UseContainerItem, bag, slot)
 		if not ok then return endBank(ns.T("Spostamento non riuscito: premi Prendi dalla banca.", "Moving failed: press Take from the bank."), err) end
@@ -1050,7 +1084,7 @@ local function bankStep()
 		later(bankStep)
 		refreshBank()
 	else
-		endBank(bag and freeSlots() == 0 and ns.T("Borse piene.", "Bags full.") or nil)
+		endBank(bag and full() and ns.T("Borse piene.", "Bags full.") or nil)
 	end
 end
 

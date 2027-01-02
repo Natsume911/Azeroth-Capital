@@ -284,6 +284,47 @@ do
 	ns.SetLanguage("it")
 end
 
+-- ------------------------------------------ not sold for less than its dust
+--
+-- A piece the tooltip says to disenchant is on no list of things to sell:
+-- not the merchant's one press, not the posts, not the bank's goods.
+do
+	local before, T = enchanting, ns.Terminal
+	local bags = mock.containers[0]
+	prices(9000)
+	local function at(rank, bank)
+		enchanting = rank
+		mock.containers[0] = { { itemID = HELM, stackCount = 1, hyperlink = mock.link(HELM) } }
+		mock.fire("BAG_UPDATE", 0)
+		mock.fire("BAG_UPDATE_DELAYED")
+		ns.Moved()
+		local out, yours = T.LocalStock()
+		local sold, mine
+		for _, l in ipairs(out) do if l.i == HELM then sold = l end end
+		for _, l in ipairs(yours) do if l.i == HELM then mine = l end end
+		return sold, mine, T.Junk()
+	end
+	local sold, mine, junk = at(nil)
+	check(sold and sold.action == "vendor" and not mine and junk and junk.want[HELM] == 1, "no enchanter: a merchant gives more than the auction house: " .. tostring(sold and sold.action))
+	check(ns.Errands.Frees({ [HELM] = 1 }) ~= nil, "and it is sold there")
+	sold, mine, junk = at(50)
+	check(sold and junk and not mine, "too little Enchanting for it: sold as well")
+	sold, mine, junk = at(150)
+	check(sold == nil and junk == nil and mine and mine.unit == 9400 and mine.value == 9400, "an enchanter: kept, at what it gives: " .. tostring(mine and mine.unit))
+	check(has(joined(tooltip(HELM).lines), "Disincantalo"), "as its tooltip says: " .. joined(tooltip(HELM).lines))
+	for _, p in ipairs(ns.Queue.OwnPosts()) do check(p.i ~= HELM, "and not among the posts") end
+	-- At 2g the auction house is better: that is where it goes, for an
+	-- enchanter too.
+	prices(20000)
+	sold, mine = at(150)
+	check(sold and sold.action == "sell" and not mine, "worth more as it is: sold")
+	prices(9000)
+	mock.containers[0], enchanting = bags, before
+	mock.fire("BAG_UPDATE", 0)
+	mock.fire("BAG_UPDATE_DELAYED")
+	ns.Moved()
+end
+
 -- ----------------------------------------- the player's own disenchants
 local function disenchant(loot, opts)
 	opts = opts or {}

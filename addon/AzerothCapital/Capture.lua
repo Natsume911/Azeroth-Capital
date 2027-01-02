@@ -907,6 +907,10 @@ ns.On("NEW_RECIPE_LEARNED", function(_, recipeID)
 	if c and id and id > 0 then
 		c.recipes = type(c.recipes) == "table" and c.recipes or {}
 		c.recipes[id] = true
+		-- (Its materials too, as the window listed them before: what the bags
+		-- allow of it is known at the trainer's already.)
+		local un = ns.db.unlearned
+		if type(un) == "table" and un[id] then ns.db.schematics[id], un[id] = ns.db.schematics[id] or un[id], nil end
 	end
 	ns.Debounce("recipes", 0.5, ns.CaptureRecipes)
 end)

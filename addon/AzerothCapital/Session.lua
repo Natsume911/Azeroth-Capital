@@ -592,6 +592,8 @@ function S.PlanStep()
 	local f = type(today) == "table" and type(today.first) == "table" and today.first or nil
 	if not (f and type(f.t) == "string" and f.t ~= "" and type(f.k) == "string") then return nil end
 	local n = tonumber(f.n) or 0
+	-- (Nor one that loses gold at the prices just read: Basket.lua B.poor.)
+	if f.k == "craft" and ns.Basket and ns.Basket.Poor(tonumber(f.s)) then return nil end
 	local left, _, place, house, need = S.StillToDo(f)
 	if not left then return f end
 	if left <= 0 or place == "auction" and need and ns.Basket and ns.Basket.Tried(need) then return nil end
@@ -1109,8 +1111,16 @@ end
 -- merchant, else the auction house. With nothing to sell it is said, with
 -- the step that waits. `t` itself with room for it.
 local FILLS = { mail = true, mailgo = true, bank = true, merchant = true }
+-- (So does a craft whose product joins no stack of its own there: the game
+-- looks for its room before it takes the materials.)
+local function asksSlot(t)
+	local r = t.key == "craft" and t.spell and ns.CraftQueue and ns.CraftQueue.Record(t.spell)
+	local stack = type(r) == "table" and tonumber(r.out) and ns.Vendor and ns.Vendor.StackKnown(r.out)
+	if not stack then return false end
+	return (stack - bagCount(r.out) % stack) % stack < math.max(1, tonumber(r.min) or 1)
+end
 function S.MakeRoom(t, tasks)
-	if not (type(t) == "table" and FILLS[t.key]) then return t end
+	if not (type(t) == "table" and (FILLS[t.key] or asksSlot(t))) then return t end
 	local V, T2 = ns.Vendor, ns.Terminal
 	local free = V and V.FreeSlots and V.FreeSlots()
 	if not free or free > 0 then return t end
@@ -1134,8 +1144,7 @@ function S.MakeRoom(t, tasks)
 		if l.action == "sell" and not out and E.Frees({ [l.i] = l.n }) and ns.Guard.Deposit(l.i, l.n) <= ((GetMoney and GetMoney()) or 0) then
 			local id, n = l.i, l.n
 			out = { key = "sell", place = "auction", item = id, count = l.n, title = S.PostWords(1, { need = l.n, name = l.name }),
-				button = at == "auction" and { kind = "action", label = ns.T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = ns.T("Vendi", "Sell"), enabled = true,
-					run = function() return (ns.NativeAuction.PutToSell(id, n)) end } or nil }
+				button = at == "auction" and ns.NativeAuction.SellButton(id, n) or nil }
 		end
 	end
 	if not out then return { key = "room", follow = t.follow, title = ns.T("Borse piene: libera un posto", "Bags full: free a slot"), detail = string.format(ns.T("Poi: %s", "Then: %s"), t.title), button = { kind = "none" } } end
@@ -1339,7 +1348,7 @@ function S.ButtonFor(t)
 		-- purchase its search, where the player is not on the sell side.)
 		local A = ns.NativeAuction
 		if t.key == "sell" then
-			return { kind = "key", label = ns.T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = ns.T("Vendi", "Sell"), enabled = true }
+			return A.SellButton()
 		elseif SEARCHES[t.key] and ns.Basket and ns.Basket.Shown() then
 			-- (The shopping list beside the window has its own button.)
 			return { kind = "none" }

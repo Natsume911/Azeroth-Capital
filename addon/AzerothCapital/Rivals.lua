@@ -103,8 +103,10 @@ end
 -- or "Name Surname" on the player's own realm, "Name-Realm" on a connected
 -- one), is one of the characters this account logged in with. Second value:
 -- the one logged in now. A name alone never matches a character of another
--- realm, nor one whose realm is not known.
-function R.Mine(owner)
+-- realm, nor one whose realm is not known. `whole`: a character known with
+-- a surname is matched by both names only (a first name alone may be
+-- anybody's).
+function R.Mine(owner, whole)
 	if type(owner) ~= "string" or ns.Secret(owner) or owner == "" then return false, false end
 	local db = ns.db
 	local chars = db and type(db.characters) == "table" and db.characters or nil
@@ -122,7 +124,8 @@ function R.Mine(owner)
 	if not want then return false, false end
 	local full = name:find(" ", 1, true) ~= nil
 	for guid, c in pairs(chars) do
-		if type(c) == "table" and type(c.name) == "string" and (small(c.name) == name or full and type(c.surname) == "string" and small(c.name .. " " .. c.surname) == name)
+		local both = type(c) == "table" and type(c.surname) == "string" and c.surname ~= ""
+		if type(c) == "table" and type(c.name) == "string" and (small(c.name) == name and not (whole and both) or full and both and small(c.name .. " " .. c.surname) == name)
 			and charRealm(guid, c, here, server) == want then
 			return true, (c.guid or guid) == me
 		end

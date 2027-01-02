@@ -85,6 +85,11 @@ do
 	held[1][3] = true
 	check(#(P.Idle()) <= 1 and (P.Idle()[1] or {}).i ~= LOTUS, "bound: never")
 	held[1][3] = nil
+	-- (A piece this character gets more for disenchanted stays there.)
+	local rather = ns.Disenchant.Rather
+	ns.Disenchant.Rather = function(id) return id == LOTUS, 50000 end
+	check((P.Idle()[1] or {}).i ~= LOTUS, "better disenchanted: not taken out to sell")
+	ns.Disenchant.Rather = rather
 	local want
 	local take = E.TakeToSell
 	E.TakeToSell = function(w) want = w return true end

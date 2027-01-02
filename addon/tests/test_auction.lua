@@ -675,13 +675,22 @@ do
 	Q.Record(4368, 1, 900)
 	ns.Auctionator.Push()
 	check(#lists["Azeroth Capital · Spesa"] == 0 and #lists["Azeroth Capital · Occasioni"] == 0, "bought lines leave the lists")
-	-- The language changed: the lists under the old names go, nobody else's.
+	-- With its own list manager an empty one goes, the player's stays; and
+	-- none is made with nothing to put in it.
 	lists["Mine"] = { "x" }
 	Auctionator.Shopping = { ListManager = {
 		GetIndexForName = function(_, name) return lists[name] and 1 or nil end,
 		Delete = function(_, name) assert(lists[name]) lists[name] = nil end,
 	} }
 	local function named() local t = {} for name in pairs(lists) do t[#t + 1] = name end table.sort(t) return table.concat(t, ", ") end
+	ns.Auctionator.Push()
+	check(named() == "Mine", "nothing to buy: no empty list of ours among the player's: " .. named())
+	-- The language changed: the lists under the old names go, nobody else's.
+	AzerothCapitalAppData.shopping[1].n = 99
+	AzerothCapitalAppData.deals = { { i = 4371, n = 1, max = 1000, sell = 1800, name = "Bronze Tube" } }
+	ns.Touch()
+	ns.Auctionator.Push()
+	check(named() == "Azeroth Capital · Occasioni, Azeroth Capital · Spesa, Mine", "something to buy again: both back: " .. named())
 	ns.SetLanguage("en")
 	ns.Auctionator.Push()
 	check(named() == "Azeroth Capital · Bargains, Azeroth Capital · Shopping, Mine", "in English: the Italian lists are gone: " .. named())
@@ -697,12 +706,12 @@ do
 	lists["Azeroth Capital · Bargains"] = { "old" }
 	ns.Auctionator.Push()
 	check(#lists["Azeroth Capital · Bargains"] == 0 and lists["Azeroth Capital · Shopping"] == nil, "no list manager: the old list is emptied: " .. named())
-	lists["Azeroth Capital · Bargains"], lists["Mine"], Auctionator.API.v1.GetShoppingListItems = nil, nil, nil
+	lists["Azeroth Capital · Bargains"], lists["Mine"] = nil, nil
 	-- Prices of another ruleset: no lists rather than wrong ones.
-	AzerothCapitalAppData.shopping[1].n = 99
 	AzerothCapitalAppData.market = "eu/pvp/alliance"
 	ns.Auctionator.Push()
 	check(#lists["Azeroth Capital · Spesa"] == 0, "no lists from another ruleset's prices")
+	Auctionator.API.v1.GetShoppingListItems = nil
 	AzerothCapitalAppData.market = "eu/normal/alliance"
 	-- An Auctionator that fails: recorded, the game goes on.
 	Auctionator.API.v1.CreateShoppingList = function() error("boom") end

@@ -161,21 +161,30 @@ local function pick(spell)
 	page:SelectRecipe({ recipeID = spell })
 	return K.buy.state
 end
+-- The number beside the button, moved a press at a time to `n`.
+local function many(n)
+	for _ = 1, 60 do
+		local now = K.buy.state.set.crafts
+		if now == n then break end
+		local a = now < n and K.buy.more or K.buy.less
+		rawget(a, "OnMouseDown")(a, "LeftButton")
+		rawget(a, "OnMouseUp")(a, "LeftButton")
+	end
+	return K.buy.state.set.crafts
+end
 -- A recipe outside the plan, as the profession window read it.
 local GIANTS, OGRE = 50001, 50002
 ns.db.schematics[GIANTS] = { name = "Elixir of Giants", prof = "Alchemy", out = 9206, min = 1, max = 1, r = { { W.GROMSBLOOD, 2 }, { W.FIREBLOOM, 1 } } }
 ns.db.schematics[OGRE] = { name = "Ogre's Strength", prof = "Alchemy", out = 9207, min = 1, max = 1, r = { { W.GROMSBLOOD, 1 }, { 777003, 2 } } }
 
--- How many crafts: the plan's, the path's stretch, the game's count box.
+-- How many crafts: the plan's, the path's stretch, the player's.
 W.state(mock, ns, {})
 do
 	local n, from = K.Crafts(W.ELIXIR)
 	check(n == 20 and from == "plan", "a planned recipe: the plan's crafts left: " .. n .. " " .. from)
 	box.value = 4
 	n, from = K.Crafts(GIANTS)
-	check(n == 4 and from == "box", "any other recipe: the number in the game's own count box: " .. n .. " " .. from)
-	box.value = 0
-	check(K.Crafts(GIANTS) == 1, "an empty box: one craft")
+	check(n == 1 and from == "one", "any other recipe, and nothing says how many: one, whatever the game's own box allows with what the bags hold: " .. n .. " " .. from)
 	-- The path's stretch: its crafts, and its ceilings (a tenth over the
 	-- path's price, Leveling.lua L.Shopping).
 	local C = ns.CraftQueue
@@ -201,11 +210,12 @@ do
 	-- Neither the plan nor the path: a tenth over its price at this house
 	-- (the path's own rule), and a merchant's reagent by the merchants
 	-- visited.
-	box.value = 4
+	pick(GIANTS)
+	check(many(4) == 4, "moved to four")
 	r = K.Set(GIANTS)
 	for _, g in ipairs(r.reagents) do if g.i == W.GROMSBLOOD then grom = g end end
 	local value = select(2, ns.Guard.Ask(W.GROMSBLOOD))
-	check(grom.from == "price" and grom.max == ns.Leveling.Ceiling(value) and r.crafts == 4 and r.from == "box", "the count box's recipe: today's price plus a tenth: " .. tostring(grom.max))
+	check(grom.from == "price" and grom.max == ns.Leveling.Ceiling(value) and r.crafts == 4 and r.from == "chosen", "as many as the player says: today's price plus a tenth: " .. tostring(grom.max))
 	local savedVendor = ns.VendorBuyPrice
 	ns.VendorBuyPrice = function(id) if id == W.VIAL then return 20 end return savedVendor(id) end
 	ns.db.schematics[50003] = { name = "Mixture", prof = "Alchemy", out = 9208, min = 1, max = 1, r = { { W.VIAL, 1 }, { W.GROMSBLOOD, 1 } } }
@@ -286,6 +296,131 @@ do
 	-- A recipe nothing knows the reagents of: no button.
 	page:SelectRecipe({ recipeID = 99998 })
 	check(not button:IsShown(), "a recipe whose reagents are not known: no button")
+end
+
+-- How many, beside the button: one a press, by round steps while it is held
+-- or with the wheel. Every material, the total and the list follow.
+W.state(mock, ns, {})
+do
+	local less, more, count, wheel = K.buy.less, K.buy.more, K.buy.count, rawget(K.buy.pick, "OnMouseWheel")
+	local function down(a) rawget(a, "OnMouseDown")(a, "LeftButton") end
+	local function up(a) rawget(a, "OnMouseUp")(a, "LeftButton") end
+	local function number() return tonumber(count:GetText()) end
+	-- Held until the number is there; how long it took.
+	local function held(a, n)
+		local from = mock.now
+		down(a)
+		while number() < n and mock.now - from < 30 do
+			mock.now = mock.now + 0.05
+			if rawget(a, "OnUpdate") then rawget(a, "OnUpdate")(a, 0.05) end
+		end
+		up(a)
+		return mock.now - from
+	end
+	ns.Follow.Stop()
+	K.ForgetRemembered()
+	K.hand = {}
+	pick(GIANTS)
+	check(K.buy.pick:IsShown() and number() == 1 and not less:IsEnabled() and more:IsEnabled(), "nothing says how many: one, and no less: " .. tostring(count:GetText()))
+	local took = held(more, 50)
+	check(number() == 50 and took > 1 and took < 4, "held: fifty with one press, in " .. tostring(took) .. " seconds: " .. tostring(count:GetText()))
+	check(not rawget(more, "OnUpdate"), "let go: it stops")
+	local r = K.buy.state.set
+	local need = {}
+	for _, g in ipairs(r.reagents) do need[g.i] = (g.have or 0) + (g.buy or 0) end
+	check(r.crafts == 50 and need[W.GROMSBLOOD] == 100 and need[W.FIREBLOOM] == 50, "the materials of fifty: " .. tostring(need[W.GROMSBLOOD]))
+	wheel(K.buy.pick, -1)
+	check(number() == (r.fit < 50 and r.fit or 45), "down: to as many as the gold and what is on sale make, else by five: " .. tostring(count:GetText()) .. " of " .. r.fit)
+	wheel(K.buy.pick, 1)
+	check(number() == 50, "the wheel, up: " .. tostring(count:GetText()))
+	-- Any number: near it held down, then one a press.
+	K.hand = {}
+	pick(GIANTS)
+	held(more, 10)
+	for _ = 1, 3 do down(more) up(more) end
+	check(number() == 13, "thirteen: " .. tostring(count:GetText()))
+	K.buy.state.set.fit = 0
+	down(less) up(less)
+	check(number() == 12, "and one less: " .. tostring(count:GetText()))
+	-- Its round steps: one to ten, by fives to fifty, by tens to two hundred.
+	local seen = {}
+	K.hand = {}
+	pick(GIANTS)
+	while number() < 300 do
+		wheel(K.buy.pick, 1)
+		seen[#seen + 1] = number()
+	end
+	check(table.concat(seen, " ") == "2 3 4 5 6 7 8 9 10 15 20 25 30 35 40 45 50 60 70 80 90 100 110 120 130 140 150 160 170 180 190 200 250 300", "up: " .. table.concat(seen, " "))
+	local back = {}
+	while number() > 1 do
+		K.buy.state.set.fit = 0
+		wheel(K.buy.pick, -1)
+		back[#back + 1] = number()
+	end
+	check(#back == #seen and back[1] == 250 and back[#back] == 1, "and down the same way: " .. table.concat(back, " "))
+	-- The plan's own number is never passed without a stop, and is the plan's
+	-- again there.
+	pick(W.ELIXIR)
+	check(number() == 20, "the plan's twenty")
+	K.buy.state.set.crafts = 18
+	K.hand[W.ELIXIR] = { n = 18, at = ns.Now() }
+	K.Move(1, true)
+	check(number() == 20 and K.hand[W.ELIXIR] == nil and select(2, K.Crafts(W.ELIXIR)) == "plan", "from eighteen: twenty, the plan's: " .. tostring(count:GetText()))
+	K.Move(1, true)
+	check(number() == 25 and select(2, K.Crafts(W.ELIXIR)) == "chosen", "then twenty-five, the player's")
+	-- Its hover: the number, why, the materials and the total; moved under the
+	-- pointer, it follows.
+	GameTooltip = mock.newTooltip()
+	rawget(more, "OnEnter")(more)
+	local tip = joined(GameTooltip.lines)
+	check(has(tip, "25 × Elixir of Greater Firepower") and has(tip, "quelle che hai scelto") and not has(tip, "Clic:"), "its hover: " .. tip)
+	GameTooltip = mock.newTooltip()
+	down(more) up(more)
+	check(has(joined(GameTooltip.lines), "26 × Elixir of Greater Firepower"), "follows: " .. joined(GameTooltip.lines))
+	K.Move(1, true)
+	GameTooltip.Hide = function() end
+	rawget(more, "OnLeave")(more)
+	-- Bought for: the list takes that many, the number stays, and nothing
+	-- asks to update the list.
+	button:Click()
+	check(K.Remembered().crafts == 30 and ns.Follow.Left(W.ELIXIR) == 30, "thirty on the list, and followed")
+	check(number() == 30 and button:GetText() == "Togli dalla lista", "still thirty, on the list: " .. tostring(button:GetText()))
+	K.hand = {}
+	pick(W.ELIXIR)
+	check(number() == 30 and button:GetText() == "Togli dalla lista", "after a /reload too: " .. tostring(count:GetText()) .. " " .. tostring(button:GetText()))
+	-- Two made: twenty-eight left, the same line.
+	K.Move(-1)
+	K.Move(1)
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", W.ELIXIR)
+	mock.fire("UNIT_SPELLCAST_SUCCEEDED", "player", "x", W.ELIXIR)
+	pick(W.ELIXIR)
+	check(number() == 28 and button:GetText() == "Togli dalla lista", "two made: " .. tostring(count:GetText()) .. " " .. tostring(button:GetText()))
+	button:Click()
+	check(K.Remembered() == nil and ns.Follow.Left(W.ELIXIR) == nil and number() == 20, "taken off: the plan's again: " .. tostring(count:GetText()))
+	-- Moved, then half an hour of nothing: the plan's.
+	K.Move(1)
+	local was = mock.now
+	mock.now = mock.now + K.CHOSEN + 60
+	pick(W.ELIXIR)
+	check(number() == 20, "half an hour later: " .. tostring(count:GetText()))
+	mock.now = was
+	-- A recipe that pays and nobody has asked for: as many as Today says.
+	local H = ns.Home
+	local said, toMake = nil, H.ToMake
+	H.ToMake = function(v) said = v.spell return 12 end
+	local C, valued = ns.CraftQueue, ns.CraftQueue.Value
+	C.Value = function(spell, ...) local v = valued(spell, ...) if v and spell == GIANTS then v.profit = 500 end return v end
+	K.Forget()
+	K.hand = {}
+	pick(GIANTS)
+	check(number() == 12 and said == GIANTS and select(2, K.Crafts(GIANTS)) == "pays", "one that pays: as many as it pays to make: " .. tostring(count:GetText()))
+	C.Value = function(spell, ...) local v = valued(spell, ...) if v and spell == GIANTS then v.profit = -1 end return v end
+	K.Forget()
+	pick(GIANTS)
+	check(number() == 1, "one that loses: one: " .. tostring(count:GetText()))
+	H.ToMake, C.Value = toMake, valued
+	K.Forget()
+	check(#mock.violations == 0 and #mock.calls == 0, "nothing bought")
 end
 
 -- The auction house open, without Auctionator: the strip on this recipe.
@@ -416,8 +551,7 @@ do
 	button:Click()
 	check(button:GetText() == "Togli dalla lista", "on the list: a click takes it off: " .. tostring(button:GetText()))
 	pick(50004)
-	box.value = 5
-	K.RefreshBuy(50004)
+	many(5)
 	check(button:GetText() == "Aggiungi alla lista", "another recipe: added, not in its place: " .. tostring(button:GetText()))
 	GameTooltip = mock.newTooltip()
 	rawget(button, "OnEnter")(button)
@@ -425,16 +559,14 @@ do
 	button:Click()
 	check(has(lastFlash(), "Fire Draught: sulla lista della spesa, 2 ricette."), "said: " .. lastFlash())
 	-- Another count of one already there: the same line, for that many.
-	box.value = 7
-	K.RefreshBuy(50004)
+	many(7)
 	check(button:GetText() == "Aggiorna la lista", "another count: " .. tostring(button:GetText()))
 	GameTooltip = mock.newTooltip()
 	rawget(button, "OnEnter")(button)
 	check(has(joined(GameTooltip.lines), "passa da 5 a 7 creazioni"), "its hover: from how many to how many")
 	button:Click()
 	check(K.OnList(50004) == 2 and K.Remembered().recipes[2].crafts == 7, "its count changed, never a second line")
-	box.value = 5
-	K.RefreshBuy(50004)
+	many(5)
 	button:Click()
 	local rec = K.Remembered()
 	check(rec and rec.recipes and #rec.recipes == 2 and rec.recipes[1].spell == W.ELIXIR and rec.recipes[2].crafts == 5, "both kept, in the order of the clicks")
@@ -484,8 +616,7 @@ do
 	pick(W.ELIXIR)
 	button:Click()
 	pick(50004)
-	box.value = 5
-	K.RefreshBuy(50004)
+	many(5)
 	button:Click()
 	auctionator(true)
 	asked = {}
@@ -514,7 +645,7 @@ do
 	pick(W.ELIXIR)
 	button:Click()
 	pick(50004)
-	box.value = 5
+	many(5)
 	button:Click()
 	button:Click()
 	rec = K.Remembered()

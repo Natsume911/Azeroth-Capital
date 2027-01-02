@@ -291,21 +291,25 @@ local function maker(item)
 	return best
 end
 
--- An essence it takes that the other one of its tier, held, gives (the
--- addon buys the cheaper of the two): `st.split` = { i (the essence held),
--- item (the one it gives), n (units to use now), made (what they give) }
--- once it is in the bags; else what holds it is what to take first.
-local function convert(st)
+-- The essences of `need` that the other one of their tier, held, gives (the
+-- addon buys the cheaper of the two): Leveling.lua L.FromHeld's { [the one
+-- needed] = { i (the one held), n, made } }.
+local function others(need)
 	local L, D, P = ns.Leveling, ns.Disenchant, ns.Planner
 	local have = L and L.FromHeld and D and D.EssencePair and P and P.Have and P.Have()
-	if not have then return end
+	if not have then return {} end
 	local short, uses = {}, {}
-	for id, n in pairs(st.need) do
+	for id, n in pairs(need) do
 		uses[#uses + 1] = { id, n }
 		if D.EssencePair(id) and n > have(id) then short[id] = n - have(id) end
 	end
-	if next(short) == nil then return end
-	for id, h in pairs(L.FromHeld({ steps = { { m = uses } } }, short, true)) do
+	return next(short) ~= nil and L.FromHeld({ steps = { { m = uses } } }, short, true) or {}
+end
+-- Of them, the one to split or combine now: `st.split` = { i (the essence
+-- held), item (the one it gives), n (units to use now), made (what they
+-- give) } once it is in the bags; else what holds it is what to take first.
+local function convert(st)
+	for id, h in pairs(others(st.need)) do
 		local greater = h.made > h.n
 		local n = math.min(h.n, inBags(h.i))
 		if not greater then n = n - n % 3 end
@@ -482,6 +486,8 @@ local function pathState(p)
 		local r = step.spell and record(step.spell)
 		for _, g in ipairs(r and type(r.r) == "table" and r.r or {}) do st.need[g[1]] = math.max(1, num(g[2])) * many end
 	end
+	-- (The recipe itself, bought and not in the bags yet.)
+	if l and l.item then st.need[l.item] = 1 end
 	convert(st)
 	st.bank, st.mail = elsewhere(st.need)
 	return st
@@ -503,6 +509,8 @@ local function keeps()
 		if left > 0 then todo[#todo + 1] = { spell = x.s, n = left, line = not (sch and sch.r) and x.from == "plan" and planned(x.s) or nil } end
 	end
 	if #todo > 0 and ns.Sets and ns.Sets.TakesAll then ns.Sets.TakesAll(todo, nil, need) end
+	-- (Bought as the other essence of its tier: that one, until it is split.)
+	for _, h in pairs(others(need)) do need[h.i] = num(need[h.i]) + h.n end
 	return need
 end
 function F.Keeps(item) return num(ns.Memo("follow:keeps", keeps, true)[item]) end
@@ -672,6 +680,20 @@ local function instead(st)
 	end) or nil
 end
 
+-- Whether the bags allow something of it now: what is made takes a free slot,
+-- which nothing bought or collected is to fill (Errands.lua).
+function F.Ready()
+	local st = F.State()
+	st = st and (meanwhile(st) or instead(st)) or st
+	if not st then return false end
+	if num(st.ready) > 0 or st.sub then return true end
+	for _, e in ipairs(st.r or {}) do
+		if num(e.ready) > 0 then return true end
+		for _, p in ipairs(e.first or {}) do if math.min(p.n, p.craftable) > 0 then return true end end
+	end
+	return false
+end
+
 -- ----------------------------------------------------------------- the step
 
 -- The lines to buy in a few words: «19 Peacebloom, 12 Silverleaf e altri 2».
@@ -727,9 +749,14 @@ end
 
 -- The button that uses an item of the bags, by the player's own click (a
 -- secure button: Home.lua H.Arm). None at a merchant's, the bank, the
--- mailbox or the auction house, where a click on an item does other things.
+-- mailbox or the auction house, where a click on an item does other things:
+-- the step says so (`shut`).
+local function shut()
+	local at = ns.Session and ns.Session.at
+	return at and at ~= "craft" and T("Chiudi questa finestra: poi basta un clic qui", "Close this window: then one click here does it") or nil
+end
 local function useButton(item, label, short)
-	if ns.Session and ns.Session.at and ns.Session.at ~= "craft" then return { kind = "none" } end
+	if shut() then return { kind = "none" } end
 	return { kind = "open", item = item, label = label, short = short }
 end
 
@@ -746,12 +773,23 @@ local function spend(st)
 	return S.SpendWords(lines, st.k == "path" and { { fit = st.recipe and st.fit, what = st.recipe } } or nil)
 end
 
+-- At the mailbox, with what is waited for only in another player's letter
+-- (or one to pay on delivery): that one the player opens.
+local function byHand()
+	local S, E = ns.Session, ns.Errands
+	if not (S and S.at == "mail" and E and E.MailCount() == 0 and select(2, E.PlayerLetters())) then return nil end
+	return { key = "mailgo", follow = true, place = "mail", button = { kind = "none" },
+		title = T("Apri tu la lettera: dentro c'è quello che serve", "Open the letter yourself: what you need is inside") }
+end
+
 -- The steps both kinds share, once what is theirs alone is out of the way.
 -- `makes`: what the bags allow now ({ spell, n, name, prof, item, enchant }),
 -- in order; `whole`: they are all there is to make.
 local function gather(st, tasks, makes, whole, suffix)
-	local S, E = ns.Session, ns.Errands
+	local S, E, V = ns.Session, ns.Errands, ns.Vendor
 	local at = S and S.at
+	-- The last free slot is for what is made of the materials there already.
+	if makes[1] and V and V.FreeSlots and V.FreeSlots() == 1 then return craftTask(makes[1], suffix, makes[1].detail) end
 	-- Where the player stands, first.
 	if at == "mail" and E and (E.mailRunning or E.MailCount() > 0) then
 		for _, t in ipairs(tasks or {}) do
@@ -793,7 +831,7 @@ local function gather(st, tasks, makes, whole, suffix)
 	if num(st.fit) > 0 or #makes > 0 then
 		if num(st.bank) > 0 then return { key = "bank", follow = true, place = "bank", title = T("Prendi i materiali dalla banca", "Take the materials from the bank") } end
 		if buy and not vain then return buy end
-		if num(st.mail) > 0 then return { key = "mailgo", follow = true, place = "mail", title = T("Ritira i materiali dalla posta", "Collect the materials at the mailbox") } end
+		if num(st.mail) > 0 then return byHand() or { key = "mailgo", follow = true, place = "mail", title = T("Ritira i materiali dalla posta", "Collect the materials at the mailbox") } end
 		if #st.vendor > 0 then
 			local e = st.vendor[1]
 			local spot = F.Merchant(e.i)
@@ -808,7 +846,7 @@ local function gather(st, tasks, makes, whole, suffix)
 		local e = st.split
 		local name, gives = ns.Items.Name(e.i) or ("#" .. e.i), ns.Items.Name(e.item) or ("#" .. e.item)
 		return { key = "split", follow = true, item = e.i, title = string.format(e.greater and T("Dividi %d %s", "Split %d %s") or T("Unisci %d %s", "Combine %d %s"), e.n, name),
-			detail = string.format(T("ne vengono %d %s: un clic alla volta", "they give %d %s: one click at a time"), e.made, gives),
+			detail = shut() or string.format(T("ne vengono %d %s: un clic alla volta", "they give %d %s: one click at a time"), e.made, gives),
 			button = useButton(e.i, e.greater and T("Dividi", "Split") or T("Unisci", "Combine")) }
 	end
 	if makes[1] then return craftTask(makes[1], suffix, makes[1].detail) end
@@ -832,7 +870,7 @@ local function sellFirst(st)
 	if merchant then
 		if S and S.Where() == "merchant" then t.button = ns.Errands.SellButton({ [x.i] = x.n }) end
 	elseif S and S.Where() == "auction" then
-		t.button = { kind = "action", label = T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = T("Vendi", "Sell"), run = function() return (ns.NativeAuction.PutToSell(x.i, x.n)) end }
+		t.button = ns.NativeAuction.SellButton(x.i, x.n)
 	end
 	return t
 end
@@ -903,12 +941,19 @@ local function pathTask(st, tasks)
 	local suffix = st.to and not st.tool and string.format(T(" (fino a %d)", " (to %d)"), st.to) or ""
 	if st.learn then
 		-- The recipe first: bought at the auction house with the rest of the
-		-- step's shopping, else where it is learned.
-		if st.learn.how == "auction" and num(st.learn.have) == 0 then
+		-- step's shopping, else where it is learned. (Bought already: where it
+		-- waits, the bank or the mailbox.)
+		local held = st.learn.item and num(st.learn.have) > 0
+		local away = not held and st.learn.item and num(ns.Planner.Have()(st.learn.item)) > 0
+		if not held and (st.learn.how == "auction" or away) then
 			local t = gather(st, tasks, {}, false, suffix)
 			if t then return t end
+			if away then
+				local bank = inBank(st.learn.item) > 0
+				return not bank and byHand() or { key = bank and "bank" or "mailgo", follow = true, place = bank and "bank" or "mail",
+					title = string.format(bank and T("Prendi %s dalla banca", "Take %s from the bank") or T("Ritira %s dalla posta", "Collect %s at the mailbox"), st.learn.name or ns.Items.Name(st.learn.item) or ("#" .. st.learn.item)) }
+			end
 		end
-		local held = st.learn.item and num(st.learn.have) > 0
 		local how = not held and (st.learn.how == "vendor" and "merchant" or st.learn.how == "auction" and "auction" or "trainer") or nil
 		if how ~= "auction" then
 			-- (Whom to go to; a merchant's name is in the step's own words.)
@@ -918,7 +963,7 @@ local function pathTask(st, tasks)
 			if learn then return learn end
 			return { key = "learn", follow = true, place = how, item = st.learn.item, prof = st.name, spot = spot, title = L.LearnTitle(st.row),
 				button = held and useButton(st.learn.item, T("Usa la ricetta", "Use the recipe"), T("Usa", "Use")) or nil,
-				detail = missing or how == "trainer" and sure and placeText(spot) or L.LearnStep and L.LearnStep(st.row, st.slug) or nil }
+				detail = missing or held and shut() or how == "trainer" and sure and placeText(spot) or L.LearnStep and L.LearnStep(st.row, st.slug) or nil }
 		end
 	end
 	local makes = {}
@@ -949,8 +994,7 @@ local function craftsTask(st, tasks)
 		local S = ns.Session
 		local t = { key = "sell", follow = true, place = "auction", item = st.sell.i, count = st.sell.n, title = S.PostWords(1, { need = st.sell.n, name = st.sell.name }) }
 		if S.Where() == "auction" then
-			local item, n = st.sell.i, st.sell.n
-			t.button = { kind = "action", label = T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = T("Vendi", "Sell"), run = function() return (ns.NativeAuction.PutToSell(item, n)) end }
+			t.button = ns.NativeAuction.SellButton(st.sell.i, st.sell.n)
 		end
 		return t
 	end
@@ -1152,10 +1196,11 @@ function F.CraftHere()
 end
 
 -- How many crafts of a recipe are left of what is followed, nil for another.
+-- Second value: where their number came from ("plan", "path", "chosen"…).
 function F.Left(spell)
 	local _, f = F.Get()
 	for _, x in ipairs(f and type(f.r) == "table" and f.r or {}) do
-		if x.s == spell then return math.max(0, num(x.n) - num(x.made)) end
+		if x.s == spell then return math.max(0, num(x.n) - num(x.made)), x.from end
 	end
 	return nil
 end

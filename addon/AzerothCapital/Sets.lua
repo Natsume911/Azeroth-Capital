@@ -296,7 +296,9 @@ local function reagentsOf(k, spell, shop, bound)
 			if type(r) == "table" and tonumber(r.i) and num(r.n) > 0 then list[#list + 1] = { i = tonumber(r.i), per = num(r.n), v = r.v == true, p = r.p, mk = r.mk } end
 		end
 	elseif bound then
-		local sch = ns.db and ns.db.schematics and ns.db.schematics[spell]
+		-- (As any window had it: an enchantment makes no item.)
+		local C = ns.CraftQueue
+		local sch = C and C.Record and C.Record(spell)
 		for _, r in ipairs(type(sch) == "table" and type(sch.r) == "table" and sch.r or {}) do
 			if tonumber(r[1]) and num(r[2]) > 0 then list[#list + 1] = { i = tonumber(r[1]), per = num(r[2]), v = false } end
 		end
@@ -458,7 +460,8 @@ end
 
 -- What a craft of the plan that makes nothing first takes: as it is.
 local function plain(c)
-	local out, sch = {}, ns.db and ns.db.schematics and ns.db.schematics[c.spell]
+	local out, C = {}, ns.CraftQueue
+	local sch = C and C.Record and C.Record(c.spell)
 	if type(c.line.r) == "table" and #c.line.r > 0 then
 		for _, r in ipairs(c.line.r) do
 			if type(r) == "table" and tonumber(r.i) and num(r.n) > 0 then out[#out + 1] = { i = tonumber(r.i), n = num(r.n) * c.n } end
@@ -785,7 +788,8 @@ local function fit(b, st)
 end
 
 -- Everything there is to buy for the plan now. `opts.skip`: { [spell] =
--- reason } for batches not to serve (a craft at a loss right now).
+-- reason } for batches not to serve (a craft at a loss right now); by default
+-- those the shopping list just left out (Basket.lua B.Skips).
 -- `opts.scan`: the scan that says what is on sale (Auctionator's lists:
 -- this house's last, however old); by default this house's last while
 -- a day old at most.
@@ -859,18 +863,21 @@ function S.Compute(opts)
 
 	-- The crafts that fit, one at a time, batch after batch.
 	local st = newPool(out.left, held, opts.scan or houseScan())
+	local skip = opts.skip or ns.Basket and ns.Basket.Skips() or {}
 	for _, b in ipairs(out.batches) do
 		for _, g in ipairs(b.leaves) do g.held, g.buy, g.cost = 0, 0, 0 end
 		if foreign then
 			b.limit = "foreign"
-		elseif opts.skip and opts.skip[b.spell] then
-			b.limit, b.skipWhy = "skip", tostring(opts.skip[b.spell])
+		elseif skip[b.spell] then
+			b.limit, b.skipWhy = "skip", tostring(skip[b.spell])
 		elseif #b.reagents == 0 then
 			b.limit = "unknown"
 		end
 		fit(b, st)
 		out.left = st.left
-		if b.left > 0 and b.fit == 0 then
+		-- (One left out for what it loses was said by the list: whoever asks
+		-- what to do next hears of something else.)
+		if b.left > 0 and b.fit == 0 and b.limit ~= "skip" then
 			local why = S.WhyNot(b)
 			local dup = false
 			for _, w in ipairs(out.why) do if w == why then dup = true end end

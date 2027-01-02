@@ -693,7 +693,7 @@ function E.MakeAgain(spell)
 			if r then
 				-- (Followed as the plan's only when it is all of it: the list
 				-- then says the plan's own count.)
-				r.from = e.plan == e.n and "plan" or "box"
+				r.from = e.plan == e.n and "plan" or "chosen"
 				-- (With nothing to buy at auction there is nothing to list:
 				-- followed alone.)
 				local on = (#r.lines > 0 or buys[e.spell]) and K.Remember(r)

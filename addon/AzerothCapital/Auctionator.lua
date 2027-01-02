@@ -291,14 +291,26 @@ end
 A.SHOP = { "Azeroth Capital · Spesa", "Azeroth Capital · Shopping" }
 A.DEALS = { "Azeroth Capital · Occasioni", "Azeroth Capital · Bargains" }
 
+-- A list of ours taken away. Auctionator's public API removes no list: its
+-- own list manager does, else the list is emptied. Returns false where
+-- neither says whether it is there.
+local function drop(api, name)
+	local M = type(Auctionator.Shopping) == "table" and Auctionator.Shopping.ListManager
+	if type(M) == "table" and type(M.GetIndexForName) == "function" and type(M.Delete) == "function" then
+		pcall(function() if M:GetIndexForName(name) then M:Delete(name) end end)
+		return true
+	elseif type(api.GetShoppingListItems) == "function" then
+		if pcall(api.GetShoppingListItems, CALLER, name) then pcall(api.CreateShoppingList, CALLER, name, {}) end
+		return true
+	end
+	return false
+end
+
 -- The lists made under another language's names go when the language
 -- changes: nothing would update them, and they would go on offering what
 -- was worth buying weeks ago. Only names of ours: the Italian and the
--- English ones, and the last used (`db.auctionator.names`). Auctionator's
--- public API removes no list: its own list manager does, else the list is
--- emptied.
+-- English ones, and the last used (`db.auctionator.names`).
 local function dropOthers(api)
-	local M = type(Auctionator.Shopping) == "table" and Auctionator.Shopping.ListManager
 	local last = type(ns.db.auctionator) == "table" and type(ns.db.auctionator.names) == "table" and ns.db.auctionator.names or {}
 	local seen, names = {}, {}
 	for k, l in ipairs({ A.SHOP, A.DEALS }) do
@@ -309,16 +321,13 @@ local function dropOthers(api)
 	for _, name in ipairs(names) do
 		if not seen[name] then
 			seen[name] = true
-			if type(M) == "table" and type(M.GetIndexForName) == "function" and type(M.Delete) == "function" then
-				pcall(function() if M:GetIndexForName(name) then M:Delete(name) end end)
-			elseif type(api.GetShoppingListItems) == "function" and pcall(api.GetShoppingListItems, CALLER, name) then
-				pcall(api.CreateShoppingList, CALLER, name, {})
-			end
+			drop(api, name)
 		end
 	end
 end
 
--- Lists with nothing left are emptied, never left stale.
+-- A list with nothing to buy is not made, and goes when it was: never an
+-- empty one among the player's, nor a stale one.
 function A.Push()
 	local api = A.API()
 	if not api then return false, "missing" end
@@ -327,10 +336,13 @@ function A.Push()
 	-- Without the app, the lists are made only when the addon has bargains
 	-- of its own, or emptied when it made them before.
 	if not ns.AppFile() and #deals == 0 and not (ns.db.auctionator and (ns.db.auctionator.deals or 0) > 0) then return false, "no app data" end
-	local errors = {}
-	for _, l in ipairs({ { A.SHOP, shop }, { A.DEALS, deals } }) do
-		local ok, err = pcall(api.CreateShoppingList, CALLER, ns.T(l[1][1], l[1][2]), l[2])
-		if not ok then errors[#errors + 1] = tostring(err) end
+	local errors, made = {}, type(ns.db.auctionator) == "table" and ns.db.auctionator or {}
+	for _, l in ipairs({ { A.SHOP, shop, made.shop }, { A.DEALS, deals, made.deals } }) do
+		local name = ns.T(l[1][1], l[1][2])
+		if #l[2] > 0 or not drop(api, name) and (tonumber(l[3]) or 0) > 0 then
+			local ok, err = pcall(api.CreateShoppingList, CALLER, name, l[2])
+			if not ok then errors[#errors + 1] = tostring(err) end
+		end
 	end
 	ns.db.auctionator = { at = ns.Now(), shop = #shop, deals = #deals, names = { ns.T(A.SHOP[1], A.SHOP[2]), ns.T(A.DEALS[1], A.DEALS[2]) }, err = errors[1] and errors[1]:sub(1, 200) or nil }
 	return errors[1] == nil, errors[1]

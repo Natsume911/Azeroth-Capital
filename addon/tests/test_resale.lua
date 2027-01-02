@@ -499,7 +499,8 @@ do
 	local v = ns.Verdict(HELM, mock.link(HELM))
 	check(v and v.text == "Compra fino a 3, max 75s 20c" and v.context == "Da disincantare: in media 94s l'uno" and v.figure == 11200, "the verdict: buy it, the same expected profit, why: " .. tostring(v and v.text) .. " " .. tostring(v and v.context) .. " " .. tostring(v and v.figure))
 
-	-- In the bags, before it was bought to disenchant: a helm to sell.
+	-- In the bags, before it was bought to disenchant: a helm to sell, but
+	-- to who gets more out of it by disenchanting it (its tooltip says so).
 	mock.containers[2] = { { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 }, { itemID = HELM, stackCount = 1 } }
 	counts[HELM] = 3
 	mock.fire("BAG_UPDATE_DELAYED")
@@ -507,7 +508,12 @@ do
 		for _, e in ipairs(Q.PostList()) do if e.i == HELM then return true end end
 		return false
 	end
-	check(posted(), "a helm found in the bags is offered for sale")
+	check(not posted(), "a helm found in the bags: worth more disenchanted, not offered for sale")
+	enchanting = 60
+	ns.Touch()
+	check(posted(), "to a character who cannot disenchant it: offered")
+	enchanting = 120
+	ns.Touch()
 	-- Bought at the auction house as a line to disenchant: marked, then
 	-- never offered for sale; the guide says to disenchant them.
 	Q.Record(HELM, 3, 17000)

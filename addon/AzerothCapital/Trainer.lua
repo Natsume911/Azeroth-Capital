@@ -220,7 +220,7 @@ function T.Lessons()
 	local money = GetMoney and GetMoney() or 0
 	local spend = ns.Sets and ns.Sets.Budget() or 0
 	local st = F.State()
-	local asks = st and tonumber(st.asks) or 0
+	local asks = st and tonumber(st.asks or st.set and st.set.cost) or 0
 	-- (The rank first: the path goes no further without it.)
 	if up and up.cost > money then return {}, 0 end
 	if up and up.cost > spend then return { up }, up.cost, money - up.cost end

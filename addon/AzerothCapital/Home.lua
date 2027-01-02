@@ -1826,7 +1826,7 @@ function H.Begin(o)
 	if n <= 0 or not (F and S) or num(F.Left(o.spell)) > 0 then return false end
 	local r = S.ForRecipe(o.spell, n)
 	if not r then return false end
-	r.from = ns.NativeCraft.Info(o.spell).plan == n and "plan" or "box"
+	r.from = ns.NativeCraft.Info(o.spell).plan == n and "plan" or "chosen"
 	if not F.Craft(r) then return false end
 	if B and B.On() and not B.Shown() and ns.Items.AuctionOpen() then B.Open() end
 	return true
@@ -1848,7 +1848,7 @@ function H.Action(o)
 	end
 	if o.kind == "sell" then
 		if atAuction then
-			return { kind = "action", label = ns.T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = ns.T("Vendi", "Sell"), run = function() return ns.NativeAuction.PutToSell(o.item or o.first) end }
+			return ns.NativeAuction.SellButton(o.item or o.first)
 		end
 		return toAuction()
 	elseif o.kind == "craft" or o.kind == "path" then

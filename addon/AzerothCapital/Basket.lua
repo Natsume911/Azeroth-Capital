@@ -42,13 +42,14 @@ B.VAIN = 1800   -- seconds what was not to be had is not asked for again
 
 -- `B.st`, the list on screen: { lines = { { i, name, need, max, uses (what
 -- for), of (the recipes, with the units for each), cut (units of a recipe
--- left out), e (the source's line), off (left out), rows, n (units to buy),
+-- left out), e (the source's line), off (left out), lost (no longer to be had
+-- while the player buys), rows, n (units to buy),
 -- cost, auctions (goods bought an auction at a time), was (the price a unit
 -- counted on before the search), quote ({ n, cost }: what the player read at
 -- the first press), up (dearer since), done, got, paid, skip } }, by = {
 -- [item] = line }, what (what it is for; `whose`: of which recipe), recipes (those it
--- buys for), out (the plan's recipes left out), took (those followed from
--- here), flight (the purchases unanswered when it was made, counted as held),
+-- buys for), out (the plan's recipes left out: "off" or "lost"), lost (those
+-- that lose gold at the prices read), took (those followed from here), flight (the purchases unanswered when it was made, counted as held),
 -- merchant, notes, phase ("check", "ready", "buying", "done"), hold (the
 -- button waits until then), after (the step that follows: B.After), only (a
 -- recipe asked alone) }.
@@ -59,10 +60,12 @@ B.VAIN = 1800   -- seconds what was not to be had is not asked for again
 -- the server answers late is never made twice.
 
 -- Whether it opens by itself: until the player closes it with its × before
--- buying; the strip's chip opens it again, from then on by itself.
+-- buying; the strip's chip opens it again, from then on by itself. Nor does
+-- it where they chose to buy with Auctionator's list (an option): one list
+-- at a time.
 function B.On()
 	local s = ns.db and ns.db.settings
-	return not (s and s.basket == false)
+	return not (s and s.basket == false) and not (ns.Auctionator and ns.Auctionator.BuyPlan())
 end
 
 function B.Shown()
@@ -115,19 +118,32 @@ local function recipes(only)
 end
 
 -- The plan's crafts that lose gold at the prices just read: not bought for,
--- here or by the guide (B.Worth), until the prices are read again ({ [spell]
--- = when }).
+-- here or anywhere else (Sets.lua S.Compute), until the prices are read again
+-- ({ [spell] = when }).
 B.poor = {}
+function B.Poor(spell) return ns.Now() - num(B.poor[spell or 0]) < B.VAIN end
+function B.Skips()
+	local out = {}
+	for spell in pairs(B.poor) do if B.Poor(spell) then out[spell] = T("oggi non conviene", "it does not pay today") end end
+	return out
+end
 local function paying(recs, dropped)
 	local C, W = ns.CraftQueue, ns.Caution
 	if not (C and C.Value and W and W.Loss) then return recs end
-	local out = {}
+	local out, moved = {}, false
 	for _, r in ipairs(recs) do
 		local v = r.from == "plan" and not r.own and C.Value(r.spell, nil, math.max(1, math.floor(num(r.crafts)))) or nil
-		local loses = v and W.Loss(v)
+		local loses = v and W.Loss(v) and true or false
+		moved = moved or loses ~= B.Poor(r.spell)
 		B.poor[r.spell] = loses and ns.Now() or nil
-		if loses then dropped[#dropped + 1] = ns.Plain(v.name or "") else out[#out + 1] = r end
+		if loses then
+			dropped[#dropped + 1] = ns.Plain(v.name or "")
+			dropped.lost[#dropped.lost + 1] = r.spell
+		else
+			out[#out + 1] = r
+		end
 	end
+	if moved then ns.HeldMoved() end
 	return out
 end
 
@@ -159,7 +175,7 @@ end
 -- `mute`: the items the auction house gave no answer for.
 function B.Build(only, priced, mute)
 	local S, F, Q = ns.Sets, ns.Follow, ns.Queue
-	local st = { lines = {}, by = {}, merchant = {}, sold = {}, what = {}, whose = {}, notes = {}, recipes = {}, was = {}, out = {}, took = {}, flight = {}, only = only, phase = "check", round = 0 }
+	local st = { lines = {}, by = {}, merchant = {}, sold = {}, what = {}, whose = {}, notes = {}, recipes = {}, was = {}, out = {}, took = {}, lost = {}, flight = {}, only = only, phase = "check", round = 0 }
 	if not (S and S.ForRecipes and Q) then return st end
 	if Q.InFlight then st.flight = Q.InFlight() end
 	local left, reserve = S.Budget()
@@ -183,9 +199,18 @@ function B.Build(only, priced, mute)
 		left = math.max(0, left)
 		for i, n in pairs(now.need) do taken[i] = math.min(num(n), C_Item and C_Item.GetItemCount and num(C_Item.GetItemCount(i, true)) or 0) end
 	end
-	-- The recipes.
-	local recs, dropped = recipes(only), {}
+	-- The recipes. (The path's own, when the plan has it too or the player
+	-- asked for so many of it, is made once for both.)
+	local recs, dropped = recipes(only), { lost = st.lost }
+	for k = #recs, 1, -1 do
+		local r = recs[k]
+		if path and not silent and r.spell == path.spell then
+			r.asked, r.crafts = r.crafts, num(r.crafts) - path.crafts
+			if r.crafts <= 0 then table.remove(recs, k) end
+		end
+	end
 	if priced and not only then recs = paying(recs, dropped) end
+	if dropped[1] then st.notes[#st.notes + 1] = string.format(T("Lasciato fuori, oggi non conviene: %s.", "Left out, it does not pay today: %s."), table.concat(dropped, ", ")) end
 	local set = #recs > 0 and S.ForRecipes(recs, { left = left, taken = taken, none = mute }) or nil
 	if set then
 		for _, e in ipairs(set.lines) do
@@ -203,7 +228,8 @@ function B.Build(only, priced, mute)
 			if b.fit > 0 and b.cost > 0 then
 				st.what[#st.what + 1], st.whose[#st.what + 1] = string.format("%d × %s", b.fit, b.name), b.spell
 				for _, r in ipairs(recs) do
-					if r.spell == b.spell then st.recipes[#st.recipes + 1] = { spell = r.spell, name = b.name, crafts = r.own and r.crafts or b.fit, from = r.from, opts = r.opts, own = r.own } end
+					-- (The path's own with those the path makes of it.)
+					if r.spell == b.spell then st.recipes[#st.recipes + 1] = { spell = r.spell, name = b.name, crafts = r.own and (r.asked or r.crafts) or b.fit + (r.asked and path.crafts or 0), from = r.from, opts = r.opts, own = r.own } end
 				end
 			end
 			if b.limit == "gold" and b.fit < b.left then later = true end
@@ -219,7 +245,6 @@ function B.Build(only, priced, mute)
 		if only and #set.lines == 0 and set.why[1] then st.notes[#st.notes + 1] = set.why[1] end
 		left = math.max(0, left - set.cost)
 	end
-	if dropped[1] then st.notes[#st.notes + 1] = string.format(T("Lasciato fuori, oggi non conviene: %s.", "Left out, it does not pay today: %s."), table.concat(dropped, ", ")) end
 	-- (Of what the player chose, a craft that loses at these prices is said.)
 	if priced and ns.Caution and ns.Caution.LossText then
 		local own = {}
@@ -266,14 +291,17 @@ end
 -- those bought since the list was made.
 local function want(l) return math.max(0, l.need - num(l.cut) - num(l.got)) end
 
--- What the player left out, over the whole list. A craft the plan proposes
--- goes with any of its materials: nothing else is bought for it. One the
--- player chose stays, and the material is his to find.
+-- What the player left out (`off`), or what is no longer to be had while he
+-- buys (`lost`), over the whole list. A craft the plan proposes goes with any
+-- of its materials: nothing else is bought for it. One the player chose stays,
+-- and the material is his to find.
 local function share(st)
 	local out, own = {}, {}
 	for _, r in ipairs(st.recipes) do own[r.spell] = r.own end
 	for _, l in ipairs(st.lines) do
-		if l.off then for spell in pairs(l.of or {}) do if not own[spell] then out[spell] = true end end end
+		for spell in pairs((l.off or l.lost) and l.of or {}) do
+			if not own[spell] then out[spell] = (l.off or out[spell] == "off") and "off" or "lost" end
+		end
 	end
 	st.out = out
 	for _, l in ipairs(st.lines) do
@@ -293,9 +321,9 @@ local function carryOver(new, old)
 	counted(new)
 	for _, l in ipairs(new.lines) do
 		local was = old.by[l.i]
-		if was then l.off, l.rows, l.commodity, l.mute, l.tries, l.moved, l.skip = was.off, was.rows, was.commodity, was.mute, was.tries, was.moved, was.skip end
+		if was then l.off, l.rows, l.commodity, l.mute, l.tries, l.moved, l.skip, l.quote = was.off, was.rows, was.commodity, was.mute, was.tries, was.moved, was.skip, was.quote end
 	end
-	new.round = old.round
+	new.round, new.started, new.took, new.note = old.round, old.started, old.took, old.note
 	share(new)
 	-- (One nothing answered for is gone from the list, with the crafts that
 	-- take it: said. So is one nobody sells, and the path that goes another
@@ -417,14 +445,14 @@ function B.Why(item)
 end
 
 -- A line of the plan's (Sets.lua) without the crafts that wait for an item
--- looked for in vain, or that lose gold at the prices read (B.poor): the line
--- itself when none does, a copy with the rest, nil with nothing left of it.
+-- looked for in vain: the line itself when none does, a copy with the rest,
+-- nil with nothing left of it.
 function B.Worth(l)
 	if B.Tried(l.i) then return nil end
-	if not ((next(B.gone) or next(B.poor)) and l.uses and l.uses[1]) then return l end
+	if not (next(B.gone) and l.uses and l.uses[1]) then return l end
 	local uses, n = {}, 0
 	for _, u in ipairs(l.uses) do
-		local vain = ns.Now() - num(B.poor[u.batch.spell]) < B.VAIN
+		local vain = false
 		for _, g in ipairs(ns.Sets.Leaves(u.batch)) do vain = vain or num(g.buy) > 0 and B.Tried(g.i) end
 		if not vain then uses[#uses + 1], n = u, n + num(u.n) end
 	end
@@ -460,9 +488,16 @@ local function sleep()
 end
 
 -- Every price is read: the list is worked out again on them (only whole
--- crafts, at what is on sale), and what that adds is searched too.
+-- crafts, at what is on sale), and what that adds is searched too. Once
+-- something is bought the list stays as it is, less the crafts a material of
+-- which is no longer to be had.
 local function priced(st)
-	if not st.started and st.round < B.ROUNDS then
+	local got = false
+	for _, l in ipairs(st.lines) do got = got or num(l.got) > 0 end
+	if st.started and got then
+		for _, l in ipairs(st.lines) do if l.rows and not (l.off or l.done) and want(l) > 0 then l.lost = num(l.n) == 0 or nil end end
+		share(st)
+	elseif st.round < B.ROUNDS then
 		st.round = st.round + 1
 		local mute = {}
 		for _, l in ipairs(st.lines) do if l.mute then mute[l.i] = true end end
@@ -470,6 +505,15 @@ local function priced(st)
 		local new = carryOver(B.Build(st.only, true, mute), st)
 		new.mute = mute
 		B.st = new
+		-- (A craft of the plan no longer on it, with nothing bought for it
+		-- yet, is not followed any more.)
+		local on = {}
+		for _, r in ipairs(new.recipes) do on[r.spell] = true end
+		for _, r in ipairs(st.recipes) do if new.took[r.spell] and not (r.own or on[r.spell]) then new.lost[#new.lost + 1] = r.spell end end
+		for _, spell in ipairs(new.lost) do
+			new.took[spell] = nil
+			if num(ns.Follow.Left(spell)) > 0 then ns.Follow.Drop(spell) end
+		end
 		for _, l in ipairs(new.lines) do B.Price(l) end
 		for _, l in ipairs(new.lines) do if not l.rows and not l.off then return B.Search() end end
 		st = new
@@ -484,6 +528,17 @@ local function priced(st)
 		if not off or st.started then return B.Finish() end
 	end
 	B.Draw()
+end
+
+-- A scan of the whole house ended (Scan.lua; it waits for the list's own
+-- searches): a list read and not bought from yet is worked out again on what
+-- it says of the rest, the price of what is made above all. No search more,
+-- and what the player left out stays out.
+function B.OnScan()
+	local st = B.Shown() and B.st
+	if not st or st.phase ~= "ready" or st.started or B.pending then return end
+	st.round = 0
+	priced(st)
 end
 
 -- The next price not read yet.
@@ -562,7 +617,9 @@ function B.Again(l)
 	if l.moved > 2 then l.skip = true end
 	l.rows, l.tries = nil, nil
 	if l.skip then
+		l.lost = true
 		B.Price(l)
+		share(st)
 		if not nextLine(st) then return B.Finish() end
 		return B.Draw()
 	end
@@ -642,7 +699,13 @@ function B.Press()
 	if ns.Vendor and ns.Vendor.pending then return "busy" end
 	-- (The same goods just paid for in another window: its answer first.)
 	for c in pairs(ns.Queue.InFlight()) do
-		if c.i == l.i and not st.flight[c] and ns.Now() - c.at < B.WAIT then return "busy" end
+		if c.i == l.i and not st.flight[c] then
+			if ns.Now() - c.at < B.WAIT then return "busy" end
+			-- (Never answered, and perhaps bought: not again from here.)
+			l.skip, st.note = true, string.format(T("%s: il server non ha risposto. Guarda la posta prima di ricomprarlo.", "%s: the server did not answer. Check your mail before buying it again."), l.name)
+			if nextLine(st) then B.Draw() else B.Finish() end
+			return "busy"
+		end
 	end
 	local spendable, reserve = ns.Sets.Budget()
 	local one = l.auctions and l.auctions[1]
@@ -858,8 +921,12 @@ function B.Finish(why)
 	if not st then return end
 	local short
 	for _, l in ipairs(st.lines) do
-		local left = l.off and l.need > num(l.got) or num(l.cut) >= l.need and num(l.got) == 0
-		local lack = left and "left" or want(l) > 0 and (st.stop == "gold" and num(l.n) > 0 and "gold" or l.mute and "mute" or "none") or nil
+		-- (Not bought because another material of its craft was not to be had:
+		-- nothing was wrong with it.)
+		local with = false
+		for spell in pairs(l.of or {}) do with = with or st.out[spell] == "lost" end
+		local left = l.off and l.need > num(l.got) or not with and num(l.cut) >= l.need and num(l.got) == 0
+		local lack = left and "left" or (l.lost or want(l) > 0) and (st.stop == "gold" and num(l.n) > 0 and "gold" or l.mute and "mute" or "none") or nil
 		B.gone[l.i] = lack and lack ~= "mute" and { at = ns.Now(), why = lack, cost = num(l.cost) } or nil
 		if lack and lack ~= "left" and not short then short = string.format("%s: %s.", l.name, reason(lack)) end
 	end

@@ -456,6 +456,41 @@ if wants("barfollow") then
 	ns.Follow.Stop()
 	c.professions = was
 end
+-- The foot of the game's recipe pane (a plain shape here): the facts of one
+-- craft, how many to buy for, the button. As it opens, and with fifty asked.
+if wants("recipe") then
+	local K, c = ns.NativeCraft, ns.Char()
+	local spell = tonumber(os.getenv("AC_SPELL") or "") or 17557
+	ProfessionsFrame = CreateFrame("Frame", "ProfessionsFrame", UIParent)
+	ProfessionsFrame:SetSize(360, 484)
+	ProfessionsFrame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 100, -100)
+	local form = CreateFrame("Frame", nil, ProfessionsFrame)
+	form:SetAllPoints(ProfessionsFrame)
+	local back = form:CreateTexture(nil, "BACKGROUND")
+	back:SetAllPoints(form)
+	back:SetColorTexture(0.10, 0.085, 0.07, 1)
+	local rec = db.schematics[spell] or ns.CraftQueue.Record(spell)
+	local title = form:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+	title:SetPoint("TOPLEFT", form, "TOPLEFT", 80, -40)
+	title:SetText(rec and rec.name or "#" .. spell)
+	form.Reagents = CreateFrame("Frame", nil, form)
+	form.Reagents:SetPoint("TOPLEFT", form, "TOPLEFT", 22, -130)
+	form.Reagents:SetSize(316, 44 * #(rec and rec.r or {}))
+	for i, x in ipairs(rec and rec.r or {}) do
+		local t = form.Reagents:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		t:SetPoint("TOPLEFT", form.Reagents, "TOPLEFT", 50, -44 * (i - 1) - 14)
+		t:SetText("0/" .. x[2] .. " " .. ns.Items.Name(x[1]))
+	end
+	ProfessionsFrame:Show()
+	c.recipes = c.recipes or {}
+	c.recipes[spell] = true
+	K.BuyButton(form)
+	K.Detail({ SchematicForm = form }, spell)
+	shot("recipe", ProfessionsFrame, 14)
+	for _ = 1, 40 do if K.buy.state and K.buy.state.set.crafts < 50 then K.Nudge(1) K.Detail({ SchematicForm = form }, spell) end end
+	shot("recipefifty", ProfessionsFrame, 14)
+	ProfessionsFrame:Hide()
+end
 -- The shopping list beside the auction house (Basket.lua): what a followed
 -- profession and the plan lack, checked; after the first purchase; with a
 -- price gone up; bought.

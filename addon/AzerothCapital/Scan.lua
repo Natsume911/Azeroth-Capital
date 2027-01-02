@@ -658,6 +658,7 @@ local function work()
 	firstEnd(count)
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
 	if ns.Caution then ns.Caution.Moved() end
+	if ns.Basket then ns.Safe(ns.Basket.OnScan) end
 	-- The account's very first scan: the welcome's first opportunity.
 	if first and ns.Welcome and ns.Welcome.FirstScan then ns.Safe(ns.Welcome.FirstScan) end
 	-- What is on sale decides which of the plan's sets can be completed.

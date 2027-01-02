@@ -245,9 +245,19 @@ end
 -- number of the path's next step stays the path's: its ceilings, its
 -- merchants, and as many as the skill still asks.
 K.chosen, K.CHOSEN = nil, 1800
+-- The number the player moved over «Buy the materials» (K.Nudge), a recipe
+-- each: { [spell] = { n, at } }, one less at each made, good for as long. It
+-- comes before every other.
+K.hand = {}
+function K.HandLeft(spell)
+	local h = K.hand[spell or 0]
+	if h and ns.Now() - h.at > K.CHOSEN then K.hand[spell], h = nil, nil end
+	return h and h.n or nil
+end
 function K.Choose(spell, n)
 	spell, n = tonumber(spell), math.floor(tonumber(n) or 0)
 	K.picked, K.made = spell, nil
+	K.hand[spell or 0] = nil
 	K.chosen = spell and n > 0 and K.Info(spell).path ~= n and { spell = spell, n = n, at = ns.Now() } or nil
 end
 function K.ChosenLeft(spell)
@@ -260,6 +270,8 @@ ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
 	local c = K.chosen
 	if unit ~= "player" or ns.Secret(spellID) then return end
 	if spellID == K.picked then K.made = spellID end
+	local h = K.HandLeft(spellID)
+	if h then K.hand[spellID] = h > 1 and { n = h - 1, at = ns.Now() } or nil end
 	if not c then return end
 	if ns.Now() - c.at > K.CHOSEN then K.chosen = nil return end
 	local f = c.first
@@ -292,10 +304,12 @@ function K.PickFor(spell, n)
 	return true
 end
 
--- How many to write for a recipe: the crafts of the one followed, or
--- opened from the addon's pages, left; the plan's, else the path's
--- stretch; nil for any other recipe.
+-- How many to write for a recipe: what the player chose on the pane, the
+-- crafts of the one followed, or opened from the addon's pages, left; the
+-- plan's, else the path's stretch; nil for any other recipe.
 function K.Want(spell)
+	local hand = K.HandLeft(spell)
+	if hand then return hand end
 	local left = ns.Follow and ns.Follow.Left(spell)
 	if left and left > 0 then return left end
 	local chosen = K.ChosenLeft(spell)
@@ -458,8 +472,9 @@ function K.DetailText(spell)
 			or string.format(T("Crea %d%s", "Craft %d%s"), info.plan, outlet)
 		if info.usual then out[#out + 1] = ns.Guard.OnlyToday(info.usual) end
 	elseif K.ChosenLeft(spell) then
-		-- (Opened from the addon's pages: as many as they said.)
-		out[#out + 1] = string.format(T("Crea %d%s", "Craft %d%s"), K.ChosenLeft(spell), "")
+		-- (Opened from the addon's pages: as many as they said, or as the
+		-- player made of it on the pane.)
+		out[#out + 1] = string.format(T("Crea %d%s", "Craft %d%s"), K.HandLeft(spell) or K.ChosenLeft(spell), "")
 	end
 	local p = K.Piece(spell)
 	if p then
@@ -776,6 +791,10 @@ K.PANE = { side = 22, foot = 46, above = 70, gap = 6 }
 function K.Fit(form, line, button, text)
 	local P = K.PANE
 	local beside = button and button:IsShown()
+	-- (With the number of crafts beside the button, what is left of the row
+	-- is a column too narrow to read: above it, as wide as the pane.)
+	local b = K.buy
+	local narrow = beside and b and b.button == button and b.pick and b.pick:IsShown() and true or false
 	local wide = type(form.GetWidth) == "function" and tonumber((form:GetWidth())) or 0
 	local function place(over)
 		line:ClearAllPoints()
@@ -789,13 +808,13 @@ function K.Fit(form, line, button, text)
 	end
 	if line.SetMaxLines then line:SetMaxLines(0) end
 	line:SetText(text)
-	place(false)
+	place(narrow)
 	local top, foot = reagentsEnd(form), type(form.GetBottom) == "function" and tonumber((form:GetBottom())) or nil
 	if not (top and foot) then return text end
 	local function tall() return tonumber((line:GetStringHeight())) or 0 end
 	local room = top - foot - P.gap
-	if tall() <= room - P.foot then return text end
-	if beside then place(true) end
+	if tall() <= room - (narrow and P.above or P.foot) then return text end
+	if beside and not narrow then place(true) end
 	room = room - (beside and P.above or P.foot)
 	while tall() > room do
 		local cut = text:match("^(.*)\n[^\n]*$")
@@ -838,20 +857,69 @@ end
 
 -- ------------------------------------------------- «Buy the materials»
 
--- How many crafts to buy for: the plan's crafts left, else as many as the
--- addon's page it was opened from said, else the path's stretch, else the
--- number in the game's own count box (at least one). Second value: where it
--- comes from ("plan", "path", "chosen", "box"); third: K.Info.
+-- How many crafts to buy for, where the player moved no number: what is
+-- left of the recipe asked for already, else the plan's crafts left, else as
+-- many as the addon's page it was opened from said, else the path's stretch,
+-- else the shopping list's, else as many as it pays to make now, the number
+-- Today says (Home.lua H.ToMake); one where nothing says more. Never the
+-- game's own count box: it goes no further than what the bags allow, and is
+-- off where a material is missing, just when there is something to buy.
+-- Second value: where it comes from ("chosen", "plan", "path", "pays",
+-- "one").
+local function ownCrafts(spell, info)
+	local F, H = ns.Follow, ns.Home
+	local left, by = nil, nil
+	if F and F.Left then left, by = F.Left(spell) end
+	-- (The plan's and the path's own say how many are left by themselves.)
+	if left and left > 0 and not (by == "plan" and info.plan or by == "path" and info.path) then return left, "chosen" end
+	if info.plan then return info.plan, "plan" end
+	local chosen = K.ChosenLeft(spell)
+	if chosen then return chosen, "chosen" end
+	if info.path then return info.path, "path" end
+	local _, at = K.OnList(spell)
+	local m = at and ns.Char().shopRecipes[at]
+	if m and (tonumber(m.n) or 0) >= 1 then return m.n, "chosen" end
+	local v = H and H.ToMake and H.Made and value(spell)
+	local n = v and (tonumber(v.profit) or 0) > 0 and math.floor(tonumber(H.ToMake(v, H.Made())) or 0) or 0
+	if n > 1 then return n, "pays" end
+	return 1, "one"
+end
+-- How many, the player's own number first; third value: K.Info.
 function K.Crafts(spell)
 	local info = K.Info(spell)
-	if info.plan then return info.plan, "plan", info end
-	local chosen = K.ChosenLeft(spell)
-	if chosen then return chosen, "chosen", info end
-	if info.path then return info.path, "path", info end
-	local p = page()
-	local box = p and p.CreateMultipleInputBox
-	local n = (type(box) == "table" and type(box.GetValue) == "function") and tonumber((box:GetValue())) or 0
-	return math.max(1, math.floor(n or 0)), "box", info
+	local hand = K.HandLeft(spell)
+	if hand then return hand, "chosen", info end
+	local n, from = ownCrafts(spell, info)
+	return n, from, info
+end
+
+-- The next number of crafts from `n`, up (`way` > 0) or down: one at a time
+-- to ten, by fives to fifty, by tens to two hundred, by fifties beyond.
+K.MOST = 1000
+local function stride(n) return n < 10 and 1 or n < 50 and 5 or n < 200 and 10 or 50 end
+function K.Stride(n, way)
+	if way > 0 then
+		local s = stride(n)
+		return math.min(K.MOST, (math.floor(n / s) + 1) * s)
+	end
+	local s = stride(n - 1)
+	return math.max(1, (math.ceil(n / s) - 1) * s)
+end
+
+-- The player moves the number over the button, by one or (`fast`) by a
+-- round step: from what the gold and the listings allow when that is less
+-- than asked (down), and never past the recipe's own number without
+-- stopping at it. Returns the number.
+function K.Nudge(way, fast)
+	local b = K.buy
+	if not (b and b.spell and b.state) then return nil end
+	local n, _, info = K.Crafts(b.spell)
+	local own, fit = ownCrafts(b.spell, info), b.state.set.fit or 0
+	local to = (way < 0 and fit > 0 and fit < n) and fit or fast and K.Stride(n, way) or math.max(1, math.min(K.MOST, n + way))
+	if (n - own) * (to - own) < 0 then to = own end
+	K.hand[b.spell] = to ~= own and { n = to, at = ns.Now() } or nil
+	K.Sync()
+	return to
 end
 
 -- The path's ceilings and merchant reagents for its stretch (Leveling.lua
@@ -1144,11 +1212,11 @@ function K.ListWay(st)
 	if st.off then return "off" end
 	local n, at = K.OnList(st.spell)
 	if at then
-		local c = ns.Char()
-		local m = c.shopRecipes[at]
-		-- (The plan's crafts left go down as they are made: the same line.)
-		if m.from == st.set.from and (m.from == "plan" or tonumber(m.n) == st.set.crafts) then return "off" end
-		return "count", tonumber(m.n) or 0
+		-- (Those left go down as they are made: the same line.)
+		local m, left = ns.Char().shopRecipes[at], ns.Follow and ns.Follow.Left(st.spell)
+		local had = m.from == "plan" and st.set.from == "plan" and st.set.crafts or left and left > 0 and left or tonumber(m.n) or 0
+		if had == st.set.crafts then return "off" end
+		return "count", had
 	end
 	return n > 0 and "more" or "first"
 end
@@ -1163,17 +1231,20 @@ local function buyLabel(st)
 end
 
 -- The hover: what the click does (or why it cannot), how many crafts and
--- why that many, the set's overview.
+-- why that many, the set's overview. Over the number of crafts: those alone.
 local function buyTooltip(owner)
-	-- (Worked out again: the game's count box may have moved since.)
+	-- (Worked out again: the bags may have moved since.)
 	if K.buy then K.buy.state = K.BuyState(K.buy.spell) end
 	local st = K.buy and K.buy.state
 	if not (st and GameTooltip) then return end
 	local tt = GameTooltip
 	tt:SetOwner(owner, "ANCHOR_RIGHT")
 	local gold, amber, grey = N.COLORS.gold, N.COLORS.amber, { 0.62, 0.62, 0.62 }
-	tt:AddLine(buyLabel(st), gold[1], gold[2], gold[3])
-	if st.mode == "remember" then
+	local many = owner ~= K.buy.button
+	tt:AddLine(many and string.format("%d × %s", st.set.crafts, ns.Plain(st.set.name or "")) or buyLabel(st), gold[1], gold[2], gold[3])
+	if many then
+		tt:AddLine(T("Quante ne vuoi creare: i materiali si comprano per tutte.", "How many you want to craft: the materials are bought for all of them."), 1, 1, 1, true)
+	elseif st.mode == "remember" then
 		local way, had = K.ListWay(st)
 		if way == "count" then
 			tt:AddLine(string.format(T("Clic: sulla lista della spesa passa da %d a %d creazioni.", "Click: on the shopping list it goes from %d to %d crafts."), had, st.set.crafts), 1, 1, 1, true)
@@ -1200,8 +1271,9 @@ local function buyTooltip(owner)
 	if loss then tt:AddLine(loss, N.COLORS.red[1], N.COLORS.red[2], N.COLORS.red[3], true) end
 	local source = (r.from == "plan" and T("quelle rimaste nel piano", "those left in the plan"))
 		or (r.from == "path" and T("il tratto del percorso", "the path's stretch"))
-		or (r.from == "chosen" and T("quelle che hai scelto", "those you chose"))
-		or T("il numero nel riquadro del gioco", "the number in the game's box")
+		or (r.from == "pays" and T("quante se ne vendono bene adesso", "as many as sell well now"))
+		or (r.from == "one" and T("scegli quante coi pulsanti - e + qui accanto", "choose how many with the - and + buttons beside it"))
+		or T("quelle che hai scelto", "those you chose")
 	tt:AddLine(ns.Words(T("%d creazioni: %s", "%d crafts: %s"), r.crafts, source), grey[1], grey[2], grey[3], true)
 	for _, l in ipairs(K.Overview(r)) do tt:AddLine(l[1], l[2], l[3], l[4], true) end
 	tt:Show()
@@ -1218,10 +1290,70 @@ function K.BuyButton(form)
 	-- Its hover says why when it is off.
 	if type(b.SetMotionScriptsWhileDisabled) == "function" then b:SetMotionScriptsWhileDisabled(true) end
 	b:SetScript("OnClick", function() if K.buy then ns.Safe(K.BuyMaterials, K.buy.spell) end end)
-	b:SetScript("OnEnter", function(self) ns.Safe(buyTooltip, self) end)
-	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	K.buy = { button = b }
+	K.Hover(b)
+	K.Picker(form, b)
 	return b
+end
+
+function K.Hover(b)
+	b:SetScript("OnEnter", function(self)
+		K.buy.over = self
+		ns.Safe(buyTooltip, self)
+	end)
+	b:SetScript("OnLeave", function()
+		K.buy.over = nil
+		if GameTooltip then GameTooltip:Hide() end
+	end)
+end
+
+-- How many crafts to buy for, at the button's left: «- 20 +», one a press
+-- as the game's own arrows do, by round steps while it is held or with the
+-- wheel; the hover follows, its total with it. Amber when the gold or what
+-- is on sale does not make them all.
+K.HOLD, K.EVERY = 0.4, 0.12
+function K.Picker(form, button)
+	local pick = CreateFrame("Frame", nil, form)
+	pick:SetSize(84, 22)
+	pick:SetPoint("RIGHT", button, "LEFT", -6, 0)
+	pick:EnableMouse(true)
+	pick:EnableMouseWheel(true)
+	pick:SetScript("OnMouseWheel", function(_, delta) ns.Safe(K.Move, delta, true) end)
+	K.Hover(pick)
+	local function arrow(text, way, side)
+		local a = CreateFrame("Button", nil, pick, "UIPanelButtonTemplate")
+		a:SetSize(22, 22)
+		a:SetPoint(side, pick, side, 0, 0)
+		a:SetText(text)
+		a:SetScript("OnMouseDown", function(self, mouse)
+			if mouse and mouse ~= "LeftButton" then return end
+			if self.IsEnabled and not self:IsEnabled() then return end
+			ns.Safe(K.Move, way)
+			local at = ns.Clock() + K.HOLD
+			self:SetScript("OnUpdate", function()
+				if ns.Clock() < at then return end
+				at = ns.Clock() + K.EVERY
+				ns.Safe(K.Move, way, true)
+			end)
+		end)
+		local function stop(self) self:SetScript("OnUpdate", nil) end
+		a:SetScript("OnMouseUp", stop)
+		a:SetScript("OnHide", stop)
+		K.Hover(a)
+		return a
+	end
+	local count = pick:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	count:SetPoint("CENTER", pick, "CENTER", 0, 0)
+	K.buy.pick, K.buy.count, K.buy.less, K.buy.more = pick, count, arrow("-", -1, "LEFT"), arrow("+", 1, "RIGHT")
+end
+
+-- The player's step, drawn at once.
+function K.Move(way, fast)
+	local b = K.buy
+	if not (b and K.Nudge(way, fast)) then return end
+	local p = page()
+	if p then K.Detail(p, b.spell) end
+	if b.over then buyTooltip(b.over) end
 end
 
 -- The button for the recipe picked: shown when its reagents are known, on
@@ -1233,13 +1365,24 @@ function K.RefreshBuy(spell)
 	if not (ProfessionsFrame and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()) then return b end
 	local st = spell and K.BuyState(spell)
 	K.buy.spell, K.buy.state = spell, st
+	local pick = K.buy.pick
 	if not st then
 		b:Hide()
+		if pick then pick:Hide() end
 		return b
 	end
 	b:SetText(buyLabel(st))
 	if st.enabled then b:Enable() else b:Disable() end
 	b:Show()
+	if pick then
+		local n = st.set.crafts
+		local c = (st.set.fit or 0) < n and st.level ~= "held" and N.COLORS.amber or { 1, 1, 1 }
+		K.buy.count:SetText(tostring(n))
+		K.buy.count:SetTextColor(c[1], c[2], c[3])
+		if n > 1 then K.buy.less:Enable() else K.buy.less:Disable() end
+		if n < K.MOST then K.buy.more:Enable() else K.buy.more:Disable() end
+		pick:Show()
+	end
 	return b
 end
 

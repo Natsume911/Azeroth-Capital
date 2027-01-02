@@ -34,6 +34,10 @@ local ASKS = { [3371] = 20 }
 local PAYS = { [2447] = 2, [765] = 2, [3371] = 1, [2449] = 2, [118] = 5, [2454] = 15, [6359] = 1, [6371] = 20, [3356] = 20, [6373] = 40, [7100] = 30 }
 local STACK = 20
 local FIRST, LAST = 0, 9
+-- (For crafts_world.lua, which adds professions to this world.)
+P.ASKS, P.PAYS, P.World, P.Player, P.STACKS = ASKS, PAYS, World, Player, {}
+function P.StackOf(id) return P.STACKS[id] or STACK end
+function P.Info(id, name) return { name, id == P.JUNK and 0 or 1, 1, 0, STACK, PAYS[id] or 1, 7, 9, 0 } end
 
 -- `o`: gold, skill, cap, learned ({ [recipe] = true }), slots (a bag, two of
 -- them), known (the places met before: auction, mail, bank, merchant,
@@ -71,9 +75,9 @@ function World:free()
 	return n
 end
 function World:room(id, n)
-	local room = self:free() * STACK
+	local room = self:free() * P.StackOf(id)
 	for _, c in pairs(self.bags) do
-		for _, e in ipairs(c) do if e.itemID == id then room = room + STACK - e.stackCount end end
+		for _, e in ipairs(c) do if e.itemID == id then room = room + P.StackOf(id) - e.stackCount end end
 	end
 	return room >= n
 end
@@ -83,7 +87,7 @@ function World:give(id, n, where)
 	for _, c in pairs(box) do
 		for _, e in ipairs(c) do
 			if e.itemID == id and n > 0 then
-				local k = math.min(n, STACK - e.stackCount)
+				local k = math.max(0, math.min(n, P.StackOf(id) - e.stackCount))
 				e.stackCount, n = e.stackCount + k, n - k
 			end
 		end
@@ -91,7 +95,7 @@ function World:give(id, n, where)
 	for b = FIRST, LAST do
 		local c = box[b]
 		while c and n > 0 and #c < self.slots do
-			local k = math.min(n, STACK)
+			local k = math.min(n, P.StackOf(id))
 			c[#c + 1], n = { itemID = id, stackCount = k }, n - k
 		end
 	end
@@ -115,7 +119,7 @@ end
 local function stacks(id, n)
 	local out = {}
 	while n > 0 do
-		out[#out + 1] = { itemID = id, count = math.min(STACK, n) }
+		out[#out + 1] = { itemID = id, count = math.min(P.StackOf(id), n) }
 		n = n - out[#out].count
 	end
 	return out
@@ -167,7 +171,7 @@ function World:login()
 	for _, box in ipairs({ W.bags, W.bank }) do for b, c in pairs(box) do mock.containers[b] = c end end
 	mock.itemNames = {}
 	for id, name in pairs(P.NAMES) do
-		mock.itemInfo[id] = { name, id == P.JUNK and 0 or 1, 1, 0, STACK, PAYS[id] or 1, 7, 9, 0 }
+		mock.itemInfo[id] = P.Info(id, name)
 		mock.cachedItems[id], mock.commodities[id], mock.itemNames[name] = true, true, id
 	end
 	C_Item.GetItemNameByID = function(id) return P.NAMES[id] end
@@ -215,16 +219,22 @@ function World:login()
 	local openRecipe = C_TradeSkillUI.OpenRecipe
 	C_TradeSkillUI.OpenRecipe = function(id)
 		if not W.learned[id] then return end
-		W:openCraft()
+		W:openCraft(id)
 		openRecipe(id)
 	end
 	-- What the addon learned before this evening.
 	if not W.seeded then
 		W.seeded = true
-		local c = ns.Char()
-		AzerothCapitalDB.schematics, c.recipes = {}, {}
-		for id, r in pairs(P.RECIPES) do AzerothCapitalDB.schematics[id] = { name = r.name, prof = "Alchemy", out = r.out, min = 1, max = 1, r = r.r } end
-		for id in pairs(W.learned) do c.recipes[id] = { prof = "Alchemy" } end
+		-- (As the profession's window listed it before: what makes no item and
+		-- what is still to learn are kept apart: Capture.lua.)
+		local c, db = ns.Char(), AzerothCapitalDB
+		db.schematics, db.unlearned, db.effects, c.recipes = {}, {}, {}, {}
+		for id, r in pairs(P.RECIPES) do
+			if not W.profs or W.profs[r.prof] then
+				(not r.out and db.effects or W.learned[id] and db.schematics or db.unlearned)[id] = { name = r.name, prof = r.prof or "Alchemy", out = r.out, min = 1, max = 1, r = r.r }
+			end
+		end
+		for id in pairs(W.learned) do c.recipes[id] = { prof = P.RECIPES[id].prof or "Alchemy" } end
 		c.professions = { { name = "Alchemy", rank = W.skill, max = W.cap } }
 		W:places()
 	end
@@ -381,6 +391,15 @@ function World:craftable(id)
 	return n
 end
 -- `n` crafts, one every second and a half.
+-- (The room for the product is looked for before the materials are taken.)
+function World:roomToMake(out, id)
+	if not out or self:room(out, 1) then return true end
+	self.casting, self.mock.recasts = nil, 0
+	self:log("no room for", P.NAMES[out])
+	self:fire("UI_ERROR_MESSAGE", 1, "Inventory is full.")
+	self:fire("UNIT_SPELLCAST_FAILED", "player", "c", id)
+	return false
+end
 function World:cast(id, n)
 	local W, r = self, P.RECIPES[id]
 	if W.casting then return end
@@ -394,6 +413,7 @@ function World:cast(id, n)
 			W.casting, W.mock.recasts = nil, 0
 			return W:fire("UNIT_SPELLCAST_INTERRUPTED", "player", "c", id)
 		end
+		if not W:roomToMake(r.out, id) then return end
 		for _, x in ipairs(r.r) do W:take(x[1], x[2]) end
 		W:give(r.out, 1)
 		n, W.made[id] = n - 1, (W.made[id] or 0) + 1
@@ -711,7 +731,7 @@ local function shown(f) return f and f.IsShown and f:IsShown() and true or false
 function Player:panel()
 	local ns = self.W.ns
 	local B, T, E = ns.Basket, ns.Trainer, ns.Errands
-	for _, p in ipairs({ { "basket", B.Shown() and B.frame }, { "trainer", T.frame }, { "merchant", AzerothCapitalMerchantPanel }, { "mail", E.mailFrame }, { "bank", E.bankFrame } }) do
+	for _, p in ipairs({ { "basket", B.Shown() and B.frame }, { "trainer", T.frame }, { "merchant", E.merchantFrame }, { "mail", E.mailFrame }, { "bank", E.bankFrame } }) do
 		if p[2] and shown(p[2]) and p[2].button:IsEnabled() then return p[1], p[2].button end
 	end
 	return nil
@@ -746,7 +766,7 @@ function Player:step()
 		if b.spell then ns.Home.PickOnOpen(b.spell, b.n) end
 		if b.start then ns.Home.Begin(b.start) end
 		W:openCraft()
-	elseif b.kind ~= "none" then
+	elseif b.kind ~= "none" and b.enabled ~= false then
 		s.press = b.label
 		ns.Home.Press(h)
 	end

@@ -524,7 +524,7 @@ V.OnChange(function() if T and T.LayoutTabs then ns.Safe(T.LayoutTabs) end end)
 
 -- -------------------------------------------------- the auction house's link
 -- A small button on the game's auction window: the opportunities found
--- there, a click opens the tab.
+-- there, a click opens the tab. With none it is not there.
 
 function U.AuctionButton()
 	if U.ahButton or type(AuctionHouseFrame) ~= "table" or not CreateFrame then return U.ahButton end
@@ -553,8 +553,9 @@ function U.PaintAuctionButton()
 	local n, profit = V.FreshCount()
 	if n > 0 then
 		b:SetText(string.format(ns.T("Sotto il mercante: %d", "Under merchant: %d"), n) .. " |cff66db80+" .. ns.Coins(profit) .. "|r")
+		b:Show()
 	else
-		b:SetText(string.format(ns.T("Sotto il mercante: %d", "Under merchant: %d"), 0))
+		b:Hide()
 	end
 end
 

@@ -117,7 +117,7 @@ end
 
 -- The recipe the strip serves alone, from the profession window's «Buy the
 -- materials» (NativeCraft.lua): { spell, crafts, opts (the path's
--- ceilings), from ("plan", "path", "box") }; nil: the whole list.
+-- ceilings), from ("plan", "path", "chosen"…) }; nil: the whole list.
 A.recipe = nil
 
 -- A recipe's complete sets as they stand (Sets.lua S.ForRecipe), each line
@@ -2084,11 +2084,13 @@ end
 
 -- --------------------------------------------------------------- the key
 
+-- What the game's sell window holds (the item's id, the window), nil with
+-- nothing in it.
 local function sellItem()
 	for _, f in ipairs(sellFrames()) do
 		local location = f:IsShown() and call(f, "GetItem")
 		local id = location and ns.ItemAt(location)
-		if id then return id end
+		if id then return id, f end
 	end
 	return nil
 end
@@ -2146,6 +2148,22 @@ function A.PutToSell(itemID, n)
 	end
 	ns.Flash(why)
 	return false, why
+end
+
+-- The button of a step that sells `itemID` at the auction house: it goes in
+-- the game's sell window; with it there already only the game's own button
+-- is left, and its name is what is said. With no `itemID` the step is the
+-- sell list's (what the key puts in: A.Next), and anything of it there will
+-- do.
+function A.SellButton(itemID, n)
+	local now, frame = sellItem()
+	if now and (now == itemID or not itemID and A.PlanQuantity(now)) and A.Side() == "sell" then
+		local own = call(frame.PostButton, "GetText")
+		own = type(own) == "string" and own ~= "" and own or T("Crea asta", "Create Auction")
+		return { kind = "action", label = string.format(T("Ora premi «%s»", "Now press \"%s\""), own), short = own, enabled = false }
+	end
+	return { kind = itemID and "action" or "key", label = T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = T("Vendi", "Sell"), enabled = true,
+		run = itemID and function() return (A.PutToSell(itemID, n)) end or nil }
 end
 
 -- The sell page opened with nothing in it: the first thing to sell goes in

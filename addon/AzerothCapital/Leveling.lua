@@ -1566,9 +1566,11 @@ function L.Shopping(path, rows, sure, step)
 		if r.kind == "c" and r.learn then learn[#learn + 1] = r end
 		if r.part then learn[#learn + 1] = r.part end
 	end
+	-- (Nor one in the bank or in the mail: what was just bought is there.)
+	local have = #learn > 0 and ns.Planner and ns.Planner.Have and ns.Planner.Have()
 	for _, r in ipairs(learn) do
 		local l = r.learn
-		if l.item and not seen[l.item] and num(l.have) == 0 and (l.how == "auction" or l.how == "vendor") then
+		if l.item and not seen[l.item] and num(l.have) == 0 and not (have and num(have(l.item)) > 0) and (l.how == "auction" or l.how == "vendor") then
 			seen[l.item] = true
 			local e = { i = l.item, n = 1, name = l.name or L.Name(r.step), recipe = true, vendor = l.how == "vendor" }
 			if l.how == "vendor" then
@@ -2028,10 +2030,11 @@ end
 -- bags have room for, in the free slots and in those these materials take
 -- already (the same answer before the mail is collected and after): the
 -- materials, or what they make once used, whichever takes more, beside
--- L.ROOM slots. Never fewer than what ten slots hold: with the bags nearly
--- full something else is to go first (Session.lua S.MakeRoom). `most` when
--- all of them fit. (What the game has not said the stack of: twenty for a
--- material, and nothing counted for what is made.)
+-- L.ROOM slots. With few free, up to ten of them (L.LEAST), all but one: what
+-- is made goes there. At least one craft: with the bags full something else
+-- is to go first (Session.lua S.MakeRoom). `most` when all of them fit.
+-- (What the game has not said the stack of: twenty for a material, and
+-- nothing counted for what is made.)
 L.LEAST = 10
 local function roomFor(uses, rows, most)
 	local V, have, C = ns.Vendor, ns.Planner and ns.Planner.Have and ns.Planner.Have(), ns.CraftQueue
@@ -2039,12 +2042,12 @@ local function roomFor(uses, rows, most)
 	if not (free and have and uses and most > 0) then return most end
 	local count = C_Item and C_Item.GetItemCount
 	local function stacks(id, n) return math.ceil(n / (V.StackKnown(id) or 20) - 1e-9) end
-	local inBags = {}
+	local inBags, mine = {}, 0
 	for _, e in ipairs(uses) do
 		inBags[e] = count and num(count(e.i, false)) or 0
-		free = free + stacks(e.i, inBags[e])
+		mine = mine + stacks(e.i, inBags[e])
 	end
-	free = math.max(L.LEAST, free - L.ROOM)
+	free = math.max(mine, math.min(L.LEAST, mine + free - 1), mine + free - L.ROOM)
 	local row = rows[#rows]
 	local out = row and row.kind == "c" and C and C.Record and C.Record(row.step.id)
 	out = type(out) == "table" and num(out.out) > 0 and V.StackKnown(out.out) and out or nil
@@ -2058,13 +2061,10 @@ local function roomFor(uses, rows, most)
 		end
 		return math.max(before, after)
 	end
-	if slots(most) <= free then return most end
-	local low, high = 1, most
-	while high - low > 1 do
-		local mid = math.floor((low + high) / 2)
-		if slots(mid) <= free then low = mid else high = mid end
-	end
-	return low
+	-- (From the top: fewer crafts leave more of what the bags hold, and may
+	-- take more slots.)
+	for k = most, 2, -1 do if slots(k) <= free then return k end end
+	return 1
 end
 
 -- The stretches after the one `buys` pays whole, added to it: its lines and
@@ -2191,13 +2191,13 @@ function L.StepBuys(s, gold, further)
 	return out
 end
 
--- What the paths' next steps buy from a merchant (vials, thread, dye),
--- when the path is what is left to do, for as many crafts as the gold
--- pays: { i, n, name, prof, max (its price, when known), ready (nothing
--- of the step is left to buy at the auction house) }.
+-- What the next steps of the profession followed buy from a merchant (vials,
+-- thread, dye), for as many crafts as the gold pays: { i, n, name, prof, max
+-- (its price, when known), ready (nothing of the step is left to buy at the
+-- auction house) }. With none followed, nothing: nobody asked for it.
 function L.MerchantLines()
 	local out = {}
-	if not L.PlanDone() then return out end
+	if not (ns.Follow and ns.Follow.IsPath()) then return out end
 	local sets
 	for _, p in ipairs(professions()) do
 		local s = stepOf(p)

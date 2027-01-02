@@ -85,8 +85,8 @@ enchanting requests too, if you enchant). Every command is a button under its op
   out what you do not want, press *Start buying* and go on from the same button, one material a press (the game takes no
   more). No searches, no numbers to type, no second click while the price is the one you read; one that went up is in
   red and asked.
-- **It never empties your purse.** At the auction house at least a quarter of the gold you hold stays, and the goods you
-  have yet to sell are not counted as gold.
+- **It never empties your purse.** The shopping list leaves at least a quarter of the gold you hold (or the share you set
+  in the app), and the goods you have yet to sell are not counted as gold.
 - **Never "and now what?".** The shopping done, the same button is the next step: the mailbox, the merchant, the
   profession, the sale. For a profession going to 300 and for what you craft to sell alike.
 - **Fewer steps to 300.** One click learns the rank and every recipe your path uses at a trainer, one buys every line at

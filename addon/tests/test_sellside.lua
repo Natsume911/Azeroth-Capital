@@ -157,7 +157,21 @@ end
 do
 	newVisit()
 	check(A.PlanQuantity(MINOR) == 10 and A.PlanQuantity(HEALING) == 60, "the sell list's quantities: 10 and 60")
+	-- (The step's button, before and after: with it there already only the
+	-- game's own is left, and the step says its name instead of asking again.)
+	ah.CommoditiesSellFrame.PostButton.GetText = function() return "Crea asta" end
+	local b = A.SellButton(MINOR)
+	check(b.enabled and b.kind == "action" and b.label == "Mettilo nella finestra di vendita", "not in the window yet: " .. tostring(b.label))
+	check(A.SellButton().kind == "key" and A.SellButton().enabled, "the list's own step: what comes next goes in")
 	check(A.PutToSell(MINOR) == true, "the Minor potions go in the sell window")
+	b = A.SellButton(MINOR)
+	check(b.enabled == false and b.label == "Ora premi «Crea asta»", "in it: the game's own button is named: " .. tostring(b.label))
+	check(A.SellButton(HEALING).enabled, "another good: its turn, when the player says so")
+	check(A.SellButton().enabled == false, "the list's own step: one of it is there")
+	local text = ah.CommoditiesSellFrame.PostButton.GetText
+	ah.CommoditiesSellFrame.PostButton.GetText = nil
+	check(A.SellButton(MINOR).label == "Ora premi «Crea asta»", "a client that does not say its button's name")
+	ah.CommoditiesSellFrame.PostButton.GetText = text
 	local id, f = inWindow()
 	check(id == MINOR and f.qty == 10, "the plan's 10, not the slot's 20: " .. tostring(f and f.qty))
 	check(f.PriceInput.amount > 0 and A.Added(f).written and A.Added(f).written.price == f.PriceInput.amount, "with the price written")

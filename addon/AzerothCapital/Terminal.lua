@@ -708,9 +708,10 @@ end
 -- two ways. The most valuable first. Only items with a price here; never
 -- what your professions still need (a material of the path to 300, the
 -- recipe it learns, a recipe of yours not known yet: Native.lua), the units
--- your next raid nights use (Raid.lua R.Keep), nor what you keep (/ac keep: NativeAuction.lua A.Kept) or never want offered.
--- Second value: what is left out for your professions, with its price here,
--- the most valuable first.
+-- your next raid nights use (Raid.lua R.Keep), nor what you keep (/ac keep: NativeAuction.lua A.Kept) or never want offered,
+-- nor what this character gets more for disenchanted (Disenchant.lua D.Rather).
+-- Second value: what is left out for your professions, with its price here
+-- (what it gives disenchanted), the most valuable first.
 local function localStock()
 	local G = ns.Guard
 	if not (C_Container and G) then return { out = {} } end
@@ -742,6 +743,12 @@ local function localStock()
 		-- pays more for; nothing on a guess ("unknown") or where nothing pays.
 		local toVendor = v and v.outlet == "merchant" and tonumber(v.merchant)
 		local toHouse = v and v.outlet == "auction" and v.ask and tonumber(v.auction)
+		local dust, de
+		if (toVendor or toHouse) and ns.Disenchant and ns.Disenchant.Rather then dust, de = ns.Disenchant.Rather(id) end
+		if dust then
+			toVendor, toHouse = nil, nil
+			if de then yours[#yours + 1] = { i = id, n = count[id], unit = de, value = de * count[id], name = T.Name(id) } end
+		end
 		local free = (toVendor or toHouse) and N and N.Spare and N.Spare(id, count[id]) or count[id]
 		if (toVendor or toHouse) and free > 0 then
 			out[#out + 1] = { i = id, n = free, action = toVendor and "vendor" or "sell", unit = toVendor and v.merchant or (G.HoldNow and G.HoldNow(id) or {}).price or v.ask,

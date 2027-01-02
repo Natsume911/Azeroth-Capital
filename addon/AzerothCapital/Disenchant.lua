@@ -721,6 +721,16 @@ function D.Advice(itemID, link, data, state)
 		n = n, counted = counted, dropped = dropped or nil, bound = state == "bound" or nil }
 end
 
+-- Whether this character gets more out of it by disenchanting it than by
+-- selling it, as the tooltip says («Disincantalo»): such a piece is on no
+-- list of things to sell. Second value: what one is worth, disenchanted.
+function D.Rather(itemID)
+	local a = itemID and D.Rank() and D.Advice(itemID)
+	local v = a and a.can and a.value
+	if not (v and v.best == "disenchant") then return false end
+	return true, tonumber(v.de)
+end
+
 -- ---------------------------------------------------------- the words
 
 -- The colour code of the game's windows (Native.lua): green earns, amber

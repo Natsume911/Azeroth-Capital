@@ -98,8 +98,8 @@ end
 
 -- What lies in the bank and sells: { { i, n, gold, name, hand (only the
 -- player's own click may take it) }, … } the most gold first, and the sum.
--- Nothing bound, kept, or needed by a profession, a raid night, a quest or
--- the plan.
+-- Nothing bound, kept, worth more disenchanted to this character, or needed
+-- by a profession, a raid night, a quest or the plan.
 function P.Idle()
 	local E, N, A = ns.Errands, ns.Native, ns.NativeAuction
 	local out, sum = {}, 0
@@ -125,6 +125,7 @@ function P.Idle()
 	local needed = N.NeededNow()
 	for _, id in ipairs(order) do
 		local free = not N.Needs(id, needed) and not (sets and ns.Sets.ReagentHead(sets, id)) and N.Spare(id, count[id]) or 0
+		if free > 0 and ns.Disenchant and ns.Disenchant.Rather and ns.Disenchant.Rather(id) then free = 0 end
 		local gold, doubt
 		if free > 0 then gold, doubt = P.AtAuction(id, free) end
 		if gold and not doubt then

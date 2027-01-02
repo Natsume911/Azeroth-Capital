@@ -226,6 +226,49 @@ do
 	check(not first.l.skip and B.st.phase ~= "done" and first.l.n == 30, "late, and a no: still to buy")
 end
 
+-- ------------------------------ asked for elsewhere, and never answered
+do
+	visit()
+	click(function() C_AuctionHouse.StartCommoditiesPurchase(HERB, 30) end)
+	quote(3000)
+	click(function() C_AuctionHouse.ConfirmCommoditiesPurchase(HERB, 30) end)
+	check(B.Press() == "busy" and not line(HERB).skip, "its answer first")
+	wait(B.WAIT + 1)
+	press()
+	check(line(HERB).skip and #calls("StartCommoditiesPurchase") == 1 and has(shown(B.frame.note), "Peacebloom: the server did not answer"), "none comes: perhaps bought, so not bought again from here, and said: " .. shown(B.frame.note))
+	wait()
+	local p = buy()
+	check(p and p.i == ROOT, "the next material: " .. tostring(p and p.i))
+end
+
+-- ------------------------------------- a scan's prices, the list on screen
+do
+	AzerothCapitalDB.scan = nil
+	visit()
+	check(B.st.phase == "ready" and line(HERB).n == 30 and line(BLOOM), "two crafts, read")
+	B.Toggle(line(ROOT))
+	local searches = #mock.searches
+	-- (The tonic sells for less than its herbs, says the scan.)
+	local value = ns.CraftQueue.Value
+	ns.CraftQueue.Value = function(spell, ...) if spell == TONIC then return { profit = -500, cost = 2000, name = "Mana Tonic" } end return value(spell, ...) end
+	local loss = ns.Caution.Loss
+	ns.Caution.Loss = function(v) return v and (v.profit or 0) < 0 and 500 or nil end
+	B.OnScan()
+	check(not line(BLOOM) and has(shown(B.frame.note), "Mana Tonic"), "the one that now loses gold is off the list before a press: " .. shown(B.frame.note))
+	check(line(ROOT).off and #mock.searches == searches, "what the player left out stays out, and nothing is searched again")
+	-- Once he buys, the list is his: a scan changes nothing of it.
+	ns.CraftQueue.Value, ns.Caution.Loss = value, loss
+	B.poor = {}
+	visit()
+	buy()
+	local st = B.st
+	ns.CraftQueue.Value = function(spell, ...) if spell == TONIC then return { profit = -500, cost = 2000, name = "Mana Tonic" } end return value(spell, ...) end
+	B.OnScan()
+	check(B.st == st and line(BLOOM) ~= nil, "bought from: it stays as he read it")
+	ns.CraftQueue.Value = value
+	B.poor = {}
+end
+
 -- ---------------------------------- a craft is bought whole, or not at all
 for _, hours in ipairs({ 0, 2, 30 }) do
 	local said = hours == 0 and "no scan" or "a scan " .. hours .. " hours old"
