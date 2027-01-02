@@ -200,8 +200,14 @@ do
 	local clock = now()
 	ns.Clock = function() return clock end
 	W.all.aside.looked = clock
-	panel.GetRect = function() return 820, 664, 320, 300 end
+	panel.GetRect = function(self)
+		local a = self.points[#self.points]
+		if a and a[2] == UIParent then return a[4], a[5] - 300, 320, 300 end
+		return 820, 664, 320, 300
+	end
+	W.Place("aside")
 	craft:Show()
+	W.all.aside.looked = clock
 	check(W.Aside("aside") == false, "not before a second")
 	clock = clock + 1
 	panel.IsMouseOver = function() return true end
@@ -221,6 +227,109 @@ do
 	rawset(UIParent, "mockKids", hadKids)
 	AuctionHouseFrame = mock.widget()
 	AuctionHouseFrame:Hide()
+	mock.screen = was
+end
+
+-- The same with the windows of the game's own sizes and places (from its
+-- source: 16 from the left and 116 from the top; the auction house 800 by
+-- 538 with 20 more at its left, the professions' 673 by 594 with 35 more
+-- and three tabs at its right, the bank 480 wide with a tab for each page).
+do
+	local S = dofile("screen_world.lua")
+	local was, hadKids, now = mock.screen, rawget(UIParent, "mockKids"), ns.Clock
+	local had = { AuctionHouseFrame, MerchantFrame, BankFrame, ProfessionsFrame }
+	local clock = now()
+	ns.Clock = function() return clock end
+	local function tabs(window, n)
+		window.mockKids = {}
+		for k = 1, n do window.mockKids[k] = S.At(mock.widget(), window.L + window.w, window.T - 60 - (k - 1) * 57, 50, 55) end
+		return window
+	end
+	local function panel(station, width, height, gap)
+		local f = S.Panel(mock.widget(), width, height)
+		W.Attach(f, "sized", station, function(p, host) return W.Beside(p, host, gap) end)
+		f:Show()
+		W.Place("sized")
+		return f
+	end
+	local function aside()
+		clock = clock + 2
+		return W.Aside("sized")
+	end
+	local function how() return W.all.sized.how end
+
+	-- The auction house and a profession side by side, five bags open at the
+	-- right edge (in a box as large as the screen that lets the mouse
+	-- through): there is room under the auction house.
+	local kids = S.Start(mock, 1920, 1080)
+	local house = S.At(mock.widget(), 36, 964, 800, 538)
+	local craft = tabs(S.At(mock.widget(), 903, 964, 673, 594), 3)
+	local box = S.At(mock.widget(), 0, 1080, 1920, 1080, "MEDIUM", false)
+	box.mockKids = {}
+	for k = 1, 5 do
+		local column = k > 4 and 1 or 0
+		box.mockKids[k] = S.At(mock.widget(), 1732 - column * 189, 305 + (column == 1 and 0 or (k - 1) * 228), 178, 220)
+	end
+	AuctionHouseFrame, ProfessionsFrame = house, craft
+	kids[1], kids[2], kids[3] = house, craft, box
+	local f = panel("auction", 320, 320, 4)
+	local over = S.Over(f, house) + S.Over(f, craft)
+	for _, w in ipairs({ craft, box }) do for _, c in ipairs(w.mockKids) do over = over + S.Over(f, c) end end
+	check(how() == "under" and over == 0, "the professions' tabs and the open bags are left clear: " .. how() .. ", " .. over .. " covered")
+	-- A wider screen, no bag open: past the tabs, not over them.
+	kids = S.Start(mock, 2133, 1200)
+	house.T, craft.T = 1084, 1084
+	tabs(craft, 3)
+	kids[1], kids[2] = house, craft
+	f = panel("auction", 320, 320, 4)
+	over = S.Over(f, craft)
+	for _, c in ipairs(craft.mockKids) do over = over + S.Over(f, c) end
+	check(how() == "past" and over == 0, "past the tabs of the professions: " .. how() .. ", " .. over .. " covered")
+	-- The game's window at the right edge: at its left, never over it.
+	kids = S.Start(mock, 1920, 1080)
+	house = S.At(mock.widget(), 1100, 964, 800, 538)
+	AuctionHouseFrame, kids[1] = house, house
+	f = panel("auction", 320, 320, 4)
+	check(how() == "left" and S.Over(f, house) == 0, "the auction house moved to the right edge: " .. how() .. ", " .. S.Over(f, house) .. " covered")
+	AuctionHouseFrame = nil
+	MerchantFrame = S.At(mock.widget(), 1560, 964, 336, 444)
+	kids[1] = MerchantFrame
+	f = panel("merchant", 260, 190, 2)
+	check(how() == "left" and S.Over(f, MerchantFrame) == 0, "a merchant there: " .. how() .. ", " .. S.Over(f, MerchantFrame) .. " covered")
+	MerchantFrame = had[2]
+
+	-- The bank: past the tabs of its pages. Then a profession opens and the
+	-- game pushes the bank to the right: the panel does not stay over it.
+	kids = S.Start(mock, 1500, 844)
+	local bank = tabs(S.At(mock.widget(), 16, 728, 480, 460), 2)
+	BankFrame, ProfessionsFrame = bank, nil
+	kids[1] = bank
+	f = panel("bank", 260, 190, 2)
+	check(how() == "past" and S.Over(f, bank.mockKids[1]) + S.Over(f, bank.mockKids[2]) == 0, "past the tabs of the bank's pages: " .. how())
+	craft = tabs(S.At(mock.widget(), 51, 728, 673, 594), 3)
+	ProfessionsFrame, kids[2] = craft, craft
+	bank.L = 833
+	tabs(bank, 2)
+	check(aside() and S.Over(f, bank) + S.Over(f, bank.mockKids[1]) + S.Over(f, bank.mockKids[2]) == 0, "the bank moved by the game: not over it: " .. how() .. ", " .. S.Over(f, bank))
+	BankFrame, ProfessionsFrame = had[3], had[4]
+
+	-- No room for a tall list beside two windows: where it covers least, and
+	-- it stays there.
+	kids = S.Start(mock, 1707, 960)
+	house = S.At(mock.widget(), 36, 844, 800, 538)
+	craft = tabs(S.At(mock.widget(), 903, 844, 673, 594), 3)
+	AuctionHouseFrame, kids[1], kids[2] = house, house, craft
+	f = panel("auction", 356, 472, 4)
+	local hid = S.Over(f, house) + S.Over(f, craft)
+	check(hid < 0.4 * 356 * 472 and S.Over(f, craft) == 0, string.format("no free place: %s, %d%% of it over the others", tostring(how()), math.floor(100 * hid / (356 * 472))))
+	local moved = false
+	for _ = 1, 5 do moved = aside() or moved end
+	check(not moved and S.Over(f, house) + S.Over(f, craft) == hid, "and there it stays")
+
+	W.all.sized = nil
+	ns.Clock = now
+	AuctionHouseFrame, MerchantFrame, BankFrame, ProfessionsFrame = had[1], had[2], had[3], had[4]
+	rawset(UIParent, "mockKids", hadKids)
 	mock.screen = was
 end
 

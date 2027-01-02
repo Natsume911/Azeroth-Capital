@@ -479,10 +479,9 @@ function ns.RestockNews(now)
 				for _, it in ipairs(type(m) == "table" and type(m.items) == "table" and m.items or {}) do
 					if it.i == item and tonumber(it.p) then entry = it end
 				end
-				local v = entry and R.Value(item, entry.p, entry.n, math.max(1, tonumber(h.m) or 1))
-				local purse = GetMoney and tonumber((GetMoney())) or 0
-				local n = v and math.min(v.n, math.floor(purse / entry.p) * math.max(1, tonumber(entry.n) or 1)) or 0
-				if n > 0 and (tonumber(v.profit) or 0) > 0 then
+				local v, _, gain = nil, nil, nil
+				if entry then v, _, gain = R.Back(item, entry.p, entry.n, math.max(1, tonumber(h.m) or 1)) end
+				if v then
 					h.told = due
 					local who = ns.Plain((type(m) == "table" and m.name) or place.n or ns.T("Un mercante", "A merchant"))
 					local wait = due - now
@@ -490,9 +489,9 @@ function ns.RestockNews(now)
 						and string.format(ns.T("dovrebbe tornare tra circa %d min", "should be back in about %d min"), math.floor(wait / 60 + 0.5))
 						or ns.T("dovrebbe essere di nuovo disponibile", "should be back now")
 					local text = string.format(ns.T("%s: %s %s, %s all'asta", "%s: %s %s, %s at the auction house"),
-						who, ns.Plain(goodName(item)), when, ns.Signed(v.profit * n))
+						who, ns.Plain(goodName(item)), when, ns.Signed(gain))
 					local following = ns.Follow and ns.Follow.Get() ~= nil
-					ns.Notify("restock", text, { action = "today", key = "restock:" .. key, urgent = not following or nil })
+					ns.Notify("restock", text, { action = "today", key = "restock:" .. key, urgent = not following and gain >= ns.Moments.Worth() or nil })
 					told = told + 1
 				end
 			end

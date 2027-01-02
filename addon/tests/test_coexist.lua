@@ -116,7 +116,10 @@ do
 	check(C.Loaded("GatherMate2") and has(C.Status(), "GatherMate2 (") and #ns.MapPins.For(1429).points == 0, "beside an addon made for them: not twice")
 	s.ownNodes = true
 	check(#ns.MapPins.For(1429).points == 1, "unless the player wants both")
-	s.ownNodes, mock.addons.GatherMate2, AzerothCapitalDB.points = nil, nil, nil
+	s.ownNodes = nil
+	AzerothCapitalDB.points[2] = { map = 1429, x = 41, y = 65, name = "Rare vendor", kind = "manual" }
+	check(#ns.MapPins.For(1429).points == 1 and ns.MapPins.For(1429).points[1].name == "Rare vendor", "a mark of the player's own (/ac mark) stays: that addon does not know it")
+	mock.addons.GatherMate2, AzerothCapitalDB.points = nil, nil
 	check(not C.Loaded("nobody"), "an addon it does not know of: no")
 	-- A route's points: TomTom's, or the map's own pin.
 	local sent, pins = 0, 0
@@ -168,6 +171,16 @@ do
 	check(AzerothCapitalDB.coexist.craft == true and has(C.Status(), "profession window was not on screen"), "kept at the next look around, and in the self-test: " .. C.Status())
 	o.shown = false
 	check(opens() == 0, "once for good")
+	-- Back on screen, it is forgotten; and the whole interface hidden
+	-- (Alt+Z) says nothing of that window.
+	o.shown = true
+	check(opens() == 0 and not AzerothCapitalDB.coexist.craft and not has(C.Status(), "profession window was not on screen"), "the game's window is back: no longer said")
+	o.shown = false
+	local seen = rawget(UIParent, "IsVisible")
+	UIParent.IsVisible = function() return false end
+	check(opens() == 0 and not AzerothCapitalDB.coexist.craft, "the interface hidden for a picture: nothing said of it")
+	UIParent.IsVisible = seen
+	check(opens() == 1, "and said when it is really missing")
 	AzerothCapitalDB.coexist = nil
 	ns.Windows.SetOn("craft", false)
 	check(opens() == 0 and not (AzerothCapitalDB.coexist or {}).craft, "with nothing of ours in that window: nothing to say")

@@ -39,12 +39,19 @@ function A.Present()
 	return loaded and true or false
 end
 
+-- Whether our lists go among Auctionator's: an option of its own, and the
+-- auction house's switch (Windows.lua W.On).
+function A.ListsOn()
+	local s = ns.db and ns.db.settings
+	return (not s or s.auctionatorLists ~= false) and ns.Windows.On("auction")
+end
+
 -- The plan's shopping is bought with Auctionator's list (an option): the
 -- Next step says so, and offers no button at the auction house. The list
 -- over the game's search keeps every line all the same.
 function A.BuyPlan()
 	local s = ns.db and ns.db.settings
-	return (s and s.auctionatorBuy == true and A.Present()) and true or false
+	return (s and s.auctionatorBuy == true and A.ListsOn() and A.Present()) and true or false
 end
 
 -- An exact search for `name`: Auctionator hides the item when its cheapest
@@ -332,19 +339,26 @@ function A.Push()
 	local api = A.API()
 	if not api then return false, "missing" end
 	dropOthers(api)
-	local shop, deals = A.Lists(api)
-	-- Without the app, the lists are made only when the addon has bargains
-	-- of its own, or emptied when it made them before.
-	if not ns.AppFile() and #deals == 0 and not (ns.db.auctionator and (ns.db.auctionator.deals or 0) > 0) then return false, "no app data" end
-	local errors, made = {}, type(ns.db.auctionator) == "table" and ns.db.auctionator or {}
+	local made = type(ns.db.auctionator) == "table" and ns.db.auctionator or {}
+	local function before(n) return (tonumber(n) or 0) > 0 end
+	-- (Turned off: what was written goes, and nothing is.)
+	local on = A.ListsOn()
+	if not on and not (before(made.shop) or before(made.deals)) then return false, "off" end
+	local shop, deals = {}, {}
+	if on then shop, deals = A.Lists(api) end
+	-- Without the app, the lists are made only when there is something for
+	-- them, or emptied when they were made before.
+	if on and not ns.AppFile() and #shop == 0 and #deals == 0 and not (before(made.shop) or before(made.deals)) then return false, "no app data" end
+	local errors = {}
 	for _, l in ipairs({ { A.SHOP, shop, made.shop }, { A.DEALS, deals, made.deals } }) do
 		local name = ns.T(l[1][1], l[1][2])
-		if #l[2] > 0 or not drop(api, name) and (tonumber(l[3]) or 0) > 0 then
+		if #l[2] > 0 or not drop(api, name) and before(l[3]) then
 			local ok, err = pcall(api.CreateShoppingList, CALLER, name, l[2])
 			if not ok then errors[#errors + 1] = tostring(err) end
 		end
 	end
 	ns.db.auctionator = { at = ns.Now(), shop = #shop, deals = #deals, names = { ns.T(A.SHOP[1], A.SHOP[2]), ns.T(A.DEALS[1], A.DEALS[2]) }, err = errors[1] and errors[1]:sub(1, 200) or nil }
+	if not on then return false, "off" end
 	return errors[1] == nil, errors[1]
 end
 
@@ -354,6 +368,9 @@ local ahOpen = false
 local function push()
 	if not ahOpen then ns.Safe(A.Push) end
 end
+-- After a change of the options: now, or when the auction house closes.
+A.Update = push
+ns.Windows.OnSwitch(function(station) if station == "auction" then push() end end)
 ns.On("PLAYER_LOGIN", function()
 	if C_Timer and C_Timer.After then C_Timer.After(5, push) else push() end
 end)

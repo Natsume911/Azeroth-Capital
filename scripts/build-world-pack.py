@@ -339,8 +339,9 @@ def merge(builds):
     for _, k, v in records(builds, "object_details.enUS", "objects"):
         if k not in object_name and latin(v.get("name")):
             object_name[k] = latin(v.get("name"))
-    side, reactions = {}, {}
+    side, listed, reactions = {}, set(), {}
     for _, k, v in records(builds, "npcs", "npcs"):
+        listed.add(k)
         if k not in side and v.get("side") in SIDE:
             side[k] = SIDE[v["side"]]
         if k not in creature_name and latin(v.get("name")):
@@ -364,10 +365,14 @@ def merge(builds):
             creature_name[k] = latin(v.get("name"))
 
     def side_of(npc):
-        """1 Alliance, 2 Horde, 0 either: the NPC's own side, else the one
+        """1 Alliance, 2 Horde, 0 either: the NPC's own side; either for one
+        listed without a side (nearly all of those that players of both
+        factions met trade with both, whoever met it so far); else the one
         side its reactions show it can trade with (Unfriendly or better)."""
         if npc in side:
             return side[npc]
+        if npc in listed:
+            return 0
         ok = [SIDE[f] for f, rs in reactions.get(npc, {}).items() if f in SIDE and rs and max(rs) >= 3]
         return ok[0] if len(ok) == 1 else 0
 

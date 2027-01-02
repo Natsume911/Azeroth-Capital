@@ -693,7 +693,30 @@ do
 	local purse = mock.player.money
 	mock.player.money = 3999
 	check(ns.RestockNews(t0 + 6500) == 0, "nobody is sent there for gold they do not have")
+	-- Nor for what buys it but not the deposit that puts it up for sale.
+	local vendor = mock.itemInfo[RECIPE][6]
+	mock.itemInfo[RECIPE][6] = 1000
+	ns.Touch()
+	local deposit = 1000 * ns.Guard.DepositRates(false)[3]
+	mock.player.money = 4000 + deposit - 1
+	check(deposit > 0 and ns.RestockNews(t0 + 6500) == 0, "nor the gold for it without its deposit")
+	check(R.Pays(RECIPE, 4000, 1, 4000 + deposit) == 1 and R.Pays(RECIPE, 4000, 1, 4000 + deposit - 1) == 0, "one purchase with its deposit")
+	mock.itemInfo[RECIPE][6] = vendor
+	ns.Touch()
 	mock.player.money = purse
+	ns.Never.Set(RECIPE, true)
+	check(ns.RestockNews(t0 + 6500) == 0, "nor an item the player set aside for good")
+	ns.Never.Set(RECIPE, false)
+	-- Ten copper are not worth a word, and under what is worth stopping for
+	-- it is one of the news, not in the middle of the screen.
+	local worthOf = R.Value
+	R.Value = function() return { i = RECIPE, n = 1, profit = 10, buy = 20 } end
+	check(ns.RestockNews(t0 + 6500) == 0, "ten copper: nothing said")
+	R.Value = function() return { i = RECIPE, n = 1, profit = 500, buy = 20 } end
+	local middle = #mock.onScreen
+	check(ns.Moments.Worth() > 500 and ns.RestockNews(t0 + 6500) == 1 and #mock.onScreen == middle, "five silver: among the news, not in the middle of the screen")
+	R.Value = worthOf
+	AzerothCapitalDB.stock["7776:" .. RECIPE].told = nil
 	-- While something is followed, its line on the screen stays the only one.
 	local get, screen = ns.Follow.Get, #mock.onScreen
 	ns.Follow.Get = function() return "path", { p = "alchemy" } end

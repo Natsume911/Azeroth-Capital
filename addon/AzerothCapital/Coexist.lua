@@ -132,7 +132,13 @@ local opened = false
 function C.CraftCheck()
 	if not (opened and ns.db) or not ns.Windows.On("craft") then return false end
 	if type(ns.db.coexist) ~= "table" then ns.db.coexist = {} end
-	if ns.db.coexist.craft or ns.Windows.Seen(ProfessionsFrame) then return false end
+	-- (The whole interface hidden, Alt+Z: nothing can be said of it.)
+	if UIParent.IsVisible and UIParent:IsVisible() == false then return false end
+	if ns.Windows.Seen(ProfessionsFrame) then
+		ns.db.coexist.craft = nil
+		return false
+	end
+	if ns.db.coexist.craft then return false end
 	ns.db.coexist.craft = true
 	ns.Print(ns.T("la finestra delle professioni del gioco non si vede: un altro addon è al suo posto. Quanto rende ogni ricetta e «Compra i materiali» stanno in quella del gioco: per averli, riaccendila nelle opzioni di quell'addon.",
 		"the game's profession window is not on screen: another addon is in its place. What each recipe earns and \"Buy the materials\" are in the game's own: to have them, turn it back on in that addon's options."))

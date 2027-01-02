@@ -303,6 +303,11 @@ do
 	check(row:IsShown() and has(row.left:GetText(), "Sotto il prezzo del mercante: 3 da comprare") and has(strip(row.right:GetText()), "+" .. ns.Money(6000)) and has(row.right:GetText(), "min")
 		and has(row.sub:GetText(), "dalla casa d'aste al mercante") and has(row.rate:GetText(), "/ora"), "the row: " .. strip(row.left:GetText()) .. " | " .. strip(row.right:GetText()) .. " | " .. strip(row.sub:GetText()))
 	check(type(row.tip) == "table" and has(joined(row.tip), "l'ora del tuo tempo"), "the sum on hover")
+	ns.Vendor.FreshCount = function() return 3, 6000, 4500 end
+	ns.Touch()
+	local priced
+	for _, o in ipairs(H.Opportunities(20)) do if o.kind == "vendor" then priced = o end end
+	check(priced and priced.cost == 4500, "what it costs goes with the row: " .. tostring(priced and priced.cost))
 	ns.Vendor.FreshCount = fresh
 	T.frame:Hide()
 	AzerothCapitalAppData = nil
@@ -315,12 +320,29 @@ do
 	AzerothCapitalDB.merchants = AzerothCapitalDB.merchants or {}
 	AzerothCapitalDB.merchants[4321] = { name = "Nergal", items = { { i = 2447, n = 1, p = 10, a = 0 } } }
 	ns.StockEstimate = function() return { next = mock.now + 20 * 60, seen = 2, period = 3600 } end
-	ns.Resale.Value = function(item, price, stack, available) return { i = item, profit = 50, n = available, sold = 30 } end
-	mock.now = mock.now + 5
-	local restock
-	for _, o in ipairs(H.Opportunities(20)) do if o.kind == "restock" then restock = o end end
-	check(restock and restock.gold == 50 and restock.conf == 0.7 and has(restock.why, "di nuovo tra circa 20 min") and restock.where == "Nergal",
+	local each = 5000
+	ns.Resale.Value = function(item, price, stack, available) return { i = item, profit = each, n = available, sold = 30 } end
+	local function due()
+		mock.now = mock.now + 5
+		ns.Touch()
+		for _, o in ipairs(H.Opportunities(20)) do if o.kind == "restock" then return o end end
+	end
+	local restock = due()
+	check(restock and restock.gold == 5000 and restock.conf == 0.7 and has(restock.why, "di nuovo tra circa 20 min") and restock.where == "Nergal",
 		"a limited good due back: " .. tostring(restock and restock.why))
+	-- Not for a few copper, nor for more than the purse pays, nor what the
+	-- player wants to hear no more of.
+	each = 50
+	check(due() == nil, "fifty copper: not a word")
+	each = 5000
+	local purse = mock.player.money
+	mock.player.money = 9
+	check(due() == nil, "nor what the purse does not pay")
+	mock.player.money = purse
+	ns.Never.Set(2447, true)
+	check(due() == nil, "nor an item set aside for good")
+	ns.Never.Set(2447, false)
+	check(due() ~= nil, "and back with it")
 	check(restock and restock.minutes == 20 + H.ACTION.merchantBuy + H.TRAVEL.between + H.ACTION.post, "its minutes: the wait, longer than the way, then the purchase and the post: " .. tostring(restock and restock.minutes))
 	ns.StockEstimate, ns.Resale.Value = estimate, value
 	AzerothCapitalDB.stock, AzerothCapitalDB.merchants[4321] = nil, nil

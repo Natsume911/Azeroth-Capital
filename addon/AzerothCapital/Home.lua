@@ -1020,7 +1020,7 @@ end
 local function flips(out)
 	local V = ns.Vendor
 	if not (V and V.FreshCount) then return end
-	local n, profit = V.FreshCount()
+	local n, profit, cost = V.FreshCount()
 	if n <= 0 or profit <= 0 then return end
 	local age = V.Age and V.Age() or 0
 	out[#out + 1] = {
@@ -1031,7 +1031,7 @@ local function flips(out)
 			or string.format(ns.T("dalla scansione di %s fa", "from the scan %s ago"), ns.News.Age(ns.Now() - age)),
 		gold = profit, sale = 1,
 		legs = { { at = "auction", work = A.buy + A.buyEach * (n - 1) }, { at = "merchant", work = A.merchantSell } },
-		click = function() V.Open(nil) end,
+		click = function() V.Open(nil) end, cost = cost,
 	}
 end
 
@@ -1215,19 +1215,20 @@ local function restocks(out, seen)
 			end
 			-- The most the merchant was seen holding: what comes back.
 			local most = math.max(1, num(e.most))
-			local v = entry and R.Value(item, entry.p, entry.n, most)
-			if v and num(v.profit) > 0 then
+			local v, n, gain = nil, nil, nil
+			if entry then v, n, gain = R.Back(item, entry.p, entry.n, most) end
+			if v then
 				local spot = type(db.places) == "table" and db.places["npc:" .. tostring(npc)] or nil
 				local wait = math.max(0, (e.next - now) / 60)
 				out[#out + 1] = {
 					kind = "restock", key = "restock:" .. tostring(key),
-					what = string.format(ns.T("%d× %s: torna dal mercante", "%d× %s: back at the merchant"), v.n, name(item)),
+					what = string.format(ns.T("%d× %s: torna dal mercante", "%d× %s: back at the merchant"), n, name(item)),
 					where = ns.Plain(type(m) == "table" and m.name or ns.T("un mercante", "a merchant")),
 					why = wait >= 1 and string.format(ns.T("di nuovo tra circa %d min", "back in about %d min"), math.floor(wait + 0.5))
 						or ns.T("dovrebbe essere di nuovo disponibile", "should be back now"),
-					gold = v.profit * v.n, sale = (saleOf(item, v.n, { day = v.sold, price = v.sell })), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
+					gold = gain, sale = (saleOf(item, n, { day = v.sold, price = v.sell })), conf = (num(e.measured) >= 2 or num(e.seen) >= 3) and 0.9 or 0.7,
 					legs = { { at = "merchant", spot = type(spot) == "table" and spot or nil, work = A.merchantBuy, wait = wait }, { at = "auction", work = A.post } },
-					item = item, click = showItem(item), spot = type(spot) == "table" and spot or nil, cost = tonumber(v.buy) and v.buy * v.n or nil,
+					item = item, click = showItem(item), spot = type(spot) == "table" and spot or nil, cost = tonumber(v.buy) and v.buy * n or nil,
 				}
 			end
 		end

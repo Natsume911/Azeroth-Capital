@@ -40,6 +40,8 @@ local function placesOn(mapID)
 	return out
 end
 
+local GATHERED = { herb = true, ore = true, fish = true }
+
 -- What to draw on a map: { points = { { x, y, name, kind } }, loop = bool,
 -- places = { { x, y, name, kind, place } } }.
 function M.For(mapID)
@@ -58,8 +60,10 @@ function M.For(mapID)
 	end
 	local out = {}
 	local own = not ns.Coexist or ns.Coexist.OwnNodes()
-	for _, p in ipairs(own and ns.db and type(ns.db.points) == "table" and ns.db.points or {}) do
-		if type(p) == "table" and tonumber(p.map) == mapID then
+	for _, p in ipairs(ns.db and type(ns.db.points) == "table" and ns.db.points or {}) do
+		-- (Beside GatherMate2 what is gathered is left to it; a mark of the
+		-- player's own, /ac mark, it does not know.)
+		if type(p) == "table" and tonumber(p.map) == mapID and (own or not GATHERED[p.kind]) then
 			out[#out + 1] = { x = tonumber(p.x) or 0, y = tonumber(p.y) or 0, name = ns.Plain(tostring(p.name or "")), kind = p.kind }
 			if #out >= MAX_PINS then break end
 		end

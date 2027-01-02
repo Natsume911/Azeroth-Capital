@@ -713,6 +713,46 @@ do
 	check(#lists["Azeroth Capital · Spesa"] == 0, "no lists from another ruleset's prices")
 	Auctionator.API.v1.GetShoppingListItems = nil
 	AzerothCapitalAppData.market = "eu/normal/alliance"
+	-- Turned off: our lists go and none comes back, whatever calls for them;
+	-- on again, they are written once the auction house is closed.
+	Auctionator.Shopping = { ListManager = {
+		GetIndexForName = function(_, name) return lists[name] and 1 or nil end,
+		Delete = function(_, name) assert(lists[name]) lists[name] = nil end,
+	} }
+	lists["Mine"] = { "x" }
+	ns.Touch()
+	ns.Auctionator.Push()
+	check(named() == "Azeroth Capital · Occasioni, Azeroth Capital · Spesa, Mine", "(both there)")
+	ns.Options.Toggle("auctionatorLists")
+	check(named() == "Mine", "the option off: our lists go: " .. named())
+	mock.fire("AUCTION_HOUSE_SHOW")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(named() == "Mine", "and do not come back at the next visit: " .. named())
+	ns.Options.Toggle("auctionatorBuy")
+	check(not ns.Auctionator.BuyPlan(), "nor is the plan bought from a list that is not there")
+	mock.fire("AUCTION_HOUSE_SHOW")
+	ns.Options.Toggle("auctionatorLists")
+	check(named() == "Mine", "on again with the auction house open: nothing arrives in Auctionator's tab")
+	check(ns.Auctionator.BuyPlan(), "(and the plan is bought from it again)")
+	ns.Options.Toggle("auctionatorBuy")
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	check(named() == "Azeroth Capital · Occasioni, Azeroth Capital · Spesa, Mine", "written when it closes: " .. named())
+	ns.Windows.SetOn("auction", false)
+	check(named() == "Mine", "the auction house's own switch takes them too: " .. named())
+	ns.Windows.SetOn("auction", true)
+	check(named() == "Azeroth Capital · Occasioni, Azeroth Capital · Spesa, Mine", "and brings them back: " .. named())
+	-- The app's file gone and no bargain of the addon's own: a list written
+	-- before is emptied, not left with its old prices.
+	local file = AzerothCapitalAppData
+	AzerothCapitalDB.auctionator.deals = 0
+	lists["Azeroth Capital · Occasioni"] = nil
+	AzerothCapitalAppData = nil
+	ns.Touch()
+	ns.Auctionator.Push()
+	check(lists["Azeroth Capital · Spesa"] == nil, "without the app the old shopping goes: " .. named())
+	AzerothCapitalAppData = file
+	ns.Touch()
+	lists["Mine"], Auctionator.Shopping = nil, nil
 	-- An Auctionator that fails: recorded, the game goes on.
 	Auctionator.API.v1.CreateShoppingList = function() error("boom") end
 	local ok = ns.Auctionator.Push()

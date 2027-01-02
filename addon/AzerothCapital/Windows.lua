@@ -119,48 +119,72 @@ local function under(a, b)
 	return w > 0 and h > 0 and area > 0 and w * h / area or 0
 end
 
--- The windows on screen now besides the addon's own and `host`, as
--- rectangles: shown, taking the mouse, of a window's size, above the bars
--- and the unit frames and under what covers everything.
+-- The windows on screen now besides the addon's own, as rectangles: shown,
+-- taking the mouse, of a window's size, above the bars and the unit frames
+-- and under what covers everything; with each, what hangs outside of it (its
+-- tabs, a panel another addon puts there), and `host`, the window itself.
 W.LAYERS = { MEDIUM = true, HIGH = true, DIALOG = true }
-W.SMALL, W.WHOLE = 60, 0.6
+W.SMALL, W.TAB, W.WHOLE = 60, 20, 0.6
 local function others(host)
 	local out = {}
-	local sw, sh = tonumber((UIParent:GetWidth())) or 0, tonumber((UIParent:GetHeight())) or 0
-	local function add(f, outside)
-		if type(f) ~= "table" or f == host or (type(f.IsForbidden) == "function" and f:IsForbidden()) then return end
-		if not (f.IsVisible and f:IsVisible() and type(f.GetFrameStrata) == "function" and W.LAYERS[f:GetFrameStrata()]) then return end
+	local whole = W.WHOLE * (tonumber((UIParent:GetWidth())) or 0) * (tonumber((UIParent:GetHeight())) or 0)
+	local function barred(f) return type(f) ~= "table" or (type(f.IsForbidden) == "function" and f:IsForbidden()) end
+	local function large(r) return (r[3] - r[1]) * (r[4] - r[2]) > whole end
+	local function children(f) return type(f.GetChildren) == "function" and { f:GetChildren() } or {} end
+	-- (`of`: the window it hangs on.)
+	local function add(f, of)
+		if barred(f) or f == host then return nil end
+		if not (f.IsVisible and f:IsVisible() and type(f.GetFrameStrata) == "function" and W.LAYERS[f:GetFrameStrata()]) then return nil end
 		local name = type(f.GetName) == "function" and f:GetName()
-		if type(name) == "string" and name:find("^AzerothCapital") then return end
-		for _, e in pairs(W.all) do if e.frame == f then return end end
-		if type(f.IsMouseEnabled) == "function" and not f:IsMouseEnabled() then return end
-		local r = rect(f)
-		if not r or r[3] - r[1] < W.SMALL or r[4] - r[2] < W.SMALL or (r[3] - r[1]) * (r[4] - r[2]) > W.WHOLE * sw * sh then return end
-		if not outside or under(r, outside) < 0.5 then out[#out + 1] = r end
+		if type(name) == "string" and name:find("^AzerothCapital") then return nil end
+		for _, e in pairs(W.all) do if e.frame == f then return nil end end
+		if type(f.IsMouseEnabled) == "function" and not f:IsMouseEnabled() then return nil end
+		local r, small = rect(f), of and W.TAB or W.SMALL
+		if not r or r[3] - r[1] < small or r[4] - r[2] < small or large(r) or of and under(r, of) >= 0.5 then return nil end
+		out[#out + 1] = r
+		return r
 	end
-	for _, f in ipairs({ UIParent:GetChildren() }) do add(f) end
-	-- (A panel another addon hangs on the game's window, outside of it.)
+	local function window(f)
+		local r = add(f)
+		for _, c in ipairs(r and children(f) or {}) do add(c, r) end
+	end
+	for _, f in ipairs({ UIParent:GetChildren() }) do
+		window(f)
+		-- (The game's separate bags stand in a box as large as the screen,
+		-- which does not take the mouse.)
+		if not barred(f) and f ~= host and f.IsVisible and f:IsVisible() and type(f.IsMouseEnabled) == "function" and not f:IsMouseEnabled() then
+			local r = rect(f)
+			for _, c in ipairs(r and large(r) and children(f) or {}) do window(c) end
+		end
+	end
 	local hr = host and rect(host)
-	for _, f in ipairs(hr and host.GetChildren and { host:GetChildren() } or {}) do add(f, hr) end
+	for _, f in ipairs(hr and children(host) or {}) do add(f, hr) end
+	out[#out + 1] = hr
 	return out
 end
 
+-- How much of the one the other covers, of whichever loses more: a tab is
+-- small beside a panel, and gone under it all the same.
+local function hit(a, b) return math.max(under(a, b), under(b, a)) end
+
 -- Puts `f` beside `host`: at its right, else past what stands there, at its
--- left, under it; with no free place, where least of it is covered. Returns
--- "beside" at the host's right, as ever, else where it went.
+-- left, under it; with no free place, where it covers least, the screen's
+-- edge holding it. Returns "beside" at the host's right, as ever, else where
+-- it went.
 W.COVERED = 0.05
 function W.Beside(f, host, gap)
 	gap = gap or 4
 	local hr = rect(host)
 	local w, h = tonumber((f:GetWidth())), tonumber((f:GetHeight()))
-	local sw = tonumber((UIParent:GetWidth())) or 0
-	local all = hr and w and h and sw > 0 and others(host) or {}
+	local sw, sh = tonumber((UIParent:GetWidth())) or 0, tonumber((UIParent:GetHeight())) or 0
+	local all = hr and w and h and sw > 0 and sh > 0 and others(host) or {}
+	-- The largest share of one thing, and the room taken from all of them.
 	local function covered(x, top)
-		local most, me = 0, { x, top - h, x + w, top }
-		for _, r in ipairs(all) do most = math.max(most, under(me, r)) end
-		return most
+		local most, room, me = 0, 0, { x, top - h, x + w, top }
+		for _, r in ipairs(all) do most, room = math.max(most, hit(me, r)), room + under(me, r) end
+		return most, room
 	end
-	if #all == 0 or covered(hr[3] + gap, hr[4]) <= W.COVERED then
+	if #all == 0 or hr[3] + gap + w <= sw and covered(hr[3] + gap, hr[4]) <= W.COVERED then
 		f:SetPoint("TOPLEFT", host, "TOPRIGHT", gap, 0)
 		return "beside"
 	end
@@ -169,7 +193,7 @@ function W.Beside(f, host, gap)
 	for _ = 1, #all do
 		local past
 		for _, r in ipairs(all) do
-			if under({ x, hr[4] - h, x + w, hr[4] }, r) > W.COVERED then past = math.max(past or 0, r[3]) end
+			if hit({ x, hr[4] - h, x + w, hr[4] }, r) > W.COVERED then past = math.max(past or 0, r[3]) end
 		end
 		if not past then break end
 		x = past + gap
@@ -180,11 +204,13 @@ function W.Beside(f, host, gap)
 	places[#places + 1] = { "under", hr[1], hr[2] - 34 }
 	local best, least
 	for _, p in ipairs(places) do
-		if p[2] >= 0 and p[2] + w <= sw and p[3] - h >= 0 then
-			local c = covered(p[2], p[3])
-			if not least or c < least then best, least = p, c end
-			if c <= W.COVERED then break end
+		local left, top = math.max(0, math.min(p[2], sw - w)), math.min(sh, math.max(p[3], h))
+		local most, room = covered(left, top)
+		if most <= W.COVERED and left == p[2] and top == p[3] then
+			best = p
+			break
 		end
+		if not least or room < least - 1e-6 then best, least = { p[1], left, top }, room end
 	end
 	if not best or best[1] == "beside" then
 		f:SetPoint("TOPLEFT", host, "TOPRIGHT", gap, 0)
@@ -317,10 +343,12 @@ function W.Aside(key)
 	local me = rect(f)
 	if not me then return false end
 	local covered = 0
-	for _, r in ipairs(others(host)) do covered = math.max(covered, under(me, r)) end
+	for _, r in ipairs(others(host)) do covered = math.max(covered, hit(me, r)) end
 	if covered <= W.COVERED then return false end
 	W.Place(key)
-	return true
+	-- (With no free place it is the same one again.)
+	local now = rect(f)
+	return not now or math.abs(now[1] - me[1]) > 1 or math.abs(now[4] - me[4]) > 1
 end
 
 -- The visit to a station is over: its panels close.

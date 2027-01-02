@@ -563,6 +563,55 @@ if out then
 	out:close()
 end
 
+-- The purse's gold, once for all of them: how many it buys, what those earn
+-- and cost, and the alert's "and N more".
+do
+	local saved, money = V.state, mock.player.money
+	local function offer(i, n, unit, worth)
+		return { i = i, k = "", key = "fresh:" .. i, kind = "commodity", n = n, c = n * unit, p = n * (worth - unit), low = unit, roi = (worth - unit) / unit,
+			lots = { { n = n, c = n * unit, p = n * (worth - unit), u = unit } } }
+	end
+	V.state = { market = V.Here(), at = ns.Now(), groups = { offer(3371, 30, 100, 300), offer(765, 10, 200, 500) }, listings = {}, slots = 10 }
+	mock.player.money = 0
+	local function counted()
+		local n, p, c = V.FreshCount()
+		return n .. " " .. p .. " " .. c
+	end
+	check(counted() == "0 0 0", "an empty purse: none of them: " .. counted())
+	mock.player.money = 1000
+	check(counted() == "1 2000 1000", "ten silver: ten of the first, and none of the second: " .. counted())
+	mock.player.money = 3400
+	check(counted() == "2 6600 3400", "the second with what the first leaves: " .. counted())
+	mock.player.money = 50000
+	check(counted() == "2 9000 5000", "all of them: " .. counted())
+	local db2 = V.DB()
+	db2.seen, db2.part = {}, nil
+	AzerothCapitalDB.settings.flipAlertProfit, AzerothCapitalDB.settings.flipAlertRoi = 100, 0
+	mock.player.money = 1000
+	mock.now = mock.now + 3600
+	V.state.at = ns.Now()
+	V.AlertNew(V.state)
+	check(V.lastAlert and has(V.lastAlert.text, "×10, investi 10s, guadagni 20s") and not has(V.lastAlert.text, "e altre"), "told for the part the purse buys, and no other with it: " .. tostring(V.lastAlert and V.lastAlert.text))
+	-- The rest of it, once the gold is there; never the same twice.
+	local told = V.lastAlert
+	mock.now = mock.now + 1200
+	V.AlertNew(V.state)
+	check(V.lastAlert == told, "the same purse: not told again")
+	mock.player.money = 1100
+	V.AlertNew(V.state)
+	check(V.lastAlert == told, "nor for one more")
+	mock.player.money = 50000
+	mock.now = mock.now + 1200
+	V.AlertNew(V.state)
+	check(V.lastAlert ~= told and has(V.lastAlert.text, "×30, investi 30s, guadagni 60s"), "the purse buys all of it now: told: " .. tostring(V.lastAlert and V.lastAlert.text))
+	told = V.lastAlert
+	mock.now = mock.now + 1200
+	V.AlertNew(V.state)
+	check(V.lastAlert == told and db2.part == nil, "and once")
+	AzerothCapitalDB.settings.flipAlertProfit, AzerothCapitalDB.settings.flipAlertRoi = nil, nil
+	V.state, mock.player.money = saved, money
+end
+
 -- A row of the game's item search groups copies of an item that does not
 -- stack, at one price each: ten at 900 are one row of 10 at 900, and a
 -- purchase buys one of them (seen in game: ten copies of a formula at the

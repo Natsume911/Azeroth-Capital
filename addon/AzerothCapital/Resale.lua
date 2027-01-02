@@ -539,6 +539,29 @@ local function depositOf(item)
 	return (G.VendorPrice(item) or 0) * G.DepositRates(G.Cut() > 0.05)[3]
 end
 
+-- How many purchases of `per` units at `lot` copper the gold pays for, with
+-- the deposits that put them up for sale.
+function R.Pays(item, lot, per, money)
+	return math.max(0, math.floor((tonumber(money) or 0) / (lot + math.max(1, tonumber(per) or 1) * depositOf(item))))
+end
+
+-- Goods a merchant has again in a while, `most` of them, `per` at a time for
+-- `lot`: their value (R.Value), how many the gold in the bags pays for and
+-- what those earn. Nil when that is nothing, too little to say
+-- (Home.lua H.LeastGold), or an item the player wants to hear no more of.
+function R.Back(item, lot, per, most)
+	if ns.Never and ns.Never.Is(item) then return nil end
+	local v = R.Value(item, lot, per, most)
+	if not v then return nil end
+	local money = GetMoney and tonumber((GetMoney())) or 0
+	local waits = C_Item and C_Item.GetItemCount and tonumber((C_Item.GetItemCount(item))) or 0
+	per = math.max(1, tonumber(per) or 1)
+	local n = math.min(v.n, R.Pays(item, lot, per, money - waits * depositOf(item)) * per)
+	local gain = n * (tonumber(v.profit) or 0)
+	if n <= 0 or gain < ns.Home.LeastGold(money) then return nil end
+	return v, n, gain
+end
+
 -- The line with as many units as this character's gold pays for, by whole
 -- purchases (`most`: as many as the house takes), with the deposit that puts
 -- them up for sale; as it is when the gold pays for all of them, or for none
@@ -550,7 +573,7 @@ local function paidBy(o, money, aside)
 	if not (lot and lot > 0) then return o end
 	local per, deposit = math.max(1, tonumber(o.per) or 1), depositOf(o.i)
 	local all = math.ceil(n / per)
-	local pays = math.max(0, math.floor((money - aside) / (lot + per * deposit)))
+	local pays = R.Pays(o.i, lot, per, money - aside)
 	if pays >= all then return o end
 	local cut = {}
 	for k, v in pairs(o) do cut[k] = v end
@@ -625,6 +648,8 @@ function R.At(index)
 	local id = GetMerchantItemID(index)
 	local info = C_MerchantFrame.GetItemInfo(index)
 	if not (id and type(info) == "table") then return nil end
+	-- (Never this one, the player's choice: no label, nor a word of it.)
+	if ns.Never and ns.Never.Is(id) then return nil end
 	local price = tonumber(info.price) or 0
 	if price <= 0 or info.hasExtendedCost then return nil end
 	local avail = tonumber(info.numAvailable)

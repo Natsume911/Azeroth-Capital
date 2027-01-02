@@ -101,10 +101,15 @@ end)
 
 -- The game keeps the two windows open together only on an interface wide
 -- enough: 1,666 units by its own code.
+-- (Its own window opens, and the other closes, before an addon hears of it.)
+local closed
+ns.On("AUCTION_HOUSE_CLOSED", function() closed = ns.Clock() end)
 ns.On("TRADE_SKILL_SHOW", function()
-	if not (ns.Items and ns.Items.AuctionOpen() and C_Timer and C_Timer.After) then return end
+	if not (ns.Items and C_Timer and C_Timer.After) then return end
+	local went = closed ~= nil and math.abs(ns.Clock() - closed) < 0.1
+	if not (went or ns.Items.AuctionOpen()) then return end
 	C_Timer.After(1, function()
-		ns.Safe(A.Saw, "windows", string.format("%s, at %d units", ns.Items.AuctionOpen() and "both stay" or "the auction house closes",
+		ns.Safe(A.Saw, "windows", string.format("%s, at %d units", not went and ns.Items.AuctionOpen() and "both stay" or "the auction house closes",
 			UIParent and UIParent.GetWidth and math.floor(num(UIParent:GetWidth())) or 0))
 	end)
 end)

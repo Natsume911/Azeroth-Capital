@@ -942,13 +942,18 @@ function V.Age()
 	return st and (ns.Now() - (tonumber(st.at) or ns.Now())) or nil
 end
 
--- Fresh opportunities of this house, for the minimap's mark.
+-- Fresh opportunities of this house: how many, what they earn and what they
+-- cost, as much of all of them together as the purse buys.
 function V.FreshCount()
 	local groups, here = V.Groups()
-	if not here or (V.Age() or math.huge) > V.FRESH then return 0, 0 end
-	local profit = 0
-	for _, g in ipairs(groups) do profit = profit + g.p end
-	return #groups, profit
+	if not here or (V.Age() or math.huge) > V.FRESH then return 0, 0, 0 end
+	local left = (V.Budget())
+	local count, profit, cost = 0, 0, 0
+	for _, g in ipairs(groups) do
+		local n, c, p = V.Within(g, left)
+		if n > 0 then count, profit, cost, left = count + 1, profit + p, cost + c, left - c end
+	end
+	return count, profit, cost
 end
 
 local listeners = {}
@@ -1132,14 +1137,21 @@ function V.AlertNew(st)
 	for key, at in pairs(v.seen) do
 		if now - (tonumber(at) or 0) > V.ALERT_KEEP then v.seen[key] = nil end
 	end
+	-- (`v.part`: of an offer told for the part the purse bought, what that
+	-- earned. Told again when the purse buys all of it, or twice as much.)
+	local part = type(v.part) == "table" and v.part or {}
+	for key in pairs(part) do if not v.seen[key] then part[key] = nil end end
 	local fresh = {}
 	for _, g in ipairs(st.groups) do
-		local a = g.key and not v.seen[g.key] and alertOf(g)
-		if a then
+		local told = g.key and tonumber(part[g.key])
+		local a = g.key and (told or not v.seen[g.key]) and alertOf(g)
+		if a and (not told or a.n >= g.n or a.p >= 2 * told) then
 			v.seen[g.key] = now
+			part[g.key] = a.n < g.n and a.p or nil
 			fresh[#fresh + 1] = a
 		end
 	end
+	v.part = next(part) ~= nil and part or nil
 	if #fresh == 0 then return end
 	for _, g in ipairs(fresh) do waitingAlerts[#waitingAlerts + 1] = g end
 	V.FlushAlerts()
@@ -1165,7 +1177,12 @@ function V.FlushAlerts()
 		if a.p ~= b.p then return a.p > b.p end
 		return a.i < b.i
 	end)
-	local best, more = waitingAlerts[1], #waitingAlerts - 1
+	local best, more = waitingAlerts[1], 0
+	-- (The others the gold pays for too, once the first is bought.)
+	local left = (V.Budget()) - best.c
+	for j = 2, #waitingAlerts do
+		if waitingAlerts[j].c <= left then more, left = more + 1, left - waitingAlerts[j].c end
+	end
 	waitingAlerts = {}
 	lastAlert = now
 	local name = V.Name(best.i)

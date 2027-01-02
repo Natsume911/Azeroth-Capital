@@ -121,6 +121,20 @@ do
 	end
 	opens(false)
 	check(has("the profession window opened at the auction house: the auction house closes, at "), "one closes the other: " .. said())
+	-- In the game's own order the auction house is closed by the time an
+	-- addon hears of the profession; a minute later the two are unrelated.
+	local function gone(seconds)
+		db.answers.windows, open = nil, false
+		mock.fire("AUCTION_HOUSE_CLOSED")
+		mock.now = mock.now + seconds
+		mock.fire("TRADE_SKILL_SHOW")
+		for _, x in ipairs(later) do if x[1] == 1 then x[2]() end end
+		later = {}
+		return has("the auction house closes, at ")
+	end
+	check(gone(0), "closed by the game as the profession opens: " .. said())
+	check(not gone(60), "a profession opened a minute after leaving: nothing to say")
+	db.answers.windows = nil
 	opens(true)
 	check(has("both stay, at ") and has("units"), "or both stay, with how wide the interface is")
 	db.answers.windows = nil

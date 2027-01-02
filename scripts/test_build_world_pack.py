@@ -70,6 +70,9 @@ def builds():
             "200": {"name": "데모", "levels": {"10": 3}, "classifications": ["normal"]},
             "100": {"reactions": {"Alliance": [5], "Horde": [1]}},
             "101": {"reactions": {"Alliance": [4], "Horde": [4]}},
+            # Met by the Horde alone so far: one of them is listed, with no side.
+            "151": {"reactions": {"Horde": [4]}},
+            "152": {"reactions": {"Horde": [4]}},
             # Fought in a dungeon, once on the way to it; and in the open only.
             "202": {"combatLog": {"positions": [{"map": 33}, {"map": 33}, {"map": 1}, {"map": 2991}]}},
             "203": {"combatLog": {"positions": [{"map": 1}, {"map": 2991}, {"map": 0}]}},
@@ -132,7 +135,7 @@ def builds():
             "150": {"name": "Demo Trainer", "title": "Journeyman Alchemist"},
         }},
         "object_details.enUS": {"objects": {"300": {"name": "Demo Herb"}, "301": {"name": "Demo Chest"}}},
-        "npcs": {"npcs": {"100": {"name": "Demo Merchant", "side": "Alliance"}},
+        "npcs": {"npcs": {"100": {"name": "Demo Merchant", "side": "Alliance"}, "152": {"name": "Demo Hermit"}},
                  "approached": {"310": {"name": "Peacebloom", "positions": [pos(1429, 0.61, 0.61)] * 3}}},
     }
     return {OLD: old, NEW: new}
@@ -169,6 +172,13 @@ class Merge(unittest.TestCase):
     def test_trainer(self):
         t = self.m["trainers"][150]
         self.assertEqual((t["what"], t["map"], t["side"]), ("alchemy", 1429, 0))
+
+    def test_sides(self):
+        # A trainer of a neutral town that only one faction's players have met
+        # yet is everybody's: the others were sent to one who teaches less.
+        t = self.m["trainers"]
+        self.assertEqual(t[152]["side"], 0, "listed without a side: either, whoever met it")
+        self.assertEqual(t[151]["side"], 2, "not listed: the one side that met it")
 
     def test_loot_added_up(self):
         s = self.m["sources"]["c200"]

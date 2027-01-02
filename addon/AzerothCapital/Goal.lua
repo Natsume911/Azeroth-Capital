@@ -1523,11 +1523,14 @@ local function rowActivities(out)
 		if rep and gold and gold > 0 and minutes and minutes > 0 then
 			local cost, unit = tonumber(o.cost), nil
 			if o.kind == "vendor" and V and V.Groups then
-				cost, unit = 0, nil
+				-- (The row says what today's gold pays for; the plan has its own.)
+				local all
+				cost, all, unit = 0, 0, nil
 				for _, g in ipairs(V.Groups()) do
-					cost = cost + num(g.c)
+					cost, all = cost + num(g.c), all + num(g.p)
 					if g.low and (not unit or g.low < unit) then unit = g.low end
 				end
+				if num(o.gold) > 0 and all > o.gold then gold = gold * all / o.gold end
 			elseif o.kind == "service" then
 				cost = 0
 			elseif o.kind == "resale" and cost and num(o.n) > 0 then

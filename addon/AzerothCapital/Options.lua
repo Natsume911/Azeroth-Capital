@@ -134,7 +134,7 @@ O.ITEMS = {
 		state = function() return settings().auctionatorLists ~= false end,
 		set = function(on)
 			ns.db.settings.auctionatorLists = unlessOff(on)
-			if ns.Auctionator then ns.Auctionator.Push() end
+			if ns.Auctionator then ns.Auctionator.Update() end
 		end },
 	{ key = "ownNodes", label = { "Anche i nostri nodi sulla mappa", "Our nodes on the map too" },
 		line = { "Spento, li mostra solo GatherMate2.", "Off, only GatherMate2 shows them." },
@@ -155,8 +155,8 @@ O.ITEMS = {
 
 	-- ------------------------------------------------------- Advanced
 	{ key = "minimap", cmd = "minimap", label = { "Pulsante sulla minimappa", "Minimap button" },
-		line = { "Clic: prossimo passo; destro: la finestra.", "Click: next step; right click: the window." },
-		help = { "Il tooltip dice il piano di oggi. Clic: il prossimo passo. Clic destro: apre o chiude la finestra di Azeroth Capital.", "Its tooltip says today's plan. Click: the next step. Right click: opens or closes the Azeroth Capital window." },
+		line = { "Clic: Oggi; clic destro: la finestra.", "Click: Today; right click: the window." },
+		help = { "Il tooltip dice il piano di oggi. Clic: la pagina Oggi, col prossimo passo in cima. Clic destro: apre o chiude la finestra di Azeroth Capital.", "Its tooltip says today's plan. Click: the Today page, the next step at its top. Right click: opens or closes the Azeroth Capital window." },
 		state = function() return settings().minimap ~= false end,
 		set = function(on)
 			if ns.MinimapButton then
@@ -206,8 +206,8 @@ O.ITEMS = {
 		set = function(on) ns.db.settings.autoNodes = on and true or false end },
 	{ key = "sound", cmd = "sound", label = { "Suono degli avvisi", "Alert sound" },
 		line = { "Chi vende sotto di te, un prezzo sbagliato.", "Undercut auctions, a price gone wrong." },
-		help = { "Un suono con gli avvisi delle aste: quando qualcuno vende sotto le tue aste (anche all'accesso) e quando metti in vendita a un prezzo sbagliato da un'altra finestra.",
-			"A sound with the auction alerts: when someone sells under your auctions (at login too) and when you post at a wrong price from another window." },
+		help = { "Un suono con gli avvisi che ti fanno perdere oro se non li vedi: chi vende sotto le tue aste (anche all'accesso), un prezzo sbagliato messo da un'altra finestra, una creazione in perdita, un oggetto di valore venduto a un mercante. Anche quando torna in linea l'artigiano che aspetti.",
+			"A sound with the alerts that cost you gold if you miss them: who sells under your auctions (at login too), a wrong price posted from another window, a craft at a loss, something valuable sold to a merchant. Also when the crafter you wait for is back online." },
 		keys = { "alertSound" },
 		state = function() return settings().alertSound ~= false end,
 		set = function(on) ns.db.settings.alertSound = on and true or false end },
@@ -248,8 +248,8 @@ O.ITEMS = {
 		set = function(on) if ns.Services then ns.Services.SetSound(on) end end },
 	{ key = "farmLine", label = { "Riepilogo delle sessioni di farming", "Farming session summary" },
 		line = { "Una riga di novità: bottino e oro all'ora.", "One line in the news: loot and gold an hour." },
-		help = { "Quando una sessione di farming finisce, una riga nelle novità: minuti, uccisioni, bottino ai prezzi di oggi e oro all'ora. Le sessioni si registrano comunque.",
-			"When a farming session ends, one line in the news: minutes, kills, loot at today's prices and gold an hour. Sessions are recorded either way." },
+		help = { "Quando una sessione di farming finisce, una riga nelle novità: minuti, uccisioni, bottino ai prezzi di oggi e oro all'ora. Spento, non avvisa nemmeno quando le borse sono quasi piene. Le sessioni si registrano comunque.",
+			"When a farming session ends, one line in the news: minutes, kills, loot at today's prices and gold an hour. Off, it does not say either when the bags are almost full. Sessions are recorded either way." },
 		state = function() return settings().farmLine ~= false end,
 		set = function(on) ns.db.settings.farmLine = unlessOff(on) end },
 	-- Read by Recap.lua: nil = on, false = off.
@@ -307,8 +307,8 @@ local WINDOWS = {
 			"Off, the addon shows and writes nothing in the professions' window and at the trainer: what each recipe earns, \"Buy the materials\", the path to 300." } },
 	{ "merchant", label = { "Mercante", "Merchant" },
 		line = { "Cosa comprare, cosa vendere, con un clic.", "What to buy and what to sell, in one click." },
-		help = { "Spento, dal mercante l'addon non mostra più niente: né il pannello che compra e vende con un clic, né quanto vale all'asta la sua merce.",
-			"Off, the addon shows nothing at a merchant: not the panel that buys and sells in one click, nor what the merchant's goods are worth at auction." } },
+		help = { "Spento, dal mercante l'addon non mostra più niente: né il pannello che compra e vende con un clic, né quanto vale all'asta la sua merce. Resta solo l'avviso se gli vendi qualcosa che all'asta vale molto di più.",
+			"Off, the addon shows nothing at a merchant: not the panel that buys and sells in one click, nor what the merchant's goods are worth at auction. Only the warning stays, when you sell them something worth much more at auction." } },
 	{ "mail", label = { "Posta", "Mail" },
 		line = { "Cosa ritirare; lettere ai tuoi personaggi.", "What to collect; letters to your characters." },
 		help = { "Spento, alla cassetta l'addon non mostra più niente: né quello che c'è da ritirare, né le lettere pronte per i tuoi personaggi. Il ritiro da solo ha il suo interruttore, in Avanzate.",

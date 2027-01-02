@@ -107,8 +107,11 @@ section).
      the item's row; with a gold of profit or more also one line in the
      middle of the screen, unless something is being followed.
    - **Within your gold:** it tells as many units as the purse buys, the
-     cheapest first, and nothing of what it cannot pay. What is left out is
-     not counted as told: a later scan tells it when there is the gold.
+     cheapest first, and nothing of what it cannot pay; *and N more* counts
+     only the others the same gold pays after it. What is left out is not
+     counted as told: a later scan tells it when there is the gold, and an
+     offer told in part is told again when the purse buys all of it, or at
+     least twice the gold told.
    - **Sound (off by default).**
    - **Thresholds:** profit (any, 10s, 50s, 1g, 5g; 10s by default) and
      return (any, 10 %, 25 %, 50 %, 100 %; 10 % by default).
