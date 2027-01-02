@@ -175,6 +175,27 @@ do
 	ns.Char().recipes[3170] = { prof = "Alchemy" }
 	h = hero()
 	at(h, "Compra all'asta 96 Earthroot, 48 Peacebloom", "guide", "Portami", "then what the next stretch asks: no step skipped")
+
+	-- The bags have room for a part of it: that, and the rest when it is made.
+	mock.freeSlots = 2
+	local had = bags[ROOT]
+	bags[ROOT], bags[PEACEBLOOM] = 0, 0
+	h = hero()
+	at(h, "Compra all'asta 80 Earthroot, 40 Peacebloom", "guide", "Portami", "ten slots free: the materials of forty crafts of the forty-eight")
+	check(has(F.State().note, "stanno i materiali di 40 creazioni su 48"), "and why: " .. tostring(F.State().note))
+	-- (Bought, at the mailbox, then in the bags: no more is asked.)
+	local was = ns.Planner.Have
+	ns.Planner.Have = function() return function(id) return (bags[id] or 0) + (bank[id] or 0) + (id == ROOT and 80 or id == PEACEBLOOM and 40 or 0) end end
+	check(#(hero() and F.State().lines) == 0 and F.State().fit == 40, "on their way: nothing more to buy")
+	ns.Planner.Have = was
+	bags[ROOT], bags[PEACEBLOOM], mock.freeSlots = 80, 40, 0.8
+	hero()
+	check(#F.State().lines == 0 and F.State().fit == 40, "in the bags: nothing more to buy: " .. #F.State().lines .. ", " .. tostring(F.State().fit))
+	-- (Some of them made, and the room they leave: the others first.)
+	bags[ROOT], bags[PEACEBLOOM], mock.freeSlots = 40, 20, 2
+	hero()
+	check(#F.State().lines == 0 and F.State().fit == 20, "half of them made: the other half before going back: " .. #F.State().lines .. ", " .. tostring(F.State().fit))
+	bags[ROOT], bags[PEACEBLOOM], mock.freeSlots = had, 0, nil
 end
 
 -- ----------------------------------------------- the gold that is not there

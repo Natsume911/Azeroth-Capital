@@ -114,14 +114,19 @@ local function recipes(only)
 	return recs
 end
 
--- The plan's crafts that lose gold at the prices just read: not bought for.
+-- The plan's crafts that lose gold at the prices just read: not bought for,
+-- here or by the guide (B.Worth), until the prices are read again ({ [spell]
+-- = when }).
+B.poor = {}
 local function paying(recs, dropped)
 	local C, W = ns.CraftQueue, ns.Caution
 	if not (C and C.Value and W and W.Loss) then return recs end
 	local out = {}
 	for _, r in ipairs(recs) do
 		local v = r.from == "plan" and not r.own and C.Value(r.spell, nil, math.max(1, math.floor(num(r.crafts)))) or nil
-		if v and W.Loss(v) then dropped[#dropped + 1] = ns.Plain(v.name or "") else out[#out + 1] = r end
+		local loses = v and W.Loss(v)
+		B.poor[r.spell] = loses and ns.Now() or nil
+		if loses then dropped[#dropped + 1] = ns.Plain(v.name or "") else out[#out + 1] = r end
 	end
 	return out
 end
@@ -412,14 +417,14 @@ function B.Why(item)
 end
 
 -- A line of the plan's (Sets.lua) without the crafts that wait for an item
--- looked for in vain: the line itself when none does, a copy with the rest,
--- nil with nothing left of it.
+-- looked for in vain, or that lose gold at the prices read (B.poor): the line
+-- itself when none does, a copy with the rest, nil with nothing left of it.
 function B.Worth(l)
 	if B.Tried(l.i) then return nil end
-	if not (next(B.gone) and l.uses and l.uses[1]) then return l end
+	if not ((next(B.gone) or next(B.poor)) and l.uses and l.uses[1]) then return l end
 	local uses, n = {}, 0
 	for _, u in ipairs(l.uses) do
-		local vain = false
+		local vain = ns.Now() - num(B.poor[u.batch.spell]) < B.VAIN
 		for _, g in ipairs(ns.Sets.Leaves(u.batch)) do vain = vain or num(g.buy) > 0 and B.Tried(g.i) end
 		if not vain then uses[#uses + 1], n = u, n + num(u.n) end
 	end
@@ -1261,7 +1266,7 @@ end
 
 -- Looks for what was not to be had once more, at the player's word.
 function B.LookAgain()
-	B.gone = {}
+	B.gone, B.poor = {}, {}
 	ns.HeldMoved()
 	return B.Reopen()
 end

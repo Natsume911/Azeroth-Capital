@@ -602,12 +602,14 @@ ns.On("ITEM_DATA_LOAD_RESULT", function(_, itemID, success) loaded(itemID, succe
 local scan
 V.state = nil
 
-local function stackOf(itemID)
+-- How many make a stack; nil while the game has not said it.
+function V.StackKnown(itemID)
 	local _, _, _, _, _, _, _, stack = itemInfo(itemID)
 	if type(stack) == "number" and stack > 0 then return stack end
 	local known = ns.db and ns.db.items and ns.db.items[itemID]
-	return known and tonumber(known.st) or 1
+	return known and tonumber(known.st) or nil
 end
+local function stackOf(itemID) return V.StackKnown(itemID) or 1 end
 V.StackOf = stackOf
 
 -- A commodity: units bought one by one. What a search of the item told

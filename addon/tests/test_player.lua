@@ -129,6 +129,21 @@ do
 	clean(W, "beside the auction house")
 end
 
+do
+	-- It stopped paying: the list read the prices and left it out, and the
+	-- guide sends nobody back for its materials.
+	local usual = P.PRICE[P.LION]
+	P.PRICE[P.LION] = 90
+	local W, me = world({ skill = 80, cap = 150, learned = { [P.MINOR] = true, [P.LIONS] = true } }, { plan = { { P.LIONS, 12 }, } })
+	P.PRICE[P.LION] = usual
+	local list = me:play(12, function() return false end)
+	local went, last = 0, list[#list]
+	for _, s in ipairs(list) do if s.press == "Portami lì" and has(s.title, "alla casa d'aste") then went = went + 1 end end
+	check(went == 1 and not has(last.title, "alla casa d'aste"), "sent there once for a craft that no longer pays: " .. went .. ": " .. told(list))
+	check(next(W.ns.Basket.poor) == P.LIONS, "the list remembers which")
+	clean(W, "a craft that stopped paying")
+end
+
 -- --------------------------------------- the list, at every visit
 do
 	local W = world({ skill = 145, cap = 150, learned = { [P.MINOR] = true, [P.LIONS] = true, [P.POWER] = true } }, { plan = {} })
@@ -181,6 +196,16 @@ do
 	local list, done = me:play(16, function() return (W.made[P.LIONS] or 0) >= 5 end)
 	check(done and W:count(P.JUNK) == 0, "room made at the merchant's, then the letters, then the crafts: " .. told(list))
 	clean(W, "full at the mailbox")
+end
+do
+	-- Small bags: never more of a stretch at once than they hold.
+	local W, me = world({ skill = 62, cap = 75, slots = 6 }, { path = true })
+	W.ns.Follow.Path("alchemy")
+	local list, done = me:play(60, function() return W.skill >= 110 end)
+	local full
+	for _, s in ipairs(list) do if has(s.title .. " " .. tostring(s.detail), "Borse piene") then full = s.title end end
+	check(done and not full, "twelve slots from 62 to 110, never full: " .. W.skill .. ", " .. tostring(full) .. ": " .. told(list))
+	clean(W, "small bags")
 end
 do
 	-- Nothing in them that can go: said, with what waits for it.
@@ -422,7 +447,10 @@ local function evening(seed, wild, verbose)
 				-- Nothing more comes of it: over (Today opens for a goal
 				-- to choose), or waiting for something it names, or for
 				-- room in the bags.
+				-- (This world's trainer stops at Expert; the one of the next
+				-- rank is named, with his zone.)
 				local said = not s.follow and (s.kind == "none" or s.label == "Mostra Oggi") or s.waits or s.title == "Borse piene: libera un posto"
+					or s.title == "Impara Artigiano dall'istruttore" and has(s.detail, "Feralas")
 				check(said, at .. ": stops here without saying why · " .. tostring(s.detail))
 				break
 			end

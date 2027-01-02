@@ -450,11 +450,11 @@ local function pathState(p)
 		-- is to be sold anyway.
 		st.sell = L.SellFirst(path, {}, math.max(gap, st.short))
 		if not (st.sell and st.sell.total >= st.short) then st.sell = L.SellFirst(path, {}, st.short, true) end
-	elseif gap > 0 and st.ready == 0 and #st.lines > 0 and not st.learn and num(st.fit) < num(buys.wanted) then
+	elseif gap > 0 and st.ready == 0 and #st.lines > 0 and not st.learn and num(st.fit) < num(buys.asked) then
 		-- The gold pays a part of it: what the profession made is sold before
 		-- the shopping, when that pays a good part more.
 		local sell = L.SellFirst(path, {}, gap, true)
-		local more = sell and math.floor(math.min(gap, sell.total) / (buys.asks / buys.wanted)) or 0
+		local more = sell and math.floor(math.min(gap, sell.total) / (buys.asks / buys.asked)) or 0
 		if more >= math.max(1, num(st.fit) * L.TOP_UP) then st.sell, st.more = sell, more end
 	end
 	-- What the bags should hold: a craft's reagents for the stretch; of a

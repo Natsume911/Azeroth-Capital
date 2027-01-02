@@ -2661,6 +2661,7 @@ ns.AddCatalogue("fr", {
 	["You wear it"] = "Tu le portes",
 	["Your %s path uses it"] = "Ton parcours de %s l'utilise",
 	["Your auctions"] = "Tes enchères",
+	["Your bags have room for the materials of %d of the %d crafts: buy these, the rest later."] = "Tes sacs ont de la place pour les composants de %d fabrications sur %d : achète ceux-là, le reste plus tard.",
 	["Your bags hold the materials for all of them. Open the profession: one click per batch."] = "Tes sacs ont les composants pour tout. Ouvre le métier : un clic par fournée.",
 	["Your bags hold them all: %d."] = "Tes sacs les ont tous : %d.",
 	["Your cooldown is still running: you cannot make it now."] = "Ton temps de recharge n'est pas fini : tu ne peux pas le faire maintenant.",

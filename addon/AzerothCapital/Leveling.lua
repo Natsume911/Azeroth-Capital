@@ -1522,12 +1522,17 @@ function L.Shopping(path, rows, sure, step)
 			if e.held then e.held = e.held + covers end
 		end
 	end
-	for id, e in pairs(need) do if e.n <= 0 then need[id] = nil end end
+	-- (What a craft takes of each, held or not: what room it asks in the bags.)
+	local uses = {}
+	for id, e in pairs(need) do
+		if e.per then uses[#uses + 1] = { i = id, per = e.per, held = e.held } end
+		if e.n <= 0 then need[id] = nil end
+	end
 	local unit = {}
 	for _, b in ipairs(type(path.buy) == "table" and path.buy or {}) do
 		if num(b[2]) > 0 then unit[b[1]] = num(b[4]) / num(b[2]) end
 	end
-	local auction, vendor = {}, {}
+	local auction, vendor = { uses = uses }, {}
 	local D, G = ns.Disenchant, ns.Guard
 	for id, e in pairs(need) do
 		if ns.Never and ns.Never.Is(id) then e.vendor, unit[id], e.value = false, 0, 0 end -- (never bought)
@@ -1761,7 +1766,7 @@ function L.StepLines(s)
 		local list = num(e.max) > 0 and out or out.unpriced
 		list[#list + 1] = e
 	end
-	out.crafts, out.vendor = crafts, vendor
+	out.crafts, out.vendor, out.uses = crafts, vendor, auction.uses
 	return inOrder(out)
 end
 
@@ -2019,6 +2024,49 @@ local function productSlots(rows)
 	return most
 end
 
+-- How many of a step's crafts (`uses`: what one takes of each material) the
+-- bags have room for, in the free slots and in those these materials take
+-- already (the same answer before the mail is collected and after): the
+-- materials, or what they make once used, whichever takes more, beside
+-- L.ROOM slots. Never fewer than what ten slots hold: with the bags nearly
+-- full something else is to go first (Session.lua S.MakeRoom). `most` when
+-- all of them fit. (What the game has not said the stack of: twenty for a
+-- material, and nothing counted for what is made.)
+L.LEAST = 10
+local function roomFor(uses, rows, most)
+	local V, have, C = ns.Vendor, ns.Planner and ns.Planner.Have and ns.Planner.Have(), ns.CraftQueue
+	local free = V and V.FreeSlots and V.FreeSlots()
+	if not (free and have and uses and most > 0) then return most end
+	local count = C_Item and C_Item.GetItemCount
+	local function stacks(id, n) return math.ceil(n / (V.StackKnown(id) or 20) - 1e-9) end
+	local inBags = {}
+	for _, e in ipairs(uses) do
+		inBags[e] = count and num(count(e.i, false)) or 0
+		free = free + stacks(e.i, inBags[e])
+	end
+	free = math.max(L.LEAST, free - L.ROOM)
+	local row = rows[#rows]
+	local out = row and row.kind == "c" and C and C.Record and C.Record(row.step.id)
+	out = type(out) == "table" and num(out.out) > 0 and V.StackKnown(out.out) and out or nil
+	local function slots(k)
+		local before, after = 0, out and stacks(out.out, k * math.max(1, num(out.min))) or 0
+		for _, e in ipairs(uses) do
+			-- (What is held made of it already asks none of it.)
+			local n = math.max(0, num(e.per) * k - math.max(0, num(e.held) - have(e.i)))
+			before = before + stacks(e.i, math.max(n, inBags[e]))
+			after = after + stacks(e.i, math.max(0, inBags[e] - n))
+		end
+		return math.max(before, after)
+	end
+	if slots(most) <= free then return most end
+	local low, high = 1, most
+	while high - low > 1 do
+		local mid = math.floor((low + high) / 2)
+		if slots(mid) <= free then low = mid else high = mid end
+	end
+	return low
+end
+
 -- The stretches after the one `buys` pays whole, added to it: its lines and
 -- what comes from a merchant are then those of all of them together; `now`
 -- how many lines the first asks, `to` the skill they go to, `ahead` how many
@@ -2085,7 +2133,8 @@ end
 -- auction house), vendor ({ i, n, name, max }), crafts (those they make,
 -- what is held among them), wanted (the step's), note (why fewer), missing
 -- (the gold its recipe asks over what there is), unpriced
--- (what no price is known of), asks (what the whole stretch costs) }: no craft without its price, so nothing is
+-- (what no price is known of), asks (what those crafts cost that the house
+-- and the bags allow: `asked` of them) }: no craft without its price, so nothing is
 -- bought for one that cannot be made. `further`: with the stretches after it
 -- (L.GoFurther).
 function L.StepBuys(s, gold, further)
@@ -2104,6 +2153,9 @@ function L.StepBuys(s, gold, further)
 			if k < lines.crafts then lines.crafts, lack = k, { name = ns.Plain(e.name or ""), n = there } end
 		end
 	end
+	-- (Nor more than the bags have room for: the rest at the next visit.)
+	local tight = #lines > 0 and num(lines.crafts) > 0 and roomFor(lines.uses, s.step, lines.crafts) or nil
+	if tight and tight < lines.crafts then lines.crafts, lack = tight, nil else tight = nil end
 	local out = { lines = {}, vendor = {}, crafts = 0, wanted = wanted, unpriced = lines.unpriced }
 	if wanted > 0 and lines.crafts < wanted then
 		local kept = { crafts = lines.crafts, vendor = lines.vendor }
@@ -2114,17 +2166,21 @@ function L.StepBuys(s, gold, further)
 		lines = kept
 	end
 	local paid
-	out.asks = costOf(lines, num(lines.crafts))
+	out.asks, out.asked = costOf(lines, num(lines.crafts)), num(lines.crafts)
 	paid, out.note, out.missing = L.WithinGold(lines, num(gold))
 	out.lines, out.crafts = paid, num(paid.crafts)
 	if lack and not out.note then
 		out.note = string.format(lack.n > 0 and ns.T("%s: a un prezzo giusto ne vendono solo %d.", "%s: only %d on sale at a fair price.") or ns.T("%s: adesso nessuno lo vende a un prezzo giusto.", "%s: nobody sells it at a fair price right now."), lack.name, lack.n)
 	end
+	if tight and not out.note then
+		out.note = ns.Words(ns.T("Nelle borse stanno i materiali di %d creazioni su %d: compra questi, il resto dopo.", "Your bags have room for the materials of %d of the %d crafts: buy these, the rest later."), tight, wanted)
+	end
 	-- With the goods of some crafts in the bags already, a few more units
 	-- the last coins pay are not one more round of shopping: these crafts
-	-- first, when the gold pays what a merchant sells for them.
+	-- first, when the gold pays what a merchant sells for them. (Nor is the
+	-- room they leave as they are made, away from the auction house.)
 	local held = out.crafts < wanted and heldCrafts(lines) or 0
-	if held > 0 and out.crafts >= held and out.crafts - held < math.max(1, held * L.TOP_UP) then
+	if held > 0 and out.crafts >= held and (out.crafts - held < math.max(1, held * L.TOP_UP) or tight and not L.visit) then
 		out.lines, out.crafts, out.note = {}, held, nil
 	end
 	for _, e in ipairs(lines.vendor or {}) do
