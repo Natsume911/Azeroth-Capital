@@ -310,6 +310,59 @@ pub struct Previous {
     pub state: Option<State>,
 }
 
+impl Previous {
+    /// Takes from an older copy of the history and of the state the days
+    /// they lack: the daily prices, the sales of a UTC day and what came of
+    /// the auctions followed from it. A day already there is left as it is,
+    /// and so is everything about now. Says how many days were added (the
+    /// prices', the sales').
+    pub fn add_older(&mut self, history: History, state: State) -> (usize, usize) {
+        let prices = self.history.get_or_insert_with(History::default).add_older(history);
+        let mut sales = BTreeSet::new();
+        for (key, old) in state.houses {
+            let Some(house) = self.state.as_mut().and_then(|s| s.houses.get_mut(&key)) else { continue };
+            let known: BTreeSet<i64> = house.days.iter().map(|d| d.0).collect();
+            for day in old.days.into_iter().filter(|d| !known.contains(&d.0)) {
+                sales.insert(day.0);
+                house.days.push(day);
+            }
+            house.days.sort_by_key(|d| d.0);
+            let known: BTreeSet<i64> = house.came.iter().map(|c| c.0).collect();
+            house.came.extend(old.came.into_iter().filter(|c| !known.contains(&c.0)));
+            house.came.sort_by_key(|c| (c.0, c.1, c.2));
+        }
+        (prices, sales.len())
+    }
+}
+
+impl History {
+    /// The points of the days it has none of, from an older copy; how many
+    /// days that is.
+    fn add_older(&mut self, older: History) -> usize {
+        let mine: BTreeSet<&String> = self.days.iter().collect();
+        let fresh: BTreeSet<&String> = older.days.iter().filter(|d| !mine.contains(d)).collect();
+        let days: Vec<String> = mine.iter().chain(&fresh).map(|d| (*d).clone()).collect::<BTreeSet<_>>().into_iter().collect();
+        let at: HashMap<&String, u32> = days.iter().enumerate().map(|(i, d)| (d, i as u32)).collect();
+        let (moved, added) = (self.days.iter().map(|d| at[d]).collect::<Vec<_>>(), fresh.len());
+        let from: Vec<Option<u32>> = older.days.iter().map(|d| fresh.contains(d).then(|| at[d])).collect();
+        for points in self.houses.values_mut().flat_map(|items| items.values_mut()) {
+            points.retain_mut(|p| moved.get(p.0 as usize).map(|i| p.0 = *i).is_some());
+        }
+        for (house, items) in older.houses {
+            let house = self.houses.entry(house).or_default();
+            for (id, points) in items {
+                let kept = points.into_iter().filter_map(|p| Some(((*from.get(p.0 as usize)?)?, p.1, p.2, p.3)));
+                let all = house.entry(id).or_default();
+                all.extend(kept);
+                all.sort_by_key(|p| p.0);
+            }
+            house.retain(|_, points| !points.is_empty());
+        }
+        self.days = days;
+        added
+    }
+}
+
 /// A run's files and what happened, line by line.
 #[derive(Clone, Debug, Default)]
 pub struct Output {

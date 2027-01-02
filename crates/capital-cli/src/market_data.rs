@@ -17,13 +17,20 @@ use serde::Serialize;
 use capital_core::market::Region;
 use capital_core::Timestamp;
 use capital_sources::http::UreqClient;
-use capital_sources::marketdata::{collect, synthetic, Clock, CollectOptions, Previous};
+use capital_sources::marketdata::{collect, synthetic, Clock, CollectOptions, History, Previous, State};
 
 /// Requests name the project and its site; never a player.
 const USER_AGENT: &str = concat!("AzerothCapital/", env!("CARGO_PKG_VERSION"), " (market data; +https://azerothcapital.com)");
 
 /// The files, in the order they are written.
 pub const FILES: [&str; 4] = ["index.json.gz", "current.json.gz", "history.json.gz", "state.json.gz"];
+/// The two that cannot be made again, and their second copies: a file being
+/// replaced on the release can be lost (on 1 January 2027 the four went at
+/// once, and the next run started the prices again from that day).
+const COPIES: [&str; 2] = ["history-copy.json.gz", "state-copy.json.gz"];
+/// An older history and state put beside the others by hand: the days the
+/// last run lacks are taken from it.
+const OLDER: &str = "older-prices.dat";
 /// What links the items (`market-data relations`).
 pub const RELATIONS: &str = "relations.json.gz";
 const RIVALS: &str = "rivals.json.gz";
@@ -46,6 +53,8 @@ pub enum MarketData {
         #[arg(long, value_delimiter = ',', default_value = "us,eu,kr,tw")]
         regions: Vec<String>,
         /// The last run's folder: history, sales and names continue from it.
+        /// An empty one starts afresh; one that holds some of the files but
+        /// neither the history nor the state stops the run.
         #[arg(long)]
         previous: Option<PathBuf>,
         /// New item names asked at most per run.
@@ -253,7 +262,7 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
             let creds = super::credentials().ok_or("set BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET (the project's own Battle.net API client)")?;
             let regions = regions.iter().map(|r| r.parse::<Region>().map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()?;
             let before = match previous {
-                Some(dir) => read_previous(dir),
+                Some(dir) => read_previous(dir)?,
                 None => Previous::default(),
             };
             let opts = CollectOptions { regions, max_lookups: *max_lookups, max_icons: *max_icons, ..CollectOptions::default() };
@@ -273,6 +282,9 @@ pub fn run(cmd: &MarketData) -> Result<(), String> {
                 write_gz(&out.join(FILES[2]), &output.history)?,
                 write_gz(&out.join(FILES[3]), &output.state)?,
             ];
+            for (file, copy) in FILES[2..].iter().zip(COPIES) {
+                std::fs::copy(out.join(file), out.join(copy)).map_err(|e| format!("{copy}: {e}"))?;
+            }
             for (name, size) in FILES.iter().zip(sizes) {
                 println!("{name}: {}", kib(size));
             }
@@ -593,17 +605,42 @@ fn adventure_guide(cache: &Path, now: i64) -> Vec<capital_sources::journal::Jour
     }
 }
 
-/// The last run's files; a missing or unreadable one starts afresh (and
-/// says so).
-fn read_previous(dir: &Path) -> Previous {
+/// The last run's files. An empty folder starts afresh. With any file in it
+/// the history and the state must be there, or their second copies: without
+/// them the run would start every price again from today, so it stops. The
+/// names and the last prices are made again when missing.
+fn read_previous(dir: &Path) -> Result<Previous, String> {
     fn read<T: DeserializeOwned>(path: PathBuf) -> Option<T> {
         let value = read_gz(&path);
-        if value.is_none() && path.exists() {
-            eprintln!("warning: {} could not be read; starting it afresh", path.display());
+        if value.is_none() {
+            eprintln!("warning: {} is missing or could not be read", path.display());
         }
         value
     }
-    Previous { index: read(dir.join(FILES[0])), current: read(dir.join(FILES[1])), history: read(dir.join(FILES[2])), state: read(dir.join(FILES[3])) }
+    fn must<T: DeserializeOwned>(dir: &Path, file: &str, copy: &str) -> Result<Option<T>, String> {
+        read(dir.join(file)).or_else(|| read(dir.join(copy))).map(Some).ok_or_else(|| {
+            format!("{} holds files of an earlier run, but neither {file} nor {copy} can be read: stopped, as the prices would start again from today (an empty folder starts afresh)", dir.display())
+        })
+    }
+    let held = std::fs::read_dir(dir).is_ok_and(|files| files.flatten().any(|f| f.file_name().to_string_lossy().ends_with(".json.gz")));
+    if !held {
+        return Ok(Previous::default());
+    }
+    let mut before =
+        Previous { index: read(dir.join(FILES[0])), current: read(dir.join(FILES[1])), history: must(dir, FILES[2], COPIES[0])?, state: must(dir, FILES[3], COPIES[1])? };
+    if dir.join(OLDER).exists() {
+        let older: Older = read_gz(&dir.join(OLDER)).ok_or_else(|| format!("{OLDER} could not be read"))?;
+        let (prices, sales) = before.add_older(older.history, older.state);
+        println!("{OLDER}: {prices} days of prices and {sales} of sales put back");
+    }
+    Ok(before)
+}
+
+/// [`OLDER`].
+#[derive(serde::Deserialize)]
+struct Older {
+    history: History,
+    state: State,
 }
 
 /// Writes `value` as compact gzip-compressed JSON, through a temporary file
@@ -635,7 +672,7 @@ fn kib(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use capital_sources::marketdata::{Current, History, Index, State};
+    use capital_sources::marketdata::{Current, HouseState, Index};
 
     #[test]
     fn files_round_trip_compressed() {
@@ -648,16 +685,75 @@ mod tests {
         assert!(size > 0);
         // Gzip, not plain JSON.
         assert_eq!(&std::fs::read(dir.join(FILES[1])).unwrap()[..2], &[0x1f, 0x8b]);
-        let back = read_previous(&dir);
+        write_gz(&dir.join(FILES[3]), &State::default()).unwrap();
+        let back = read_previous(&dir).unwrap();
         assert_eq!(back.index, Some(index));
         assert_eq!(back.current, Some(current));
         assert_eq!(back.history, Some(history));
-        assert_eq!(back.state, None, "no state file: started afresh");
+        assert_eq!(back.state, Some(State::default()));
         assert!(read_gz::<Index>(&dir.join("missing.json.gz")).is_none());
         std::fs::write(dir.join("broken.json.gz"), b"not gzip").unwrap();
         assert!(read_gz::<State>(&dir.join("broken.json.gz")).is_none());
         assert!(read_gz::<Current>(&dir.join(FILES[2])).is_none(), "a history is not a current");
         let _: Option<History> = read_gz(&dir.join(FILES[2]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The four files gone from the release at once (1 January 2027): the
+    /// next run stops, or goes on from the second copies.
+    #[test]
+    fn a_lost_history_is_never_started_again_in_silence() {
+        let dir = std::env::temp_dir().join(format!("capital-market-lost-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_previous(&dir.join("none")).unwrap().history, None, "no folder: afresh");
+        assert_eq!(read_previous(&dir).unwrap().history, None, "an empty folder: afresh");
+        std::fs::write(dir.join("economy.json.gz"), b"any").unwrap();
+        let why = read_previous(&dir).unwrap_err();
+        assert!(why.contains("history.json.gz") && why.contains("stopped"), "{why}");
+        let (_, _, history) = synthetic(5, 5, 1_796_688_000);
+        write_gz(&dir.join(COPIES[0]), &history).unwrap();
+        assert!(read_previous(&dir).unwrap_err().contains("state.json.gz"));
+        write_gz(&dir.join(COPIES[1]), &State::default()).unwrap();
+        let back = read_previous(&dir).unwrap();
+        assert_eq!((back.history, back.state, back.index), (Some(history.clone()), Some(State::default()), None));
+        // A file cut short counts as lost: its copy is read.
+        std::fs::write(dir.join(FILES[2]), b"\x1f\x8bcut").unwrap();
+        assert_eq!(read_previous(&dir).unwrap().history, Some(history));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// An older copy put beside the files gives back the days they lack,
+    /// and only those.
+    #[test]
+    fn days_lost_are_put_back_from_an_older_copy() {
+        let dir = std::env::temp_dir().join(format!("capital-market-older-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let days = |d: &[&str]| d.iter().map(|d| d.to_string()).collect::<Vec<_>>();
+        let house = |points: Vec<(u32, i64, i64, u64)>, id: u32| std::collections::BTreeMap::from([("eu-normal-alliance".to_string(), std::collections::BTreeMap::from([(id, points)]))]);
+        let sold = |day: i64, n: u64| (day, 1.0, std::collections::BTreeMap::from([(7u32, (n, 1u32))]));
+        let state = |days: Vec<_>| {
+            let mut s = State::default();
+            s.houses.insert("eu-normal-alliance".into(), HouseState { days, ..HouseState::default() });
+            s
+        };
+        write_gz(&dir.join(FILES[2]), &History { days: days(&["2027-01-01", "2027-01-02"]), houses: house(vec![(0, 100, 90, 5), (1, 110, 95, 6)], 7) }).unwrap();
+        write_gz(&dir.join(FILES[3]), &state(vec![sold(20_819, 40), sold(20_820, 41)])).unwrap();
+        #[derive(Serialize)]
+        struct Put {
+            history: History,
+            state: State,
+        }
+        let mut old = house(vec![(0, 60, 50, 1), (1, 70, 65, 2), (2, 1, 1, 1)], 7);
+        old.get_mut("eu-normal-alliance").unwrap().insert(9, vec![(1, 5, 4, 3)]);
+        let put = Put { history: History { days: days(&["2026-12-30", "2026-12-31", "2027-01-01"]), houses: old }, state: state(vec![sold(20_817, 30), sold(20_819, 1)]) };
+        write_gz(&dir.join(OLDER), &put).unwrap();
+        let back = read_previous(&dir).unwrap();
+        let history = back.history.unwrap();
+        assert_eq!(history.days, days(&["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]));
+        let items = &history.houses["eu-normal-alliance"];
+        assert_eq!(items[&7], [(0, 60, 50, 1), (1, 70, 65, 2), (2, 100, 90, 5), (3, 110, 95, 6)], "a day already there is left as it is");
+        assert_eq!(items[&9], [(1, 5, 4, 3)]);
+        assert_eq!(back.state.unwrap().houses["eu-normal-alliance"].days, [sold(20_817, 30), sold(20_819, 40), sold(20_820, 41)]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -331,6 +331,12 @@ def update(doc, m, score_doc=None):
             start = [100.0 if c == "all" or groups.get(c, 0) >= GROUP_MIN else None for c in COLUMNS]
             rec = doc["houses"][key] = {"levels": {m.days[over[0]]: start}, "basket": baskets[key]}
         last = max(rec["levels"])
+        # A level carried on without a step (below) is worked out after all
+        # once the days nobody saw are back in the history.
+        before = max((d for d in rec["levels"] if d < last), default=None)
+        if before in index and last in index and rec["levels"][before] == rec["levels"][last]:
+            del rec["levels"][last]
+            last = before
         weights = rec["basket"] or baskets[key]
         if weights and last in index:
             before = index[last]

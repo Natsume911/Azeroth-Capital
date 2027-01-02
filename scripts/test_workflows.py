@@ -333,6 +333,16 @@ cp "$7" "{store}/"
             self.assertNotIn("gh release upload", workflow(name), name)
         self.assertIn('scripts/market-upload.sh "$SCORECARD" scorecard-copy.json.gz', workflow("site.yml"))
 
+    def test_what_cannot_be_made_again_goes_up_twice(self):
+        """Each copy after its file, and the older copy put there by hand goes
+        only once they are up."""
+        text = workflow("market.yml")
+        up = text[text.index("name: Publish the files"):text.index("name: The older copy, once used")]
+        order = [up.index(f"out/{n}.json.gz") for n in ("history", "state", "history-copy", "state-copy")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("--pattern '*.json.gz' --pattern older-prices.dat", text)
+        self.assertEqual(text.count("delete-asset"), 1)
+
     def scorecard(self, held, broken=()):
         """Which record a build starts from: the steps of site.yml, with a
         release that holds `held` and cannot send those of `broken`."""

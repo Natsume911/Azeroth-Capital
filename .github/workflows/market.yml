@@ -6,7 +6,8 @@ name: Market data
 # client of its own, never a player's), aggregated with the engine's
 # statistics and kept as four files on the draft release `market-data`
 # (index, current, history and the private state the next run continues
-# from). The website reads the first three; see docs/MARKET-DATA.md. Once
+# from), with a second copy of the history and of the state, which cannot
+# be made again. The website reads the first three; see docs/MARKET-DATA.md. Once
 # a day the sales a day are also checked against auctionhouse.tk.gg's count
 # of the same hours (the step "Sales check (daily)").
 #
@@ -83,8 +84,9 @@ jobs:
         run: cargo build --release --locked -p capital-cli
       # The last run's files (none on the very first run): the draft
       # release is made the first time. It is looked up through the API, so
-      # it is never made twice; if its files cannot be downloaded the run
-      # stops (starting afresh would wipe the history).
+      # it is never made twice; if its files cannot be downloaded, or the
+      # history and the state are not among them, the run stops (starting
+      # afresh would wipe the history).
       - if: steps.ready.outputs.ok == 'true'
         name: Last run's files
         run: |
@@ -96,7 +98,7 @@ jobs:
               gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "Market data (automatic)" \
                 --notes "Hourly market data for azerothcapital.com; not a software release." ;;
             0) echo "The release has no files yet: starting afresh." ;;
-            *) gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.json.gz' --dir previous --clobber ;;
+            *) gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.json.gz' --pattern older-prices.dat --dir previous --clobber ;;
           esac
           ls -l previous
       # The secrets are passed without any whitespace (a value pasted with
@@ -116,8 +118,18 @@ jobs:
         name: Publish the files
         run: |
           scripts/market-upload.sh \
-            out/index.json.gz out/current.json.gz out/history.json.gz out/state.json.gz
+            out/index.json.gz out/current.json.gz out/history.json.gz out/state.json.gz \
+            out/history-copy.json.gz out/state-copy.json.gz
           ls -l out
+      # older-prices.dat, an older history and state put on the release by
+      # hand after a loss: its days are in the files just sent, in two
+      # copies each, so it goes.
+      - if: steps.ready.outputs.ok == 'true'
+        name: The older copy, once used
+        run: |
+          if [ -f previous/older-prices.dat ]; then
+            gh release delete-asset "$TAG" older-prices.dat --repo "$GITHUB_REPOSITORY" --yes || true
+          fi
       # The sales a day against an outside count, once a day (the first run
       # from 05:00 UTC; the day checked is noted on the release as
       # sales-check.txt): the hours of sales just kept in the state against

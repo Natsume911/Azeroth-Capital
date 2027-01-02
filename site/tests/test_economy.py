@@ -98,6 +98,22 @@ class Index(unittest.TestCase):
         economy.update(doc, made(lambda i, d: 100_000 if d < 5 else 120_000, 7))
         self.assertEqual(json.dumps(economy.to_json(doc)), said)
 
+    def test_a_day_without_its_history_is_worked_out_once_it_is_back(self):
+        """1 January 2027: the history began again that day, so the houses'
+        levels were carried on without a step. With the days back the step
+        is there."""
+        price = lambda i, d: 100_000 if d < 5 else 120_000
+        doc = economy.update(economy.empty(), made(price, 6))  # 13 to 17 December
+        lost = made(price, 7)
+        lost.days = lost.days[5:]
+        lost.history = {h: {i: [[p[0] - 5, *p[1:]] for p in pts if p[0] >= 5] for i, pts in items.items()} for h, items in lost.history.items()}
+        economy.update(doc, lost)
+        self.assertAlmostEqual(last(doc, HOUSES[0]), 100.0)
+        self.assertEqual(max(doc["houses"]["all"]["levels"]), "2026-12-17")
+        economy.update(doc, made(price, 7))
+        self.assertAlmostEqual(last(doc, HOUSES[0]), 120.0)
+        self.assertEqual((max(doc["houses"]["all"]["levels"]), round(last(doc), 6)), ("2026-12-18", 120.0))
+
     def test_a_house_that_trades_little_has_no_index(self):
         doc = economy.update(economy.empty(), made(lambda i, d: 1_000, 6))
         self.assertEqual(doc["houses"], {}, "30 goods, 200 a day at 10 silver")

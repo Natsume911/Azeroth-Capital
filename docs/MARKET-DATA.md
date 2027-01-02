@@ -130,6 +130,18 @@ Written gzip-compressed (`.json.gz`), compact JSON, to the draft release
 `market-data` of this repository by `.github/workflows/market.yml`
 (`capital market-data collect --out <dir> --previous <last run's dir>`).
 
+The history and the state cannot be made again, so they go up in two copies,
+one after the other (`history-copy.json.gz`, `state-copy.json.gz`): a file
+being replaced is deleted first, and lost when its upload then fails. A run
+that finds neither copy of one of them, with other files there, stops and
+tells the owner; only an empty release starts afresh. Days lost come back
+from an older copy of the two, put on the release by hand as
+`older-prices.dat` (gzip-compressed `{"history": ..., "state": ...}`): the
+next run takes from it only the days its own files lack, says how many, and
+removes it. (On 1 January 2027 at 10:26 UTC an error of GitHub's between the
+delete and the upload took the four files, which then had one copy, and the
+11:23 run began again from that day.)
+
 House keys are `{region}-{ruleset}-{faction}`, e.g. `eu-normal-alliance`,
 `us-rp-pvp-blackwater` (faction `alliance`, `horde` or `blackwater`).
 
