@@ -733,10 +733,11 @@ local function craftKeep()
 				ns.CraftQueue.Takes(v, n, bags, function(i, units)
 					local e = out[i]
 					if not e then
-						e = { n = 0, name = ns.Plain(v.name or ""), out = v.out, gain = gain }
+						e = { n = 0, name = ns.Plain(v.name or ""), out = v.out, gain = gain, all = 0 }
 						out[i] = e
 					end
-					e.n = e.n + math.ceil(units - 1e-9)
+					-- (`all`: what all those crafts make more than selling it.)
+					e.n, e.all = e.n + math.ceil(units - 1e-9), e.all + gain * n
 				end)
 			end
 		end

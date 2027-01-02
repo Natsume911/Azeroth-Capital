@@ -180,6 +180,7 @@ mock.fire("AUCTION_HOUSE_CLOSED")
 local counts = { [2447] = 40, [765] = 7, [3371] = 65 }
 C_Item.GetItemCount = function(id) return counts[id] or 0 end
 AzerothCapitalDB.settings.autoScan = false
+AzerothCapitalDB.settings.basket = false -- the strip, without the list beside the window (test_basket.lua)
 ns.Planner.For = function() return nil end
 AzerothCapitalAppData = {
 	version = 3, generated = mock.now - 3600, market = "eu/normal/alliance", attribution = "Data by Umbral Market",

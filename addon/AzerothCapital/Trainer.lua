@@ -6,8 +6,12 @@
 -- its price, the item it makes; the rank it offers with its price). The
 -- path to 300 then uses the real skill and price instead of an estimate:
 -- the addon's own path at once, the profession window's lines too, the
--- desktop app's at its next export. Read-only: nothing is learned or
--- bought here.
+-- desktop app's at its next export.
+--
+-- While a profession is followed to 300 (Follow.lua), a small panel beside
+-- the trainer's window names the recipes of its path that can be learned
+-- now, with what they cost together, and one button learns them all. A new
+-- rank stays with the game's own button and its question.
 
 local _, ns = ...
 local T = {}
@@ -171,24 +175,88 @@ function T.Status()
 end
 
 -- The window fills a moment after it opens, and again when its filters
--- change: each time it is read; the player is told once a visit, and only
--- when something new was learned (in the news feed: the trainer's window
--- is what the player looks at).
-local told = false
-local function read()
-	local total, changed, names = 0, 0, {}
-	for _, o in pairs(T.Read()) do
-		total, changed = total + o.read, changed + o.changed
-		-- The profession as the game names it, in the client's language.
-		names[#names + 1] = ns.Plain(tostring(o.name))
+-- change: each time it is read, with nothing said (the path uses it).
+-- ---------------------------------------------------------------- learn
+
+-- Whether the trainer's window is on screen.
+function T.Here() return T.open == true end
+
+-- What the open window teaches of the path followed, now: { { index, name,
+-- cost } }, and what it costs; only what the gold over the reserve pays (the
+-- first, which the next step waits for, as long as the gold pays it).
+function T.Lessons()
+	local F, L = ns.Follow, ns.Leveling
+	local slug = T.open and F and F.IsPath() and F.Slug and F.Slug() or nil
+	if not (slug and L and L.Lessons and GetNumTrainerServices and GetTrainerServiceInfo and type(BuyTrainerService) == "function") then return {}, 0 end
+	if IsTradeskillTrainer and not IsTradeskillTrainer() then return {}, 0 end
+	local rank = GetTrainerServiceStepIndex and tonumber((GetTrainerServiceStepIndex())) or nil
+	local byItem, byName = {}, {}
+	for i = 1, math.min(tonumber(GetNumTrainerServices()) or 0, MAX_LINES) do
+		local name, kind = GetTrainerServiceInfo(i)
+		if i ~= rank and kind == "available" and type(name) == "string" then
+			local link = GetTrainerServiceItemLink and GetTrainerServiceItemLink(i)
+			local item = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+			local line = { index = i, name = name, cost = math.max(0, GetTrainerServiceCost and tonumber((GetTrainerServiceCost(i))) or 0) }
+			byName[name] = line
+			-- (Two recipes of one product: told apart by the name.)
+			if item then byItem[item] = byItem[item] == nil and line or false end
+		end
 	end
-	if changed > 0 and not told then
-		told = true
-		table.sort(names)
-		ns.Notify("trainer", string.format(ns.T("Istruttore di %s letto: %d righe. Il percorso verso 300 ne tiene già conto.", "%s trainer read: %d lines. The path to 300 already uses them."),
-			table.concat(names, ", "), total), { action = "production" })
+	local out, total, used = {}, 0, {}
+	local spend = ns.Sets and ns.Sets.Budget() or 0
+	for _, x in ipairs(L.Lessons(slug)) do
+		local line = byName[x.client] or byName[x.name] or x.item and byItem[x.item] or nil
+		if line and not used[line.index] and total + line.cost <= (#out == 0 and (GetMoney and GetMoney() or 0) or spend) then
+			used[line.index] = true
+			out[#out + 1], total = line, total + line.cost
+		end
 	end
+	return out, total
 end
 
-ns.On("TRAINER_SHOW", function() told = false ns.Safe(read) end)
-ns.On("TRAINER_UPDATE", function() ns.Safe(read) end)
+-- Learns them, from the player's click. Returns how many were asked.
+function T.LearnAll()
+	local list = T.Lessons()
+	-- (From the last of the window: one learned moves none still to ask.)
+	table.sort(list, function(a, b) return a.index > b.index end)
+	for _, x in ipairs(list) do BuyTrainerService(x.index) end
+	if #list > 0 then ns.Trail.Add(string.format("learns %d recipes of the path", #list)) end
+	return #list
+end
+
+function T.Refresh()
+	local E = ns.Errands
+	local list, total = T.Lessons()
+	if #list == 0 then
+		if T.frame then E.ShowPanel(T.frame, "trainer", false) end
+		return
+	end
+	T.frame = T.frame or E.Panel("AzerothCapitalTrainerPanel", ns.T("Ricette del percorso", "The path's recipes"), T.LearnAll, "trainer")
+	E.ShowPanel(T.frame, "trainer", true)
+	local lines = {}
+	for k, x in ipairs(list) do if k <= 6 then lines[k] = string.format("%s · %s", ns.Plain(x.name), ns.Coins(x.cost)) end end
+	if #list > 6 then lines[6] = string.format(ns.T("altre %d ricette", "%d more recipes"), #list - 5) end
+	E.SetLines(T.frame, lines)
+	T.frame.button:SetText(#list == 1 and string.format(ns.T("Impara (%s)", "Learn (%s)"), ns.Money(total)) or string.format(ns.T("Impara tutte e %d (%s)", "Learn all %d (%s)"), #list, ns.Money(total)))
+end
+
+local function opened()
+	T.Read()
+	T.Refresh()
+end
+-- The step followed has its button here alone: the bar says it at once.
+local function moved(here)
+	T.open = here
+	ns.HeldMoved()
+	local U = ns.Hud
+	if U and U.Both and ns.Follow and ns.Follow.Get() and ns.Debounce then ns.Debounce("hud", 0.1, U.Both) end
+end
+ns.On("TRAINER_SHOW", function()
+	moved(true)
+	ns.Safe(opened)
+end)
+ns.On("TRAINER_UPDATE", function() ns.Safe(opened) end)
+ns.On("TRAINER_CLOSED", function()
+	moved(false)
+	if T.frame then T.frame:Hide() end
+end)

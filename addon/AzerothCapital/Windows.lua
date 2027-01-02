@@ -21,11 +21,12 @@ W.HOSTS = {
 	mail = { "MailFrame" },
 	merchant = { "MerchantFrame" },
 	bank = { "BankFrame", "BankPanel" },
+	trainer = { "ClassTrainerFrame" },
 }
-local INTERACTION = { auction = "Auctioneer", mail = "MailInfo", merchant = "Merchant", bank = "Banker" }
+local INTERACTION = { auction = "Auctioneer", mail = "MailInfo", merchant = "Merchant", bank = "Banker", trainer = "Trainer" }
 local CLOSED = {
 	auction = "AUCTION_HOUSE_CLOSED", craft = "TRADE_SKILL_CLOSE", mail = "MAIL_CLOSED",
-	merchant = "MERCHANT_CLOSED", bank = "BANKFRAME_CLOSED",
+	merchant = "MERCHANT_CLOSED", bank = "BANKFRAME_CLOSED", trainer = "TRAINER_CLOSED",
 }
 
 -- The station's game window when it is on screen; second value: its name.

@@ -204,8 +204,6 @@ AzerothCapitalDB = {
 				["d"] = "20251206",
 				["s"] = 60,
 			},
-			["posts"] = {
-			},
 			["professions"] = {
 				[1] = {
 					["max"] = 225,
@@ -574,12 +572,6 @@ AzerothCapitalDB = {
 			["text"] = "Scansione interrotta, i prezzi non sono aggiornati: la prossima tra 15 min.",
 			["urgent"] = true,
 		},
-		[3] = {
-			["action"] = "production",
-			["at"] = 1765000000,
-			["kind"] = "trainer",
-			["text"] = "Istruttore di Cooking letto: 2 righe. Il percorso verso 300 ne tiene già conto.",
-		},
 	},
 	["noDisenchant"] = {
 		[990601] = "1.60.1.71309",
@@ -871,7 +863,7 @@ AzerothCapitalDB = {
 			[8] = "path to 300 in game: thresholds of 2500 recipes (client 1.60.1.70707); listed by the game: alchemy 2",
 			[9] = "map art of 0 maps, 0 explored areas; API missing; world map pins not drawn yet",
 			[10] = "trainer windows read: cooking 2; API present, item links",
-			[11] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
+			[11] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?, trainer ?; visit state not readable",
 			[12] = "panel mail: closed, on screen, game window not on screen",
 			[13] = "game calendar: 4 events in 3 months (faire 1, holiday 1, other 1, raid 1), read 0 min ago",
 			[14] = "world pack: unreadable",

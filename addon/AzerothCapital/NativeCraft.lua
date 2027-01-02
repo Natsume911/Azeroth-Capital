@@ -247,6 +247,7 @@ end
 K.chosen, K.CHOSEN = nil, 1800
 function K.Choose(spell, n)
 	spell, n = tonumber(spell), math.floor(tonumber(n) or 0)
+	K.picked, K.made = spell, nil
 	K.chosen = spell and n > 0 and K.Info(spell).path ~= n and { spell = spell, n = n, at = ns.Now() } or nil
 end
 function K.ChosenLeft(spell)
@@ -257,7 +258,9 @@ function K.ChosenLeft(spell)
 end
 ns.On("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
 	local c = K.chosen
-	if unit ~= "player" or not c or ns.Secret(spellID) then return end
+	if unit ~= "player" or ns.Secret(spellID) then return end
+	if spellID == K.picked then K.made = spellID end
+	if not c then return end
 	if ns.Now() - c.at > K.CHOSEN then K.chosen = nil return end
 	local f = c.first
 	if f and f.spell == spellID then
@@ -665,6 +668,7 @@ local function pick(p, spell)
 	local S = C_TradeSkillUI
 	if type(S) ~= "table" then return false end
 	ns.Trail.Add("picks recipe " .. tostring(spell))
+	K.picked, K.made = spell, nil
 	if type(S.OpenRecipe) ~= "function" then
 		-- (A client without it: the page's own, the only way left.)
 		local info = type(S.GetRecipeInfo) == "function" and S.GetRecipeInfo(spell)
@@ -1244,12 +1248,9 @@ end
 -- The Next step key at the profession window: the next planned recipe the
 -- bags allow (else the path's), picked in the game's list, its count
 -- written. nil away from it.
-function K.Next()
-	local p = page()
-	if not (p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()) then return nil end
-	if type(C_TradeSkillUI) ~= "table" or type(C_TradeSkillUI.OpenRecipe or p.SelectRecipe) ~= "function" then return nil end
-	-- (A window of somebody else's: nothing of the player's to craft in it.)
-	if ns.OthersProfession() then return nil end
+-- (`choices`: what there is to craft here now, in order; `step`, with none,
+-- the path's.)
+local function toCraft()
 	local C = ns.CraftQueue
 	local choices = {}
 	for _, e in ipairs(C and C.Entries and C.Entries() or {}) do
@@ -1260,6 +1261,15 @@ function K.Next()
 	if followed then choices = { followed } end
 	local step = #choices == 0 and pathStep() or nil
 	if step and step.spell and step.known and (step.ready or 0) > 0 then choices[1] = step.spell end
+	return choices, step
+end
+function K.Next()
+	local p = page()
+	if not (p and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()) then return nil end
+	if type(C_TradeSkillUI) ~= "table" or type(C_TradeSkillUI.OpenRecipe or p.SelectRecipe) ~= "function" then return nil end
+	-- (A window of somebody else's: nothing of the player's to craft in it.)
+	if ns.OthersProfession() then return nil end
+	local choices, step = toCraft()
 	if #choices == 0 then
 		-- The path's next recipe is still to learn: say how (the window
 		-- lists only those learned).
@@ -1286,6 +1296,24 @@ function K.Next()
 	pick(p, chosen)
 	K.Sync()
 	return "recipe"
+end
+
+-- A batch is done: the next recipe is picked by itself, with its count,
+-- when the one on the page was picked by the addon (one the player picked
+-- stays), was made here, and has nothing left to make. Crafting stays the
+-- game's button.
+-- True when it was.
+function K.GoOn()
+	local p = page()
+	if not (p and K.Showing() and K.MayPick()) or ns.InCombat() then return false end
+	local now = current(p)
+	if not now or now ~= K.picked or now ~= K.made then return false end
+	if (K.ChosenLeft(now) or 0) > 0 and craftable(now) > 0 then return false end
+	local S = C_TradeSkillUI
+	if (tonumber(S.GetRemainingRecasts and S.GetRemainingRecasts()) or 0) > 0 or (UnitCastingInfo and UnitCastingInfo("player")) then return false end
+	local choices = toCraft()
+	for _, spell in ipairs(choices) do if spell == now then return false end end
+	return choices[1] ~= nil and K.Pick(choices[1]) or false
 end
 
 -- One recipe picked in the game's list, as the key picks the next planned
@@ -1803,6 +1831,65 @@ function K.Progress()
 	return out
 end
 
+-- The crafts of the open profession that pay most now, the best first: what
+-- is left of the app's plan, then those Today works out (Terminal.lua
+-- T.OwnCrafts), whose gold can be counted on and is there for the
+-- materials. { spell, n, name, gold (the whole batch), cost (materials to
+-- buy), plan }.
+K.BEST = 5
+function K.BestNow()
+	local open = openProfession()
+	local slug = open and ns.ProfessionSlug and ns.ProfessionSlug(open)
+	local W, out, seen = ns.Terminal, {}, {}
+	if not (slug and W and W.OwnCrafts and ns.db) then return out end
+	local function here(prof) return prof and ns.ProfessionSlug(prof) == slug end
+	for _, l in ipairs(ns.AppData() and ns.Lists().crafts or {}) do
+		local sch = ns.db.schematics and ns.db.schematics[l.spell]
+		local n, left = tonumber(l.n) or 0, ns.Session.StillToDo({ k = "craft", s = l.spell, n = l.n, g = 1 }) or 0
+		local gold = left > 0 and n > 0 and (tonumber(l.profit) or 0) * left / n or 0
+		if gold > 0 and sch and here(sch.prof) then
+			seen[l.spell] = true
+			out[#out + 1] = { spell = l.spell, n = left, name = ns.Plain(l.name or sch.name or ""), gold = gold, plan = true }
+		end
+	end
+	for _, e in ipairs(W.OwnCrafts()) do
+		if here(e.prof) and not seen[e.spell] and not e.later and not e.doubt and e.profit > 0 and #out < K.BEST then
+			out[#out + 1] = { spell = e.spell, n = e.n, name = e.name, gold = e.profit, cost = e.cost }
+		end
+	end
+	return out
+end
+
+-- Worked out in the frames after the window opens or what it rests on
+-- moves (Home.lua H.Ready), then drawn: the line comes a moment after the
+-- bar. Kept for the profession it was worked out at.
+local function bestSoon()
+	local H = ns.Home
+	if K.bestWaits or not (H and H.Ready and ns.Later) or ns.InCombat() then return end
+	K.bestWaits = true
+	ns.Later("best", function(pause)
+		K.bestWaits = nil
+		if not K.OnScreen() then return end
+		local from = H.Ready(pause, true)
+		pause(true)
+		if not K.OnScreen() then return end
+		ns.Holding(from, function() K.best, K.bestAt = K.BestNow(), (openProfession()) end)
+		pause(true)
+		K.RefreshBar()
+	end, true)
+end
+
+-- The bar's line of it: «Rende di più adesso: 5 × Enchanted Leather · +1g
+-- 20s». nil with nothing that pays.
+local function bestLine()
+	local best = K.best and K.bestAt == openProfession() and K.best or nil
+	local e = best and best[1]
+	if not e then return nil end
+	local text = string.format(T("%sRende di più adesso:|r %s · %s", "%sPays most now:|r %s · %s"), N.HEX.green, string.format("%d × %s", e.n, e.name), (N.Figure(e.gold, "gain")) or "")
+	if (tonumber(e.cost) or 0) > 0 then text = text .. GREY .. string.format(T(" · materiali da comprare %s", " · materials to buy %s"), ns.Coins(e.cost)) .. "|r" end
+	return { kind = "best", spell = e.spell, n = e.n, best = best, text = text }
+end
+
 -- Who teaches what a line says to learn, or sells it, as a place with a
 -- position; nil otherwise.
 local function whereTo(line)
@@ -1820,6 +1907,7 @@ end
 -- (Places.lua P.Go), without opening the map over the window.
 function K.PickLine(line)
 	if type(line) ~= "table" then return nil end
+	if line.kind == "best" then return ns.Home.OpenRecipe(line.spell, line.n) and "picked" or "said" end
 	local spot = ns.Places and whereTo(line)
 	if spot then ns.Places.Go(spot) end
 	if line.kind == "rank" then
@@ -1852,6 +1940,16 @@ local function lineTooltip(owner)
 	if not (line and GameTooltip and L) then return end
 	GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
 	local c = N.COLORS.gold
+	if line.kind == "best" then
+		GameTooltip:AddLine(T("Cosa rende di più adesso in questa professione", "What pays most now in this profession"), c[1], c[2], c[3], true)
+		for _, e in ipairs(line.best) do
+			GameTooltip:AddDoubleLine(string.format("%d × %s", e.n, e.name), (N.Figure(e.gold, "gain")) or "", 1, 1, 1, 0.4, 0.86, 0.5)
+		end
+		GameTooltip:AddLine(T("Il guadagno di tutte le creazioni dette, tolti i materiali e il taglio della casa d'aste: quante se ne vendono davvero.", "The gain of all the crafts said, less the materials and the auction house's cut: as many as really sell."), 0.62, 0.62, 0.62, true)
+		GameTooltip:AddLine(T("Clic: la sceglie nell'elenco, con quante crearne.", "Click: picks it in the list, with how many to craft."), 0.62, 0.62, 0.62, true)
+		GameTooltip:Show()
+		return
+	end
 	GameTooltip:AddLine(line.text, c[1], c[2], c[3], true)
 	local P = K.progress
 	for _, l in ipairs(line.row and L.Explain and L.Explain(line.row, P and P.skill, P and P.slug, P and P.path) or {}) do GameTooltip:AddLine(l, 1, 1, 1, true) end
@@ -1997,16 +2095,42 @@ local function span(track, tex, from, to, target, width)
 	tex:Show()
 end
 
--- The bar as the path stands now. Returns what it shows (K.Progress), or
--- nil when it is hidden (no path, the window closed).
+-- The track and what goes with it: shown with a path, away without one.
+local function pathParts(bar, on)
+	for _, part in ipairs({ bar.track, bar.count, bar.toggle, bar.follow, }) do
+		if on then part:Show() else part:Hide() end
+	end
+end
+
+-- The bar as the path stands now, with what pays most under it. Returns
+-- what it shows of the path (K.Progress), or nil without one: the bar is
+-- then the other line alone, or hidden (nothing that pays, the window
+-- closed).
 function K.RefreshBar()
 	local bar = K.bar
 	if not bar then return nil end
 	local open = ProfessionsFrame and ProfessionsFrame.IsShown and ProfessionsFrame:IsShown()
 	local P = open and K.Progress() or nil
 	K.progress = P
-	if not P then bar:Hide() return nil end
+	-- (Without a path in hand: the one recipe that pays the most now.)
+	local best = open and not P and bestLine() or nil
+	if not (P or best) then bar:Hide() return nil end
 	local track = bar.track
+	pathParts(bar, P ~= nil)
+	if not P then
+		local b = bar.lines[1] or newLine(bar)
+		bar.lines[1] = b
+		b.line = best
+		b.text:SetText(best.text)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", bar, "TOPLEFT", 6, -ROOM)
+		b:SetPoint("RIGHT", bar, "RIGHT", -6, 0)
+		b:Show()
+		for k = 2, #bar.lines do bar.lines[k].line = nil bar.lines[k]:Hide() end
+		bar:SetHeight(ROOM * 2 + LINE_H)
+		bar:Show()
+		return nil
+	end
 	local width = tonumber(track.GetWidth and track:GetWidth()) or 0
 	if width <= 0 then width = 600 end
 	local target = P.target
@@ -2132,7 +2256,10 @@ end
 -- second).
 function refreshAll()
 	K.PaintList()
-	if K.bar then K.RefreshBar() end
+	if K.bar then
+		K.RefreshBar()
+		bestSoon()
+	end
 end
 
 ns.On("ADDON_LOADED", function(_, name)
@@ -2175,6 +2302,7 @@ for _, event in ipairs({ "BAG_UPDATE_DELAYED", "TRADE_SKILL_LIST_UPDATE", "TRADE
 			K.Forget()
 			paintSoon()
 			refreshBuySoon()
+			if ns.Debounce then ns.Debounce("craftnext", 0.6, function() ns.Safe(K.GoOn) end) end
 		end
 	end)
 end

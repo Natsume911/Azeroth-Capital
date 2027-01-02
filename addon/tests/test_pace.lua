@@ -130,7 +130,7 @@ mock.containers[0][1] = { itemID = ESSENCE, stackCount = 40 }
 ns.Touch()
 check(#ns.Queue.PostList() == 0, "and are not among the goods to sell")
 local verdict = N.Verdict(ESSENCE)
-check(verdict and verdict.kind == "keep" and has(verdict.text, "Tienilo per creare Enchanted Leather") and has(verdict.context, "+"), "their tooltip says why: " .. tostring(verdict and verdict.text))
+check(verdict and verdict.kind == "keep" and has(verdict.text, "Tienili per creare Enchanted Leather") and has(verdict.context, "Usandoli guadagni circa "), "their tooltip says why: " .. tostring(verdict and verdict.text))
 -- The recipe barely pays: as long as Today says to make it, its essences
 -- are not for sale (the craft on one page and its essence sold on the other).
 AzerothCapitalAppData.prices[LEATHER] = { 16100, 16000, 3050 }

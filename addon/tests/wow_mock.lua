@@ -435,7 +435,8 @@ C_AuctionHouse = {
 	CalculateItemDeposit = function(_, _, qty) return 30 * (qty or 1) end,
 	CancelCommoditiesPurchase = function() M.calls[#M.calls + 1] = { "CancelCommoditiesPurchase" } end,
 	StartCommoditiesPurchase = restricted("StartCommoditiesPurchase"),
-	ConfirmCommoditiesPurchase = restricted("ConfirmCommoditiesPurchase"),
+	-- (Blizzard documents no restriction on it: it may follow by itself.)
+	ConfirmCommoditiesPurchase = function(...) M.calls[#M.calls + 1] = { "ConfirmCommoditiesPurchase", ... } end,
 	PlaceBid = restricted("PlaceBid"),
 	PostItem = posting("PostItem"),
 	PostCommodity = posting("PostCommodity"),

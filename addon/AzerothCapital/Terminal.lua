@@ -844,7 +844,7 @@ function T.OwnCrafts()
 		for _, e in ipairs(list) do
 			local sch = ns.db.schematics and ns.db.schematics[e.spell]
 			out[#out + 1] = { own = true, spell = e.spell, n = e.n, name = ns.Plain(sch and sch.name or ""), profit = tonumber(e.gold) or 0, prof = e.prof,
-				ready = ns.CraftQueue.Craftable(e.spell) or 0, doubt = e.doubt, later = e.later, why = e.why, what = e.what }
+				ready = ns.CraftQueue.Craftable(e.spell) or 0, doubt = e.doubt, later = e.later, why = e.why, what = e.what, cost = e.cost }
 		end
 		return out
 	end

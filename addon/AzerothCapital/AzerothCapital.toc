@@ -67,6 +67,7 @@ Updates.lua
 Clean.lua
 Native.lua
 NativeAuction.lua
+Basket.lua
 PostKey.lua
 Cancel.lua
 Rivals.lua
@@ -98,6 +99,7 @@ Home.lua
 Terminal.lua
 Hud.lua
 Meter.lua
+Moments.lua
 Recap.lua
 Goal.lua
 Want.lua

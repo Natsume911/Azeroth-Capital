@@ -118,7 +118,12 @@ do
 
 	mock.fire("AUCTION_HOUSE_SHOW")
 	h = hero()
-	at(h, "Compra all'asta 23 Peacebloom", "guide", nil, "at the auction house, before the plan's goods to post")
+	local B = ns.Basket
+	at(h, "Compra all'asta 23 Peacebloom", "none", nil, "at the auction house, before the plan's goods to post: its list is beside the window, with its own button")
+	check(B.Shown() and #B.st.lines == 2 and has(B.st.what[1], "Alchimia fino a "), "the list: what is followed, and up to where: " .. tostring(B.st and B.st.what[1]))
+	B.Close()
+	h = hero()
+	at(h, "Compra all'asta 23 Peacebloom", "guide", nil, "the list closed: the strip's own way")
 	check(h.button.key == true, "with the Next step key")
 	check(type(A.recipe) == "table" and A.recipe.follow == "path", "the strip on what is followed")
 	local lines, sets = A.Lines()
@@ -239,9 +244,7 @@ do
 	end
 	bags[118] = 0
 	h = hero()
-	check(h.source == "follow" and has(h.title, "Fatto: 5 × Minor Healing Potion") and h.button.label == "Fatto", "posted: done: " .. tostring(h.title))
-	check((S.Press() or true) and F.Get() == "path", "«Fatto»: the profession goes on")
-	h = hero()
+	check(h.source == "follow" and F.Get() == "path" and not has(h.title, "Fatto"), "posted: the profession goes on by itself: " .. tostring(h.title))
 	check(h.source == "follow" and has(h.title, "Peacebloom"), "from where it was: " .. tostring(h.title))
 end
 
@@ -285,8 +288,9 @@ do
 	F.Path("alchemy")
 	skill, cap, prof.rank, prof.max = 300, 300, 300, 300
 	local h = hero()
-	check(h.source == "follow" and has(h.title, "300") and h.button.label == "Fatto", "at 300: said, with one button: " .. tostring(h.title))
-	check((S.Press() or true) and F.Get() == nil, "which closes it")
+	check(h.source == "follow" and has(h.title, "300") and h.button.label == "Prossima mossa", "at 300: said, with what comes next: " .. tostring(h.title))
+	check((S.Press() or true) and F.Get() == nil and ns.Terminal.frame:IsShown() and ns.Terminal.tab == "today", "which closes it, on Today")
+	ns.Terminal.frame:Hide()
 	check(not F.CanPath("alchemy") and F.Path("alchemy") == nil, "nothing more to follow")
 	skill, cap, prof.rank, prof.max = 62, 75, 62, 75
 end

@@ -33,6 +33,7 @@ local function joined(t) return table.concat(t or {}, "\n") end
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.basket = false -- the strip, without the list beside the window (test_basket.lua)
 AzerothCapitalDB.settings.autoScan = false
 local A, K, S, Au, N = ns.NativeAuction, ns.NativeCraft, ns.Sets, ns.Auctionator, ns.Native
 local ah, prof = mock.installBlizzardFrames()

@@ -410,7 +410,8 @@ property("the sets: within the gold less the reserve and the ceilings, never hal
 	if out.left < 0 then return "less than nothing left" end
 	local money = mock.player.money
 	local base = w.gold > 0 and w.gold or (ns.Session and tonumber(ns.Session.startMoney)) or money
-	local reserve = S.Reserve(base, w.reserve)
+	-- (Never under the share of what the purse holds now.)
+	local reserve = S.Reserve(math.max(base, money), w.reserve)
 	if out.spendable ~= math.max(0, money - reserve) then return string.format("%d to spend of %d gold, %d kept", out.spendable, money, reserve) end
 	local bought, cost = {}, 0
 	for _, e in ipairs(out.lines) do

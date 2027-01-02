@@ -712,6 +712,7 @@ function ns.Blocked(addon, fn, what)
 	ns.RecordError(string.format("blocked: %s%s%s", tostring(fn or "?"), #where > 0 and (" (" .. table.concat(where, ", ") .. ")") or "",
 		marks ~= "" and ("; written by addons: " .. marks) or ""))
 	if ns.NativeCraft and ns.NativeCraft.OnBlocked and ns.NativeCraft.OnBlocked(fn) then return true end
+	if ns.Basket and ns.Basket.OnBlocked(fn) then return true end
 	local off = {}
 	if ns.Errands and ns.Errands.OnBlocked then
 		for _, name in ipairs(ns.Errands.OnBlocked(open) or {}) do off[#off + 1] = name end

@@ -78,8 +78,20 @@ One window of its own, the terminal, opens with the minimap button: *Today*, *Ma
 *Professions* with *All recipes*, *Crates and writs* and *Quests and goods*, *Trade* and *Crafters* (*Services*, with the
 enchanting requests too, if you enchant). Every command is a button under its options. Two looks: *Obsidian*, dark and gold, or *Classic*, with the game's own frames.
 
-## New in 0.30: it warns you before a craft turns into a loss
+## New in 0.30: all your shopping in one list, with one button
 
+- **Your shopping, one list and one button.** At the auction house all you still have to buy stands in one list: the
+  profession you are taking to 300, the recipes you chose, the day's plan. You see the total and the gold you keep, leave
+  out what you do not want, press *Start buying* and go on from the same button, one material a press (the game takes no
+  more). No searches, no numbers to type, no second click while the price is the one you read; one that went up is in
+  red and asked.
+- **It never empties your purse.** At least a quarter of the gold you hold stays, and the goods you have yet to sell are
+  not counted as gold.
+- **Never "and now what?".** The shopping done, the same button is the next step: the mailbox, the merchant, the
+  profession, the sale. For a profession going to 300 and for what you craft to sell alike.
+- **Fewer steps to 300.** One click learns every recipe your path uses at a trainer, one buys every line at a merchant,
+  and the next recipe is picked by itself. On a simulated path with 300g, Enchanting takes 3 visits to the auction house
+  where it took 12.
 - **A craft that stops paying is said before you buy.** Prices move while you walk to the auction house. When a search,
   Auctionator's too, finds a material so dear that the craft now loses, one line in the middle of the screen says which
   price moved and how much each craft would lose. Buying stays your click.

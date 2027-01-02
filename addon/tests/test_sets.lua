@@ -25,6 +25,7 @@ local function has(s, part) return type(s) == "string" and s:find(part, 1, true)
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.basket = false -- the strip, without the list beside the window (test_basket.lua)
 AzerothCapitalDB.settings.autoScan = false
 local S, Q, A, N = ns.Sets, ns.Queue, ns.NativeAuction, ns.Native
 
@@ -71,7 +72,7 @@ do
 	-- Each chip has a dot of what it is for (the word in its tooltip);
 	-- what does not fit goes behind "+N".
 	check(texts[1] == "|cff66db80•|r Firebloom ×80 max 1s 10c" and texts[2] == "|cff66db80•|r Fire Oil ×60 max 3s"
-		and texts[3] == "|cff66db80•|r Gromsblood ×20 max 4s" and A.ChipText(A.shown[3]) == "Gromsblood ×20 max 4s · |cff66db80per guadagnare|r" and bar.more:IsShown() and bar.more.text:GetText() == "+1",
+		and not texts[3] and A.ChipText(A.shown[3]) == "Gromsblood ×20 max 4s · |cff66db80per guadagnare|r" and bar.more:IsShown() and bar.more.text:GetText() == "+2",
 		"the chips follow the crafts (Firebloom and Fire Oil, then Gromsblood), not the app's order: " .. table.concat({ tostring(texts[1]), tostring(texts[2]), tostring(A.shown[3] and A.ChipText(A.shown[3])) }, " | "))
 	local last = A.shown[#A.shown]
 	check(#A.shown == 4 and A.ChipText(last) == "Flying Tiger Goggles ×2 max 10s · |cff6fb8ffoccasione|r", "the bargain after the sets, within the gold they leave: " .. tostring(last and A.ChipText(last)))
@@ -518,6 +519,7 @@ do
 		world(nil, 36000)
 		d = AzerothCapitalAppData
 		mock.player.money, d.plan.gold = money, money
+		mock.fire("AUCTION_HOUSE_SHOW") -- (the purse as this visit opens)
 		d.crafts = { { spell = ENCHANT, n = 1, profit = 30000, name = "Enchant One", r = { { i = LESSER, n = 1 } } } }
 		d.shopping = { { i = LESSER, n = 1, cost = 15000, max = 16000, vendor = false, u = { { s = ENCHANT, n = 1 } }, name = "Lesser Eternal Essence" } }
 		r = S.Compute()

@@ -143,8 +143,10 @@ do
 	local crafts = need[MAGE]
 	check(crafts > 30 and not need[VIAL], "for the crafts at 19 in 20, the vials left to a merchant: " .. tostring(crafts))
 	-- 23 silver: what it pays, of both.
+	closeHouse()
 	mock.player.money = 2300
 	ns.Session.startMoney = 2300
+	openHouse()
 	need, max, n, sets = asks()
 	check(need[MAGE] and need[MAGE] == need[SILVER] and need[MAGE] < crafts and need[MAGE] >= 20, "23 silver: fewer crafts, both herbs for each of them: " .. tostring(need[MAGE]) .. " " .. tostring(need[SILVER]))
 	check(need[MAGE] * max[MAGE] + need[SILVER] * max[SILVER] <= 2300, "within the gold, at the most each may cost: " .. need[MAGE] * max[MAGE] + need[SILVER] * max[SILVER])

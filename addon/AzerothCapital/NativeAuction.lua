@@ -503,6 +503,8 @@ function A.OpenRecipe(rec)
 	-- at the next visit.
 	local K = ns.NativeCraft
 	if K and K.ForgetRemembered and not rec.recipes then K.ForgetRemembered() end
+	-- (The list beside the window, on these materials alone: Basket.lua.)
+	if ns.Basket and ns.Basket.On() and ns.Basket.Open(rec) then return "basket" end
 	local Au = ns.Auctionator
 	if Au and Au.CanShop() then
 		local r = A.RecipeSet(rec)
@@ -550,6 +552,9 @@ end
 -- lines and a chip back to the whole list; the recipe remembered at the
 -- profession window, first.
 A.RefreshChips = ns.Steadily(function()
+	-- The shopping list beside the window (Basket.lua) opens as soon as there
+	-- is something to buy; while it is there the strip does not say it twice.
+	local quiet = ns.Basket and ns.Basket.Offer() or false
 	local bar = A.bar
 	if not bar then return 0 end
 	local lines, sets = A.Lines()
@@ -574,7 +579,9 @@ A.RefreshChips = ns.Steadily(function()
 	local room = tonumber(bar.GetWidth and bar:GetWidth()) or 0
 	if room <= 0 then room = 700 end
 	local Au = ns.Auctionator
-	local auctionator = not rec and Au and Au.CanShop() or false
+	local auctionator = not rec and not quiet and Au and Au.CanShop() or false
+	-- (What the strip draws of them.)
+	local drawn = quiet and {} or lines
 	bar.label:SetText(rec and sets and string.format(T("Per %s:", "For %s:"), ns.Sets.What(sets)) or T("Da comprare:", "To buy:"))
 	local x = width(bar.label, bar.label:GetText()) + 8
 	local shownChips = 0
@@ -582,7 +589,23 @@ A.RefreshChips = ns.Steadily(function()
 	local K, F = ns.NativeCraft, ns.Follow
 	local mem = not rec and (F and F.Rec() or K and K.Remembered and K.Remembered()) or nil
 	local memSet = mem and A.RecipeSet(mem) or nil
-	if memSet and memSet.fit > 0 and #memSet.lines > 0 then
+	-- The shopping list closed by the player: one chip opens it again.
+	local basket = not quiet and not (rec and not (rec.follow or rec.followed)) and #lines > 0 and ns.Basket
+	if basket then
+		local b = special(bar, "basket")
+		actions[b] = function() ns.Basket.Reopen() end
+		tips[b] = function(tt)
+			tt:AddLine(T("La tua spesa", "Your shopping"), 0.85, 0.72, 0.4)
+			tt:AddLine(T("Clic: la lista completa col suo totale, da comprare con un pulsante solo.", "Click: the whole list with its total, bought with a single button."), 1, 1, 1, true)
+		end
+		x = place(bar, b, GOLD .. T("La tua spesa", "Your shopping") .. "|r", x)
+		shownChips = shownChips + 1
+	else
+		hideSpecial("basket")
+	end
+	if quiet or (basket and ns.Basket.On() and memSet and memSet.fit > 0 and #memSet.lines > 0) then
+		hideSpecial("remembered")
+	elseif memSet and memSet.fit > 0 and #memSet.lines > 0 then
 		local b = special(bar, "remembered")
 		actions[b] = function() A.OpenRecipe(mem) end
 		tips[b] = recipeTip(memSet, memSet.many and string.format(T("La tua lista della spesa: %s, i materiali tutti insieme", "Your shopping list: %s, the materials all together"), ns.Sets.What(memSet))
@@ -616,13 +639,13 @@ A.RefreshChips = ns.Steadily(function()
 	end
 	local used = 0
 	if not (auctionator and #lines > 0) then
-		for i, e in ipairs(lines) do
+		for i, e in ipairs(drawn) do
 			local b = bar.chips[i] or newChip(bar)
 			bar.chips[i] = b
 			local text = A.ChipLabel(e)
 			b.text:SetText(text)
 			local w = width(b.text, text) + 14
-			local last = i == #lines
+			local last = i == #drawn
 			if x + w > room - reserve - (last and 0 or 44) then break end
 			b.entry, b.rest = e, false
 			b:SetWidth(w)
@@ -636,7 +659,7 @@ A.RefreshChips = ns.Steadily(function()
 	-- The lines that do not fit: one chip that lists them.
 	local rest = {}
 	if not (auctionator and #lines > 0) then
-		for i = used + 1, #lines do rest[#rest + 1] = lines[i] end
+		for i = used + 1, #drawn do rest[#rest + 1] = drawn[i] end
 	end
 	local more = bar.more
 	if #rest > 0 then
@@ -657,7 +680,7 @@ A.RefreshChips = ns.Steadily(function()
 		bar.chips[i].entry = false
 		bar.chips[i]:Hide()
 	end
-	if rec then
+	if rec and not quiet then
 		local b = special(bar, "back")
 		actions[b] = function() A.ShowRecipe(nil) end
 		tips[b] = function(tt)
@@ -734,6 +757,7 @@ A.RefreshChips = ns.Steadily(function()
 	-- (What it loses at the prices of now comes before anything else.)
 	local loss = ns.Caution and ns.Caution.LossText(rec or mem)
 	if loss then why, horizon = N.HEX.red .. loss .. "|r", nil end
+	if quiet then why, horizon = nil, nil end
 	A.why, A.horizon = why, horizon
 	if bar.why then
 		bar.why:ClearAllPoints()
@@ -2114,6 +2138,23 @@ function A.PutToSell(itemID)
 	return false, why
 end
 
+-- The sell page opened with nothing in it: the first thing to sell goes in
+-- by itself, once a visit, as the next one does after each post; posting
+-- stays the game's button. True when it did.
+function A.FirstSale()
+	if A.soldFirst or A.Side() ~= "sell" or A.AuctionatorTab() or not ns.WriteBoxes() or sellItem() then return false end
+	local ah, Q = AuctionHouseFrame, ns.Queue
+	if not (Q and Q.FindInBags and ItemLocation and type(ah.SetPostItem) == "function") then return false end
+	for _, e in ipairs(A.Posts()) do
+		local slot = not A.posted[e.i] and Q.FindInBags(e.i)
+		if slot and not A.SellRefusal(ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot), e.i) then
+			A.soldFirst = true
+			return (A.PutToSell(e.i))
+		end
+	end
+	return false
+end
+
 -- Which side of the game's window shows: "sell" (a sell view), "auctions"
 -- (your auctions), "buy" (the search, its results, a buy page, or a
 -- window of another addon over it). The game's display mode where the
@@ -2267,6 +2308,11 @@ function A.Next(want)
 	local tab = A.AuctionatorTab()
 	if tab == "selling" or tab == "cancelling" then return auctionatorSellStep() end
 	local side = A.Side()
+	-- The shopping list beside the window: its next line (Basket.lua).
+	if ns.Basket and not (side == "sell" or want == "sell") then
+		local did = ns.Basket.Next()
+		if did then return did end
+	end
 	-- Writing in the game's windows off: the step is said, not done.
 	if not ns.WriteBoxes() then
 		local lines = A.Lines()
@@ -2352,7 +2398,11 @@ function A.AfterPost()
 		-- The last of the order the addon put in is posted: said once.
 		if A.served then
 			A.served = nil
-			ns.Flash(T("Tutto quello da vendere oggi è in vendita.", "Everything to sell today is up for sale."))
+			-- (And what comes now.)
+			ns.Home.Soon("posted", function()
+				local after = ns.Session.Onward()
+				ns.Flash(T("Tutto quello da vendere oggi è in vendita.", "Everything to sell today is up for sale.") .. (after and " " .. string.format(T("Adesso: %s", "Now: %s"), after.title) .. "." or ""))
+			end)
 		end
 		return nil, "done"
 	end
@@ -2440,6 +2490,7 @@ function A.Attach()
 					A.page = nil
 					soon("chips", A.RefreshChips, 0.2)
 				end
+				soon("firstsale", A.FirstSale, 0.1)
 			end)
 		end
 		N.Hook(ah.CommoditiesBuyFrame.BuyDisplay, "SetPrice", function(_, unitPrice) A.UpdateCeiling(unitPrice) end)
@@ -2522,7 +2573,7 @@ ns.On("AUCTION_HOUSE_SHOW", function()
 	-- A new visit: the whole list, and the key's search in Auctionator's
 	-- Shopping tab still to do; nothing posted yet.
 	A.recipe, A.shopped, A.followed = nil, nil, nil
-	A.posted, A.lastPost, A.served, A.lastSaid = {}, nil, nil, nil
+	A.posted, A.lastPost, A.served, A.lastSaid, A.soldFirst = {}, nil, nil, nil, nil
 	-- The path's next step joins the buy list (Leveling.lua), so the strip
 	-- has its shopping too.
 	if ns.Leveling and ns.Leveling.AutoSend then ns.Safe(ns.Leveling.AutoSend) end

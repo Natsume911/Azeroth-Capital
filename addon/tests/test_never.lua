@@ -21,6 +21,7 @@ local ns = mock.loadAddon("../AzerothCapital")
 AzerothCapitalAppData = nil
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.basket = false -- the strip, without the list beside the window (test_basket.lua)
 ns.SetLanguage("en")
 local N, Q, A, H, T = ns.Never, ns.Queue, ns.NativeAuction, ns.Home, ns.Terminal
 local db = AzerothCapitalDB

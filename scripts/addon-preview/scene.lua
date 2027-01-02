@@ -456,6 +456,57 @@ if wants("barfollow") then
 	ns.Follow.Stop()
 	c.professions = was
 end
+-- The shopping list beside the auction house (Basket.lua): what a followed
+-- profession and the plan lack, checked; after the first purchase; with a
+-- price gone up; bought.
+if wants("basket") then
+	local B, c = ns.Basket, ns.Char()
+	local was, chars = c.professions, AzerothCapitalAppData.chars
+	c.professions = { { name = "Alchemy", rank = 62, max = 75 } }
+	AzerothCapitalAppData.chars = { [mock.player.guid] = { shopping = {}, posts = {}, crafts = {}, leveling = { alchemy = ALCHEMY } } }
+	ns.Follow.Path("alchemy")
+	AuctionHouseFrame = AuctionHouseFrame or CreateFrame("Frame", "AuctionHouseFrame", UIParent)
+	AuctionHouseFrame:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	if B.Shown() or B.Open() then
+		for _, l in ipairs(B.st.lines) do
+			local ask = math.max(1, math.floor(l.max * 0.8))
+			B.OnResults(l.i, { { unit = ask, qty = math.ceil(l.need * 0.6) }, { unit = ask + 2, qty = l.need * 3 } }, true, true)
+		end
+		B.Draw()
+		shot("basket", B.frame, 20)
+		local function quote(more) if B.pending then mock.fire("COMMODITY_PRICE_UPDATED", 0, math.floor(B.pending.cost * (more or 1))) end end
+		B.frame.button:Click()
+		quote()
+		mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+		B.Draw()
+		shot("basketbuy", B.frame, 20)
+		-- The server's price is higher than the list's.
+		B.frame.button:Click()
+		quote(1.11)
+		B.Draw()
+		shot("basketup", B.frame, 20)
+		-- Bought: the step after.
+		B.HOLD = -1
+		if B.pending then B.Confirm(true) end
+		mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+		for _ = 1, 9 do
+			if B.st.phase == "done" then break end
+			B.Press()
+			quote()
+			mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+		end
+		B.st.hold = nil
+		B.Draw()
+		shot("basketdone", B.frame, 20)
+	else
+		io.stderr:write("basket: nothing to buy\n")
+	end
+	B.Close()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	ns.Follow.Stop()
+	c.professions, AzerothCapitalAppData.chars = was, chars
+end
 -- The path bar over the game's profession window, with the button that
 -- follows it: before and after the click.
 if wants("pathbar") then

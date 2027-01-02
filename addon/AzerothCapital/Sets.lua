@@ -78,7 +78,10 @@ end
 -- reserve), the reserve and the gold. The reserve is a share of the gold
 -- the plan was made with: it stays put as purchases spend the gold, so
 -- they never eat into it. An older app's data, or a plan made with another
--- character's gold: a quarter of the gold the session started with.
+-- character's gold: a quarter of the gold the session started with. With
+-- more in the purse than that (goods sold since), the share is of what the
+-- purse holds: what it held when the auction house opened, while it is
+-- open. Gold in the purse alone: never what the goods still to sell are worth.
 function S.Budget(lists)
 	lists = lists or ns.Lists()
 	local plan = type(lists.plan) == "table" and lists.plan or {}
@@ -90,6 +93,8 @@ function S.Budget(lists)
 		local session = ns.Session
 		base = (session and tonumber(session.startMoney)) or money
 	end
+	local visit = ns.Leveling and ns.Leveling.visit
+	base = math.max(base, visit and num(visit.money) or 0, money)
 	-- (The share is the player's own setting: it stands when the app's prices
 	-- are too old for its plan.)
 	local file = ns.AppLists().plan
@@ -1035,7 +1040,10 @@ end
 -- what is on sale and the gold count once. The same table as one recipe's,
 -- with `batches` and, when more than one is known, `many` (how many; its
 -- `batch` is the first that does not fit whole).
-function S.ForRecipes(recs)
+-- `opts` (the shopping list, Basket.lua): `left`, the gold there is for
+-- them when something before them takes some; `taken`, the units held that
+-- are spoken for ({ [item] = units }).
+function S.ForRecipes(recs, opts)
 	local lists = ns.Lists()
 	local app = ns.AppData and ns.AppData()
 	local shop = {}
@@ -1060,7 +1068,12 @@ function S.ForRecipes(recs)
 		for _, g in ipairs(b.leaves) do if g.max and not g.vendor then g.max = lowest[g.i] end end
 	end
 	local spendable, reserve, money = S.Budget(lists)
+	if opts and opts.left then spendable = math.max(0, math.min(spendable, opts.left)) end
 	local held = S.Holdings()
+	if opts and opts.taken then
+		local all = held
+		held = function(i) return math.max(0, all(i) - num(opts.taken[i])) end
+	end
 	local free = {}
 	for _, b in ipairs(batches) do lacks(b, free, held) end
 	local out = { spell = first.spell, name = first.name, crafts = 0, fit = 0, cost = 0, limit = first.limit, short = first.short, batch = first, batches = batches,

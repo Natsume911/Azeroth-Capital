@@ -1177,7 +1177,7 @@ end
 
 local function autoStart()
 	if not (S.atAuctionHouse and S.AutoScanDue()) then return end
-	if ns.Queue and ns.Queue.Searching and ns.Queue.Searching() then
+	if ns.Queue and ns.Queue.Searching and ns.Queue.Searching() or ns.Basket and ns.Basket.Searching() then
 		S.waitQueue = true
 		return
 	end

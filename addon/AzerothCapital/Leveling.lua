@@ -1314,18 +1314,20 @@ end
 -- was gathered or used since is not in them, and what the next step lacks
 -- is bought before what a later one may want. Returns those crafts. Each
 -- line keeps `per` (units a craft) and `held` (what the held units of a
--- material made of it stand for among them), for L.WithinGold.
-local function stepNeed(row, sure, need)
+-- material made of it stand for among them), for L.WithinGold. `pool`: what
+-- the stretches before this one take of what is held ({ [item] = units })
+-- and make (`made`), when several are counted in a row (L.GoFurther).
+local function stepNeed(row, sure, need, pool)
 	local s, have = row.step, ns.Planner and ns.Planner.Have and ns.Planner.Have()
 	local planned = num(s.x)
 	if not (have and planned > 0 and row.crafts) then return nil end
 	local crafts = math.max(row.crafts, num(sure) > 0 and L.SureCrafts(s.y, s.g, row.from, row.to, sure) or 0)
-	local scale, whole, used = { [0] = crafts / planned }, { [0] = crafts / planned }, {}
+	local scale, whole, used = { [0] = crafts / planned }, { [0] = crafts / planned }, pool.used
 	for _, m in ipairs(type(s.m) == "table" and s.m or {}) do
 		local id, n = m[1], num(m[2]) * (scale[num(m[8])] or scale[0])
 		-- (As if nothing made on the way were held.)
 		local full = num(m[2]) * (whole[num(m[8])] or whole[0])
-		local left = math.max(0, have(id) - num(used[id]))
+		local left = math.max(0, have(id) + num(pool.made[id]) - num(used[id]))
 		local lack = math.max(0, math.ceil(n - 1e-9) - left)
 		used[id] = num(used[id]) + math.ceil(n - 1e-9) - lack
 		if m[7] == "craft" then
@@ -1349,6 +1351,8 @@ local function stepNeed(row, sure, need)
 			e.n, e.per, e.held = e.n + lack, e.per + full / crafts, e.held + full - n
 		end
 	end
+	local out = ns.CraftQueue and ns.CraftQueue.Record and ns.CraftQueue.Record(s.id)
+	if type(out) == "table" and num(out.out) > 0 then pool.made[out.out] = num(pool.made[out.out]) + row.crafts * math.max(1, num(out.min)) end
 	return crafts
 end
 
@@ -1362,8 +1366,9 @@ end
 -- (stepNeed); fifth value: its crafts.
 function L.Shopping(path, rows, sure, step)
 	local need, spare, crafts = {}, 0, nil
+	local pool = { used = {}, made = {} }
 	for _, r in ipairs(rows) do
-		local live = step and r.kind == "c" and stepNeed(r, sure, need) or nil
+		local live = step and r.kind == "c" and stepNeed(r, sure, need, pool) or nil
 		if live then
 			crafts, spare = live, spare + live - r.crafts
 		elseif r.kind == "c" then
@@ -1437,6 +1442,8 @@ function L.Shopping(path, rows, sure, step)
 		elseif price > 0 then
 			e.price, e.max = price, L.Ceiling(price, id)
 			auction[#auction + 1] = e
+		else
+			auction.unknown = true -- (no price known of it)
 		end
 	end
 	local byName = function(a, b) return tostring(a.name) < tostring(b.name) end
@@ -1586,6 +1593,29 @@ local function stepOf(p)
 	return { path = path, slug = slug, rows = rows, step = L.StepRows(rows), prof = p.name }
 end
 
+-- The recipes of a profession's path still to learn from a trainer that
+-- the character has the skill for, in the order the path uses them, each
+-- once: { item (what it makes), name, client (its name in this client's
+-- language) }.
+function L.Lessons(slug)
+	local c = ns.Char and ns.Char()
+	local out, seen = {}, {}
+	for _, p in ipairs(type(c) == "table" and type(c.professions) == "table" and c.professions or {}) do
+		local s = ns.ProfessionSlug(p.name) == slug and stepOf(p) or nil
+		local function add(r)
+			local l, x = r.learn, r.step
+			if not (l and x and (l.how == "trainer" or l.how == "trainer_estimated")) or l.item or seen[num(x.id)] then return end
+			seen[num(x.id)] = true
+			out[#out + 1] = { item = num(x.p) > 0 and num(x.p) or nil, name = tostring(x.n or ""), client = L.Name(x) }
+		end
+		for _, r in ipairs(s and s.rows or {}) do
+			if r.part then add(r.part) end
+			if r.kind == "c" then add(r) end
+		end
+	end
+	return out
+end
+
 -- The character's professions; while one is followed (Follow.lua), that one
 -- alone: what is bought to level is bought for it.
 local function professions()
@@ -1705,6 +1735,29 @@ local function paidCrafts(lines, left)
 	return low, cost
 end
 
+-- The same lines, for gold that does not pay them all at their most: an
+-- essence bought as the other one of its tier may cost up to what that one
+-- would, often far over its price, and counted at that the gold seems to
+-- pay half of what it does (the rest would be another trip). Its most comes
+-- down to what every other material's is, a tenth over the price. nil
+-- without one.
+local function nearPrice(lines)
+	local out
+	for k, e in ipairs(lines) do
+		local most = e.cv and num(e.price) > 0 and L.Ceiling(e.price, e.i) or nil
+		if most and most < num(e.max) then
+			if not out then
+				out = { crafts = lines.crafts, vendor = lines.vendor }
+				for j, x in ipairs(lines) do out[j] = x end
+			end
+			local copy = {}
+			for key, v in pairs(e) do copy[key] = v end
+			copy.max, out[k] = most, copy
+		end
+	end
+	return out
+end
+
 -- A step's lines within the gold there is to spend (`left`): the recipe
 -- and the tool first, then as many whole crafts as the rest pays. Second
 -- value: what to say when that is fewer than the step takes; third, the
@@ -1729,6 +1782,12 @@ function L.WithinGold(lines, left)
 	end
 	local k, cost = paidCrafts(lines, left)
 	if k >= lines.crafts then return lines end
+	local near = nearPrice(lines)
+	if near then
+		lines = near
+		k, cost = paidCrafts(lines, left)
+		if k >= lines.crafts then return lines end
+	end
 	out.crafts = k
 	if k == 0 then
 		-- One craft is paid at today's prices but not at the most to pay
@@ -1765,13 +1824,138 @@ local function heldCrafts(lines)
 	return k or 0
 end
 
+-- A trip to the auction house while a profession is followed (Follow.lua):
+-- once the stretch of now is paid whole, the ones after it too, so that one
+-- trip serves several. Never the player's gold: what is bought ahead stops
+-- at half of what there was when the auction house opened (L.AHEAD; past
+-- it, at a tenth of what there is: a few silver more are not worth a trip;
+-- the stretch of now may go down to the reserve), fees and lessons on the
+-- way counted, at what the free slots of the bags hold, and at what is not
+-- known yet (a price, a recipe no trainer was seen to teach, a rank the
+-- character's level does not allow). Whole stretches only.
+L.AHEAD, L.AHEAD_LITTLE = 0.5, 0.1
+-- The visit to the auction house under way: the gold it began with, and
+-- the skill its list goes to (`to`: a list bought in full does not grow
+-- new lines with the gold it saved).
+L.visit = nil
+ns.On("AUCTION_HOUSE_SHOW", function() L.visit = { money = GetMoney and num(GetMoney()) or 0 } end)
+ns.On("AUCTION_HOUSE_CLOSED", function() L.visit = nil end)
+
+-- The gold there is for the stretches after the one of now, which takes
+-- `now`; second value: what is left to spend once it is paid.
+local function aheadGold(now)
+	local spendable, _, money, base = ns.Sets.Budget()
+	local began = math.max(num(base), money, num(L.visit and L.visit.money))
+	return math.min(spendable - now, math.max(money - math.ceil(began * L.AHEAD) - now, math.floor(money * L.AHEAD_LITTLE))), spendable - now
+end
+
+-- The stretches after the step's, in order: { rows (the tool to make first
+-- among them), to (the skill each ends at), fee (what ranks and lessons up
+-- to there cost) }.
+local function stretches(s)
+	local out, rows, past, fee = {}, {}, false, 0
+	local last = s.step[#s.step]
+	if not (last and last.kind == "c") then return out end
+	local cap = ns.Trainer and ns.Trainer.Cap and ns.Trainer.Cap(s.slug) or 0
+	for _, r in ipairs(s.rows) do
+		if past then
+			if r.kind == "r" then
+				if ns.Planner.StopRank(s.slug, cap) then break end
+				cap, fee = num(r.step.b), fee + num(r.step.fee)
+			elseif r.kind == "t" then
+				rows[#rows + 1] = r
+			elseif r.kind == "c" then
+				local l = r.learn
+				if r.np or not r.crafts or num(r.step.x) <= 0 then break end
+				if l and num(l.have) == 0 then
+					if not l.cost or not (l.how == "trainer" or l.how == "vendor" or l.how == "auction") then break end
+					if l.how ~= "auction" then fee = fee + l.cost end
+				end
+				rows[#rows + 1] = r
+				out[#out + 1] = { rows = rows, to = r.to, fee = fee }
+				rows = {}
+			end
+		elseif r == last then
+			past = true
+		end
+	end
+	return out
+end
+
+local function slotsOf(lines)
+	local V, n = ns.Vendor, 0
+	for _, e in ipairs(lines) do n = n + math.ceil(num(e.n) / math.max(1, V and V.StackOf and num(V.StackOf(e.i)) or 1)) end
+	return n
+end
+
+-- The stretches after the one `buys` pays whole, added to it: its lines and
+-- what comes from a merchant are then those of all of them together; `now`
+-- how many lines the first asks, `to` the skill they go to, `ahead` how many
+-- more stretches.
+function L.GoFurther(s, buys)
+	local list = ns.Sets and ns.Sets.Budget and ns.Planner and ns.Planner.StopRank and stretches(s) or {}
+	-- (A visit for something else, with nothing to buy for the stretch of now,
+	-- starts no shopping of its own: what was bought last time is enough.)
+	if L.visit and not L.visit.to and #buys.lines == 0 then L.visit.to = s.step[#s.step].to end
+	while L.visit and L.visit.to and #list > 0 and list[#list].to > L.visit.to do list[#list] = nil end
+	if #list == 0 then return buys end
+	local free = ns.Vendor and ns.Vendor.FreeSlots and ns.Vendor.FreeSlots()
+	local function cost(lines, vendor)
+		local sum, goods = 0, 0
+		for _, e in ipairs(lines) do sum = sum + num(e.n) * num(e.max) end
+		for _, e in ipairs(vendor) do goods = goods + num(e.n) * num(ns.Planner.MerchantPrice and ns.Planner.MerchantPrice(e.i) or e.value) end
+		return sum, goods
+	end
+	local now, goods = cost(buys.lines, buys.vendor)
+	local room, left = aheadGold(now + goods)
+	-- `k` more stretches: what they ask with the first, nil when it is too
+	-- much (the gold, the bags, something with no price).
+	local function try(k)
+		local rows = {}
+		for _, r in ipairs(s.step) do rows[#rows + 1] = r end
+		for j = 1, k do for _, r in ipairs(list[j].rows) do rows[#rows + 1] = r end end
+		local auction, vendor = L.Shopping(s.path, rows, L.Sure(), true)
+		if auction.unknown then return nil end
+		local lines = {}
+		for id, e in pairs(asLines(auction, room)) do
+			if num(e.max) <= 0 then return nil end
+			lines[#lines + 1] = { i = id, n = e.n, max = e.max, name = e.name, recipe = e.recipe, cv = e.cv }
+		end
+		-- (A recipe a merchant sells is learned at its own step.)
+		local bought = {}
+		for _, e in ipairs(vendor) do if not e.recipe then bought[#bought + 1] = { i = e.i, n = e.n, name = e.name, value = e.value, max = ns.VendorBuyPrice and ns.VendorBuyPrice(e.i) or nil } end end
+		local sum, more = cost(lines, bought)
+		-- What is ahead is what they ask over the stretch of now, which has
+		-- its own gold (L.WithinGold). With nothing of them to buy here, a
+		-- merchant's goods need only what there is to spend.
+		if sum - now + more - goods + list[k].fee > (sum > now and room or left) then return nil end
+		if free and slotsOf(lines) + slotsOf(bought) > free then return nil end
+		return { lines = inOrder(lines), vendor = bought }
+	end
+	-- (What they ask only grows with how many they are.)
+	local low, high, best = 0, #list, nil
+	while low < high do
+		local mid = math.ceil((low + high) / 2)
+		local got = try(mid)
+		if got then low, best = mid, got else high = mid - 1 end
+	end
+	if L.visit and not L.visit.to then L.visit.to = low > 0 and list[low].to or s.step[#s.step].to end
+	if not best then return buys end
+	buys.now, buys.ahead, buys.to = #buys.lines, low, list[low].to
+	-- (The stretch's own recipe, sold by a merchant.)
+	for k = #buys.vendor, 1, -1 do if buys.vendor[k].recipe then table.insert(best.vendor, 1, buys.vendor[k]) end end
+	buys.lines, buys.vendor = best.lines, best.vendor
+	return buys
+end
+
 -- A step (`s`: stepOf's) as it can be bought with `gold`: { lines (at the
 -- auction house), vendor ({ i, n, name, max }), crafts (those they make,
 -- what is held among them), wanted (the step's), note (why fewer), missing
 -- (the gold its recipe asks over what there is), unpriced
 -- (what no price is known of), asks (what the whole stretch costs) }: no craft without its price, so nothing is
--- bought for one that cannot be made.
-function L.StepBuys(s, gold)
+-- bought for one that cannot be made. `further`: with the stretches after it
+-- (L.GoFurther).
+function L.StepBuys(s, gold, further)
 	local lines = L.StepLines(s)
 	local wanted = num(lines.crafts)
 	for _, e in ipairs(lines.unpriced) do
@@ -1801,6 +1985,7 @@ function L.StepBuys(s, gold)
 		local n = e.per and math.min(num(e.n), unitsFor(e, out.crafts)) or e.recipe and num(e.n) or 0
 		if n > 0 then out.vendor[#out.vendor + 1] = { i = e.i, n = n, name = e.name, recipe = e.recipe, max = ns.VendorBuyPrice and ns.VendorBuyPrice(e.i) or nil } end
 	end
+	if further and wanted > 0 and out.crafts >= wanted and not out.missing then return L.GoFurther(s, out) end
 	return out
 end
 
@@ -1816,9 +2001,9 @@ function L.MerchantLines()
 		local s = stepOf(p)
 		if s and #s.step > 0 then
 			sets = sets or ns.Sets and ns.Sets.Current and ns.Sets.Current() or nil
-			local buys = L.StepBuys(s, pathGold(sets))
+			local buys = L.StepBuys(s, pathGold(sets), ns.Follow and ns.Follow.IsPath() and true or nil)
 			for _, e in ipairs(buys.vendor) do
-				if not e.recipe then out[#out + 1] = { i = e.i, n = e.n, name = e.name, prof = p.name, max = e.max, ready = #buys.lines == 0 } end
+				if not e.recipe then out[#out + 1] = { i = e.i, n = e.n, name = e.name, prof = p.name, max = e.max, ready = (buys.now or #buys.lines) == 0 } end
 			end
 		end
 	end

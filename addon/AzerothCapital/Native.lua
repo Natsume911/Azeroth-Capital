@@ -809,8 +809,16 @@ function N.Verdict(itemID, link, o)
 
 	-- All of it better crafted than sold (Home.lua H.CraftKeep).
 	if craft and inBags > 0 and not bound and craft.n >= inBags then
-		return { text = string.format(T("Tienilo per creare %s", "Keep it to craft %s"), craft.name), color = GREEN, kind = "keep",
-			context = string.format(T("+%s a creazione, più che a venderlo così", "+%s a craft, more than selling it as it is"), coins(craft.gain)) }
+		local sold = G and G.Outlet and G.Outlet(itemID, { qty = inBags })
+		sold = sold and (sold.outlet == "auction" and tonumber(sold.auction) or sold.outlet == "merchant" and (tonumber(sold.merchant) or 0) * inBags) or nil
+		local context
+		if positive(sold) then
+			context = string.format(inBags > 1 and T("Venduti adesso: %s. Usandoli guadagni circa %s in più", "Sold now: %s. Using them brings about %s more")
+				or T("Venduto adesso: %s. Usandolo guadagni circa %s in più", "Sold now: %s. Using it brings about %s more"), coins(sold), coins(craft.all or craft.gain))
+		else
+			context = string.format(T("+%s a creazione, più che a venderlo così", "+%s a craft, more than selling it as it is"), coins(craft.gain))
+		end
+		return { text = string.format(inBags > 1 and T("Tienili per creare %s", "Keep them to craft %s") or T("Tienilo per creare %s", "Keep it to craft %s"), craft.name), color = GREEN, kind = "keep", context = context }
 	end
 
 	-- Sell. Not what was bought to disenchant: its word is the disenchant

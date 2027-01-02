@@ -1260,6 +1260,9 @@ function S.ButtonFor(t)
 		local A = ns.NativeAuction
 		if t.key == "sell" then
 			return { kind = "key", label = ns.T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = ns.T("Vendi", "Sell"), enabled = true }
+		elseif SEARCHES[t.key] and ns.Basket and ns.Basket.Shown() then
+			-- (The shopping list beside the window has its own button.)
+			return { kind = "none" }
 		elseif SEARCHES[t.key] and not (A and A.Side and A.Side() == "sell") then
 			return { kind = "key", label = ns.T("Cerca il prossimo", "Search the next one"), short = ns.T("Cerca", "Search"), enabled = true }
 		end
@@ -1416,6 +1419,37 @@ function S.Press()
 	ns.Safe(ns.NextAction, true)
 	if ns.Terminal and ns.Terminal.Refresh then ns.Safe(ns.Terminal.Refresh) end
 end
+
+-- What comes after a place's errand is done, for the button that did it
+-- (the shopping list's, the merchant panel's): { task, title, button }, the
+-- step of what is followed, else the guide's; nil when nothing is left to
+-- do. S.Take does it.
+function S.Onward()
+	local F = ns.Follow
+	local t = F and F.Get() and F.Task(S.Tasks()) or nil
+	if not t then
+		local card = S.Card()
+		t = not (card.done or card.first) and card.task or nil
+	end
+	if not t or t.key == "nothing" then return nil end
+	local b = S.ButtonFor(t)
+	-- (A profession with no recipe to open it on: only its own button can.)
+	if b.kind == "open" and not t.spell then b = { kind = "none" } end
+	return { task = t, title = t.title, button = b }
+end
+function S.Take(a)
+	local b = a and a.button or { kind = "none" }
+	if b.kind == "none" or b.enabled == false then return false end
+	if b.kind == "open" then
+		ns.Home.OpenRecipe(a.task.spell, a.task.n)
+	elseif b.kind == "go" then
+		ns.Places.Go(b.place)
+	else
+		S.Press()
+	end
+	return true
+end
+
 local nextButton = CreateFrame("Button", "AzerothCapitalNextButton", UIParent)
 -- A macro bound to a key may click on key down or key up: both are
 -- listened to. A binding that sends both (SetBindingClick) would make one

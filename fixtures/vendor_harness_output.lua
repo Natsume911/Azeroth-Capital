@@ -77,8 +77,6 @@ AzerothCapitalDB = {
 					["name"] = "Merchant's Favor",
 				},
 			},
-			["ends"] = {
-			},
 			["equipped"] = {
 				[1] = {
 					["b"] = true,
@@ -123,8 +121,6 @@ AzerothCapitalDB = {
 			["playToday"] = {
 				["d"] = "20251206",
 				["s"] = 641,
-			},
-			["posts"] = {
 			},
 			["professions"] = {
 				[1] = {
@@ -913,7 +909,7 @@ AzerothCapitalDB = {
 			[8] = "path to 300 in game: thresholds of 2500 recipes (client 1.60.1.70707); listed by the game: none yet (open a profession)",
 			[9] = "map art of 0 maps, 0 explored areas; API missing; world map pins not drawn yet",
 			[10] = "trainer windows read: none read yet; API missing, no item links",
-			[11] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?; visit state not readable",
+			[11] = "game windows: auction AuctionHouseFrame, bank ?, craft ProfessionsFrame, mail ?, merchant ?, trainer ?; visit state not readable",
 			[12] = "game calendar: 4 events in 3 months (faire 1, holiday 1, other 1, raid 1), read 0 min ago",
 			[13] = "world pack: unreadable",
 			[14] = "World data: Efficient Games (CC BY 4.0), selected and merged across game builds",

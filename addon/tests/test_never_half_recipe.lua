@@ -41,6 +41,7 @@ end
 local ns = mock.loadAddon("../AzerothCapital")
 mock.fire("ADDON_LOADED", "AzerothCapital")
 mock.fire("PLAYER_LOGIN")
+AzerothCapitalDB.settings.basket = false -- the strip, without the list beside the window (test_basket.lua)
 AzerothCapitalDB.settings.autoScan = false
 local A, Q = ns.NativeAuction, ns.Queue
 local ah = mock.installBlizzardFrames()

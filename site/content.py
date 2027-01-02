@@ -193,8 +193,12 @@ T = {
         "addon_h1": "Addon per fare oro in WoW: Forever",
         "addon_description": "Addon gratuito per fare oro in WoW: Forever: un verdetto in ogni tooltip, il profitto di ogni ricetta, il prezzo già scritto quando vendi, le professioni da 1 a 300 spendendo meno.",
         # What the latest version brought (CHANGELOG.md), on the addon's page.
-        "addon_new_title": "Novità della 0.30: ti avvisa prima che una creazione vada in perdita",
+        "addon_new_title": "Novità della 0.30: tutta la spesa in una lista, con un pulsante",
         "addon_new": (
+            "La tua spesa in una lista sola: alla casa d'aste trovi insieme tutto quello che ti manca, per la professione che stai portando a 300, per le ricette che hai scelto e per il piano del giorno. Vedi il totale e quanto oro ti resta, togli quello che non vuoi e compri sempre dallo stesso pulsante, un materiale per clic: di più il gioco non accetta. Niente ricerche, niente numeri da scrivere, e un prezzo salito è in rosso",
+            "Mai «e adesso?»: finita la spesa, lo stesso pulsante diventa il passo dopo: la posta, il mercante, la professione, la vendita. Vale per portare una professione a 300 e per quello che crei da vendere",
+            "Non ti svuota le tasche: almeno un quarto dell'oro che hai in borsa resta lì, e la merce che devi ancora vendere non conta come oro",
+            "Meno passaggi fino a 300: un clic impara dall'istruttore tutte le ricette del percorso, un clic compra tutte le righe dal mercante, e la ricetta successiva si sceglie da sola. In un percorso simulato con 300 monete d'oro, Incantamento chiede 3 visite alla casa d'aste invece di 12",
             "Una creazione che non conviene più te lo dice prima che compri. I prezzi si muovono mentre vai alla casa d'aste: se una ricerca trova un materiale troppo caro, una riga in mezzo allo schermo dice quale prezzo è cambiato e quanto perderesti su ogni pezzo. Comprare resta un tuo clic",
             "Vince sempre il prezzo più recente: quello che hai cercato per ultimo vale finché non si vede qualcosa di più nuovo, su Oggi, nella finestra della professione, nei tooltip e quando vendi",
             "Un clic apre la ricetta: premi 40 × Enchanted Leather e Enchanting si apre proprio lì, con il numero da creare. Compra i materiali conta per gli stessi quaranta",
@@ -495,8 +499,12 @@ T = {
         "addon_h1": "Gold-making addon for WoW: Forever",
         "addon_description": "Free gold-making addon for WoW: Forever: a verdict in every tooltip, each recipe's profit, the price typed when you sell, professions 1-300 for the least gold.",
         # What the latest version brought (CHANGELOG.md), on the addon's page.
-        "addon_new_title": "New in 0.30: it warns you before a craft turns into a loss",
+        "addon_new_title": "New in 0.30: all your shopping in one list, with one button",
         "addon_new": (
+            "Your shopping in one list: at the auction house all you still lack stands together, for the profession you are taking to 300, the recipes you chose and the day's plan. You see the total and the gold you keep, leave out what you do not want and buy from the same button, one material a click: the game takes no more. No searches, no numbers to type, and a price that went up is in red",
+            "Never \"and now what?\": the shopping done, the same button is the next step: the mailbox, the merchant, the profession, the sale. For a profession going to 300 and for what you craft to sell alike",
+            "It never empties your purse: at least a quarter of the gold you hold stays, and the goods you have yet to sell are not counted as gold",
+            "Fewer steps to 300: one click learns every recipe your path uses at the trainer, one buys every line at the merchant, and the next recipe is picked by itself. On a simulated path with 300g, Enchanting takes 3 visits to the auction house where it took 12",
             "A craft that stops paying is said before you buy. Prices move while you walk to the auction house: when a search finds a material too dear, one line in the middle of the screen says which price moved and how much each craft would lose. Buying stays your click",
             "The newest price wins, everywhere: what you searched last counts until something newer is seen, on Today, in the profession window, in the tooltips and when you sell",
             "One click opens the recipe: press 40 × Enchanted Leather and Enchanting opens right on it, with the number to make. Buy the materials counts for the same forty",

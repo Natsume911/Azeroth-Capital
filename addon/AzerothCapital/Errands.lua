@@ -128,12 +128,13 @@ end
 
 -- A small panel beside the game's window (or on the left of the screen
 -- when another addon replaces that window): a title, a few lines, one
--- button.
-local function panel(name, title, onClick, station)
+-- button. `key`: the name its place is kept under, when the station has
+-- another panel of its own.
+local function panel(name, title, onClick, station, key)
 	local Th = ns.Theme
 	local f = Th.Window(name, 260, 190, "HIGH", title)
 	-- Dragged, it stays where it is put; it closes with its game window.
-	ns.Windows.Attach(f, station, station, function(frame, host)
+	ns.Windows.Attach(f, key or station, station, function(frame, host)
 		if host then frame:SetPoint("TOPLEFT", host, "TOPRIGHT", 2, 0) else frame:SetPoint("LEFT", UIParent, "LEFT", 20, 60) end
 	end)
 	f:Hide()
@@ -161,16 +162,17 @@ local function setLines(f, lines)
 	end
 end
 
--- Shows or hides a panel at its station.
-local function showPanel(f, station, on)
+-- Shows or hides a panel at its station (`key`: as above).
+local function showPanel(f, key, on)
 	if not f then return end
 	if on and not f:IsShown() then
-		ns.Windows.Place(station)
+		ns.Windows.Place(key)
 		f:Show()
 	elseif not on and f:IsShown() then
 		f:Hide()
 	end
 end
+E.Panel, E.SetLines, E.ShowPanel = panel, setLines, showPanel
 
 -- ------------------------------------------------------------- merchant
 
@@ -188,14 +190,18 @@ local function onItsWay(id)
 	if not c or ns.Clock() - c.at >= E.ARRIVES then return 0 end
 	return c.n - arrived(id, c)
 end
+local function arriving()
+	for id in pairs(coming) do if onItsWay(id) > 0 then return true end end
+	return false
+end
 
 -- The merchant reagents this merchant sells, still to buy: the plan's,
 -- only for the crafts whose whole set the gold and the auction house can
 -- complete (Sets.lua), each with the craft it is for; then those of the
--- paths' next steps (Leveling.lua L.MerchantLines). The plan's count what
--- was bought by the purchases' log; the others by the bags, so what a click
--- just bought is taken off them until it is there (a second click right
--- after the first).
+-- paths' next steps (Leveling.lua L.MerchantLines). Those of no craft count
+-- what was bought by the purchases' log; the others by the bags, so what a
+-- click just bought is taken off them until it is there (a second click
+-- right after the first).
 function E.VendorList()
 	if not (GetMerchantNumItems and C_MerchantFrame and C_MerchantFrame.GetItemInfo) then return {} end
 	local sold = {}
@@ -211,8 +217,10 @@ function E.VendorList()
 	local sets = ns.Sets and ns.Sets.Compute()
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
 		local s = l.vendor and sold[l.i]
-		if s and l.need > 0 then
-			out[#out + 1] = { i = l.i, name = l.name, need = l.need, index = s.index, price = s.price, stack = s.stack, left = s.left, line = l }
+		-- (A craft's set counts the bags, what is not of one the record.)
+		local need = l.need - (l.set and onItsWay(l.i) or 0)
+		if s and need > 0 then
+			out[#out + 1] = { i = l.i, name = l.name, need = need, index = s.index, price = s.price, stack = s.stack, left = s.left, line = l }
 		end
 	end
 	for _, l in ipairs(ns.Leveling and ns.Leveling.MerchantLines and ns.Leveling.MerchantLines() or {}) do
@@ -249,12 +257,34 @@ E.merchantStatus = ""
 -- what the merchant has left and the free slots (a purchase fills at most
 -- one: the merchant's own limit is a stack), at most E.CALLS purchases.
 E.CALLS = 6
-local function batch(e)
+-- (`money`, `slots`: what the lines before it leave, when several are bought.)
+local function batch(e, money, slots)
+	money, slots = money or (GetMoney() or 0), slots or math.max(1, freeSlots())
 	local most = tonumber(GetMerchantItemMaxStack and GetMerchantItemMaxStack(e.index)) or 20
 	local per = math.max(1, math.floor(most / e.stack))
-	local n = math.min(math.ceil(e.need / e.stack), per * math.min(E.CALLS, math.max(1, freeSlots())), math.floor((GetMoney() or 0) / math.max(1, e.price)))
+	local n = math.min(math.ceil(e.need / e.stack), per * math.min(E.CALLS, slots), math.floor(money / math.max(1, e.price)))
 	if e.left then n = math.min(n, e.left) end
 	return n * e.stack, n * e.price, per * e.stack
+end
+
+-- What one click buys: every line this merchant sells, each as `batch` has
+-- it, in order, with the gold and the slots the ones before it leave (after
+-- the first, the gold over the reserve: Sets.lua), at most E.ALL purchases
+-- in all: { { e, qty, cost, per } }, and the whole cost.
+E.ALL = 18
+local function trolley(list)
+	local out, total, money, slots, calls = {}, 0, GetMoney() or 0, freeSlots(), E.ALL
+	local spend = ns.Sets and ns.Sets.Budget and ns.Sets.Budget() or money
+	for k, e in ipairs(list) do
+		if slots <= 0 or calls <= 0 then break end
+		local qty, cost, per = batch(e, k == 1 and money or math.max(0, math.min(money, spend - total)), math.min(slots, calls))
+		if qty > 0 and cost <= money then
+			local n = math.ceil(qty / per)
+			out[#out + 1] = { e = e, qty = qty, cost = cost, per = per }
+			total, money, slots, calls = total + cost, money - cost, slots - n, calls - n
+		end
+	end
+	return out, total
 end
 
 -- What came of the clicks E.ARRIVES seconds old: a purchase the merchant
@@ -343,7 +373,7 @@ if type(BuyMerchantItem) == "function" and hooksecurefunc then
 	ns.HookGame("BuyMerchantItem", function(index, qty) ns.Safe(E.BoughtHere, index, qty) end)
 end
 
--- The next line bought, all of it with the one click the button names.
+-- Every line bought, with the one click the button names.
 function E.BuyNext()
 	local e = E.VendorList()[1]
 	if not e then return false end
@@ -352,22 +382,27 @@ function E.BuyNext()
 		E.merchantStatus = ns.T("Borse piene.", "Bags full.")
 		return false
 	end
-	local qty, cost, per = batch(e)
-	if qty <= 0 or cost > (GetMoney() or 0) then
+	E.Settle()
+	local goods, total = trolley(E.VendorList())
+	if #goods == 0 then
 		E.merchantStatus = ns.T("Oro insufficiente.", "Not enough gold.")
 		return false
 	end
-	E.Settle()
-	local had, paid = count(e.i), (GetMoney() or 0) - cost
-	local left = qty
+	-- (The gold left once all of it is paid: E.Settle reads it for each.)
+	local paid = (GetMoney() or 0) - total
+	local said = {}
 	pressed = ns.Clock()
-	while left > 0 do
-		local n = math.min(left, per)
-		BuyMerchantItem(e.index, n)
-		left = left - n
+	for _, x in ipairs(goods) do
+		local had, left = count(x.e.i), x.qty
+		while left > 0 do
+			local n = math.min(left, x.per)
+			BuyMerchantItem(x.e.index, n)
+			left = left - n
+		end
+		bought(x.e.i, x.qty, x.cost, had, paid)
+		said[#said + 1] = string.format("%d × %s", x.qty, x.e.name)
 	end
-	bought(e.i, qty, cost, had, paid)
-	E.merchantStatus = string.format(ns.T("Comprati %d × %s.", "Bought %d × %s."), qty, e.name)
+	E.merchantStatus = string.format(ns.T("Comprati: %s.", "Bought: %s."), table.concat(said, ", "))
 	return true
 end
 
@@ -384,28 +419,49 @@ local function refreshMerchant()
 		local line = list[k].line
 		lines[k] = string.format("%s ×%d", list[k].name, list[k].need) .. ((line and line.set and ns.Sets) and (" · " .. ns.Sets.For(line)) or list[k].level and (" · " .. ns.T("per salire", "to level")) or "")
 	end
+	-- Everything bought: the button is the step after (Session.lua S.Onward).
+	local e = list[1]
+	local coming = not e and arriving()
+	local after = not e and not coming and ns.Session and ns.Session.Onward() or nil
+	E.merchantAfter = after and after.button.kind ~= "none" and after or nil
+	if after then lines[1] = string.format(ns.T("Adesso: %s", "Now: %s"), after.title) end
 	setLines(f, lines)
 	f.status:SetText(E.merchantStatus)
-	local e = list[1]
 	if e then
-		local qty, cost = batch(e)
-		f.button:SetText(string.format(ns.T("Compra %d × %s (%s)", "Buy %d × %s (%s)"), qty, e.name, ns.Money(cost)))
-		if qty > 0 then f.button:Enable() else f.button:Disable() end
-	else
+		local goods, total = trolley(list)
+		local one = #goods == 1 and goods[1] or nil
+		f.button:SetText(#goods > 1 and string.format(ns.T("Compra tutto (%s)", "Buy it all (%s)"), ns.Money(total))
+			or string.format(ns.T("Compra %d × %s (%s)", "Buy %d × %s (%s)"), one and one.qty or 0, one and one.e.name or e.name, ns.Money(total)))
+		if #goods > 0 then f.button:Enable() else f.button:Disable() end
+	elseif E.merchantAfter then
+		f.button:SetText(after.button.label)
+		f.button:Enable()
+	elseif coming then
 		f.button:SetText(ns.T("Fatto", "Done"))
 		f.button:Disable()
+	else
+		f.button:SetText(ns.T("Chiudi", "Close"))
+		f.button:Enable()
 	end
 end
 E.RefreshMerchant = refreshMerchant
+
+-- The panel's button: buys; with everything bought, the step after.
+function E.MerchantPress()
+	if E.VendorList()[1] then
+		E.BuyNext()
+		return refreshMerchant()
+	end
+	local after = E.merchantAfter
+	E.merchantFrame:Hide()
+	if after then ns.Session.Take(after) end
+end
 
 ns.On("MERCHANT_SHOW", function()
 	E.atMerchant = true
 	E.merchantStatus = ""
 	if #E.VendorList() == 0 then return end
-	E.merchantFrame = E.merchantFrame or panel("AzerothCapitalMerchantPanel", ns.T("Da comprare qui", "To buy here"), function()
-		E.BuyNext()
-		refreshMerchant()
-	end, "merchant")
+	E.merchantFrame = E.merchantFrame or panel("AzerothCapitalMerchantPanel", ns.T("Da comprare qui", "To buy here"), E.MerchantPress, "merchant")
 	refreshMerchant()
 end)
 ns.On("MERCHANT_CLOSED", function()
@@ -475,31 +531,56 @@ local function mailThings()
 	return n
 end
 
--- One thing out of the first collectable mail: its gold, else one item.
+-- The materials a letter brings that the step followed is waiting for.
+local function wanted(i, need)
+	for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
+		local _, item = GetInboxItem(i, a)
+		if item and need[item] then return true end
+	end
+	return false
+end
+
+-- One thing out of the first collectable mail: its gold, else one item. In
+-- bags nearly full, the gold (it takes no room) and what the step followed
+-- waits for come before the rest.
 function E.CollectStep()
 	-- The last try took something: it does not count against its header.
 	local things = mailThings()
 	if last and things < last.things and (stuck[last.key] or 0) > 0 then stuck[last.key] = stuck[last.key] - 1 end
 	last = nil
+	local order = {}
 	for i = 1, (GetInboxNumItems() or 0) do
-		if collectable(i) then
-			-- Its invoice first: once the gold is taken the letter is gone.
-			if ns.CaptureMail then ns.CaptureMail() end
-			local key = letterKey(i)
-			stuck[key] = (stuck[key] or 0) + 1
-			last = { key = key, things = things }
-			local _, _, _, _, money, _, _, itemCount = GetInboxHeaderInfo(i)
-			if (money or 0) > 0 then
-				TakeInboxMoney(i)
-				return true
-			end
-			if (itemCount or 0) > 0 then
-				if freeSlots() == 0 then return false, ns.T("Borse piene: libera spazio e premi Ritira.", "Bags full: make room and press Collect.") end
-				for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
-					if GetInboxItem(i, a) then
-						TakeInboxItem(i, a)
-						return true
-					end
+		if collectable(i) then order[#order + 1] = i end
+	end
+	if #order > freeSlots() then
+		local st = ns.Follow and ns.Follow.State()
+		local need = st and type(st.need) == "table" and st.need or {}
+		local first, rest = {}, {}
+		for _, i in ipairs(order) do
+			local into = ((select(5, GetInboxHeaderInfo(i))) or 0) > 0 or wanted(i, need)
+			into = into and first or rest
+			into[#into + 1] = i
+		end
+		for _, i in ipairs(rest) do first[#first + 1] = i end
+		order = first
+	end
+	for _, i in ipairs(order) do
+		-- Its invoice first: once the gold is taken the letter is gone.
+		if ns.CaptureMail then ns.CaptureMail() end
+		local key = letterKey(i)
+		stuck[key] = (stuck[key] or 0) + 1
+		last = { key = key, things = things }
+		local _, _, _, _, money, _, _, itemCount = GetInboxHeaderInfo(i)
+		if (money or 0) > 0 then
+			TakeInboxMoney(i)
+			return true
+		end
+		if (itemCount or 0) > 0 then
+			if freeSlots() == 0 then return false, ns.T("Borse piene: libera spazio e premi Ritira.", "Bags full: make room and press Collect.") end
+			for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
+				if GetInboxItem(i, a) then
+					TakeInboxItem(i, a)
+					return true
 				end
 			end
 		end
@@ -652,7 +733,9 @@ function E.BankNeeds()
 	if not ns.db then return {} end
 	local need, followed = {}, {}
 	if ns.Follow then ns.Follow.BankNeeds(followed) end
-	if not d and next(followed) == nil then return {} end
+	-- (What the player asked to take from there to sell: Moments.lua.)
+	local idle = E.idle or {}
+	if not d and next(followed) == nil and next(idle) == nil then return {} end
 	-- (A material the plan has made first: those held of it, and for the
 	-- others what making them takes: Sets.lua S.TakesAll.)
 	local plan = {}
@@ -684,10 +767,11 @@ function E.BankNeeds()
 		if not planned[l.i] and not sell[l.i] and left > 0 and not kept(l.i) then sell[l.i] = left end
 	end
 	for id, n in pairs(sell) do need[id] = (need[id] or 0) + n end
+	for id, n in pairs(idle) do need[id] = math.max(need[id] or 0, n) end
 	local out = {}
 	for id, n in pairs(need) do
 		local missing = n - bagCount(id)
-		if missing > 0 then out[#out + 1] = { i = id, n = missing, sell = sell[id] ~= nil or nil } end
+		if missing > 0 then out[#out + 1] = { i = id, n = missing, sell = (sell[id] or idle[id]) ~= nil or nil } end
 	end
 	table.sort(out, function(a, b) return a.i < b.i end)
 	return out
@@ -849,6 +933,14 @@ local function bankStep()
 	else
 		endBank(bag and freeSlots() == 0 and ns.T("Borse piene.", "Bags full.") or nil)
 	end
+end
+
+-- Takes what sells from the bank, by the player's click (Moments.lua):
+-- { [itemID] = how many the bags are to hold }.
+function E.TakeToSell(want)
+	E.idle = want
+	E.bankFrame = E.bankFrame or panel("AzerothCapitalBankPanel", ns.T("Dalla banca", "From the bank"), E.ToggleBank, "bank")
+	return E.StartBank(false)
 end
 
 -- Starts taking from the bank (`auto`: by itself, when the bank opened).

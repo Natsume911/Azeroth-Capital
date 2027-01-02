@@ -58,10 +58,15 @@ local function trim(t)
 	return keep
 end
 
+-- (Read only: a record never written is not made by looking at it.)
+local function read(c, key)
+	return type(c) == "table" and type(c[key]) == "table" and list(c, key) or {}
+end
+
 -- The posts of a character, parsed: { id, item, qty, price, at, hours, … , index }.
 function A.Posts(c)
 	local out = {}
-	for i, s in ipairs(list(c, "posts")) do
+	for i, s in ipairs(read(c, "posts")) do
 		local f = A.Fields(s)
 		out[#out + 1] = { id = num(f[1]) or 0, item = num(f[2]), qty = num(f[3]) or 0, price = num(f[4]), at = num(f[5]) or 0,
 			hours = num(f[6]) or 24, deposit = num(f[7]), advice = num(f[10]), house = f[11], index = i }
@@ -71,7 +76,7 @@ end
 
 function A.Ends(c)
 	local out = {}
-	for _, s in ipairs(list(c, "ends")) do
+	for _, s in ipairs(read(c, "ends")) do
 		local f = A.Fields(s)
 		out[#out + 1] = { id = num(f[1]) or 0, item = num(f[2]), qty = num(f[3]) or 0, outcome = f[4], at = num(f[5]) or 0, source = f[6] }
 	end

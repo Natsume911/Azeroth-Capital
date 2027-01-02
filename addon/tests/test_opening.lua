@@ -336,10 +336,10 @@ do
 	rest()
 	check(ns.Kept("test:keep") and ns.Memo("test:outer", function() return ns.Home.CraftKeep(id) ~= nil end) == true and ns.Kept("test:outer"), "worked out again: good")
 	local second = tip()
-	check(has(second, "Tienilo per creare Elixir"), "the same tooltip drawn again, the same second: the answer: " .. second)
+	check(has(second, "Tienili per creare Elixir"), "the same tooltip drawn again, the same second: the answer: " .. second)
 	-- Something else moved, as many of it as before: the last word stays.
 	ns.Moved()
-	check(has(tip(), "Tienilo per creare Elixir"), "another thing moved: the word it had, no flicker")
+	check(has(tip(), "Tienili per creare Elixir"), "another thing moved: the word it had, no flicker")
 	rest()
 	-- In a fight nothing is worked out: said so.
 	fighting = true
@@ -351,7 +351,7 @@ do
 	rest()
 	tip()
 	rest()
-	check(has(tip(), "Tienilo per creare Elixir"), "after it: the answer")
+	check(has(tip(), "Tienili per creare Elixir"), "after it: the answer")
 	-- Used up, and as many bought again: the last word, of when none was
 	-- held, is not theirs.
 	held = 0
@@ -364,7 +364,7 @@ do
 	first = tip()
 	check(has(first, "Vendere o tenere: un attimo"), "used up and bought again, as many as before: not sell: " .. first)
 	rest()
-	check(has(tip(), "Tienilo per creare Elixir"), "then the answer")
+	check(has(tip(), "Tienili per creare Elixir"), "then the answer")
 	C_Item.GetItemCount, ns.Home.CraftKeep = count, keep
 	-- What no recipe asks for is never kept: its word at once, the first
 	-- time it is looked at too, in a fight too.
