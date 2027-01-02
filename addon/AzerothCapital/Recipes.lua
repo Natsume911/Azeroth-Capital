@@ -86,6 +86,7 @@ function R.List(slug)
 			list[#list + 1] = entry(slug, r, { name = r.name, out = num(r.out) > 0 and r.out or nil, min = r.yield, max = r.yield, r = r.r })
 		end
 	end
+	P.MarkCopies(list)
 	lists[slug] = { listed = P.listed, found = found, db = ns.db, list = list }
 	return list, reading
 end
@@ -256,16 +257,17 @@ local function named(b)
 	end
 end
 
--- The items that teach a recipe. Second value: whether the names of some
--- are still to come (R.WAIT seconds after the last that came, the client
--- has no more to say).
+-- The items that teach a recipe: of two with one name, those named after it
+-- are the first's (Planner.lua P.MarkCopies). Second value: whether the
+-- names of some are still to come (R.WAIT seconds after the last that came,
+-- the client has no more to say).
 function R.Teachers(e)
 	local b = books[e.slug]
 	if not b then return NONE, gathering end
 	named(b)
 	-- (Some are named after what they make: «Recipe: Elixir of Giants».)
 	local product = e.out and ns.Items and ns.Items.Name(e.out)
-	local found = b.names[key(e.name)] or product and b.names[key(product)] or e.out and b.makes[e.out] or NONE
+	local found = not e.copy and (b.names[key(e.name)] or product and b.names[key(product)]) or e.out and b.makes[e.out] or NONE
 	return found, gathering or next(b.left) ~= nil and ns.Clock() - num(b.at) < R.WAIT
 end
 
@@ -274,7 +276,7 @@ end
 -- What a trainer's window said of a recipe: its skill and its price.
 local function lesson(e)
 	local skill, price
-	if ns.Trainer and ns.Trainer.Fact then skill, price = ns.Trainer.Fact(e.slug, e.out, e.name) end
+	if ns.Trainer and ns.Trainer.Fact then skill, price = ns.Trainer.Fact(e.slug, e.out, not e.copy and e.name or nil) end
 	if skill then return skill, price end
 	local known = ns.Planner.Lessons(e.slug)[e.id]
 	if known then return known[1], known[2] end

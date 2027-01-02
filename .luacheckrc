@@ -77,7 +77,7 @@ read_globals = {
 	"InviteUnit", "IsAddOnLoaded", "IsEquippedItem", "IsFishingLoot", "IsInGroup", "IsInGuild", "IsInInstance",
 	"IsInRaid", "IsMacClient", "IsPlayerSpell", "IsResting", "IsShiftKeyDown", "IsTradeskillTrainer",
 	"ItemLocation", "ContainerFrameCombinedBagsMixin", "issecurevariable", "issecrettable", "canaccesstable", "ScriptErrorsFrame", "BugGrabber", "WorldFrame", "GetPhysicalScreenSize", "LE_PARTY_CATEGORY_INSTANCE", "LoadAddOn", "MERCHANT_ITEMS_PER_PAGE", "MailFrame",
-	"MerchantFrame", "MerchantSellAllJunkButton", "Minimap", "PRICE_DISPLAY_WIDTH", "PlaySound", "ProfessionsFrame", "RaidNotice_AddMessage",
+	"MerchantFrame", "MerchantSellAllJunkButton", "Minimap", "PRICE_DISPLAY_WIDTH", "PlaySound", "ProfessionsFrame", "RaidNotice_AddMessage", "ReagentsFromBankAllowed",
 	"RaidWarningFrame", "ReloadUI", "SOUNDKIT", "ScrollUtil", "Settings", "TRADE_ENCHANT_SLOT", "TakeInboxItem",
 	"TakeInboxMoney", "TomTom", "TooltipDataProcessor", "TradeFrame", "TradeSkillFrame", "UIErrorsFrame",
 	"UIFrameFadeOut", "UIParent", "UISpecialFrames", "UiMapPoint", "UnitArmor", "UnitAttackPower",

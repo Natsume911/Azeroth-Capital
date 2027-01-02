@@ -34,15 +34,20 @@ local RECIPES = {
 	-- (One among the first of each profession: a client that answers for none
 	-- of the first sixty is not asked for the rest.)
 	[2385] = { name = "Plain Vest", out = 90006, r = { { 90013, 1 } } },
+	-- (Two of one name: the game's files keep a copy of the first from
+	-- another version of the game, which makes another item.)
+	[12048] = { name = "Black Vest", out = 90007, r = { { 90013, 1 } } },
+	[439086] = { name = "Black Vest", out = 90008, r = { { 90013, 1 } } },
 	[7418] = { name = "Enchant Bracer - Plain", r = { { 90014, 1 } } },
 }
-local names = { [90001] = "Elixir of Tests", [90002] = "Superior Test Potion", [90003] = "Test Bar", [90004] = "Test Mooncloth", [90005] = "Bound Test Robe", [90006] = "Plain Vest",
+local names = { [90001] = "Elixir of Tests", [90002] = "Superior Test Potion", [90003] = "Test Bar", [90004] = "Test Mooncloth", [90005] = "Bound Test Robe", [90006] = "Plain Vest", [90007] = "Black Vest", [90008] = "Black Vest",
 	[90010] = "Test Herb", [90011] = "Test Vial", [90012] = "Test Ore", [90013] = "Test Felcloth", [90014] = "Test Orb" }
 for id, n in pairs(names) do mock.itemInfo[id] = { n, 2, 50, 0, 20, 1, 7, 5, 0 } mock.cachedItems[id] = true end
 -- (class 9, by profession: 2 tailoring, 6 alchemy, 8 enchanting)
 mock.itemInfo[90101] = { "Recipe: Superior Test Potion", 2, 55, 0, 1, 1000, 9, 6, 0 }
 mock.itemInfo[90102] = { "Pattern: Test Mooncloth", 2, 55, 0, 1, 1000, 9, 2, 0 }
-mock.cachedItems[90101], mock.cachedItems[90102] = true, true
+mock.itemInfo[90103] = { "Pattern: Black Vest", 2, 41, 0, 1, 1000, 9, 2, 0 }
+mock.cachedItems[90101], mock.cachedItems[90102], mock.cachedItems[90103] = true, true, true
 
 local theirs, answers = C_TradeSkillUI.GetRecipeSchematic, true
 C_TradeSkillUI.GetRecipeSchematic = function(id, ...)
@@ -153,7 +158,7 @@ do
 	local e = R.Get(17553)
 	eq(R.Ways(e)[1], nil, "nobody says yet where it is learned")
 	-- A merchant seen, at a place; its pattern on sale at auction.
-	ns.db.merchants = { ["501"] = { name = "Demo Merchant", faction = "Alliance", items = { { i = 90101, p = 12000, n = 1, a = 1 } } } }
+	ns.db.merchants = { ["501"] = { name = "Demo Merchant", faction = "Alliance", items = { { i = 90101, p = 12000, n = 1, a = 1 }, { i = 90103, p = 7000, n = 1 } } } }
 	ns.db.places = { ["npc:501"] = { n = "Demo Merchant", z = "Demo Town", map = 1429, x = 42, y = 65 } }
 	AzerothCapitalAppData.recipes = { [90102] = { o = 90004, n = "Pattern: Test Mooncloth", f = "tailoring", k = 250 } }
 	AzerothCapitalAppData.generated = mock.now
@@ -181,6 +186,12 @@ do
 	ns.Trainer.Fact = function(slug, _, name) if slug == "alchemy" and name == "Superior Test Potion" then return 215, 9000 end end
 	ways = R.Ways(e)
 	check(ways[1].how == "trainer" and ways[1].price == 9000 and ways.skill == 215 and ways.est == false, "a trainer first, with its price and skill")
+	ns.Trainer.Fact = fact
+	-- Of two recipes of one name, what teaches the name teaches the first.
+	local vest, copy = R.Get(12048), R.Get(439086)
+	check(vest and copy and R.Ways(vest)[1] and R.Ways(vest)[1].item == 90103 and R.Ways(copy)[1] == nil, "the pattern is the first's: " .. tostring(copy and R.Ways(copy)[1] and R.Ways(copy)[1].how))
+	ns.Trainer.Fact = function(slug, _, name) if slug == "tailoring" and name == "Black Vest" then return 205, 5000 end end
+	check(R.Ways(vest)[1].how == "trainer" and R.Ways(copy)[1] == nil, "and the trainer's line too")
 	ns.Trainer.Fact = fact
 	-- What the game itself says, when nothing else does.
 	local said = ns.Leveling.SourceText

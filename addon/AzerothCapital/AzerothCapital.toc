@@ -22,6 +22,7 @@ Locales\es.lua
 Locales\fr.lua
 Core.lua
 Trail.lua
+Answers.lua
 News.lua
 Windows.lua
 Theme.lua

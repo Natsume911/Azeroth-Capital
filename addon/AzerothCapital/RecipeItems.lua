@@ -120,7 +120,8 @@ end
 -- Without the app: an item named "Recipe: X" (in any language: the part
 -- after the colon) against the recipes the profession window listed, of
 -- the profession the item is for (two professions have a recipe of one
--- name).
+-- name); of two in one profession, the first to turn yellow (the other is a
+-- copy: Planner.lua P.MarkCopies).
 local function byName(itemID)
 	if not (C_Item and C_Item.GetItemInfoInstant and C_Item.GetItemInfo) then return nil end
 	local its = R.Profession(itemID)
@@ -130,20 +131,27 @@ local function byName(itemID)
 	local taught = type(name) == "string" and name:match("^[^:]+:%s*(.+)$")
 	if not taught then return nil end
 	taught = ns.Plain(taught):lower()
-	for _, set in ipairs({ ns.db.unlearned or {}, ns.db.schematics or {} }) do
-		for spell, sch in pairs(set) do
-			if type(sch) == "table" and type(sch.name) == "string" and ns.Plain(sch.name):lower() == taught
-				and (not its or not sch.prof or (ns.ProfessionSlug(sch.prof) or its) == its) then
-				local v = ns.CraftQueue and ns.CraftQueue.Value and ns.CraftQueue.Value(spell)
-				return { o = sch.out, n = sch.name, p = v and v.profit or nil, u = v and v.onlyToday and v.usual or nil, d = v and v.sold or nil, local_ = true, spell = spell, prof = sch.prof }
+	local function first(sets)
+		local found, rec, yellow
+		for _, set in ipairs(sets) do
+			for spell, r in pairs(type(set) == "table" and set or {}) do
+				local of = type(r) == "table" and type(r.prof) == "string" and ns.ProfessionSlug(r.prof) or its
+				if type(r) == "table" and type(r.name) == "string" and ns.Plain(r.name):lower() == taught and (not its or of == its) then
+					local t = of and ns.Planner and ns.Planner.Thresholds(of)[spell]
+					local y = t and t[1] or math.huge
+					if not found or y < yellow or y == yellow and spell < found then found, rec, yellow = spell, r, y end
+				end
 			end
 		end
+		return found, rec
 	end
-	for spell, e in pairs(its == "enchanting" and type(ns.db.effects) == "table" and ns.db.effects or {}) do
-		if type(e) == "table" and type(e.name) == "string" and ns.Plain(e.name):lower() == taught and (not e.prof or ns.ProfessionSlug(e.prof) == its) then
-			return { n = e.name, f = its, local_ = true, spell = spell, prof = e.prof, effect = true }
-		end
+	local spell, sch = first({ ns.db.unlearned, ns.db.schematics })
+	if spell then
+		local v = ns.CraftQueue and ns.CraftQueue.Value and ns.CraftQueue.Value(spell)
+		return { o = sch.out, n = sch.name, p = v and v.profit or nil, u = v and v.onlyToday and v.usual or nil, d = v and v.sold or nil, local_ = true, spell = spell, prof = sch.prof }
 	end
+	local effect, e = first({ its == "enchanting" and ns.db.effects or nil })
+	if effect then return { n = e.name, f = its, local_ = true, spell = effect, prof = e.prof, effect = true } end
 	return nil
 end
 

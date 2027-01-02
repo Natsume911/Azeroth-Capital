@@ -12,7 +12,8 @@
 --   * every piece of the game it touches (Traces.lua);
 --   * the errors recorded, each with the steps before it (Trail.lua), what
 --     it costs (Perf.lua), and the game's windows never opened with this
---     version: what was not tried yet.
+--     version: what was not tried yet;
+--   * what the game answered to what only it can say (Answers.lua).
 --
 -- It makes one text to copy, and the app's diagnostics carry it too. What
 -- to look at is at its top, each line marked «!!».
@@ -915,12 +916,18 @@ local function steps()
 	for _, step in ipairs(L.Last(40)) do say("%s", unnamed(step)) end
 end
 
+-- What was tried and never worked is one to look at.
+local function answered()
+	for _, l in ipairs(ns.Answers.Say()) do (l.bad and wrong or say)("%s", unnamed(l.text)) end
+end
+
 -- ------------------------------------------------------------------ the run
 
 -- (The errors after what may make some.)
 local PARTS = {
 	{ "client", client }, { "files and functions", files }, { "last steps before the check", steps }, { "pages", tour }, { "tooltips", tooltips }, { "sums", sums },
 	{ "what the addon touches", touched }, { "errors", mistakes }, { "cost", speed }, { "windows of the game", visited },
+	{ "what the game answered", answered },
 }
 
 -- One part after the other, each on its own: one that breaks is told, and

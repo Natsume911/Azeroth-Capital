@@ -706,6 +706,7 @@ Taking mail, moving bank items and buying from a merchant need no click in the g
 - **All that it touches in the game** (`Traces.lua`): it goes through the game's own tables, field by field, and lists those this addon wrote last, its own frames in the game's windows, and how many fields other addons wrote; then the game's functions it watches and the events it listens to. A while after the first visit of the session to the auction house, the profession window, the bank, a merchant, the mailbox, a trainer or a trade, it looks at what the addon left in that window, and the check says it.
 - **The errors**, each with the addon's last steps before it (`Trail.lua`: a window opened, a page, a price written, a command, a fight; words of the addon's and numbers of items, no name and no amount of gold). Errors that name this addon inside the game's own windows, or in a click nobody guards, are recorded too.
 - **What was not tried yet**: the game's windows never opened with this version.
+- **What the game answered** (`Answers.lua`): some of what the addon relies on is seen only in the real game, and no test outside it can say. When one of those things happens it is counted as worked or not: a purchase confirmed by itself, several recipes learned with one press, a recipe opened from the addon, gear searched under its own key, goods put in a letter to another character of yours. The check also says whether crafting takes what lies in the bank, whether the merchant has the game's own button for the junk, whether the auction house and the profession window stay open together and how wide your interface is, from which skill and level a trainer offers each rank, how many of the recipes the game lists share another's name, and how a letter from a character of yours is signed (*name and surname*, never which). Nothing is tried for it: only what you do is looked at.
 
 What to look at is at the top of the report, marked `!!`; the whole is one text to copy, and the app's diagnostics file carries it after a `/reload`. The names of your characters and realms are taken out, those of other players known from the market and the chat are written `<player>`, and the pages where other players stand are looked at without a word of theirs; the addons you run and their versions are listed. It is kept until the next one, 30 days at most. It runs only when you ask.
 
@@ -1351,6 +1352,11 @@ check = {                       -- the last /ac check (dropped after 30 days)
   look = { "the scan: item 2447: cheapest 0", … }, l = { "== client", "level 58, …", … },        -- the report's lines
 }
 visits = { v = "0.30.0", auction = 3, bank = 1, … }   -- the game's windows opened with this version, how many times
+answers = {                     -- what the real game answered (Answers.lua), afresh for each version and build of the game
+  v = "0.30.0 <client build>",
+  confirm = { y = 12, n = 1, x = "no answer" }, … -- a thing that worked y times and did not n times, and why the last time (the addon's own words)
+  sender = { ["name and surname"] = true },       -- what was seen, in the addon's own words: never a name
+}
 errors = { { at = <unix>, m = "Guard.lua:12: …", n = times, v = "0.30.0", t = { "-12.4s auction house opens", … } }, … }  -- t: the steps before its first time
 perf = {                        -- the last /ac perf report (also written at logout)
   at = <unix>, v = "0.14.3", since = <unix: login or reset>,

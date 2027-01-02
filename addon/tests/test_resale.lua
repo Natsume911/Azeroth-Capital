@@ -690,7 +690,16 @@ do
 	mock.itemInfo[RECIPE][9] = 1
 	check(ns.RestockNews(t0 + 6500) == 0, "bound: no news")
 	mock.itemInfo[RECIPE][9] = 0
+	local purse = mock.player.money
+	mock.player.money = 3999
+	check(ns.RestockNews(t0 + 6500) == 0, "nobody is sent there for gold they do not have")
+	mock.player.money = purse
+	-- While something is followed, its line on the screen stays the only one.
+	local get, screen = ns.Follow.Get, #mock.onScreen
+	ns.Follow.Get = function() return "path", { p = "alchemy" } end
 	check(ns.RestockNews(t0 + 6500) == 1, "due in a few minutes, here, worth reselling: in the news")
+	check(#mock.onScreen == screen, "not in the middle of the screen while something is followed: " .. tostring(mock.onScreen[#mock.onScreen]))
+	ns.Follow.Get = get
 	local item = ns.News.Items(1)[1]
 	check(#ns.News.Items() == before + 1 and item.kind == "restock" and item.text:find("Nergal", 1, true) and item.text:find("Formula: Demo Enchant", 1, true)
 		and (item.text:find("in about 7 min", 1, true) or item.text:find("tra circa 7 min", 1, true)), "the news: " .. tostring(item and item.text))

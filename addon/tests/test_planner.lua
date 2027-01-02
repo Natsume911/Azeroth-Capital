@@ -620,5 +620,38 @@ do
 	check(p2.steps[1].n == "Boots" and p2.back >= p2.steps[1].ah * 200, "goods that bring well more than they cost are made, and counted at their price: " .. crafts(p2) .. " " .. tostring(p2.back))
 end
 
+-- Two recipes of one profession with one name: the game's files keep copies
+-- from another version of the game, which make another item and turn yellow
+-- later. What is found by the name (a trainer's line, a pattern) teaches the
+-- first: taken for the copy's too, the path waited at a trainer who had
+-- nothing left to teach.
+do
+	local VEST, COPY = 12048, 439086
+	local saved = { db.schematics, db.unlearned, db.trainers, db.merchants, db.scan, c.recipes, c.professions }
+	db.schematics = { [VEST] = { name = "Black Mageweave Vest", prof = "Tailoring", out = 9998, min = 1, max = 1, r = { { 4339, 2 }, { 8343, 3 } } } }
+	db.unlearned = { [COPY] = { name = "Black Mageweave Vest", prof = "Tailoring", out = 217246, min = 1, max = 1, r = { { 4339, 2 } } } }
+	db.trainers = { tailoring = { at = mock.now, lines = { ["Black Mageweave Vest"] = { s = 205, c = 5000, i = 9998, t = mock.now } } } }
+	mock.itemInfo[990041] = { "Pattern: Black Mageweave Vest", 1, 41, 0, 1, 1000, 9, 2, 0 }
+	mock.cachedItems[990041] = true
+	db.merchants = { [78] = { name = "Supplier", at = mock.now, b = ns.ClientBuild(), items = { { i = 990041, p = 900, n = 1 }, { i = 8343, p = 20, n = 1 } } } }
+	db.scan = { at = mock.now - 60, market = ns.Scan.Market(), listings = 10, items = { [4339] = { 100, 5000, 50, 100, { 100, 5000 } } } }
+	c.recipes, c.professions = { [VEST] = true }, { { name = "Tailoring", rank = 222, max = 300 } }
+	P.Listed()
+	ns.Touch()
+	local by = {}
+	for _, r in ipairs(P.Recipes("tailoring")) do by[r.id] = r end
+	check(by[VEST] and not by[VEST].copy and by[COPY] and by[COPY].copy, "of two with one name, the later one is the copy")
+	local env = P.Env("tailoring")
+	check(env.trainer(by[VEST]) == 205 and env.trainer(by[COPY]) == nil, "the trainer's line teaches the first alone: " .. tostring(env.trainer(by[COPY])))
+	check(env.recipeItem(by[VEST]) and env.recipeItem(by[VEST]).item == 990041 and env.recipeItem(by[COPY]) == nil, "and so does the pattern")
+	local q = L.Path("Tailoring")
+	local steps = {}
+	for _, s in ipairs(q and q.steps or {}) do steps[#steps + 1] = s.id end
+	check(q and q.own and not has(table.concat(steps, ","), tostring(COPY)), "a path never counts on the copy: " .. table.concat(steps, ","))
+	db.schematics, db.unlearned, db.trainers, db.merchants, db.scan, c.recipes, c.professions = saved[1], saved[2], saved[3], saved[4], saved[5], saved[6], saved[7]
+	P.Listed()
+	ns.Touch()
+end
+
 io.write(string.format("planner: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

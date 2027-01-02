@@ -138,8 +138,24 @@ function P.Thresholds(slug)
 	return t
 end
 
+-- Two recipes of a profession can share one name: the game's files keep
+-- copies from another version of the game, which make another item and turn
+-- yellow later. Who teaches the first teaches the name: a pattern or a
+-- trainer's line found by its name is never the copy's (`copy`), which the
+-- path would wait for when the first is learned already.
+function P.MarkCopies(list)
+	local first = {}
+	for _, r in ipairs(list) do
+		local f = first[r.name:lower()]
+		if not f or r.y < f.y or r.y == f.y and r.id < f.id then first[r.name:lower()] = r end
+	end
+	for _, r in ipairs(list) do r.copy = r.name ~= "" and first[r.name:lower()] ~= r or nil end
+	return list
+end
+
 -- The recipes of a profession the game has listed (learned or not), each
--- with its thresholds: { id, name, out, yield, r = { { item, qty } }, y, g }.
+-- with its thresholds: { id, name, out, yield, r = { { item, qty } }, y, g,
+-- copy }.
 function P.Recipes(slug)
 	local th, out, seen = P.Thresholds(slug), {}, {}
 	local db = ns.db or {}
@@ -157,7 +173,7 @@ function P.Recipes(slug)
 		end
 	end
 	table.sort(out, function(a, b) return a.id < b.id end)
-	return out
+	return P.MarkCopies(out)
 end
 
 -- The recipes of a profession whose window was never opened, from the
@@ -198,7 +214,7 @@ function P.Unopened(slug)
 			if n == 60 and #found == 0 then break end -- this client answers for none
 			if n % 20 == 0 then pause() end
 		end
-		e.list, e.reading = found, false
+		e.list, e.reading = P.MarkCopies(found), false
 		if #found > 0 then
 			P.Listed()
 			ns.Moved()
@@ -392,7 +408,7 @@ function P.Env(slug, gone)
 	-- else what the world catalogue has of the trainers' (third value).
 	function env.trainer(r)
 		local at, cost
-		if ns.Trainer then at, cost = ns.Trainer.Fact(slug, r.out > 0 and r.out or nil, r.name) end
+		if ns.Trainer then at, cost = ns.Trainer.Fact(slug, r.out > 0 and r.out or nil, not r.copy and r.name or nil) end
 		if at then return at, cost, false end
 		local t = P.Lessons(slug)[r.id]
 		if t then return t[1], t[2], true end
@@ -418,6 +434,7 @@ function P.Env(slug, gone)
 		end
 	end
 	function env.recipeItem(r)
+		if r.copy then return nil end
 		local index, pending = recipeItems()
 		if pending then env.pending = true end
 		local e = index[slug .. ":" .. r.name:lower()] or index[":" .. r.name:lower()]

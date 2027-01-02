@@ -1,5 +1,11 @@
 AzerothCapitalDB = {
 	["addon"] = "0.7.0",
+	["answers"] = {
+		["v"] = "0.7.0 1.60.1.71309",
+		["windows"] = {
+			["both stay, at 1365 units"] = true,
+		},
+	},
 	["calendar"] = {
 		["at"] = 1765000000,
 		["ev"] = {

@@ -244,6 +244,20 @@ do
 	ns.Touch()
 	a = R.Advice(13517)
 	check(a ~= nil and a.known, "a recipe you know is matched by name too")
+	-- Two recipes of one name (the second a copy from another version of the
+	-- game, never learned): the pattern teaches the first, known already.
+	local c = ns.Char()
+	local professions = c.professions
+	c.professions = { { name = "Tailoring", rank = 222, max = 300 } }
+	mock.itemInfo[990042] = { "Pattern: Black Mageweave Vest", 1, 41, 0, 1, 1000, 9, 2, 0 }
+	mock.cachedItems[990042] = true
+	AzerothCapitalDB.schematics[12048] = { name = "Black Mageweave Vest", prof = "Tailoring", out = 9998, min = 1, max = 1, r = { { 4339, 2 } } }
+	AzerothCapitalDB.unlearned[439086] = { name = "Black Mageweave Vest", prof = "Tailoring", out = 217246, min = 1, max = 1, r = { { 4339, 2 } } }
+	c.recipes[12048] = true
+	local entry = R.Entry(990042)
+	check(entry and entry.spell == 12048 and entry.o == 9998, "the pattern teaches the first of its name: " .. tostring(entry and entry.spell))
+	check(R.ForMe(990042) == nil, "nothing to learn from it once the first is known: " .. tostring(R.ForMe(990042)))
+	AzerothCapitalDB.schematics[12048], AzerothCapitalDB.unlearned[439086], c.recipes[12048], c.professions = nil, nil, nil, professions
 	check(R.Advice(271621) == nil and R.Advice(2447) == nil, "items that are not recipes are left alone")
 	-- Learned since: no longer among the unlearned.
 	C_TradeSkillUI.GetRecipeInfo = info
