@@ -137,7 +137,8 @@ local function panel(name, title, onClick, station, key)
 	local f = Th.Window(name, 260, 190, "HIGH", title)
 	-- Dragged, it stays where it is put; it closes with its game window.
 	ns.Windows.Attach(f, key or station, station, function(frame, host)
-		if host then frame:SetPoint("TOPLEFT", host, "TOPRIGHT", 2, 0) else frame:SetPoint("LEFT", UIParent, "LEFT", 20, 60) end
+		if host then return ns.Windows.Beside(frame, host, 2) end
+		frame:SetPoint("LEFT", UIParent, "LEFT", 20, 60)
 	end)
 	f:Hide()
 	f.lines = {}

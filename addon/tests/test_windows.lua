@@ -132,6 +132,118 @@ mock.fire("TRADE_SKILL_CLOSE")
 check(mail:IsShown(), "closing the auction house or a profession leaves the mail panel")
 mock.fire("MAIL_CLOSED")
 
+-- ------------------------------------------- clear of the other windows
+-- On a screen 1,920 wide and 1,080 high in the interface's units, a frame
+-- stands where its rectangle says; what was anchored to what is read back.
+do
+	local was = mock.screen
+	mock.setScreen(1920, 1080, 768 / 1080)
+	local function at(f, left, top, width, height, strata)
+		f.GetRect = function() return left, top - height, width, height end
+		f.GetEffectiveScale = function() return UIParent:GetEffectiveScale() end
+		f.GetWidth, f.GetHeight = function() return width end, function() return height end
+		f.IsVisible = function(self) return self:IsShown() end
+		f.IsMouseEnabled = function() return true end
+		f.GetFrameStrata = function() return strata or "MEDIUM" end
+		f.IsForbidden = function() return false end
+		return f
+	end
+	local kids = {}
+	local hadKids = rawget(UIParent, "mockKids")
+	UIParent.mockKids = kids
+	local house = at(mock.widget(), 16, 964, 800, 538)
+	local hung = {}
+	house.mockKids = hung
+	AuctionHouseFrame = house
+	kids[1] = house
+	local moved
+	local panel = at(mock.widget(), 0, 964, 320, 300, "HIGH")
+	W.Attach(panel, "aside", "auction", function(f, host) return W.Beside(f, host, 4) end)
+	watch(panel)
+	local function where()
+		W.Place("aside")
+		local q = panel.points[#panel.points]
+		return W.all.aside.how, q
+	end
+	local how, q = where()
+	check(how == "beside" and q[2] == house and q[3] == "TOPRIGHT" and q[4] == 4, "alone: at the auction house's right, as ever")
+	-- The game's profession window, beside the auction house.
+	local craft = at(mock.widget(), 903, 964, 782, 538)
+	kids[2] = craft
+	how, q = where()
+	check(how == "under" and q[2] == UIParent and q[4] == 16 and q[5] == 964 - 538 - 34, "the profession window there and no room past it: under the auction house (" .. tostring(how) .. ")")
+	-- Another addon's narrow panel: past it.
+	craft:Hide()
+	kids[3] = at(mock.widget(), 818, 964, 260, 400, "HIGH")
+	how, q = where()
+	check(how == "past" and q[4] == 818 + 260 + 4 and q[5] == 964, "another addon's panel there: past it (" .. tostring(how) .. " " .. tostring(q[4]) .. ")")
+	kids[3]:Hide()
+	-- One that hangs on the game's window, outside of it.
+	hung[1] = at(mock.widget(), 818, 964, 200, 300)
+	hung[2] = at(mock.widget(), 40, 900, 300, 400)
+	how, q = where()
+	check(how == "past" and q[4] == 818 + 200 + 4, "the same for a panel hung on the auction house, not for what is inside it")
+	hung[1]:Hide()
+	-- What is no window leaves it where it is: without the mouse, under the
+	-- windows, over the whole screen, small, and the addon's own.
+	local quiet = at(mock.widget(), 818, 964, 300, 400)
+	quiet.IsMouseEnabled = function() return false end
+	local own = at(mock.widget(), 818, 964, 300, 400)
+	own.GetName = function() return "AzerothCapitalStepBar" end
+	kids[4], kids[5], kids[6], kids[7], kids[8] = quiet, at(mock.widget(), 818, 964, 300, 400, "LOW"), at(mock.widget(), 0, 1080, 1920, 1080, "DIALOG"), at(mock.widget(), 830, 900, 40, 40), own
+	how = where()
+	check(how == "beside", "frames that are no window do not move it")
+	-- Something opens there later: it steps aside within a second, not from
+	-- under the mouse, and the player's own place stays.
+	panel:Show()
+	local now = ns.Clock
+	local clock = now()
+	ns.Clock = function() return clock end
+	W.all.aside.looked = clock
+	panel.GetRect = function() return 820, 664, 320, 300 end
+	craft:Show()
+	check(W.Aside("aside") == false, "not before a second")
+	clock = clock + 1
+	panel.IsMouseOver = function() return true end
+	check(W.Aside("aside") == false, "not from under the mouse")
+	clock = clock + 1
+	panel.IsMouseOver = function() return false end
+	check(W.Aside("aside") == true and W.all.aside.how == "under", "the profession window opened there: it steps aside")
+	moved = AzerothCapitalDB.settings.windows
+	AzerothCapitalDB.settings.windows = { aside = { "CENTER", "CENTER", 5, 6 } }
+	W.Place("aside")
+	clock = clock + 1
+	check(W.all.aside.placed == "saved" and W.Aside("aside") == false, "where the player put it, it stays")
+	AzerothCapitalDB.settings.windows = moved
+	ns.Clock = now
+	panel:Hide()
+	W.all.aside = nil
+	rawset(UIParent, "mockKids", hadKids)
+	AuctionHouseFrame = mock.widget()
+	AuctionHouseFrame:Hide()
+	mock.screen = was
+end
+
+-- ------------------------------------------------ a switch for a window
+do
+	local told = {}
+	W.OnSwitch(function(station, on) told[#told + 1] = station .. (on and "+" or "-") end)
+	check(W.On("mail") and W.On("auction") and W.On("trainer") and AzerothCapitalDB.settings.off == nil, "every window on, nothing saved")
+	MailFrame:Show()
+	mock.fire("MAIL_SHOW")
+	check(mail:IsShown(), "the mail panel is open")
+	W.SetOn("mail", false)
+	check(not W.On("mail") and W.On("auction") and not mail:IsShown(), "the mail's off: its panel closes, the others stay on")
+	W.SetOn("craft", false)
+	check(not W.On("craft") and not W.On("trainer"), "the trainer's goes with the professions'")
+	W.SetOn("trainer", true)
+	W.SetOn("mail", true)
+	check(W.On("craft") and W.On("mail") and AzerothCapitalDB.settings.off == nil, "on again, and nothing is left saved")
+	check(table.concat(told, " ") == "mail- craft- craft+ mail+", "whoever draws there is told: " .. table.concat(told, " "))
+	mock.fire("MAIL_CLOSED")
+	MailFrame:Hide()
+end
+
 -- ------------------------------------------------------------ self-test
 local status = table.concat(W.Status(), " | ")
 check(has(status, "mail: closed") and not has(status, "craft:") and not has(status, "auction:"), "the self-test says where each panel is: " .. status)

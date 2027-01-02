@@ -49,6 +49,138 @@ function W.Interacting(station)
 	return at and true or false
 end
 
+-- ------------------------------------------------- a switch for a window
+-- The game's windows the addon works in, a switch each (Options › In the
+-- game's windows). Off, nothing of the addon's shows in that window or
+-- beside it and nothing is written in it; the rest goes on. The trainer's
+-- goes with the professions'. Saved as `settings.off`, { [window] = true }:
+-- a window nobody turned off is on.
+W.SWITCHES = { "auction", "craft", "merchant", "mail", "bank", "bags" }
+local WITH = { trainer = "craft" }
+function W.On(station)
+	local off = ns.db and ns.db.settings and ns.db.settings.off
+	return not (type(off) == "table" and off[WITH[station] or station] == true)
+end
+
+-- Who draws in the game's windows asks to be told of a switch (`fn(window,
+-- on)`), and draws itself again or goes.
+local switched = {}
+function W.OnSwitch(fn) switched[#switched + 1] = fn end
+
+-- A window's switch. Off, its panels close at once.
+function W.SetOn(station, on)
+	local s = ns.db and ns.db.settings
+	if not s then return end
+	station = WITH[station] or station
+	local off = type(s.off) == "table" and s.off or {}
+	off[station] = not on or nil
+	s.off = next(off) ~= nil and off or nil
+	if not on then
+		W.Closed(station)
+		for with, of in pairs(WITH) do if of == station then W.Closed(with) end end
+	end
+	for _, fn in ipairs(switched) do ns.Safe(fn, station, on and true or false) end
+end
+
+-- --------------------------------------------------- clear of the others
+-- A panel the player has not put anywhere goes beside its game window,
+-- where nothing else stands: on a wide screen the game's own profession
+-- window opens beside the auction house, and other addons keep panels there
+-- too. Everything is in the units of the whole interface.
+
+-- A frame's { left, bottom, right, top }, nil when the game does not say.
+local function rect(f)
+	if type(f) ~= "table" or type(f.GetRect) ~= "function" then return nil end
+	local ok, x, y, w, h = pcall(f.GetRect, f)
+	if not ok or ns.Secret(x) or type(x) ~= "number" or type(y) ~= "number" or type(w) ~= "number" or type(h) ~= "number" then return nil end
+	local own = type(f.GetEffectiveScale) == "function" and tonumber((f:GetEffectiveScale())) or 1
+	local all = tonumber((UIParent:GetEffectiveScale())) or 1
+	local s = all > 0 and own / all or 1
+	return { x * s, y * s, (x + w) * s, (y + h) * s }
+end
+
+-- How much of `a` lies under `b` (0 to 1).
+local function under(a, b)
+	local w, h = math.min(a[3], b[3]) - math.max(a[1], b[1]), math.min(a[4], b[4]) - math.max(a[2], b[2])
+	local area = (a[3] - a[1]) * (a[4] - a[2])
+	return w > 0 and h > 0 and area > 0 and w * h / area or 0
+end
+
+-- The windows on screen now besides the addon's own and `host`, as
+-- rectangles: shown, taking the mouse, of a window's size, above the bars
+-- and the unit frames and under what covers everything.
+W.LAYERS = { MEDIUM = true, HIGH = true, DIALOG = true }
+W.SMALL, W.WHOLE = 60, 0.6
+local function others(host)
+	local out = {}
+	local sw, sh = tonumber((UIParent:GetWidth())) or 0, tonumber((UIParent:GetHeight())) or 0
+	local function add(f, outside)
+		if type(f) ~= "table" or f == host or (type(f.IsForbidden) == "function" and f:IsForbidden()) then return end
+		if not (f.IsVisible and f:IsVisible() and type(f.GetFrameStrata) == "function" and W.LAYERS[f:GetFrameStrata()]) then return end
+		local name = type(f.GetName) == "function" and f:GetName()
+		if type(name) == "string" and name:find("^AzerothCapital") then return end
+		for _, e in pairs(W.all) do if e.frame == f then return end end
+		if type(f.IsMouseEnabled) == "function" and not f:IsMouseEnabled() then return end
+		local r = rect(f)
+		if not r or r[3] - r[1] < W.SMALL or r[4] - r[2] < W.SMALL or (r[3] - r[1]) * (r[4] - r[2]) > W.WHOLE * sw * sh then return end
+		if not outside or under(r, outside) < 0.5 then out[#out + 1] = r end
+	end
+	for _, f in ipairs({ UIParent:GetChildren() }) do add(f) end
+	-- (A panel another addon hangs on the game's window, outside of it.)
+	local hr = host and rect(host)
+	for _, f in ipairs(hr and host.GetChildren and { host:GetChildren() } or {}) do add(f, hr) end
+	return out
+end
+
+-- Puts `f` beside `host`: at its right, else past what stands there, at its
+-- left, under it; with no free place, where least of it is covered. Returns
+-- "beside" at the host's right, as ever, else where it went.
+W.COVERED = 0.05
+function W.Beside(f, host, gap)
+	gap = gap or 4
+	local hr = rect(host)
+	local w, h = tonumber((f:GetWidth())), tonumber((f:GetHeight()))
+	local sw = tonumber((UIParent:GetWidth())) or 0
+	local all = hr and w and h and sw > 0 and others(host) or {}
+	local function covered(x, top)
+		local most, me = 0, { x, top - h, x + w, top }
+		for _, r in ipairs(all) do most = math.max(most, under(me, r)) end
+		return most
+	end
+	if #all == 0 or covered(hr[3] + gap, hr[4]) <= W.COVERED then
+		f:SetPoint("TOPLEFT", host, "TOPRIGHT", gap, 0)
+		return "beside"
+	end
+	local places = { { "beside", hr[3] + gap, hr[4] } }
+	local x = hr[3] + gap
+	for _ = 1, #all do
+		local past
+		for _, r in ipairs(all) do
+			if under({ x, hr[4] - h, x + w, hr[4] }, r) > W.COVERED then past = math.max(past or 0, r[3]) end
+		end
+		if not past then break end
+		x = past + gap
+	end
+	places[#places + 1] = { "past", x, hr[4] }
+	places[#places + 1] = { "left", hr[1] - gap - w, hr[4] }
+	-- (Under it, and under the tabs most of them have there.)
+	places[#places + 1] = { "under", hr[1], hr[2] - 34 }
+	local best, least
+	for _, p in ipairs(places) do
+		if p[2] >= 0 and p[2] + w <= sw and p[3] - h >= 0 then
+			local c = covered(p[2], p[3])
+			if not least or c < least then best, least = p, c end
+			if c <= W.COVERED then break end
+		end
+	end
+	if not best or best[1] == "beside" then
+		f:SetPoint("TOPLEFT", host, "TOPRIGHT", gap, 0)
+		return "beside"
+	end
+	f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", best[2], best[3])
+	return best[1]
+end
+
 local function positions()
 	if not (ns.db and ns.db.settings) then return nil end
 	ns.db.settings.windows = ns.db.settings.windows or {}
@@ -78,9 +210,11 @@ function W.Place(key)
 		e.placed = "saved"
 	else
 		local host, name = W.Host(e.station)
-		e.default(f, host)
+		local how = e.default(f, host)
 		e.placed = host and ("beside " .. tostring(name)) or "on screen"
+		e.how = how
 	end
+	e.looked = ns.Clock()
 	-- A new showing: what is seen of the game's window and of the visit
 	-- starts from this moment.
 	e.host = e.station and W.Host(e.station) and true or nil
@@ -91,16 +225,21 @@ end
 -- Registers a panel: `key` names it (and its saved position), `station`
 -- the game window it belongs to (nil: none, it only moves), `default`
 -- places it when the player has not (it gets the panel and the game's
--- window, or nil when that is not on screen); `at`: the key of the panel
--- whose place it shares.
+-- window, or nil when that is not on screen; what it returns, W.Beside's
+-- answer, has the panel step aside from what opens there later); `at`: the
+-- key of the panel whose place it shares.
 function W.Attach(f, key, station, default, at)
 	W.all[key] = { frame = f, station = station, at = at, default = default or function(frame) frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0) end }
 	f:SetMovable(true)
 	f:EnableMouse(true)
 	if f.SetClampedToScreen then f:SetClampedToScreen(true) end
 	f:RegisterForDrag("LeftButton")
-	local start = function() f:StartMoving() end
+	local start = function()
+		W.all[key].dragged = true
+		f:StartMoving()
+	end
 	local stop = function()
+		W.all[key].dragged = nil
 		f:StopMovingOrSizing()
 		ns.Safe(save, f, key)
 	end
@@ -147,7 +286,28 @@ function W.Check(key)
 		e.host, e.talking = nil, nil
 		return true
 	end
+	W.Aside(key)
 	return false
+end
+
+-- Once a second, an open panel that stands where the addon put it looks
+-- again at what stands there: a window opened after it (the profession's
+-- beside the auction house, another addon's) would cover it or lie under
+-- it, and it steps aside. Never from under the mouse. True when it moved.
+W.LOOK = 1
+function W.Aside(key)
+	local e = W.all[key]
+	if not (e and e.how and e.placed ~= "saved" and ns.Clock() - (e.looked or 0) >= W.LOOK) then return false end
+	e.looked = ns.Clock()
+	local f, host = e.frame, W.Host(e.station)
+	if not host or e.dragged or (f.IsMouseOver and f:IsMouseOver()) then return false end
+	local me = rect(f)
+	if not me then return false end
+	local covered = 0
+	for _, r in ipairs(others(host)) do covered = math.max(covered, under(me, r)) end
+	if covered <= W.COVERED then return false end
+	W.Place(key)
+	return true
 end
 
 -- The visit to a station is over: its panels close.

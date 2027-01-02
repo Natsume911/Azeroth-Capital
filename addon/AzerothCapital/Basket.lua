@@ -1063,7 +1063,8 @@ local function build()
 	local Th = ns.Theme
 	local f = Th.Window("AzerothCapitalBasket", W, 200, "HIGH", T("La tua spesa", "Your shopping"))
 	ns.Windows.Attach(f, "basket", "auction", function(frame, host)
-		if host then frame:SetPoint("TOPLEFT", host, "TOPRIGHT", 4, 0) else frame:SetPoint("RIGHT", UIParent, "RIGHT", -20, 40) end
+		if host then return ns.Windows.Beside(frame, host, 4) end
+		frame:SetPoint("RIGHT", UIParent, "RIGHT", -20, 40)
 	end)
 	f:Hide()
 	f.what = label(f, "muted", W - 2 * PAD)
