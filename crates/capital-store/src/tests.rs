@@ -983,6 +983,14 @@ fn the_world_catalogue_is_kept_and_replaced_whole() {
     assert_eq!(db.world_creatures().unwrap()[&30], cat.creatures[0]);
     assert_eq!(db.world_objects().unwrap()[&1617], "Silverleaf");
     assert_eq!(db.world_trainers_teaching(&[2259]).unwrap(), vec![(cat.trainers[0].clone(), cat.trainings[0].clone())]);
+    // What trainers teach of a profession, by spell: the skill, and the
+    // price of who stands worst with them (a class's spells ask none).
+    assert!(db.world_lessons().unwrap().is_empty());
+    let lesson = |npc_id: u32, cost: Option<i64>| CatalogueTraining { npc_id, spell_id: 3170, level: Some(5), skill: Some(15), cost };
+    let taught = WorldCatalogue { trainings: vec![cat.trainings[0].clone(), lesson(6, Some(45)), lesson(7, Some(50)), lesson(8, None)], ..Default::default() };
+    db.replace_world(&taught).unwrap();
+    assert_eq!(db.world_lessons().unwrap(), [(3170, capital_core::leveling::TrainerFact { skill: 15, cost: Some(50) })].into_iter().collect());
+    assert_eq!(db.world_lessons().unwrap(), capital_core::world::lessons(&taught.trainings));
     // Replaced whole: what the next merge lacks is gone.
     db.replace_world(&WorldCatalogue::default()).unwrap();
     let counts = db.world_counts().unwrap();

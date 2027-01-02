@@ -261,7 +261,8 @@ pub struct LevelingInput<'a> {
     pub known_recipes: &'a HashSet<u32>,
     /// Ranks in any order.
     pub ranks: &'a [Rank],
-    /// Recipes seen in a trainer's window, by spell id.
+    /// What trainers were seen to teach, by spell id: in the player's own
+    /// windows, then in the world catalogue.
     pub trainer: &'a HashMap<u32, TrainerFact>,
     /// How far the trainers' windows this character opened go: the
     /// highest skill asked by a line that names the item it makes (`None`
@@ -271,6 +272,8 @@ pub struct LevelingInput<'a> {
     /// nothing: they are matched by name, which a client in another
     /// language spells differently.
     pub trainer_reach: Option<u32>,
+    /// Recipes neither an item nor a trainer teaches ([`untaught`]).
+    pub untaught: &'a HashSet<u32>,
     /// Units the character already has, by item.
     pub stock: &'a HashMap<ItemId, u64>,
     /// Units the character has to sell already, by item: those held
@@ -322,12 +325,45 @@ pub fn trainer_facts(recipes: &[SkillRecipe], lines: &[TrainerLine], profession:
                 _ => None,
             }
         });
-        let found = by_item.or_else(|| mine.iter().find(|r| r.name.eq_ignore_ascii_case(line.name.trim())).copied());
+        // (Two recipes can share a name: a line that names its item is not
+        // the one's that makes another.)
+        let other = |r: &SkillRecipe| line.product_id.is_some_and(|p| p > 0 && r.product_id > 0 && r.product_id != p);
+        let found = by_item.or_else(|| mine.iter().find(|r| r.name.eq_ignore_ascii_case(line.name.trim()) && !other(r)).copied());
         if let Some(r) = found {
             out.insert(r.spell_id, TrainerFact { skill: line.skill.max(1), cost: line.cost.filter(|c| *c >= 0) });
         }
     }
     out
+}
+
+/// The recipes of a profession the catalogue's trainers must teach before
+/// its silence about another one says something.
+const LESSONS_LEAST: usize = 8;
+
+/// The recipes neither an item nor a trainer teaches, by spell id: a quest
+/// gives them, a specialisation, or nobody (the game's files keep recipes of
+/// another version of the game). Without this, a recipe no item teaches is
+/// taken for a trainer's. Two signs:
+///
+/// * none of the world catalogue's trainers teaches it (`lessons`, by
+///   spell), though they teach recipes of its profession that turn yellow
+///   no earlier; past those the catalogue's silence says nothing;
+/// * another recipe of its profession has its name and turns yellow before
+///   it: what teaches the first teaches the name, and this one is a copy.
+pub fn untaught(recipes: &[SkillRecipe], lessons: &HashMap<u32, TrainerFact>) -> HashSet<u32> {
+    let mut first: HashMap<(&str, String), (u32, u32)> = HashMap::new();
+    let mut reach: HashMap<&str, (usize, u32)> = HashMap::new();
+    for r in recipes {
+        let e = first.entry((&r.profession, r.name.to_lowercase())).or_insert((r.yellow, r.spell_id));
+        *e = (*e).min((r.yellow, r.spell_id));
+        if lessons.contains_key(&r.spell_id) {
+            let e = reach.entry(&r.profession).or_default();
+            *e = (e.0 + 1, e.1.max(r.yellow));
+        }
+    }
+    let silent = |r: &SkillRecipe| reach.get(r.profession.as_str()).is_some_and(|(n, to)| *n >= LESSONS_LEAST && r.yellow <= *to);
+    let copy = |r: &SkillRecipe| first.get(&(r.profession.as_str(), r.name.to_lowercase())).is_some_and(|f| f.1 != r.spell_id);
+    recipes.iter().filter(|r| r.taught_by.is_empty() && !lessons.contains_key(&r.spell_id) && (silent(r) || copy(r))).map(|r| r.spell_id).collect()
 }
 
 /// What trainers' windows asked for each rank of a profession, by the
@@ -905,10 +941,14 @@ pub fn plan(book: &PriceBook, input: &LevelingInput, params: &LevelingParams) ->
             Some((fact.skill, RecipeSource::Trainer { skill: fact.skill, estimated: false, cost: fact.cost }, fact.cost.unwrap_or(0) as f64))
         } else if r.taught_by.is_empty() {
             let (skill, _) = learn_at(r.yellow, None, None);
-            // The trainers' windows read in game list what is taught at
-            // this skill, each line with its item, and this recipe's item
-            // is not there: no trainer teaches it, whatever the guess.
-            if makes.get(&r.product_id) == Some(&1) && input.trainer_reach.is_some_and(|reach| skill <= reach) {
+            if input.untaught.contains(&r.spell_id) {
+                // Nothing anyone can learn, and nothing to say of it.
+                None
+            } else if makes.get(&r.product_id) == Some(&1) && input.trainer_reach.is_some_and(|reach| skill <= reach) {
+                // The trainers' windows read in game list what is taught at
+                // this skill, each line with its item, and this recipe's
+                // item is not there: no trainer teaches it, whatever the
+                // guess.
                 if r.grey > from {
                     out.unlisted.push(r.spell_id);
                     unusable.push((r, Unusable::NotTaught, skill));
@@ -1618,6 +1658,7 @@ mod tests {
         effort: f64,
         trainer: HashMap<u32, TrainerFact>,
         trainer_reach: Option<u32>,
+        untaught: HashSet<u32>,
         stock: HashMap<ItemId, u64>,
         merchants: HashMap<ItemId, Copper>,
         ranks: Vec<Rank>,
@@ -1629,11 +1670,11 @@ mod tests {
     impl Case {
         fn new(recipes: Vec<SkillRecipe>) -> Case {
             let known = recipes.iter().map(|r| r.spell_id).collect();
-            Case { recipes, known, effort: 0.0, trainer: HashMap::new(), trainer_reach: None, stock: HashMap::new(), merchants: HashMap::new(), ranks: Vec::new(), skill: 1, cap: 300, level: 60 }
+            Case { recipes, known, effort: 0.0, trainer: HashMap::new(), trainer_reach: None, untaught: HashSet::new(), stock: HashMap::new(), merchants: HashMap::new(), ranks: Vec::new(), skill: 1, cap: 300, level: 60 }
         }
         fn run(&self, book: &PriceBook, target: u32) -> LevelingPlan {
             let none = HashSet::new();
-            let input = LevelingInput { profession: "tailoring", skill: self.skill, cap: self.cap, level: self.level, recipes: &self.recipes, known: &self.known, known_recipes: &none, ranks: &self.ranks, trainer: &self.trainer, trainer_reach: self.trainer_reach, stock: &self.stock, own_supply: &self.stock, merchants: &self.merchants };
+            let input = LevelingInput { profession: "tailoring", skill: self.skill, cap: self.cap, level: self.level, recipes: &self.recipes, known: &self.known, known_recipes: &none, ranks: &self.ranks, trainer: &self.trainer, trainer_reach: self.trainer_reach, untaught: &self.untaught, stock: &self.stock, own_supply: &self.stock, merchants: &self.merchants };
             plan(book, &input, &LevelingParams { target, craft_effort: self.effort, step_effort: 0.0, min_sold_per_day: 0.5, ..Default::default() })
         }
     }
@@ -1836,6 +1877,63 @@ mod tests {
         case.trainer.clear();
         case.recipes.push(recipe(14, "New again", 2, &[(1, 3)], 60, 100));
         assert!(case.run(&b, 80).unlisted.is_empty());
+    }
+
+    #[test]
+    fn what_the_catalogues_trainers_do_not_teach_is_no_trainers() {
+        // Cloth at 10c. Ten recipes the trainers of the catalogue teach, the
+        // last yellow at 105; three that no item teaches and no trainer of
+        // it does: a quest's hat (yellow 60), a charm that makes no item
+        // (yellow 80) and a robe yellow past where the catalogue goes.
+        let b = book(vec![quote(1, 10, 10, 100_000, None)], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(2, "Hat"), ItemInfo::named(3, "Robe")]);
+        let mut recipes: Vec<SkillRecipe> = (0..10).map(|i| recipe(20 + i, &format!("Taught {i}"), 100 + i, &[(1, 90)], 15 + 10 * i, 60 + 10 * i)).collect();
+        recipes.extend([recipe(12, "Quest Hat", 2, &[(1, 1)], 60, 200), recipe(13, "Charm", 0, &[(1, 1)], 80, 200), recipe(14, "Robe", 3, &[(1, 1)], 110, 200)]);
+        let lessons: HashMap<u32, TrainerFact> = (0..10).map(|i| (20 + i, TrainerFact { skill: 5 + 10 * i, cost: Some(50) })).collect();
+        let mut case = Case::new(recipes.clone());
+        case.known.clear();
+        case.trainer = lessons.clone();
+        case.skill = 50;
+        let on = |case: &Case, name: &str| crafts(&case.run(&b, 150)).iter().any(|c| c.name == name);
+        assert!(on(&case, "Quest Hat"), "without the catalogue's word the guess stands");
+        case.untaught = untaught(&recipes, &lessons);
+        assert_eq!(case.untaught, [12, 13].into_iter().collect());
+        assert!(!on(&case, "Quest Hat") && !on(&case, "Charm") && on(&case, "Robe"));
+        assert!(case.run(&b, 150).unlisted.is_empty(), "nothing to say of it");
+        // Known already, it is used.
+        case.known = [13].into_iter().collect();
+        assert!(on(&case, "Charm"));
+        // A handful of lessons says nothing of the rest, nor do those of
+        // another profession, nor of a recipe an item teaches.
+        let few: HashMap<u32, TrainerFact> = lessons.iter().filter(|(id, _)| **id < 27).map(|(id, l)| (*id, *l)).collect();
+        assert!(untaught(&recipes, &few).is_empty());
+        recipes[10].profession = "alchemy".into();
+        recipes[11].taught_by = vec![900];
+        assert!(untaught(&recipes, &lessons).is_empty());
+    }
+
+    #[test]
+    fn of_two_recipes_of_one_name_the_trainer_teaches_the_first() {
+        // The game's files keep a copy of the vest that turns yellow later
+        // and makes another item: learning the vest never teaches it.
+        let b = book(vec![quote(1, 10, 10, 100_000, None)], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(2, "Vest"), ItemInfo::named(3, "Vest")]);
+        let mut case = Case::new(vec![recipe(11, "Old", 0, &[(1, 40)], 20, 300), recipe(439_086, "Vest", 3, &[(1, 1)], 85, 115), recipe(12_048, "Vest", 2, &[(1, 1)], 50, 80)]);
+        case.known = [11].into_iter().collect();
+        assert!(crafts(&case.run(&b, 110)).iter().any(|c| c.spell_id == 439_086), "taken for a trainer's");
+        case.untaught = untaught(&case.recipes, &HashMap::new());
+        assert_eq!(case.untaught, [439_086].into_iter().collect());
+        let spells = |case: &Case| crafts(&case.run(&b, 110)).iter().map(|c| c.spell_id).collect::<Vec<_>>();
+        assert!(spells(&case).contains(&12_048) && !spells(&case).contains(&439_086), "{:?}", spells(&case));
+        // Nor is it there to learn once the vest is known.
+        case.known.insert(12_048);
+        assert!(!spells(&case).contains(&439_086));
+        // A trainer's line names its item, and no other vest is it.
+        let recipes = [recipe(439_086, "Vest", 3, &[(1, 1)], 85, 115), recipe(12_048, "Vest", 2, &[(1, 1)], 50, 80)];
+        let line = |product_id: Option<ItemId>| TrainerLine { profession: "tailoring".into(), name: "Vest".into(), skill: 40, cost: Some(90), product_id, level: None, seen_at: 1 };
+        assert_eq!(trainer_facts(&recipes, &[line(Some(2))], "tailoring").into_keys().collect::<Vec<_>>(), vec![12_048]);
+        assert!(trainer_facts(&recipes, &[line(Some(9))], "tailoring").is_empty(), "a third vest's line");
+        // (A trainer that does teach the copy is believed.)
+        case.trainer = trainer_facts(&case.recipes, &[line(Some(3))], "tailoring");
+        assert!(spells(&case).contains(&439_086));
     }
 
     #[test]

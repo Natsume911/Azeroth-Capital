@@ -399,7 +399,9 @@ impl Engine {
         // Where recipes come from.
         let (seen_gold, seen_favor) = seen_merchants(&db, market)?;
         let trained = trained_facts(&db, &recipes)?;
-        let taught: HashSet<u32> = db.skill_recipes(None)?.into_iter().filter(|s| s.taught_by.is_empty() && s.learn.is_none()).flat_map(|s| std::iter::once(s.spell_id).chain(s.recipe_id.map(capital_core::recipe::api_id))).collect();
+        let catalogue = db.skill_recipes(None)?;
+        let untaught = capital_core::leveling::untaught(&catalogue, &db.world_lessons()?);
+        let taught: HashSet<u32> = catalogue.iter().filter(|s| s.taught_by.is_empty() && s.learn.is_none() && !untaught.contains(&s.spell_id)).flat_map(|s| std::iter::once(s.spell_id).chain(s.recipe_id.map(capital_core::recipe::api_id))).collect();
         let world_merchants = db.world_merchants()?;
         let has_catalogue = !world_merchants.is_empty();
         let side = match market.house {
@@ -1020,6 +1022,34 @@ mod tests {
         assert_eq!(slow.daily, Some((slow.eval.profit as f64 * 0.25).round() as i64));
         assert_eq!(slow.weekly, Some(2 * slow.eval.profit));
         assert!(slow.weekly_why.contains(", 2 with the cooldown"), "{}", slow.weekly_why);
+    }
+
+    #[test]
+    fn a_recipe_the_catalogues_trainers_do_not_teach_is_not_offered_to_learn() {
+        use capital_core::leveling::SkillRecipe;
+        use capital_core::world::{CatalogueTraining, WorldCatalogue};
+        let (e, m) = demo();
+        // A draught no item teaches, in a catalogue of ten more the trainers
+        // of the world do teach.
+        let mut draught = recipe(991_100, "Quest Draught (test)", 900_005, &[(900_002, 2), (900_003, 1)], 0, None);
+        draught.recipe_item_id = None;
+        e.db().upsert_recipes("addon", std::slice::from_ref(&draught), NOW).unwrap();
+        let skill = |spell_id: u32, name: String, yellow: u32| SkillRecipe { spell_id, recipe_id: None, name, profession: "alchemy".into(), product_id: 0, yield_min: 1, yield_max: 1, reagents: vec![Reagent { item_id: 900_002, quantity: 1 }], taught_by: vec![], learn: None, yellow, grey: yellow + 20, cooldown_secs: None };
+        let mut recipes = vec![skill(991_100, draught.name.clone(), 150)];
+        recipes.extend((0..10).map(|i| skill(991_000 + i, format!("Draught {i} (test)"), 20 * (i + 1))));
+        e.db().replace_skill_recipes(&recipes, NOW).unwrap();
+        let offered = || e.recipe_ranking(&m, None, NOW).unwrap().recipes.into_iter().find(|r| r.eval.name == draught.name).map(|r| r.learn_sources);
+        e.db().replace_world(&WorldCatalogue::default()).unwrap();
+        assert_eq!(offered(), Some(vec!["From the trainer: the trainer, price not read".to_string()]), "taken for a trainer's without the catalogue");
+        let lesson = |spell_id: u32| CatalogueTraining { npc_id: 990_401, spell_id, level: Some(5), skill: Some(10), cost: Some(900) };
+        let mut world = WorldCatalogue { trainings: (0..10).map(|i| lesson(991_000 + i)).collect(), ..Default::default() };
+        e.db().replace_world(&world).unwrap();
+        assert_eq!(offered(), None, "nobody teaches it");
+        // Taught by one of them, it is offered.
+        world.trainings.push(lesson(991_100));
+        world.trainers.push(capital_core::world::CatalogueTrainer { npc_id: 990_401, name: "Alchemist Rowan (demo)".into(), ..Default::default() });
+        e.db().replace_world(&world).unwrap();
+        assert_eq!(offered(), Some(vec!["From the trainer: Alchemist Rowan (demo), 9s".to_string()]));
     }
 
     #[test]

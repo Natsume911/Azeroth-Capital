@@ -1898,6 +1898,14 @@ impl Store {
         Ok(out)
     }
 
+    /// What the catalogue's trainers teach, by spell: the skill asked and
+    /// the regular price (who stands better with a trainer pays less).
+    pub fn world_lessons(&self) -> Result<HashMap<u32, capital_core::leveling::TrainerFact>> {
+        let mut stmt = self.conn.prepare_cached("SELECT spell_id, MIN(skill), MAX(cost) FROM world_training WHERE skill > 0 GROUP BY spell_id")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, capital_core::leveling::TrainerFact { skill: r.get(1)?, cost: r.get(2)? })))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Rows of each table of the merged catalogue.
     pub fn world_counts(&self) -> Result<BTreeMap<String, i64>> {
         let mut out = BTreeMap::new();

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use capital_core::character::{Character, Location};
-use capital_core::leveling::{self as core, colour, Colour, LevelingInput, LevelingParams, Rank, ReagentSource, RecipeSource, SkillRecipe, Step, Stop, TrainerLine, Unusable};
+use capital_core::leveling::{self as core, colour, Colour, LevelingInput, LevelingParams, Rank, ReagentSource, RecipeSource, SkillRecipe, Step, Stop, TrainerFact, TrainerLine, Unusable};
 use capital_core::market::MarketKey;
 use capital_core::pricing::PriceBook;
 
@@ -572,13 +572,20 @@ fn ranks_of(profession: &str) -> Vec<Rank> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], lines: &[TrainerLine], trainer_reach: Option<u32>, profession: &str, who: &Subject, sellers: &HashMap<u32, Seller>) -> LevelingView {
+fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], lines: &[TrainerLine], lessons: &HashMap<u32, TrainerFact>, trainer_reach: Option<u32>, profession: &str, who: &Subject, sellers: &HashMap<u32, Seller>) -> LevelingView {
     let g = guide();
     let overrides = g.professions.get(profession).cloned().unwrap_or_default();
     let ranks = ranks_of(profession);
     // What trainers' windows listed in game: the real skill and price of
     // recipes, and what the ranks cost.
-    let trainer = core::trainer_facts(recipes, lines, profession);
+    let mut trainer = core::trainer_facts(recipes, lines, profession);
+    for r in recipes {
+        // (What the player's own windows said comes first.)
+        if let Some(l) = lessons.get(&r.spell_id) {
+            trainer.entry(r.spell_id).or_insert(*l);
+        }
+    }
+    let untaught = core::untaught(recipes, lessons);
     let fees = core::rank_fees(recipes, lines, profession, &ranks);
     let lead = core::trainer_lead(recipes, profession).unwrap_or(5);
     let params = LevelingParams { trainer_lead: lead, ..Default::default() };
@@ -604,6 +611,7 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
         ranks: &ranks,
         trainer: &trainer,
         trainer_reach,
+        untaught: &untaught,
         stock: &who.stock,
         own_supply: &who.own_supply,
         merchants: &merchants,
@@ -1324,11 +1332,12 @@ pub struct RecipeMerchant {
 /// The path of `profession` from skill 0 for a new character of `faction`
 /// (`alliance`, `horde`, or empty for either) at level 60 that knows no
 /// recipe yet, at the prices of `book`: what [`Engine::leveling`] works out
-/// with `start` 0, from what is known without the game (no trainer's
-/// window read; the merchants of recipe items from `merchants`, by the item
-/// that teaches). The website's guides use it. `None` when the catalogue
-/// has no recipe of the profession.
-pub fn path_for_anyone(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], profession: &str, faction: &str, merchants: &HashMap<u32, RecipeMerchant>) -> Option<LevelingView> {
+/// with `start` 0, from what is known without the game (the merchants of
+/// recipe items from `merchants`, by the item that teaches; what trainers
+/// teach from the world catalogue, `lessons` by spell). The website's guides
+/// use it. `None` when the catalogue has no recipe of the profession.
+#[allow(clippy::too_many_arguments)]
+pub fn path_for_anyone(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[SkillRecipe], profession: &str, faction: &str, merchants: &HashMap<u32, RecipeMerchant>, lessons: &HashMap<u32, TrainerFact>) -> Option<LevelingView> {
     let slug = profession_slug(profession)?;
     let recipes: Vec<SkillRecipe> = recipes.iter().filter(|r| r.profession == slug).cloned().collect();
     if recipes.is_empty() {
@@ -1352,7 +1361,7 @@ pub fn path_for_anyone(settings: &Settings, book: &PriceBook, market: &MarketKey
         .filter(|(item, m)| teaching.contains(item) && m.price > 0)
         .map(|(item, m)| (*item, Seller { price: m.price, name: m.name.clone(), zone: m.zone.clone(), levels: None }))
         .collect();
-    Some(build(settings, book, market, &recipes, &[], None, slug, &who, &sellers))
+    Some(build(settings, book, market, &recipes, &[], lessons, None, slug, &who, &sellers))
 }
 
 impl Engine {
@@ -1374,6 +1383,8 @@ impl Engine {
         // What trainers' windows listed in game: the real skill and price
         // of recipes and ranks.
         let lines = db.trainer_lines(slug)?;
+        // And what the trainers of the world catalogue teach.
+        let lessons = db.world_lessons()?;
         let who = match (start, &character) {
             (Some(skill), _) => {
                 let cap = guide().ranks.iter().map(|r| r.cap).filter(|cap| *cap >= skill.max(1)).min().unwrap_or(core::MAX_SKILL);
@@ -1402,7 +1413,7 @@ impl Engine {
         };
         let sellers = sellers(&db, &recipes, &who.faction)?;
         drop(db);
-        let mut view = build(&settings, &book, market, &recipes, &lines, reach, slug, &who, &sellers);
+        let mut view = build(&settings, &book, market, &recipes, &lines, &lessons, reach, slug, &who, &sellers);
         let bands = self.bands(market)?;
         let price = bands.price_ok();
         let draws = capital_core::outcome::Draws::new(capital_core::outcome::SCENARIOS, capital_core::outcome::SEED, price.map_or(0.0, |p| p.rho));
@@ -1497,9 +1508,9 @@ mod tests {
             let db = e.db();
             (book_for(&db, &settings, &m).unwrap().unwrap().1, db.skill_recipes(None).unwrap())
         };
-        assert!(path_for_anyone(&settings, &book, &m, &recipes, "nothing", "horde", &HashMap::new()).is_none(), "no such profession");
-        assert!(path_for_anyone(&settings, &book, &m, &[], "alchemy", "horde", &HashMap::new()).is_none(), "no recipe");
-        let v = path_for_anyone(&settings, &book, &m, &recipes, "Alchemy", "horde", &HashMap::new()).unwrap();
+        assert!(path_for_anyone(&settings, &book, &m, &recipes, "nothing", "horde", &HashMap::new(), &HashMap::new()).is_none(), "no such profession");
+        assert!(path_for_anyone(&settings, &book, &m, &[], "alchemy", "horde", &HashMap::new(), &HashMap::new()).is_none(), "no recipe");
+        let v = path_for_anyone(&settings, &book, &m, &recipes, "Alchemy", "horde", &HashMap::new(), &HashMap::new()).unwrap();
         assert_eq!((v.profession.as_str(), v.skill, v.level, v.character.as_str()), ("alchemy", 0, 60, ""), "a new character, whoever plays");
         assert_eq!(v.steps.first().map(|s| s.kind.as_str()), Some("rank"), "the profession is learned first");
         let alchemy: HashSet<u32> = recipes.iter().filter(|r| r.profession == "alchemy").map(|r| r.spell_id).collect();
@@ -1512,7 +1523,7 @@ mod tests {
         // A merchant of a recipe item is said where the recipe is bought.
         if let Some(step) = crafts(&v).into_iter().find(|s| s.learn_item > 0) {
             let merchants: HashMap<u32, RecipeMerchant> = [(step.learn_item, RecipeMerchant { price: 1, name: "Vendor".into(), zone: Some("Desolace".into()) })].into_iter().collect();
-            let w = path_for_anyone(&settings, &book, &m, &recipes, "alchemy", "horde", &merchants).unwrap();
+            let w = path_for_anyone(&settings, &book, &m, &recipes, "alchemy", "horde", &merchants, &HashMap::new()).unwrap();
             assert!(w.steps.iter().any(|s| s.learn_where == "Vendor (Desolace)"), "{:?}", w.steps.iter().map(|s| &s.learn_where).collect::<Vec<_>>());
         }
     }
@@ -1555,7 +1566,7 @@ mod tests {
             grey: 600,
             cooldown_secs: None,
         };
-        let v = path_for_anyone(&Settings::default(), &book, &m, std::slice::from_ref(&rod), "enchanting", "horde", &HashMap::new()).unwrap();
+        let v = path_for_anyone(&Settings::default(), &book, &m, std::slice::from_ref(&rod), "enchanting", "horde", &HashMap::new(), &HashMap::new()).unwrap();
         let line = v.shopping.iter().find(|b| b.item_id == LESSER_ETERNAL).expect("the Lesser are bought");
         let text = line.convert_text.as_deref().expect("as Greater split");
         assert!(text.starts_with("Buy ") && text.contains(" Greater Eternal Essence to split (right-click): ") && text.ends_with("Lesser Eternal Essence at 1g 20s each instead of 1g 50s"), "{text}");
@@ -1575,7 +1586,7 @@ mod tests {
             stock: stock.iter().copied().collect(),
             own_supply: HashMap::new(),
         };
-        let path = |stock: &[(u32, u64)]| build(&Settings::default(), &book, &m, std::slice::from_ref(&rod), &[], None, "enchanting", &who(stock), &HashMap::new());
+        let path = |stock: &[(u32, u64)]| build(&Settings::default(), &book, &m, std::slice::from_ref(&rod), &[], &HashMap::new(), None, "enchanting", &who(stock), &HashMap::new());
         let (bare, held) = (path(&[]), path(&[(GREATER_ETERNAL, 2)]));
         assert_eq!(held.held, ["Split 2 Greater Eternal Essence you hold (right-click): 6 Lesser Eternal Essence you need not buy."]);
         assert!(bare.held.is_empty() && held.shopping[0].quantity == bare.shopping[0].quantity - 6);
@@ -1806,6 +1817,7 @@ mod tests {
                 ranks: &[],
                 trainer: &HashMap::new(),
                 trainer_reach: None,
+                untaught: &HashSet::new(),
                 stock: &stock,
                 own_supply: &stock,
                 merchants: &HashMap::new(),

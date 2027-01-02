@@ -1072,7 +1072,7 @@ proptest! {
         let stock: HashMap<ItemId, u64> = stock.into_iter().collect();
         let input = LevelingInput {
             profession: "tailoring", skill, cap: 300, level: 60, recipes: &recipes, known: &known, known_recipes: &none,
-            ranks: &[], trainer: &trainer, trainer_reach: None, stock: &stock, own_supply: &stock, merchants: &merchants,
+            ranks: &[], trainer: &trainer, trainer_reach: None, untaught: &HashSet::new(), stock: &stock, own_supply: &stock, merchants: &merchants,
         };
         let p = plan(&book, &input, &LevelingParams { min_sold_per_day: 0.5, ..LevelingParams::default() });
         prop_assert!(p.from == skill && p.to >= p.from && p.to <= p.target, "{} → {} of {}", p.from, p.to, p.target);

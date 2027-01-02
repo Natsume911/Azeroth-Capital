@@ -22,6 +22,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::HashMap;
+
 use crate::crafting::{craft_value, Outlet, ProductPrice};
 use crate::money::Copper;
 use crate::ItemId;
@@ -648,6 +650,19 @@ pub struct CatalogueTraining {
     pub skill: Option<u32>,
     /// At Friendly, else Neutral, else the lowest standing seen.
     pub cost: Option<Copper>,
+}
+
+/// What the trainers teach, by spell: the skill asked and the regular price
+/// (who stands better with a trainer pays less). The store reads the same
+/// from its tables (`world_lessons`).
+pub fn lessons(trainings: &[CatalogueTraining]) -> HashMap<u32, crate::leveling::TrainerFact> {
+    let mut out: HashMap<u32, crate::leveling::TrainerFact> = HashMap::new();
+    for t in trainings {
+        let Some(skill) = t.skill.filter(|s| *s > 0) else { continue };
+        let e = out.entry(t.spell_id).or_insert(crate::leveling::TrainerFact { skill, cost: t.cost });
+        *e = crate::leveling::TrainerFact { skill: e.skill.min(skill), cost: e.cost.max(t.cost) };
+    }
+    out
 }
 
 /// The whole merged catalogue, as the store keeps it.

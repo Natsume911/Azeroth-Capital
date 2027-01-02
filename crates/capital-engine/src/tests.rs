@@ -1443,6 +1443,41 @@ fn a_recipe_the_characters_own_trainer_does_not_list_is_left_out() {
 }
 
 #[test]
+fn what_the_catalogues_trainers_teach_is_a_fact_and_the_rest_is_no_trainers() {
+    use capital_core::world::{CatalogueTraining, WorldCatalogue};
+    let (e, m) = demo();
+    let philter = |v: &crate::LevelingView| v.steps.iter().find(|s| s.title.starts_with("Philter")).map(|s| (s.learn.clone(), s.learn_skill, s.recipe_cost));
+    let run = || e.leveling(&m, None, "alchemy", None).unwrap().unwrap();
+    // Without the world catalogue the philter, which no item teaches, is
+    // taken for a trainer's: a guess, and said as one.
+    e.db().replace_world(&WorldCatalogue::default()).unwrap();
+    assert_eq!(philter(&run()).unwrap().0, "trainer_estimated");
+    // Ten draughts of the trainers' own, the last one yellow after the
+    // philter. Nobody in the catalogue teaches the philter.
+    let mut recipes = e.db().skill_recipes(None).unwrap();
+    let like = recipes.iter().find(|r| r.name.starts_with("Philter")).unwrap().clone();
+    for i in 0..10 {
+        recipes.push(capital_core::leveling::SkillRecipe { spell_id: 991_000 + i, name: format!("Draught {i} (demo)"), product_id: 0, reagents: vec![capital_core::recipe::Reagent { item_id: 900_001, quantity: 50 }], yellow: 29 * (i + 1), grey: 29 * (i + 1) + 15, ..like.clone() });
+    }
+    e.db().replace_skill_recipes(&recipes, NOW).unwrap();
+    let lesson = |spell_id: u32, skill: u32, cost: i64| CatalogueTraining { npc_id: 990_401, spell_id, level: Some(20), skill: Some(skill), cost: Some(cost) };
+    let mut world = WorldCatalogue { trainings: (0..10).map(|i| lesson(991_000 + i, 29 * (i + 1) - 20, 1_000)).collect(), ..Default::default() };
+    e.db().replace_world(&world).unwrap();
+    let without = run();
+    assert!(philter(&without).is_none(), "{:?}", philter(&without));
+    assert!(without.notes.iter().all(|n| !n.contains("Philter")), "{:?}", without.notes);
+    // A trainer of it at skill 250 for 3g: from there, paid.
+    world.trainings.extend([lesson(like.spell_id, 250, 28_500), lesson(like.spell_id, 250, 30_000)]);
+    e.db().replace_world(&world).unwrap();
+    let with = run();
+    assert_eq!(philter(&with), Some(("trainer".into(), 250, 30_000)));
+    assert!(with.notes.iter().all(|n| !n.contains("estimated skill") && !n.contains("abilità stimata")), "{:?}", with.notes);
+    // What the player's own trainer said comes first.
+    e.db().upsert_trainer_lines(&[capital_core::leveling::TrainerLine { profession: "alchemy".into(), name: like.name.clone(), skill: 255, cost: Some(27_000), product_id: Some(900_004), level: None, seen_at: NOW }]).unwrap();
+    assert_eq!(philter(&run()), Some(("trainer".into(), 255, 27_000)));
+}
+
+#[test]
 fn a_trainers_window_read_in_game_replaces_the_estimate() {
     let (e, m) = demo();
     // Before: the philter is a guess.

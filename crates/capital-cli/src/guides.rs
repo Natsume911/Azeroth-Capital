@@ -7,7 +7,7 @@
 //!   the planner behind `capital leveling` and the addon's path tab) for a
 //!   new character, on the recipe catalogue of Umbral Market (the skill
 //!   each recipe turns yellow and grey at, which Blizzard's API does not
-//!   give) and the merchants of Efficient Games' world data;
+//!   give) and the merchants and trainers of Efficient Games' world data;
 //! * `dungeons.json.gz`: what the bosses of each dungeon and raid drop, a
 //!   clear, at the house's prices: the bosses are those the world data's
 //!   `encounters` place in the instance, each valued like a place to farm
@@ -544,6 +544,7 @@ fn path_of(v: &capital_engine::leveling::LevelingView) -> Path {
 #[allow(clippy::too_many_arguments)]
 pub fn leveling(settings: &Settings, m: &Market, houses: &[&str], recipes: &[SkillRecipe], world: &WorldCatalogue, zones: &HashMap<u32, String>, updated: String, taken_at: i64) -> Leveling {
     let mut out = Leveling { version: VERSION, updated, credit: UMBRAL_CREDIT.into(), world_credit: eglink::CREDIT_EN.into(), ..Default::default() };
+    let lessons = capital_core::world::lessons(&world.trainings);
     for key in houses {
         let Some(market) = market_key(key) else { continue };
         let side = capital_sources::marketdata::faction(market.house);
@@ -551,7 +552,7 @@ pub fn leveling(settings: &Settings, m: &Market, houses: &[&str], recipes: &[Ski
         let Some(book) = price_book(settings, m, key, &merchants, taken_at) else { continue };
         out.houses.push(key.to_string());
         for (slug, _, name) in PROFESSIONS {
-            let Some(v) = path_for_anyone(settings, &book, &market, recipes, slug, side, &merchants) else { continue };
+            let Some(v) = path_for_anyone(settings, &book, &market, recipes, slug, side, &merchants, &lessons) else { continue };
             if v.steps.is_empty() {
                 continue;
             }
