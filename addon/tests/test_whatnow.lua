@@ -240,7 +240,7 @@ do
 		mock.player.money = mock.player.money - p.cost
 		mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
 	end
-	check(has(B.frame.step:GetText(), "posta"), "the mail is said: " .. tostring(B.frame.step:GetText()))
+	check(has(B.frame.step:GetText(), "posta, poi dal mercante"), "the mail is said: " .. tostring(B.frame.step:GetText()))
 	check(B.frame.button:GetText() == "Portami dal mercante", "and the button goes where it can: " .. tostring(B.frame.button:GetText()))
 	went, clock = nil, clock + B.HOLD + 0.1
 	B.Draw()

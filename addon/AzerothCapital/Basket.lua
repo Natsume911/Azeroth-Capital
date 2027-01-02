@@ -633,7 +633,10 @@ function B.After(st)
 		-- (No mailbox met yet: the way to the merchant after it.)
 		local v = a.button.kind == "none" and a.task.key == "mailgo" and ((F.State() or {}).vendor or {})[1]
 		local spot = v and F.Merchant(v.i)
-		if spot and num(spot.map) > 0 then a.button = { kind = "go", label = T("Portami dal mercante", "Take me to the merchant"), place = spot } end
+		if spot and num(spot.map) > 0 then
+			a.title = string.format(T("%s, poi dal mercante", "%s, then the merchant"), a.title)
+			a.button = { kind = "go", label = T("Portami dal mercante", "Take me to the merchant"), place = spot }
+		end
 		return a
 	elseif num(st.bought) == 0 then
 		return nil
@@ -763,7 +766,7 @@ local function build()
 	f.note = label(f, "muted", W - 2 * PAD)
 	f.total = Th.Text(f, "normal", W - 2 * PAD, "LEFT")
 	-- How many are bought, and then the next step.
-	f.step = Th.Text(f, "label", W - 2 * PAD, "LEFT")
+	f.step = label(f, "label", W - 2 * PAD)
 	f.step:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 52)
 	f.button = Th.Button(CreateFrame("Button", nil, f, "UIPanelButtonTemplate"), "primary")
 	f.button:SetSize(W - 2 * PAD, 30)
@@ -923,12 +926,15 @@ function B.Draw()
 		step = string.format(all == 1 and T("%d di %d materiale acquistato", "%d of %d material bought") or T("%d di %d materiali acquistati", "%d of %d materials bought"), got, all)
 	end
 	f.step:SetText(step or "")
+	-- (Two lines at most, upwards from the button.)
+	local tall = step and num((f.step:GetStringHeight())) or 0
+	local above = step and math.max(20, math.min(34, tall + 6)) or 0
 	f.total:ClearAllPoints()
-	f.total:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, step and 72 or 52)
+	f.total:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD, 52 + above)
 	local text, on = B.Label()
 	f.button:SetText(text)
 	if on then f.button:Enable() else f.button:Disable() end
-	f:SetHeight(y + (step and 96 or 76))
+	f:SetHeight(y + 76 + above)
 end
 
 -- --------------------------------------------------------- open and closed

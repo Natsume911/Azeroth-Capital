@@ -348,6 +348,7 @@ ns.AddCatalogue("es", {
 	["%s, according to the app: see the auction house's Auctions tab."] = "%s, según la app: míralas en la pestaña Subastas de la casa de subastas.",
 	["%s, once"] = "%s, una sola vez",
 	["%s, then %s"] = "%s, luego %s",
+	["%s, then the merchant"] = "%s, luego ve al vendedor",
 	["%s, to %d"] = "%s, hasta %d",
 	["%s, when you have %s"] = "%s, cuando tengas %s",
 	["%s, yours, can make it"] = "%s, tuyo, sabe hacerlo",
