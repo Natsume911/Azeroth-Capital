@@ -10,8 +10,9 @@
 --
 -- While a profession is followed to 300 (Follow.lua), a small panel beside
 -- the trainer's window names the recipes of its path that can be learned
--- now, with what they cost together, and one button learns them all. A new
--- rank stays with the game's own button and its question.
+-- now, with what they cost together, and one button learns them all; the
+-- profession's next rank too, when the path waits for it. (To take up a new
+-- profession stays with the game's own button and its question.)
 
 local _, ns = ...
 local T = {}
@@ -182,15 +183,28 @@ end
 function T.Here() return T.open == true end
 
 -- What the open window teaches of the path followed, now: { { index, name,
--- cost } }, and what it costs; only what the gold over the reserve pays (the
--- first, which the next step waits for, as long as the gold pays it).
+-- cost } }, and what it costs; only what the gold over the reserve pays, and
+-- after the first none that takes the gold of the materials its step still
+-- asks. With none within it, the first alone, which the next step waits for,
+-- out of the reserve: the third value is then the gold left, said before the
+-- click.
 function T.Lessons()
 	local F, L = ns.Follow, ns.Leveling
 	local slug = T.open and F and F.IsPath() and F.Slug and F.Slug() or nil
 	if not (slug and L and L.Lessons and GetNumTrainerServices and GetTrainerServiceInfo and type(BuyTrainerService) == "function") then return {}, 0 end
 	if IsTradeskillTrainer and not IsTradeskillTrainer() then return {}, 0 end
 	local rank = GetTrainerServiceStepIndex and tonumber((GetTrainerServiceStepIndex())) or nil
-	local byItem, byName = {}, {}
+	local byItem, byName, up = {}, {}, nil
+	local path = F.PathState and F.PathState()
+	if rank and path and path.rank then
+		local name, kind = GetTrainerServiceInfo(rank)
+		local cost, new = 0, false
+		if GetTrainerServiceCost then cost, new = GetTrainerServiceCost(rank) end
+		local skillName = GetTrainerServiceSkillReq and GetTrainerServiceSkillReq(rank)
+		if kind == "available" and type(name) == "string" and not new and ns.ProfessionSlug(skillName) == slug then
+			up = { index = rank, name = name, cost = math.max(0, tonumber(cost) or 0) }
+		end
+	end
 	for i = 1, math.min(tonumber(GetNumTrainerServices()) or 0, MAX_LINES) do
 		local name, kind = GetTrainerServiceInfo(i)
 		if i ~= rank and kind == "available" and type(name) == "string" then
@@ -202,15 +216,24 @@ function T.Lessons()
 			if item then byItem[item] = byItem[item] == nil and line or false end
 		end
 	end
-	local out, total, used = {}, 0, {}
+	local out, total, used, first = {}, 0, {}, nil
+	local money = GetMoney and GetMoney() or 0
 	local spend = ns.Sets and ns.Sets.Budget() or 0
+	local st = F.State()
+	local asks = st and tonumber(st.asks) or 0
+	-- (The rank first: the path goes no further without it.)
+	if up and up.cost > money then return {}, 0 end
+	if up and up.cost > spend then return { up }, up.cost, money - up.cost end
+	if up then out[1], total, used[up.index] = up, up.cost, true end
 	for _, x in ipairs(L.Lessons(slug)) do
 		local line = byName[x.client] or byName[x.name] or x.item and byItem[x.item] or nil
-		if line and not used[line.index] and total + line.cost <= (#out == 0 and (GetMoney and GetMoney() or 0) or spend) then
+		first = first or line
+		if line and not used[line.index] and total + line.cost <= spend - (#out > 0 and asks or 0) then
 			used[line.index] = true
 			out[#out + 1], total = line, total + line.cost
 		end
 	end
+	if #out == 0 and first and first.cost <= money then return { first }, first.cost, money - first.cost end
 	return out, total
 end
 
@@ -226,7 +249,7 @@ end
 
 function T.Refresh()
 	local E = ns.Errands
-	local list, total = T.Lessons()
+	local list, total, over = T.Lessons()
 	if #list == 0 then
 		if T.frame then E.ShowPanel(T.frame, "trainer", false) end
 		return
@@ -237,6 +260,7 @@ function T.Refresh()
 	for k, x in ipairs(list) do if k <= 6 then lines[k] = string.format("%s · %s", ns.Plain(x.name), ns.Coins(x.cost)) end end
 	if #list > 6 then lines[6] = string.format(ns.T("altre %d ricette", "%d more recipes"), #list - 5) end
 	E.SetLines(T.frame, lines)
+	T.frame.status:SetText(over and E.FromReserve(over) or "")
 	T.frame.button:SetText(#list == 1 and string.format(ns.T("Impara (%s)", "Learn (%s)"), ns.Money(total)) or string.format(ns.T("Impara tutte e %d (%s)", "Learn all %d (%s)"), #list, ns.Money(total)))
 end
 

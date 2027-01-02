@@ -74,14 +74,40 @@ function S.Reserve(base, share)
 	return math.floor(math.max(0, num(base)) * share + 0.5)
 end
 
+-- The most gold the character had in the purse in the last S.TOP_HOURS
+-- (`c.most` = { g, at }): gold spent on materials does not lower the reserve
+-- at the next visit to the auction house, or three visits in a row would
+-- leave a few silver of it.
+S.TOP_HOURS = 24
+function S.Purse()
+	local c, money = ns.db and ns.Char and ns.Char(), GetMoney and GetMoney()
+	if type(c) ~= "table" or not money then return end
+	local m = c.most
+	if type(m) ~= "table" or money >= num(m.g) or ns.Now() - num(m.at) > S.TOP_HOURS * 3600 then c.most = { g = money, at = ns.Now() } end
+end
+for _, event in ipairs({ "PLAYER_LOGIN", "PLAYER_MONEY", "AUCTION_HOUSE_SHOW", }) do ns.On(event, function() ns.Safe(S.Purse) end) end
+
+-- What the purse held before the goods bought since then: the gold of now
+-- and what they cost, never more than it held at most (what sold meanwhile
+-- was part of it once already; gold spent on anything else, a mount, is
+-- gone and is not counted). Second value: whether the record says so.
+local function before(money)
+	local c, Q = ns.Char and ns.Char(), ns.Queue
+	local m = type(c) == "table" and type(c.most) == "table" and c.most or nil
+	if not (m and Q and Q.SpentSince) or ns.Now() - num(m.at) > S.TOP_HOURS * 3600 then return money, false end
+	return math.max(money, math.min(num(m.g), money + Q.SpentSince(num(m.at)))), true
+end
+
 -- The gold there is to spend now (the gold of the moment less the plan's
--- reserve), the reserve and the gold. The reserve is a share of the gold
+-- reserve, and less what is paid for and not answered yet), the reserve and
+-- the gold. The reserve is a share of the gold
 -- the plan was made with: it stays put as purchases spend the gold, so
--- they never eat into it. An older app's data, or a plan made with another
--- character's gold: a quarter of the gold the session started with. With
+-- they never eat into it. Without one, an older app's data, or a plan made
+-- with another character's gold: a quarter of what the purse held before what
+-- was bought since (S.Purse), else of the gold the session started with. With
 -- more in the purse than that (goods sold since), the share is of what the
 -- purse holds: what it held when the auction house opened, while it is
--- open. Gold in the purse alone: never what the goods still to sell are worth.
+-- open, and before the materials bought in the last day (S.Purse). Gold in the purse alone: never what the goods still to sell are worth.
 function S.Budget(lists)
 	lists = lists or ns.Lists()
 	local plan = type(lists.plan) == "table" and lists.plan or {}
@@ -89,19 +115,32 @@ function S.Budget(lists)
 	local guid = UnitGUID and UnitGUID("player")
 	local mine = not (type(plan.who) == "string" and plan.who ~= "" and guid ~= nil and plan.who ~= guid)
 	local base = mine and tonumber(plan.gold) or nil
+	local held, known = before(money)
 	if not (base and base > 0) then
+		-- (A mount bought since leaves a quarter of what is left, not of what
+		-- there was: the purse's own record, where there is one.)
 		local session = ns.Session
-		base = (session and tonumber(session.startMoney)) or money
+		base = known and held or (session and tonumber(session.startMoney)) or money
 	end
 	local visit = ns.Leveling and ns.Leveling.visit
-	base = math.max(base, visit and num(visit.money) or 0, money)
+	base = math.max(base, visit and num(visit.money) or 0, held)
 	-- (The share is the player's own setting: it stands when the app's prices
 	-- are too old for its plan.)
 	local file = ns.AppLists().plan
 	local share = plan.reserve or (type(file) == "table" and file.reserve or nil)
 	local reserve = S.Reserve(base, share)
 	-- (Also the base and the share, for the capital rule: Leveling.lua.)
-	return math.max(0, money - reserve), reserve, money, base, share
+	local owed = ns.Queue and ns.Queue.Owed and ns.Queue.Owed() or 0
+	return math.max(0, money - owed - reserve), reserve, money, base, share
+end
+-- The gold the purse has to hold for `cost` to be spent and the reserve kept
+-- («when you have…», in Today's list).
+function S.Asks(cost)
+	local _, reserve, _, base, share = S.Budget()
+	local asks = math.ceil(num(cost) + reserve)
+	if asks <= base then return asks end
+	local of = S.Reserve(1e6, share) / 1e6
+	return math.max(asks, math.ceil(num(cost) / (1 - of)))
 end
 
 -- What waits in the mailbox, by item: the mail as last seen and what was
@@ -155,8 +194,22 @@ end
 -- cheapest first ({ unit, units }), and where that comes from: the game's
 -- search the client holds ("search"), else the scan's cheapest price
 -- levels, put right by a search made after it (Guard.lua G.Newest: "scan";
--- an item the scan did not see is not on sale). nil when nothing tells.
-function S.OnSale(item, max, scan)
+-- an item the scan did not see is not on sale). With no recent scan, that
+-- search alone, when it showed all there is. nil when nothing tells. Less
+-- what was bought since (AuctionQueue.lua Q.Took). `age`: seconds past which
+-- a search tells nothing. Third value: when that was seen.
+S.LOOK = 1800 -- seconds a search that found nothing is believed
+local function less(levels, item, at)
+	local gone = ns.Queue and ns.Queue.Took and ns.Queue.Took(item, at) or 0
+	table.sort(levels, function(a, b) return a[1] < b[1] end)
+	while gone > 0 and levels[1] do
+		local n = math.min(gone, levels[1][2])
+		gone, levels[1][2] = gone - n, levels[1][2] - n
+		if levels[1][2] <= 0 then table.remove(levels, 1) end
+	end
+	return levels
+end
+function S.OnSale(item, max, scan, age)
 	local Q = ns.Queue
 	if C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults and Q and Q.CommodityRows
 		and (C_AuctionHouse.GetNumCommoditySearchResults(item) or 0) > 0 then
@@ -164,19 +217,25 @@ function S.OnSale(item, max, scan)
 		for _, r in ipairs(Q.CommodityRows(item)) do
 			if not r.own and not r.alt and r.unit <= max and r.qty > 0 then out[#out + 1] = { r.unit, r.qty } end
 		end
-		table.sort(out, function(a, b) return a[1] < b[1] end)
-		return out, "search"
+		return less(out, item, math.huge), "search", ns.Now()
 	end
-	if not scan then return nil end
-	local p = type(scan.items) == "table" and scan.items[item]
-	local out = {}
-	local G, now, from = ns.Guard, nil, nil
-	if G and G.Newest and ns.Scan and scan.market == ns.Scan.Market() then now, from = G.Newest(item, S.SCAN_HOURS * 3600) end
-	if now and from ~= "scan" then
+	local p = scan and type(scan.items) == "table" and scan.items[item]
+	local G, now, from, at = ns.Guard, nil, nil, nil
+	if G and G.Newest and ns.Scan and (not scan or scan.market == ns.Scan.Market()) then now, from, at = G.Newest(item, S.SCAN_HOURS * 3600) end
+	if now and age and ns.Now() - num(at) > age then now = nil end
+	if now and from ~= "scan" and (scan or now.whole) then
+		local out = {}
 		for _, l in ipairs(now.levels) do
 			if l[1] > 0 and l[1] <= max and l[2] > 0 then out[#out + 1] = { l[1], l[2] } end
 		end
-	elseif type(p) == "table" then
+		less(out, item, at)
+		-- (Nobody sold it, or the player bought it all, a good while ago: not
+		-- for good. What was known before, and it is looked for again.)
+		if out[1] or ns.Now() - num(at) <= S.LOOK then return out, "scan", num(at) end
+	end
+	if not scan then return nil end
+	local out = {}
+	if type(p) == "table" then
 		-- (Another addon's lists, as a scan, name no seller.)
 		local flat = ns.Scan and ns.Scan.ToBuy and ns.Scan.ToBuy(scan, item) or type(p[5]) == "table" and p[5] or { p[1], p[2] }
 		for k = 1, #flat - 1, 2 do
@@ -184,8 +243,26 @@ function S.OnSale(item, max, scan)
 			if unit > 0 and unit <= max and units > 0 then out[#out + 1] = { unit, units } end
 		end
 	end
-	table.sort(out, function(a, b) return a[1] < b[1] end)
-	return out, "scan"
+	return less(out, item, num(scan.at)), "scan", num(scan.at)
+end
+
+-- How many units of an item others sell within `max`, as seen in the last
+-- S.LOOK seconds: by a search that showed them all, or by a scan. nil when
+-- that is not known (a scan keeps the cheapest levels alone).
+function S.Supply(item, max)
+	local scan = ns.Scan and ns.Scan.ForHouse and ns.Scan.ForHouse(ns.Scan.Market()) or nil
+	if scan and ns.Now() - num(scan.at) > S.LOOK then scan = nil end
+	local levels, _, at = S.OnSale(item, max, scan, S.LOOK)
+	if not levels then return nil end
+	local n = 0
+	for _, l in ipairs(levels) do n = n + l[2] end
+	local p = scan and scan.items[item]
+	if type(p) == "table" and num(at) <= num(scan.at) then
+		local flat, shown = ns.Scan.ToBuy(scan, item), 0
+		for k = 2, #flat, 2 do shown = shown + num(flat[k]) end
+		if shown < num(p[2]) and num(flat[#flat - 1]) <= max then return nil, at end
+	end
+	return n, at
 end
 
 -- What a merchant charges for a unit: the merchants visited, else the app.
@@ -527,7 +604,8 @@ end
 -- (each item read once, then less what a craft took) and what is on sale
 -- (each item read once, then less what a craft bought; each reagent counts
 -- what is within its own ceiling).
-local function newPool(left, held, scan)
+-- `none`: the items known not to be had ({ [item] = true }).
+local function newPool(left, held, scan, none)
 	local st = { left = left, pool = {}, sale = {} }
 	function st.held(i)
 		if st.pool[i] == nil then st.pool[i] = held(i) end
@@ -538,6 +616,7 @@ local function newPool(left, held, scan)
 		local s = st.sale[i]
 		if s == nil then
 			local levels, how = S.OnSale(i, math.huge, scan)
+			if none and none[i] then levels, how = {}, "search" end
 			s = { levels = levels, how = how }
 			st.sale[i] = s
 		end
@@ -612,8 +691,10 @@ local function another(b, st)
 				c = n * (g.price or 0)
 				g.avail = "merchant"
 			elseif not g.max then
-				-- (A reagent no price says anything of: "price".)
-				return nil, nil, nil, g.noPrice and "price" or "list", g
+				-- (A reagent no price says anything of: "price"; one searched a
+				-- moment ago and sold by nobody: "scan".)
+				local levels = g.noPrice and st.onSale(g)
+				return nil, nil, nil, levels and not levels[1] and "scan" or g.noPrice and "price" or "list", g
 			else
 				local levels, how = st.onSale(g)
 				g.avail = how == "search" and "now" or (how == "scan" and "scan" or "unknown")
@@ -1042,7 +1123,8 @@ end
 -- `batch` is the first that does not fit whole).
 -- `opts` (the shopping list, Basket.lua): `left`, the gold there is for
 -- them when something before them takes some; `taken`, the units held that
--- are spoken for ({ [item] = units }).
+-- are spoken for ({ [item] = units }); `none`, the items the auction house
+-- gave no answer for ({ [item] = true }): nothing is bought for their crafts.
 function S.ForRecipes(recs, opts)
 	local lists = ns.Lists()
 	local app = ns.AppData and ns.AppData()
@@ -1078,7 +1160,7 @@ function S.ForRecipes(recs, opts)
 	for _, b in ipairs(batches) do lacks(b, free, held) end
 	local out = { spell = first.spell, name = first.name, crafts = 0, fit = 0, cost = 0, limit = first.limit, short = first.short, batch = first, batches = batches,
 		reagents = S.Leaves(first), lines = {}, merchant = {}, why = {}, spendable = spendable, reserve = reserve, money = money }
-	local pool = newPool(spendable, held, houseScan())
+	local pool = newPool(spendable, held, houseScan(), opts and opts.none)
 	local byItem, vendors, lame = {}, {}, nil
 	for _, b in ipairs(batches) do
 		fit(b, pool)

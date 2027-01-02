@@ -613,6 +613,13 @@ impl LevelingPlan {
 pub const DOUBTFUL_MARGIN: f64 = 5.0;
 pub const DOUBTFUL_PROFIT: f64 = 2_000.0;
 
+/// What a product's price at the auction house counts for when the recipes
+/// are chosen. The materials are paid today and the product sells later, at a
+/// price that may have moved: at its whole price, a stretch that bought 79g
+/// of materials to sell them back for 5g more was preferred to one that cost
+/// almost nothing. (What the path says a product brings is its price.)
+pub const RESALE_SURE: f64 = 0.75;
+
 /// Numbers of crafts at which a recipe's materials are priced for the first
 /// pass (the cost in between is read off the line through them): buying
 /// more walks up the order book.
@@ -658,7 +665,7 @@ impl Candidate<'_> {
             None => self.curve[GRID.len() - 1] * n / GRID[GRID.len() - 1] as f64,
         };
         let units = self.per * n;
-        (materials - units * self.vendor).max(0.0) - (self.auction - self.vendor).max(0.0) * self.cap.min(units) + self.effort * n
+        (materials - units * self.vendor).max(0.0) - (self.auction * RESALE_SURE - self.vendor).max(0.0) * self.cap.min(units) + self.effort * n
     }
 
     /// The crafts from `lo` to `hi` (infinite when it turns grey on the way).
@@ -1945,6 +1952,26 @@ mod tests {
             p.shopping,
             vec![ShoppingItem { item_id: 1, quantity: 58 + 22, short: 0, total: 800, vendor: false, convert: None }, ShoppingItem { item_id: 4, quantity: 20, short: 0, total: 160, vendor: true, convert: None }]
         );
+    }
+
+    #[test]
+    fn gold_tied_up_in_goods_to_sell_is_not_gold_back() {
+        // Boots cost 100c and the house pays about as much for them; socks
+        // cost 12c and nobody buys them. At the boots' whole price they would
+        // cost nothing: ten times the gold, out now and back if they sell.
+        let b = book(vec![quote(1, 10, 10, 1_000_000, None), quote(2, 110, 110, 3_000, Some(1_000.0)), quote(3, 12, 12, 1_000_000, None)], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(2, "Boots"), ItemInfo::named(3, "Dye")]);
+        let back = b.net_craft_value(2, 1).unwrap();
+        assert!((95..=110).contains(&back), "{back}");
+        let case = Case::new(vec![recipe(11, "Boots", 2, &[(1, 10)], 400, 500), recipe(12, "Socks", 0, &[(3, 1)], 400, 500)]);
+        let p = case.run(&b, 41);
+        assert_eq!(crafts(&p).iter().map(|s| (s.name.as_str(), s.from, s.to)).collect::<Vec<_>>(), vec![("Socks", 1, 41)]);
+        // Goods that bring well more than they cost are still made, and count
+        // in the sums at their price.
+        let b = book(vec![quote(1, 10, 10, 1_000_000, None), quote(2, 200, 200, 3_000, Some(1_000.0)), quote(3, 12, 12, 1_000_000, None)], vec![ItemInfo::named(1, "Cloth"), ItemInfo::named(2, "Boots"), ItemInfo::named(3, "Dye")]);
+        let p = case.run(&b, 41);
+        let c = crafts(&p);
+        assert_eq!((c.len(), c[0].name.as_str()), (1, "Boots"));
+        assert_eq!(p.recovered, c[0].to_auction as i64 * b.net_craft_value(2, 1).unwrap());
     }
 
     #[test]

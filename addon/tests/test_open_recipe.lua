@@ -141,6 +141,8 @@ if H.Crafting("Alchimia") then
 	check(a and a.kind == "action" and a.label == "Scegli la ricetta", "a craft's button: pick the recipe, not its profession's spell: " .. tostring(a and a.label))
 	a.run()
 	check(K.ChosenLeft(POTION) == 3 and box.value == 3, "with its quantity")
+	check(ns.Follow.Get() == "craft" and ns.Follow.Left(POTION) == 3, "and followed from its materials to its sale")
+	ns.Follow.Stop()
 else
 	check(false, "the profession open is known")
 end

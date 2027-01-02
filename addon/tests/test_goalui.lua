@@ -416,7 +416,7 @@ do
 	a = H.StepAction({ place = "merchant", keys = { "junk" } }, acts)
 	check(a and a.label == "Portami lì", "the bags to a merchant: the way there")
 	S.at = "merchant"
-	check(H.StepAction({ place = "merchant", keys = { "junk" } }, acts) == nil, "at the merchant already: selling is the player's own click, no button")
+	check(H.StepAction({ place = "merchant", keys = { "junk" } }, acts) == nil, "at the merchant already, with nothing in the bags he buys: no button")
 	S.at = at
 	a, o = H.StepAction({ place = "auction", keys = { "sell" } }, acts)
 	check(a and a.label == "Portami lì" and o.kind == "sell" and o.item == 2447, "goods to post, away from the auction house: the way there")

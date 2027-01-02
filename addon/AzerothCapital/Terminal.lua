@@ -762,14 +762,14 @@ function T.LocalStock(limit)
 end
 
 -- What the bags hold for a merchant, together: { n (units), kinds, value,
--- poor (all of it grey), names (the most valuable first) }; nil when
--- nothing. `poor`: the grey items alone, whose price rests on no scan.
+-- poor (all of it grey), names (the most valuable first), want (the units
+-- by item: Errands.lua E.SellHere) }; nil when nothing. `poor`: the grey items alone, whose price rests on no scan.
 function T.Junk(poor)
-	local j = { n = 0, kinds = 0, value = 0, poor = true, names = {} }
+	local j = { n = 0, kinds = 0, value = 0, poor = true, names = {}, want = {} }
 	for _, l in ipairs(T.LocalStock()) do
 		if l.action == "vendor" and (l.poor or not poor) then
 			j.n, j.kinds, j.value, j.poor = j.n + l.n, j.kinds + 1, j.value + l.value, j.poor and l.poor or false
-			j.names[j.kinds] = l.name
+			j.names[j.kinds], j.want[l.i] = l.name, l.n
 		end
 	end
 	return j.n > 0 and j or nil
@@ -1602,6 +1602,7 @@ local function openButton(parent, width, height, kind)
 	b:SetAttribute("type", "spell")
 	b:SetScript("PostClick", function(self)
 		if self.spell and ns.Home then ns.Safe(ns.Home.PickOnOpen, self.spell, self.n) end
+		if self.start then ns.Safe(ns.Home.Begin, self.start) end
 		-- A step taken on the addon's advice (the session's summary).
 		if ns.Recap then ns.Safe(ns.Recap.Acted, self.o) end
 	end)
@@ -1933,7 +1934,7 @@ local function fillGoalStep(b, step, n, acts)
 	if a and a.kind == "open" then
 		b.go:Hide()
 		b.open:SetAttribute("spell", a.prof)
-		b.open.spell, b.open.n = a.spell or false, a.n or false
+		b.open.spell, b.open.n, b.open.start = a.spell or false, a.n or false, a.start or false
 		b.open.o = o
 		b.open:SetText(shortLabel(a))
 		b.open:Show()
@@ -2531,7 +2532,7 @@ local function fillRow(b, o)
 	if a and a.kind == "open" then
 		b.go:Hide()
 		b.open:SetAttribute("spell", a.prof)
-		b.open.spell, b.open.n = a.spell or false, a.n or false
+		b.open.spell, b.open.n, b.open.start = a.spell or false, a.n or false, a.start or false
 		b.open.o = o
 		b.open:SetText(shortLabel(a))
 		b.open:Show()
@@ -3592,7 +3593,7 @@ local function fillProfessions(p)
 				if a and a.kind == "open" then
 					b.go:Hide()
 					b.open:SetAttribute("spell", a.prof)
-					b.open.spell, b.open.n = a.spell or false, a.n or false
+					b.open.spell, b.open.n, b.open.start = a.spell or false, a.n or false, a.start or false
 					b.open:SetText(a.label)
 					b.open:Show()
 				else

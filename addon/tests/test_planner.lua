@@ -605,5 +605,20 @@ do
 	ns.Touch()
 end
 
+-- Gold tied up in goods to sell is not gold back: a product's price at the
+-- auction house counts for three quarters when the recipes are chosen.
+do
+	local two = {
+		{ id = 6, name = "Boots", out = 204, yield = 1, r = { { 107, 1 } }, y = 90, g = 130 },
+		{ id = 7, name = "Socks", out = 0, yield = 1, r = { { 108, 1 } }, y = 90, g = 130 },
+	}
+	local function choice(back)
+		return plan({ known = { [6] = true, [7] = true }, trainer = {}, items = {}, books = { [107] = { price = 100 }, [108] = { price = 12 } }, sell = {}, resale = { [204] = { back, 1000 } } }, { recipes = two, cap = 75 })
+	end
+	check(choice(102).steps[1].n == "Socks", "ten times the gold out, back if they sell: the cheap ones instead: " .. crafts(choice(102)))
+	local p2 = choice(200)
+	check(p2.steps[1].n == "Boots" and p2.back >= p2.steps[1].ah * 200, "goods that bring well more than they cost are made, and counted at their price: " .. crafts(p2) .. " " .. tostring(p2.back))
+end
+
 io.write(string.format("planner: %d passed, %d failed\n", passed, failures))
 os.exit(failures == 0 and 0 or 1)

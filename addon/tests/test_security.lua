@@ -53,10 +53,10 @@ local btn = AzerothCapitalNextButton
 btn.OnClick(btn, "LeftButton", true)
 btn.OnClick(btn, "LeftButton", false)
 do
-	-- (200 vials: six purchases of a stack in the one click, E.CALLS.)
+	-- (200 vials: ten purchases of a stack in the one click, E.CALLS at most.)
 	local n = 0
 	for _, b in ipairs(mock.bought) do n = n + b[2] end
-	check(#mock.bought == 6 and n == 120, "key down and key up of one press do one step: " .. #mock.bought .. " purchases, " .. n .. " units")
+	check(#mock.bought == 10 and n == 200, "key down and key up of one press do one step: " .. #mock.bought .. " purchases, " .. n .. " units")
 end
 mock.fire("MERCHANT_CLOSED")
 

@@ -42,7 +42,7 @@ read_globals = {
 	"AuctionHouseFrame", "AuctionHouseFrameDisplayMode", "AuctionHouseFrameMixin",
 	"AuctionHouseMultisellProgressFrame", "AuctionHouseUtil", "Auctionator", "AuctionatorSaleItemFrame",
 	"AuctionatorSellingFrame", "BUYBACK", "BUYBACK_ITEMS_PER_PAGE", "BackdropTemplateMixin", "BankFrame",
-	"BuyMerchantItem", "LOCALIZED_CLASS_NAMES_MALE", "C_AddOns", "C_AuctionHouse", "C_CVar", "C_Calendar", "C_ChatInfo", "C_ClassTalents",
+	"BuyMerchantItem", "PickupMerchantItem", "LOCALIZED_CLASS_NAMES_MALE", "C_AddOns", "C_AuctionHouse", "C_CVar", "C_Calendar", "C_ChatInfo", "C_ClassTalents",
 	"C_Container", "C_CurrencyInfo", "C_DateAndTime", "C_EncounterJournal", "C_EventUtils", "C_GameRules",
 	"C_Item", "C_Map", "C_MapExplorationInfo", "C_MerchantFrame", "C_PartyInfo", "C_PlayerInteractionManager", "C_QuestLog",
 	"C_Reputation", "C_RestrictedActions", "C_Spell", "C_SuperTrack", "C_TaxiMap", "C_Timer", "C_TooltipInfo",

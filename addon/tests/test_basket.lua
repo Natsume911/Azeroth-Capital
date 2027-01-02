@@ -122,7 +122,6 @@ local function visit(supply, money, t)
 	ns.Touch()
 	ah:Show()
 	mock.fire("AUCTION_HOUSE_SHOW")
-	A.RefreshChips()
 end
 -- The server's side of a purchase: the final price, then the sale.
 local function quote(total) mock.fire("COMMODITY_PRICE_UPDATED", 0, total) end
@@ -348,8 +347,14 @@ do
 	local l = B.st.asked.l
 	for _ = 1, 2 do clock = clock + B.ANSWER + 1 B.Tick() end
 	check(l.mute and line(l.i).n == 0, "a search with no answer: once more, then left out")
+	check(l.i == HERB, "(the herb both recipes take)")
 	prices()
-	check(B.st.phase == "ready", "the rest of the list is not stuck")
+	check(B.st.phase == "done" and B.Left() == 0 and #calls("StartCommoditiesPurchase") == 0, "nothing is bought for crafts that cannot be made: " .. B.st.phase)
+	check(has(shown(B.frame.note), "Peacebloom: the auction house did not answer") and label() == "Try again", "said, with the way on: " .. shown(B.frame.note) .. " / " .. tostring(label()))
+	check(not B.Tried(HERB), "no answer is not a no")
+	press()
+	prices()
+	check(B.st.phase == "ready" and B.Left() == 3, "asked again: the whole list")
 	B.Close()
 end
 

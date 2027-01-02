@@ -240,6 +240,12 @@ for place, events in pairs({
 	end)
 end
 
+-- The same, with nothing to do in the profession's window: one opened beside
+-- the auction house (or a merchant's) does not take the player away from it.
+function S.Where()
+	return S.at == "craft" and opened[#opened - 1] or S.at
+end
+
 -- Whether a place is an auction house of the market the figures are of: the
 -- app's, else the one the character is at or belongs to.
 function S.SameHouse(p)
@@ -540,7 +546,9 @@ function S.Crafts()
 		if C.open and sameProfession(openName, p.name) and openSkill then skill, max = openSkill, openMax or max end
 		local step = C.PathStep and C.PathStep(p.name, skill, max)
 		if step and step.rank then
-			out[#out + 1] = { kind = "rank", title = ns.Leveling.RankTitle(step.rank.step), prof = p.name, spot = ns.Leveling.RankPlace(step.slug, step.rank.step) }
+			local x, Tr = step.rank.step, ns.Trainer
+			out[#out + 1] = { kind = "rank", title = ns.Leveling.RankTitle(x), prof = p.name, spot = ns.Leveling.RankPlace(step.slug, x),
+				cost = tonumber(x.fee) or Tr and Tr.RankFee and Tr.RankFee(step.slug, { key = x.rank, cap = x.b, level = x.lv, from = x.fs }, max) or nil }
 		elseif step and step.known and not step.enchant and step.n > 0 then
 			-- The same recipe already on the list (it pays and it levels):
 			-- one line, as many as the larger of the two asks.
@@ -562,7 +570,7 @@ function S.Crafts()
 			local title = ns.Leveling.LearnTitle(row)
 			local inBags = learn.item and (tonumber(learn.have) or 0) > 0
 			if title then
-				out[#out + 1] = { kind = "learn", title = title, prof = p.name, item = learn.item, spot = ns.Leveling.LearnPlace(row, step.slug),
+				out[#out + 1] = { kind = "learn", title = title, prof = p.name, item = learn.item, cost = not inBags and tonumber(learn.cost) or nil, spot = ns.Leveling.LearnPlace(row, step.slug),
 					place = not inBags and (learn.how == "vendor" and "merchant" or learn.how == "auction" and "auction" or "trainer") or nil }
 			end
 		end
@@ -586,7 +594,7 @@ function S.PlanStep()
 	local n = tonumber(f.n) or 0
 	local left, _, place, house, need = S.StillToDo(f)
 	if not left then return f end
-	if left <= 0 then return nil end
+	if left <= 0 or place == "auction" and need and ns.Basket and ns.Basket.Tried(need) then return nil end
 	local part = {}
 	for k, v in pairs(f) do part[k] = v end
 	part.place, part.house, part.need = place, house, need
@@ -843,7 +851,10 @@ local function tasksNow()
 	local auction, vendor, wanted = 0, {}, {}
 	local sets = d and ns.Sets and ns.Sets.Current()
 	for _, l in ipairs(sets and ns.Sets.All(sets) or {}) do
-		if l.need > 0 then
+		-- (A craft the shopping list had no luck for just now, or the player
+		-- left out, sends nobody for its materials.)
+		if l.need > 0 then l = ns.Basket and ns.Basket.Worth(l) or not ns.Basket and l or nil end
+		if l and l.need > 0 then
 			if l.vendor then
 				vendor[#vendor + 1] = l
 			elseif positive(l.max) then
@@ -933,11 +944,14 @@ local function tasksNow()
 	if waiting then add({ key = "mailgo", late = true, place = "mail", title = waiting }) end
 
 	-- Craft: the plan's, the reset's, the path's. What is learned costs gold.
+	-- (One the purse does not pay is no step: nobody is sent there for nothing.)
+	local purse = GetMoney and GetMoney() or 0
 	for _, k in ipairs(S.Crafts()) do
+		local paid = (k.cost or 0) <= purse
 		if k.kind == "rank" then
-			add({ key = "rank", costs = true, place = "trainer", title = k.title, spot = k.spot })
+			if paid then add({ key = "rank", costs = true, place = "trainer", title = k.title, spot = k.spot }) end
 		elseif k.kind == "learn" then
-			add({ key = "learn", costs = true, place = k.place, item = k.item, prof = k.prof, title = k.title, spot = k.spot })
+			if paid then add({ key = "learn", costs = true, place = k.place, item = k.item, prof = k.prof, title = k.title, spot = k.spot }) end
 		else
 			-- «Crea 5 X (da disincantare)»: where the plan's batch goes when it is not the auction house.
 			local what = k.kind == "reset" and ns.T(" per il reset", " for the reset") or (k.kind == "path" and ns.T(" (per salire)", " (to level)") or ns.CraftQueue.OutletText(k))
@@ -975,10 +989,11 @@ local function tasksNow()
 	end
 	-- The path's materials: gold spent to level, with its total and what it
 	-- is for.
-	if path > 0 then
-		local title, cost = S.PathWords()
+	-- (Of a profession followed on screen, that step says it: Follow.lua.)
+	if path > 0 and not (ns.Follow and ns.Follow.IsPath()) then
+		local title, cost, slug = S.PathWords()
 		local A = ns.NativeAuction
-		add({ key = "path", place = "auction", costs = true, count = path, cost = cost, title = title,
+		add({ key = "path", place = "auction", costs = true, count = path, cost = cost, title = title, slug = slug,
 			detail = ns.Alts and ns.Alts.Any() and A and A.ToBuy and ns.Alts.StepText((A.ToBuy())) or nil })
 	end
 	if reagent then
@@ -1000,7 +1015,8 @@ end
 S.Tasks = ns.Steadily(function() return ns.Once("tasks", tasksNow) end)
 
 -- The path's materials left to buy, as what they are: «Incantamento da 285
--- a 300: circa 52g». Second value: their cost at the auction house, copper.
+-- a 300: circa 52g». Second value: their cost at the auction house, copper;
+-- third, the profession.
 function S.PathWords()
 	local L = ns.Leveling
 	local lines, slug, step = {}, nil, nil
@@ -1024,8 +1040,8 @@ function S.PathWords()
 		if r.kind == "c" and not from then from, to = tonumber(r.from), tonumber(r.to) end
 	end
 	local name = slug and ns.ProfessionLabel and ns.ProfessionLabel(slug)
-	if name and from and to and to > from then return ns.Home.PathTitle(name, from, to, cost), cost end
-	return string.format(ns.T("Materiali per salire: circa %s", "Materials to level: about %s"), ns.Coins(math.ceil(cost / 100) * 100)), cost
+	if name and from and to and to > from then return ns.Home.PathTitle(name, from, to, cost), cost, slug end
+	return string.format(ns.T("Materiali per salire: circa %s", "Materials to level: about %s"), ns.Coins(math.ceil(cost / 100) * 100)), cost, slug
 end
 
 -- Whether something of the advice was there to do and is done: the app's
@@ -1075,17 +1091,56 @@ local function craftHere()
 end
 
 -- At a merchant, what the bags hold that is good for nothing else: said,
--- with what it brings and how the game sells it (its own button for all of
--- them, where the window has it). nil with no grey items.
-local function junkHere()
+-- with what it brings, and sold by the step's button (where it cannot, how
+-- the game sells it). nil with no grey items. `all`: what the merchant pays
+-- more than the auction house for, too.
+local function junkHere(all)
 	local T2 = ns.Terminal
-	local j = T2 and T2.Junk and T2.Junk(true)
+	local j = T2 and T2.Junk and T2.Junk(not all)
 	if not j then return nil end
-	local all = MerchantSellAllJunkButton
-	all = type(all) == "table" and type(all.IsShown) == "function" and all:IsShown()
-	return { key = "junk", place = "merchant", title = T2.JunkWords(j), button = { kind = "none" },
-		detail = string.format(all and ns.T("%s in tutto: il pulsante del mercante li vende insieme", "%s in all: the merchant's own button sells them together")
-			or ns.T("%s in tutto: clic destro su ognuno nelle borse", "%s in all: right-click each one in your bags"), ns.Coins(j.value)) }
+	local b = ns.Errands.SellButton(j.want)
+	return { key = "junk", place = "merchant", title = T2.JunkWords(j), button = b,
+		detail = string.format(b.kind ~= "none" and ns.T("%s in tutto", "%s in all") or ns.T("%s in tutto: clic destro su ognuno nelle borse", "%s in all: right-click each one in your bags"), ns.Coins(j.value)) }
+end
+
+-- The bags are full and the step `t` would put something in them (the mail,
+-- the bank, a merchant's goods): what makes room comes first. At a merchant
+-- what he buys, at the auction house what is to post; from elsewhere the
+-- merchant, else the auction house. With nothing to sell it is said, with
+-- the step that waits. `t` itself with room for it.
+local FILLS = { mail = true, mailgo = true, bank = true, merchant = true }
+function S.MakeRoom(t, tasks)
+	if not (type(t) == "table" and FILLS[t.key]) then return t end
+	local V, T2 = ns.Vendor, ns.Terminal
+	local free = V and V.FreeSlots and V.FreeSlots()
+	if not free or free > 0 then return t end
+	local E, at = ns.Errands, S.Where()
+	-- (Gold takes no room.)
+	if at == "mail" and E and E.GoldMail and E.GoldMail() then return t end
+	local out
+	local all = not (S.OldPrices and S.OldPrices())
+	local j = at ~= "auction" and T2 and T2.Junk and T2.Junk(not all)
+	if j and E.Frees(j.want) then
+		if at == "merchant" then out = junkHere(all) else out = { key = "junk", place = "merchant", title = T2.JunkWords(j), spot = S.PlaceFor("merchant") } end
+	end
+	for _, x in ipairs(not out and tasks or {}) do
+		if x.key == "sell" and not x.costs and (tonumber(x.count) or 0) > (tonumber(x.bank) or 0) and (not x.item or E.Frees({ [x.item] = x.count })) then
+			out = out or { key = "sell", place = x.place, title = x.title, item = x.item, count = x.count, bank = x.bank, gain = x.gain, button = x.button }
+		end
+	end
+	-- (Nothing the plan posts today: the most valuable of what is for sale.)
+	for _, l in ipairs(not out and all and T2 and T2.LocalStock() or {}) do
+		-- (Nor one whose deposit the gold does not pay.)
+		if l.action == "sell" and not out and E.Frees({ [l.i] = l.n }) and ns.Guard.Deposit(l.i, l.n) <= ((GetMoney and GetMoney()) or 0) then
+			local id, n = l.i, l.n
+			out = { key = "sell", place = "auction", item = id, count = l.n, title = S.PostWords(1, { need = l.n, name = l.name }),
+				button = at == "auction" and { kind = "action", label = ns.T("Mettilo nella finestra di vendita", "Put it in the sell window"), short = ns.T("Vendi", "Sell"), enabled = true,
+					run = function() return (ns.NativeAuction.PutToSell(id, n)) end } or nil }
+		end
+	end
+	if not out then return { key = "room", follow = t.follow, title = ns.T("Borse piene: libera un posto", "Bags full: free a slot"), detail = string.format(ns.T("Poi: %s", "Then: %s"), t.title), button = { kind = "none" } } end
+	out.follow, out.detail = t.follow, ns.T("Borse piene: prima serve posto", "Bags full: you need room first")
+	return out
 end
 
 -- The guide's step: { title, after = {…}, note, button = { kind, label,
@@ -1107,8 +1162,10 @@ S.Card = ns.Steadily(function()
 	local current
 	-- The first time: no price from anywhere. The first of the welcome's
 	-- steps still to do (Welcome.lua), with its place among them.
+	-- (What the player started goes on, where its step asks no prices.)
 	local Wc = ns.Welcome
-	if not d and Wc and not Wc.Prices() and not S.syncReady then
+	local own = ns.Follow and ns.Follow.Task(tasks)
+	if not d and Wc and not Wc.Prices() and not S.syncReady and not (own and own.key ~= "prices") then
 		local steps = Wc.Steps()
 		local step, i = Wc.Current(steps)
 		if step then
@@ -1122,7 +1179,7 @@ S.Card = ns.Steadily(function()
 	if not current and tasks[1] and tasks[1].key == "sync" then current = tasks[1] end
 	-- What the player started and is not finished (Follow.lua): its step,
 	-- wherever they stand.
-	if not current and ns.Follow then current = ns.Follow.Task(tasks) end
+	current = current or own
 	-- Where you stand: that place's step, done there.
 	if not current and S.at == "craft" then
 		local k = craftHere()
@@ -1130,7 +1187,9 @@ S.Card = ns.Steadily(function()
 			current = { key = "craft", place = "craft", spell = k.spell, n = k.n, kind = k.kind, here = true,
 				title = string.format(ns.T("Crea %d %s%s", "Craft %d %s%s"), k.n, k.name or "", ns.CraftQueue.OutletText(k)) }
 		end
-	elseif not current and S.at == "auction" then
+	end
+	local at = S.Where()
+	if not current and at == "auction" then
 		-- At the auction house: its own step (buy, sell, the undercuts)
 		-- before one elsewhere.
 		-- (What is done at another one waits.)
@@ -1140,13 +1199,13 @@ S.Card = ns.Steadily(function()
 				break
 			end
 		end
-	elseif not current and S.at then
+	elseif not current and at then
 		for _, t in ipairs(tasks) do
-			if t.place == S.at and t.key ~= "craft" and t.key ~= "learn" then
+			if t.place == at and t.key ~= "craft" and t.key ~= "learn" then
 				local E = ns.Errands
-				local doable = (S.at == "mail" and t.key == "mail")
-					or (S.at == "merchant" and t.key == "merchant" and E and #E.VendorList() > 0)
-					or (S.at == "bank" and E and (E.bankRunning or #E.InBank() > 0))
+				local doable = (at == "mail" and t.key == "mail")
+					or (at == "merchant" and t.key == "merchant" and E and E.Buys())
+					or (at == "bank" and E and (E.bankRunning or #E.InBank() > 0))
 				if doable then
 					current = t
 					current.here = true
@@ -1156,9 +1215,11 @@ S.Card = ns.Steadily(function()
 		end
 		-- (At a merchant with nothing to buy there: the grey items to sell,
 		-- the first gold there is. The selling is the game's own click.)
-		if not current and S.at == "merchant" and not (L and L.Is("junk")) then current = junkHere() end
+		if not current and at == "merchant" and not (L and L.Is("junk")) then current = junkHere() end
 	end
 	current = current or tasks[1]
+	-- What the player follows waits for something: before what only costs.
+	if not card.first and (not current or current.costs or current.key == "nothing" or current.key == "sets") then current = ns.Follow and ns.Follow.Waiting() or current end
 	-- Nothing that earns: a profession never opened comes before what costs
 	-- gold, a goal to choose after it (Home.lua H.Useful).
 	local H = ns.Home
@@ -1166,6 +1227,7 @@ S.Card = ns.Steadily(function()
 	if not current and not S.DidToday() then current = H and H.Useful and H.Useful() or nil end
 	-- Nothing left but what was put off: said so, with the way back.
 	if L and not card.first and (not current or current.key == "nothing") then current = L.Rest() or current end
+	if current and not card.first then current = S.MakeRoom(current, tasks) end
 	if not current then
 		card.done = true
 		card.title = ns.T("Tutto fatto per oggi", "All done for today")
@@ -1230,10 +1292,13 @@ function S.ButtonFor(t)
 	if t.key == "other" or t.key == "capital" or t.key == "disenchant" then return { kind = "none" } end
 	-- At a merchant already: its goods' labels say what to buy, the click is
 	-- the player's.
-	if (t.key == "resale" or (t.key == "plan" and t.kind == "resale")) and S.at == "merchant" then return { kind = "none" } end
+	local at = S.Where()
+	if (t.key == "resale" or (t.key == "plan" and t.kind == "resale")) and at == "merchant" then return { kind = "none" } end
 	local E, C = ns.Errands, ns.CraftQueue
+	-- (A rank is learned in the trainer's own window.)
+	if t.key == "rank" and ns.Trainer and ns.Trainer.Here and ns.Trainer.Here() then return { kind = "none" } end
 	-- (Nor the way to the merchant of a recipe whose window is open.)
-	if t.key == "learn" and S.at == "merchant" and E.Here(t.item) then return { kind = "none" } end
+	if t.key == "learn" and at == "merchant" and E.Here(t.item) then return { kind = "none" } end
 	if t.here then
 		if t.place == "craft" then
 			return { kind = "action", at = "craft", label = string.format(ns.T("Crea %d", "Craft %d"), t.n or 0), enabled = not C.pending, spell = t.spell, n = t.n, craft = t.kind }
@@ -1248,7 +1313,22 @@ function S.ButtonFor(t)
 	-- At the auction house already, for a step of the auction house: the
 	-- key's own action there (the next search, the quantity, the next
 	-- thing to sell put in the game's sell window).
-	if t.place == "auction" and S.at == "auction" and not t.house then
+	if t.place == "auction" and at == "auction" and not t.house then
+		-- (What is followed asks something more, with the list closed: opened
+		-- again, whatever else there is to sell here.)
+		local Ba = ns.Basket
+		if t.follow and t.key == "buy" and Ba and not Ba.Shown() and (Ba.On() or not keyHas()) then
+			return { kind = "action", label = ns.T("Apri la tua spesa", "Open your shopping"), enabled = true, run = Ba.Reopen }
+		end
+		-- The app's stretch of a profession: followed from here, and bought
+		-- from the one list, not searched a material at a time.
+		local F = ns.Follow
+		if t.key == "path" and t.slug and F and F.CanPath(t.slug) and Ba and Ba.On() then
+			return { kind = "action", label = ns.T("Portami a 300", "Take me to 300"), enabled = true, run = function()
+				if not F.Path(t.slug) then return false end
+				return Ba.Shown() or Ba.Open() or true
+			end }
+		end
 		if not keyHas() then
 			-- (The undercuts of the app's last look: read again on the game's tab.)
 			local ah, D = AuctionHouseFrame, AuctionHouseFrameDisplayMode
@@ -1422,14 +1502,22 @@ end
 
 -- What comes after a place's errand is done, for the button that did it
 -- (the shopping list's, the merchant panel's): { task, title, button }, the
--- step of what is followed, else the guide's; nil when nothing is left to
--- do. S.Take does it.
+-- step of what is followed, else what Today and the bar say (`hero`), else
+-- the guide's; nil when nothing is left to do. S.Take does it.
+local ELSEWHERE = { opportunity = true, goal = true, prices = true, young = true }
 function S.Onward()
-	local F = ns.Follow
+	local F, H = ns.Follow, ns.Home
 	local t = F and F.Get() and F.Task(S.Tasks()) or nil
 	if not t then
 		local card = S.Card()
 		t = not (card.done or card.first) and card.task or nil
+		local hero = t and H and H.Hero and H.Hero()
+		if hero and ELSEWHERE[hero.source] and hero.title then
+			local b = hero.button or { kind = "none" }
+			return { task = { key = hero.source, place = b.place, spell = b.spell, n = b.n, start = b.start }, title = hero.title, button = b, hero = hero }
+		end
+	else
+		t = S.MakeRoom(t, S.Tasks())
 	end
 	if not t or t.key == "nothing" then return nil end
 	local b = S.ButtonFor(t)
@@ -1442,6 +1530,9 @@ function S.Take(a)
 	if b.kind == "none" or b.enabled == false then return false end
 	if b.kind == "open" then
 		ns.Home.OpenRecipe(a.task.spell, a.task.n)
+		if a.task.start then ns.Home.Begin(a.task.start) end
+	elseif a.hero then
+		ns.Home.Press(a.hero)
 	elseif b.kind == "go" then
 		ns.Places.Go(b.place)
 	else

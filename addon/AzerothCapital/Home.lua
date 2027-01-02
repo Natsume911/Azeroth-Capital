@@ -543,6 +543,23 @@ function toBuy(v, n, held)
 	return math.floor(plain + 0.5), math.floor(other + 0.5)
 end
 
+-- Whether one craft of a valued recipe waits for something nobody sells: a
+-- material not held, seen a moment ago with too few on sale (Sets.lua
+-- S.Supply) within a tenth over the price it is counted at (the most the
+-- shopping list pays: Leveling.lua L.Ceiling), and no merchant's. Such a
+-- craft is no advice: it stops at its first step.
+local function nobodySells(v, held)
+	local Su, L = ns.Sets and ns.Sets.Supply, ns.Leveling
+	if not (Su and ns.CraftQueue.Takes and (v.looks or v.reagents)) then return false end
+	local out = false
+	ns.CraftQueue.Takes(v, 1, held, function(i, need, x)
+		local rest = need - math.max(0, num(held(i)))
+		if out or rest <= 0 or x.convert or ns.VendorBuyPrice and ns.VendorBuyPrice(i) then return end
+		out = (Su(i, L and tonumber(x.unit) and L.Ceiling(x.unit, i) or math.huge) or math.huge) < rest
+	end)
+	return out
+end
+
 -- The gold `n` crafts ask: what is to buy for them and, with it, the deposit
 -- that puts what they make up for sale (the longest auction's, the largest),
 -- so the gold is not all in materials. (With the materials held, crafting asks
@@ -808,10 +825,12 @@ function H.Sure(v)
 end
 
 -- The gold and the materials (`held(item)`) left beside the crafts of the
--- app's plan still to make, { [spell] = how many }.
+-- app's plan still to make, { [spell] = how many }. The gold is what there
+-- is to spend, the reserve left out, as for the shopping list (Sets.lua
+-- S.Budget): one proposed that the list then does not pay goes nowhere.
 local function beside(plan)
 	local C = ns.CraftQueue
-	local money = (GetMoney and GetMoney()) or 0
+	local money = ns.Sets and ns.Sets.Budget and ns.Sets.Budget() or (GetMoney and GetMoney()) or 0
 	local held = ns.Sets and ns.Sets.Holdings and ns.Sets.Holdings() or function(id) return C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, true) or 0 end
 	if not plan then return money, held end
 	local taken, list = {}, {}
@@ -907,7 +926,7 @@ function H.OwnCrafts(out, plan)
 		local g = shared[v.spell]
 		if not (plan and plan[v.spell]) and (not g or pick[g] == v.spell) then n, sale, day = H.CraftCount(v, mine) end
 		local one = n > 0 and asksFor(v, 1, held)
-		if one then
+		if one and not nobodySells(v, held) then
 			local most = n
 			if one > money then n = 1 end
 			-- (Nor those one of whose reagents runs out and has no price:
@@ -922,7 +941,7 @@ function H.OwnCrafts(out, plan)
 			if v.outlet == "auction" then doubt, usually = H.Doubt(v.out, gain, num(v.cost) * n, v.counted or v.usual or v.ask, day) end
 			local e = { v = v, n = n, sale = sale, day = day, worth = gain * (sale or H.UNKNOWN_SALE), doubt = doubt, usually = usually }
 			if one > money then
-				e.asks, e.later = one, roundUp(one)
+				e.asks, e.later = one, roundUp(ns.Sets and ns.Sets.Asks and ns.Sets.Asks(one) or one)
 				dear[#dear + 1] = e
 			elseif gain > 0 then
 				now[#now + 1] = e
@@ -1721,14 +1740,17 @@ local function putOff(key) return ns.NotNow ~= nil and ns.NotNow.Is(key) end
 -- («Non adesso») that brings
 -- at least H.LeastGold, spends no more gold than the character has, is no
 -- stretch of a path (it costs gold) and rests neither on old prices nor on
--- one nobody is known to have paid. An order accepted (Orders.lua) only when
+-- one nobody is known to have paid; nor is a craft started already that waits
+-- for something (the guide says what: Follow.lua F.Waiting). An order accepted (Orders.lua) only when
 -- nothing else does, and there is something to do for it. nil when none
 -- qualifies.
 function H.Best()
 	local money = (GetMoney and GetMoney()) or 0
 	local least = H.LeastGold(money)
+	local F = ns.Follow
+	local waits = F and F.Get and F.Get() and F.Waits() or nil
 	for _, o in ipairs(H.Opportunities(20)) do
-		if o.kind ~= "path" and o.kind ~= "order" and not o.later and not o.old and not o.doubt and not putOff(o.key) and num(o.gold) >= least and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
+		if not (waits and o.kind == "craft" and num(F.Left(o.spell)) > 0) and o.kind ~= "path" and o.kind ~= "order" and not o.later and not o.old and not o.doubt and not putOff(o.key) and num(o.gold) >= least and num(o.expected) > 0 and not (tonumber(o.cost) and o.cost > money) then
 			return o
 		end
 	end
@@ -1795,6 +1817,21 @@ function H.GoFarm(place, what, key)
 	return ns.Places and ns.Places.Go(place)
 end
 
+-- A craft of the list taken up: followed from its materials to its sale
+-- (Follow.lua), so that each press leads to the next step. At the auction
+-- house its shopping list opens at once.
+function H.Begin(o)
+	local F, S, B = ns.Follow, ns.Sets, ns.Basket
+	local n = type(o) == "table" and o.kind == "craft" and math.floor(num(o.left or o.n)) or 0
+	if n <= 0 or not (F and S) or num(F.Left(o.spell)) > 0 then return false end
+	local r = S.ForRecipe(o.spell, n)
+	if not r then return false end
+	r.from = ns.NativeCraft.Info(o.spell).plan == n and "plan" or "box"
+	if not F.Craft(r) then return false end
+	if B and B.On() and not B.Shown() and ns.Items.AuctionOpen() then B.Open() end
+	return true
+end
+
 function H.Action(o)
 	if type(o) ~= "table" or o.later then return nil end
 	local S, I = ns.Session, ns.Items
@@ -1817,11 +1854,14 @@ function H.Action(o)
 	elseif o.kind == "craft" or o.kind == "path" then
 		if o.spell and H.WindowOn(o.prof) then
 			return { kind = "action", label = ns.T("Scegli la ricetta", "Pick the recipe"), short = ns.T("Scegli", "Pick"), run = function()
-				if o.kind == "craft" then return ns.NativeCraft.PickFor(o.spell, o.left or o.n) end
-				return ns.NativeCraft.Pick(o.spell)
+				if o.kind ~= "craft" then return ns.NativeCraft.Pick(o.spell) end
+				local picked = ns.NativeCraft.PickFor(o.spell, o.left or o.n)
+				return H.Begin(o) or picked
 			end }
 		end
-		return o.prof and H.OpenButton(o.prof, o.spell, o.kind == "craft" and (o.left or o.n) or nil) or nil
+		local b = o.prof and H.OpenButton(o.prof, o.spell, o.kind == "craft" and (o.left or o.n) or nil) or nil
+		if b and o.kind == "craft" then b.start = o end
+		return b
 	elseif o.kind == "deal" or o.kind == "carry" then
 		-- With Auctionator: its Shopping tab, with the quantity and the most
 		-- to pay; its buttons buy.
@@ -1840,11 +1880,14 @@ function H.Action(o)
 		return { kind = "action", label = ns.T("Mostra le inserzioni", "Show the listings"), short = ns.T("Mostra", "Show"), run = function() o.click() return true end }
 	elseif o.kind == "resale" or o.kind == "restock" then
 		-- At a merchant already: the labels on its goods say what to buy.
-		if S and S.at == "merchant" then return nil end
+		if S and S.Where() == "merchant" then return nil end
 		return go(o.spot) or market()
 	elseif o.kind == "junk" then
-		-- (At a merchant already, selling is the player's own click.)
-		if S and S.at == "merchant" then return nil end
+		if S and S.Where() == "merchant" then
+			local j = ns.Terminal and ns.Terminal.Junk(S.OldPrices and S.OldPrices() ~= nil)
+			local b = j and ns.Errands.SellButton(j.want)
+			return b and b.kind ~= "none" and b or nil
+		end
 		return go(o.spot)
 	elseif o.kind == "farm" then
 		local b = go(o.spot)
@@ -1873,7 +1916,7 @@ function H.StepAction(step, acts)
 	for _, a in ipairs(acts or {}) do byKey[a.key] = a end
 	local S = ns.Session
 	local function way(kind)
-		if S and S.at == kind then return nil end
+		if S and S.Where() == kind then return nil end
 		local place = kind == "merchant" and anyMerchant() or S and S.PlaceFor and S.PlaceFor(kind)
 		if not (place and num(place.map) > 0) then return nil end
 		return { kind = "action", label = ns.T("Portami lì", "Take me there"), short = ns.T("Vai", "Go"), run = function() return ns.Places.Go(place) end }
@@ -1893,7 +1936,7 @@ function H.StepAction(step, acts)
 				action = a.item and H.Action(o) or way("auction")
 			else
 				o = { kind = a.kind, gold = step.gold, what = a.what }
-				action = way(step.place)
+				action = way(step.place) or a.kind == "junk" and H.Action(o) or nil
 			end
 			if action then return action, o end
 		end
@@ -2370,7 +2413,7 @@ function H.GoalHero(n)
 		local name = G.Name(g)
 		local hero = { source = "goal", later = "want", title = string.format(ns.T("Compra %s", "Buy %s"), name), next = n, kind = "want", item = g.item,
 			detail = string.format(ns.T("Hai l'oro: %s", "You have the gold: %s"), ns.Coins(g.target)) }
-		hero.button = (ns.Session and ns.Session.at == "auction")
+		hero.button = (ns.Session and ns.Session.Where() == "auction")
 			and { kind = "action", label = ns.T("Cercalo in casa d'aste", "Search it at the auction house"), short = ns.T("Cerca", "Search"), run = function() return ns.Want.Buy() end }
 			or toAuction() or { kind = "none" }
 		hero.tip = { hero.title, hero.detail }
@@ -2426,7 +2469,7 @@ function H.GoalHero(n)
 	if hero.detail ~= "" then hero.tip[#hero.tip + 1] = hero.detail end
 	hero.tip[#hero.tip + 1] = ns.T("Ogni acquisto, vendita e creazione resta un tuo clic sul pulsante del gioco.", "Every purchase, post and craft stays your click on the game's button.")
 	local b = n and n.button or { kind = "none" }
-	local here = S and S.at == step.place
+	local here = S and S.Where() == step.place
 	if here and (b.kind == "key" or b.kind == "action") then
 		hero.button = { kind = "guide", label = b.label, enabled = b.enabled, key = b.kind == "key" or nil }
 	else

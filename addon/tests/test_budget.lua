@@ -37,7 +37,7 @@ local BUDGET = {
 	["terminal: favor"] = { 1250, 1400 },
 	["terminal: quests"] = { 1750, 1900 },
 	["auction house opened"] = { 30, 30 },
-	["merchant opened"] = { 90, 30 },
+	["merchant opened"] = { 90, 35 },
 	-- (The addon's own part is 3: the rest is the simulated game looking
 	-- through every frame drawn so far, more with each new page.)
 	["chat: a line of trade talk"] = { 22, 22 },

@@ -123,8 +123,7 @@ do
 	check(B.Shown() and #B.st.lines == 2 and has(B.st.what[1], "Alchimia fino a "), "the list: what is followed, and up to where: " .. tostring(B.st and B.st.what[1]))
 	B.Close()
 	h = hero()
-	at(h, "Compra all'asta 23 Peacebloom", "guide", nil, "the list closed: the strip's own way")
-	check(h.button.key == true, "with the Next step key")
+	at(h, "Compra all'asta 23 Peacebloom", "guide", "Apri la tua spesa", "the list closed: its button opens it again")
 	check(type(A.recipe) == "table" and A.recipe.follow == "path", "the strip on what is followed")
 	local lines, sets = A.Lines()
 	local names = {}

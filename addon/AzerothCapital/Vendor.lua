@@ -1248,8 +1248,7 @@ function V.Verify(itemID)
 		return false
 	end
 	V.check = { i = itemID, k = g and g.k or "", at = ns.Now(), searching = true }
-	local key = (C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(itemID)) or { itemID = itemID }
-	C_AuctionHouse.SendSearchQuery(key, { { sortOrder = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price or 0, reverseSort = false } }, true)
+	ns.Items.AskAuctions(itemID)
 	say(string.format(ns.T("Controllo %s alla casa d'aste…", "Checking %s at the auction house…"), V.Name(itemID)))
 	return true
 end
@@ -1589,7 +1588,9 @@ end
 ns.On("COMMODITY_PRICE_UPDATED", function(_, unit, total) ns.Safe(V.OnPrice, unit, total) end)
 for event, ok in pairs({ COMMODITY_PURCHASE_SUCCEEDED = true, COMMODITY_PURCHASE_FAILED = false, COMMODITY_PRICE_UNAVAILABLE = false }) do
 	ns.On(event, function()
-		if V.pending and not V.pending.auctionID then ns.Safe(V.OnPurchased, ok) end
+		-- (The answer to a purchase another window made: AuctionQueue.lua.)
+		local heard = event ~= "COMMODITY_PRICE_UNAVAILABLE" and ns.Queue.heard
+		if V.pending and not V.pending.auctionID and not (heard and heard.i ~= V.pending.i) then ns.Safe(V.OnPurchased, ok) end
 	end)
 end
 ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID) ns.Safe(V.OnPurchased, true, auctionID) end)

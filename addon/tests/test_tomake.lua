@@ -131,14 +131,20 @@ do
 	-- The cloth never takes the deposit that puts the bags up for sale.
 	local bag, wrong = mock.itemInfo[BAG], {}
 	mock.itemInfo[BAG] = { "Silk Bag", 2, 20, 0, 20, 900, 7, 0, 0 }
-	for _, purse in ipairs({ 2500, 5000, 10000, 20000, 40000 }) do
+	for _, purse in ipairs({ 3000, 5000, 10000, 20000, 40000 }) do
 		mock.player.money = purse
 		moved()
 		local o = own()[1]
 		local left = purse - o.cost
-		if o.later or left < ns.Guard.Deposit(BAG, o.n, 8000) then wrong[#wrong + 1] = purse .. "c: " .. o.n .. ", " .. left .. "c left" end
+		if o.later or left < ns.Guard.Deposit(BAG, o.n, 8000) + purse / 4 then wrong[#wrong + 1] = purse .. "c: " .. o.n .. ", " .. left .. "c left" end
 	end
-	check(#wrong == 0, "every purse keeps the deposit of what it makes: " .. table.concat(wrong, "; "))
+	check(#wrong == 0, "every purse keeps the deposit of what it makes, and a quarter of itself: " .. table.concat(wrong, "; "))
+	-- One the quarter kept aside does not pay: when there is the gold for it.
+	mock.player.money = 2500
+	moved()
+	local o = own()[1]
+	local most = ns.Sets.Budget()
+	check(o.later and most == 1875 and ns.Sets.Asks(1900) == 2534 and ns.Sets.Asks(0) == 625, "a bag the purse would pay only with its reserve waits: " .. tostring(o.what))
 	-- With the cloth in the bags, making them asks for no gold.
 	held[SILK], mock.player.money = 30, 0
 	moved()

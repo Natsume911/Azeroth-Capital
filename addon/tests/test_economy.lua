@@ -262,10 +262,11 @@ do
 	table.remove(mock.containers[0])
 	counts[SHARD], AzerothCapitalAppData.prices[SHARD] = nil, nil
 	-- One wand, and less gold: selling it does not pay the craft, and the
-	-- line says so.
+	-- line says so. (Kept aside: a quarter of the gold there is now, not of
+	-- what the session began with.)
 	counts[WAND], mock.player.money = 1, 50
 	local few = L.Capital(K.Info(WAND_SPELL).step.row, K.Info(WAND_SPELL).step.path)
-	check(few and few.verdict == "short" and few.sell and not few.sell.covers and has(few.text, "ne mancano 3s 14c. Vendere 1 Greater Magic Wand (circa 2s 5c dal mercante") and has(few.text, ") non basta"),
+	check(few and few.verdict == "short" and few.sell and not few.sell.covers and has(few.text, "puoi spenderne 37c (13c restano da parte): ne mancano 2s 84c. Vendere 1 Greater Magic Wand (circa 2s 5c dal mercante") and has(few.text, ") non basta"),
 		"a sale that does not cover what is missing: " .. tostring(few and few.text))
 	counts[WAND], mock.player.money = 7, 171
 	-- No quantity: the bags hold no reagents, nothing is offered to buy.

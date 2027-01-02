@@ -275,7 +275,7 @@ W.state(mock, ns, {})
 do
 	box.value = 2
 	local st = pick(OGRE)
-	check(st.level == "cannot" and st.why == "Ogre's Strength: nessun prezzo per #777003 — cercalo alla casa d'aste", "a reagent with no price anywhere: " .. tostring(st.why))
+	check(st.level == "cannot" and st.why == "Ogre's Strength: nessuno vende #777003 sotto il prezzo massimo — non comprare il resto", "a reagent the scan of a moment ago found nobody selling: " .. tostring(st.why))
 	-- Everything held: nothing to buy.
 	W.state(mock, ns, { bags = { [W.FIREBLOOM] = 60, [W.FIRE_OIL] = 60, [W.VIAL] = 20 } })
 	st = pick(W.ELIXIR)

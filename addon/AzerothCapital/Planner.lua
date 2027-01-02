@@ -58,6 +58,10 @@ local MAKE_DEPTH = 2
 -- The share of a product's sales counted as yours, over how many days, and
 -- the sales a day below which a product goes to the merchant.
 local SHARE, SALE_DAYS, MIN_SOLD = 0.10, 7, 2
+-- What a product's price at the auction house counts for when the recipes are
+-- chosen: the materials are paid today, it sells later, at a price that may
+-- have moved. The engine's leveling.rs `RESALE_SURE`.
+local RESALE_SURE = 0.75
 
 -- Recipes with a cooldown (transmutes, Mooncloth), and its seconds (the
 -- app's `spell_cooldown`, recipe.rs): one craft every day or more is no way
@@ -352,8 +356,10 @@ function P.Have()
 	end
 end
 
--- What the planner asks the game through. Tests give their own.
-function P.Env(slug)
+-- What the planner asks the game through. Tests give their own. `gone`: the
+-- items nobody sells, by item: they have no price, or the one they go for now
+-- (`price`; Leveling.lua L.Path).
+function P.Env(slug, gone)
 	local G = ns.Guard
 	local c = ns.Char and ns.Char() or {}
 	local guide = ns.RankGuide and ns.RankGuide.professions and ns.RankGuide.professions[slug]
@@ -362,6 +368,14 @@ function P.Env(slug)
 	local market = ns.Scan and ns.Scan.Market and ns.Scan.Market() or nil
 	local scan = market and ns.Scan.ForHouse(market)
 	local env = { at = scan and num(scan.at) or 0, source = "none", market = market }
+	gone = gone or {}
+	-- What the house's last search showed of an item, when it is newer than
+	-- its prices.
+	local function shown(item)
+		if not (G and G.Newest) then return nil end
+		local b, from = G.Newest(item, math.huge)
+		return b and from ~= "scan" and #b.levels > 0 and b or nil
+	end
 	local d = ns.AppData and ns.AppData()
 	if scan then
 		env.source = "scan"
@@ -409,6 +423,11 @@ function P.Env(slug)
 		local e = index[slug .. ":" .. r.name:lower()] or index[":" .. r.name:lower()]
 		if not (e and e.vendor) then e = P.SoldRecipe(slug, r, env) or e end
 		if not e then return nil end
+		if gone[e.item] and not e.vendor then
+			local now = gone[e.item].price and shown(e.item)
+			if not now then return nil end
+			e = { item = e.item, price = now.levels[1][1], skill = e.skill }
+		end
 		if e.skill == nil then e.skill = requiredSkill(e.item) or false end
 		return { item = e.item, price = e.price, vendor = e.vendor, skill = e.skill or nil }
 	end
@@ -420,6 +439,13 @@ function P.Env(slug)
 		b = {}
 		local asks, about = P.MerchantPrice(item)
 		if asks then b.vendor, b.about = asks, about elseif about then wait(item) end
+		if gone[item] then
+			local now = gone[item].price and shown(item)
+			if now then b.levels, b.listed, b.price = now.levels, num(now.total), num(now.levels[1][1]) end
+			if not (b.vendor or b.price) then b = false end
+			books[item] = b
+			return b or nil
+		end
 		-- The scan's price levels, when the scan is of this house and newer
 		-- than the app's data; those a search saw since in their place
 		-- (Guard.lua G.Newest).
@@ -801,7 +827,7 @@ function P.Plan(input, env, pause)
 			end
 		end
 		local units = o.per * n
-		return math.max(0, materials - units * o.vendor) - math.max(0, o.auction - o.vendor) * math.min(o.cap, units) + (CRAFT_EFFORT + (o.np and NO_PRICE_CRAFT or 0)) * n
+		return math.max(0, materials - units * o.vendor) - math.max(0, o.auction * RESALE_SURE - o.vendor) * math.min(o.cap, units) + (CRAFT_EFFORT + (o.np and NO_PRICE_CRAFT or 0)) * n
 	end
 	-- What the stretch from a to b costs on a recipe as the first pass
 	-- prices it (crafts counted from the first skill it can be used at):
@@ -1448,6 +1474,14 @@ end
 
 -- ------------------------------------------------------------ in the game
 
+-- The items a path goes without, as part of what it was worked out from.
+local function goneKey(gone)
+	local out = {}
+	for i, e in pairs(gone or {}) do out[#out + 1] = i .. "=" .. num(e.price) end
+	table.sort(out)
+	return table.concat(out, ",")
+end
+
 -- The path of a profession from what the addon knows now. One whose window
 -- was never opened (`closed`) goes by the game's schematics and the
 -- trainers' lines, for the game's list of what the character knows is not
@@ -1457,7 +1491,7 @@ end
 -- trainer lines).
 -- `pause`: as P.Plan's.
 local cache = {}
-function P.For(slug, name, pause)
+function P.For(slug, name, pause, gone)
 	if not (slug and ns.db and ns.SkillData) then return nil end
 	local c = ns.Char and ns.Char()
 	if type(c) ~= "table" then return nil end
@@ -1480,8 +1514,10 @@ function P.For(slug, name, pause)
 	local key = table.concat({ skill, cap, num(c.level), known, scan and num(scan.at) or 0, trainer and num(trainer.at) or 0, d and num(d.generated) or 0,
 		ns.MerchantStamp and ns.MerchantStamp() or 0, P.listed or 0, ns.Language and ns.Language() or "", ns.Scan and ns.Scan.Market and ns.Scan.Market() or "",
 		-- What was bought and what the mailbox holds change what is to buy.
-		ns.Queue and ns.Queue.LogKey and ns.Queue.LogKey() or 0, type(c.seen) == "table" and num(c.seen.mail) or 0, world and 1 or 0, ns.Never and ns.Never.Stamp() or 0 }, ":")
-	local hit = cache[slug]
+		ns.Queue and ns.Queue.LogKey and ns.Queue.LogKey() or 0, type(c.seen) == "table" and num(c.seen.mail) or 0, world and 1 or 0, ns.Never and ns.Never.Stamp() or 0, goneKey(gone) }, ":")
+	-- (The one that goes without something, kept beside the usual one.)
+	local slot = gone and slug .. ":around" or slug
+	local hit = cache[slot]
 	-- Same facts, same path; but one worked out while the game had not yet
 	-- sent an item's name or price is worked out again a little later.
 	local again = hit and hit.key == key and hit.pending and hit.tries < MAX_TRIES and ns.Now() - hit.at >= RETRY
@@ -1490,9 +1526,9 @@ function P.For(slug, name, pause)
 		-- once a try.)
 		if hit.asked ~= hit.tries then
 			hit.asked = hit.tries
-			ns.Later("later", function(wait) P.For(slug, name, wait) end)
+			ns.Later("later", function(wait) P.For(slug, name, wait, gone) end)
 		end
-		return cache[slug].path
+		return cache[slot].path
 	end
 	if hit and hit.key == key and not again then return hit.path end
 	local recipes = P.Recipes(slug)
@@ -1517,16 +1553,23 @@ function P.For(slug, name, pause)
 		recipeItems(pause)
 		pause()
 	end
-	local env = P.Env(slug)
+	local env = P.Env(slug, gone)
 	local path = P.Plan({ slug = slug, name = name or slug, skill = skill, cap = cap, level = num(c.level), recipes = recipes, closed = closed }, env, pause)
 	path.closed = closed or nil
+	local names = {}
+	for i, e in pairs(gone or {}) do if not e.price then names[#names + 1] = env.name(i) end end
+	table.sort(names)
+	if names[1] then
+		path.around = table.concat(names, ", ")
+		path.notes[#path.notes + 1] = string.format(T("Nessuno vende %s a un prezzo giusto: il percorso passa a un'altra ricetta.", "Nobody sells %s at a fair price: the path takes another recipe."), path.around)
+	end
 	if never > 0 then
 		path.notes[#path.notes + 1] = string.format(T("Ricette lasciate fuori perché usano un oggetto che non vuoi più vedere: %d.", "Recipes left out because they use an item you never want offered: %d."), never)
 	end
 	if closed then
 		table.insert(path.notes, 2, T("Non so ancora quali ricette conosci: apri la professione una volta e il percorso parte da quelle.", "I do not know yet which recipes you know: open the profession once and the path starts from them."))
 	end
-	cache[slug] = { key = key, path = path, pending = env.pending == true, at = ns.Now(), tries = again and hit.tries + 1 or 0 }
+	cache[slot] = { key = key, path = path, pending = env.pending == true, at = ns.Now(), tries = again and hit.tries + 1 or 0 }
 	return path
 end
 

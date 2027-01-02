@@ -41,16 +41,22 @@ B.HOLD = 0.7    -- seconds the button waits when what it does has changed
 B.VAIN = 1800   -- seconds what was not to be had is not asked for again
 
 -- `B.st`, the list on screen: { lines = { { i, name, need, max, uses (what
--- for), of (those recipes), e (the source's line), off (left out), rows, n
--- (units to buy), cost, auctions (goods bought an auction at a time), was (the
--- price a unit counted on before the search), quote ({ n, cost }: what the
--- player read at the first press), up (dearer since), done, got, paid, skip } },
--- by = { [item] = line }, what (what it is for), recipes (those it buys for),
+-- for), of (the recipes, with the units for each), cut (units of a recipe
+-- left out), e (the source's line), off (left out), rows, n (units to buy),
+-- cost, auctions (goods bought an auction at a time), was (the price a unit
+-- counted on before the search), quote ({ n, cost }: what the player read at
+-- the first press), up (dearer since), done, got, paid, skip } }, by = {
+-- [item] = line }, what (what it is for; `whose`: of which recipe), recipes (those it
+-- buys for), out (the plan's recipes left out), took (those followed from
+-- here), flight (the purchases unanswered when it was made, counted as held),
 -- merchant, notes, phase ("check", "ready", "buying", "done"), hold (the
 -- button waits until then), after (the step that follows: B.After), only (a
 -- recipe asked alone) }.
 -- `B.pending`: the purchase under way, { l, i, n, cost, auctionID, at, total,
--- awaiting, expires, confirmed }.
+-- awaiting, expires, confirmed }. What it comes to is told by the purchases'
+-- ledger (AuctionQueue.lua Q.OnAnswer), which knows whose each answer is: a
+-- purchase another window makes of something on the list counts too, and one
+-- the server answers late is never made twice.
 
 -- Whether it opens by itself: until the player closes it with its × before
 -- buying; the strip's chip opens it again, from then on by itself.
@@ -72,7 +78,8 @@ function B.Searching() return B.Shown() and B.st.phase == "check" end
 -- The recipes to buy for, each once: followed, remembered, the plan's.
 local function recipes(only)
 	local recs, seen = {}, {}
-	-- (`own`: chosen by the player, whatever it brings.)
+	-- (`own`: chosen by the player, whatever it brings; so is a craft of the
+	-- plan some materials are bought for already.)
 	local function add(r, from, own)
 		if type(r) ~= "table" or r.follow then return end
 		if type(r.recipes) == "table" then
@@ -82,7 +89,7 @@ local function recipes(only)
 		local spell = tonumber(r.spell)
 		if spell and not seen[spell] and num(r.crafts) > 0 then
 			seen[spell] = true
-			recs[#recs + 1] = { spell = spell, crafts = r.crafts, from = r.from or from, opts = r.opts, own = own }
+			recs[#recs + 1] = { spell = spell, crafts = r.crafts, from = r.from or from, opts = r.opts, own = own and (r.from ~= "plan" or r.begun) or nil }
 		end
 	end
 	if only then
@@ -90,7 +97,8 @@ local function recipes(only)
 		return recs
 	end
 	local F, K, Q = ns.Follow, ns.NativeCraft, ns.Queue
-	add(F and F.Rec and F.Rec(), nil, true)
+	local st = F and F.State and F.State()
+	add(st and st.k == "craft" and #st.lines > 0 and st.rec or nil, nil, true)
 	add(K and K.Remembered and K.Remembered(), nil, true)
 	if ns.AppData() and Q and Q.HouseMatches and Q.HouseMatches() then
 		local lists = ns.Lists()
@@ -143,21 +151,27 @@ end
 
 -- The list as it stands. `only`: one recipe's (or several') materials;
 -- `priced`: its prices were read, so what loses gold is known.
-function B.Build(only, priced)
+-- `mute`: the items the auction house gave no answer for.
+function B.Build(only, priced, mute)
 	local S, F, Q = ns.Sets, ns.Follow, ns.Queue
-	local st = { lines = {}, by = {}, merchant = {}, sold = {}, what = {}, notes = {}, recipes = {}, was = {}, only = only, phase = "check", round = 0 }
+	local st = { lines = {}, by = {}, merchant = {}, sold = {}, what = {}, whose = {}, notes = {}, recipes = {}, was = {}, out = {}, took = {}, flight = {}, only = only, phase = "check", round = 0 }
 	if not (S and S.ForRecipes and Q) then return st end
+	if Q.InFlight then st.flight = Q.InFlight() end
 	local left, reserve = S.Budget()
 	local taken = {}
 	-- The profession followed to 300 (with recipes before it, once nothing
 	-- of theirs is left to buy).
-	local path = not only and F and F.PathSet and F.PathSet(F.Rec() == nil) or nil
-	if path then
+	local path = not only and F and F.PathSet and F.PathSet(not F.ToBuy()) or nil
+	-- (Nothing of it by halves: not while the house gives no answer for one.)
+	local silent = false
+	for _, e in ipairs(path and path.lines or {}) do silent = silent or mute ~= nil and mute[e.i] == true end
+	if path and not silent then
 		local now = F.PathState()
+		st.around = now.around
 		local use = string.format(T("%s fino a %d", "%s to %d"), now.label, now.reach or now.to or now.target)
 		for _, e in ipairs(path.lines) do put(st, e, use) end
 		for _, e in ipairs(path.merchant) do atMerchant(st, e) end
-		if #st.lines > 0 then st.what[1] = use end
+		if #st.lines > 0 then st.what[1], st.whose[1] = use, false end
 		if path.note then st.notes[#st.notes + 1] = path.note end
 		left = left - path.cost
 		for _, e in ipairs(path.merchant) do left = left - num(e.need) * num(e.max) end
@@ -167,7 +181,7 @@ function B.Build(only, priced)
 	-- The recipes.
 	local recs, dropped = recipes(only), {}
 	if priced and not only then recs = paying(recs, dropped) end
-	local set = #recs > 0 and S.ForRecipes(recs, { left = left, taken = taken }) or nil
+	local set = #recs > 0 and S.ForRecipes(recs, { left = left, taken = taken, none = mute }) or nil
 	if set then
 		for _, e in ipairs(set.lines) do
 			put(st, e)
@@ -175,19 +189,26 @@ function B.Build(only, priced)
 			for _, u in ipairs(l and e.uses or {}) do
 				l.uses[#l.uses + 1] = u.batch.name
 				l.of = l.of or {}
-				l.of[u.batch.spell] = true
+				l.of[u.batch.spell] = num(l.of[u.batch.spell]) + num(u.n)
 			end
 		end
 		for _, e in ipairs(set.merchant) do atMerchant(st, e) end
 		local later
 		for _, b in ipairs(set.batches) do
 			if b.fit > 0 and b.cost > 0 then
-				st.what[#st.what + 1] = string.format("%d × %s", b.fit, b.name)
+				st.what[#st.what + 1], st.whose[#st.what + 1] = string.format("%d × %s", b.fit, b.name), b.spell
 				for _, r in ipairs(recs) do
-					if r.spell == b.spell then st.recipes[#st.recipes + 1] = { spell = r.spell, name = b.name, crafts = r.own and r.crafts or b.fit, from = r.from, opts = r.opts } end
+					if r.spell == b.spell then st.recipes[#st.recipes + 1] = { spell = r.spell, name = b.name, crafts = r.own and r.crafts or b.fit, from = r.from, opts = r.opts, own = r.own } end
 				end
 			end
 			if b.limit == "gold" and b.fit < b.left then later = true end
+		end
+		-- (One not on the list because nobody sells a material of it: named.)
+		for _, b in ipairs(priced and not only and set.batches or {}) do
+			if b.fit == 0 and b.limit == "scan" then
+				st.notes[#st.notes + 1] = S.WhyNot(b)
+				break
+			end
 		end
 		if later then st.notes[#st.notes + 1] = string.format(T("Il resto al prossimo giro: %s restano da parte.", "The rest next time: %s stay set aside."), ns.Coins(reserve)) end
 		if only and #set.lines == 0 and set.why[1] then st.notes[#st.notes + 1] = set.why[1] end
@@ -236,6 +257,30 @@ local function counted(st)
 	end
 end
 
+-- The units of a line still to buy: less those of a recipe left out, and
+-- those bought since the list was made.
+local function want(l) return math.max(0, l.need - num(l.cut) - num(l.got)) end
+
+-- What the player left out, over the whole list. A craft the plan proposes
+-- goes with any of its materials: nothing else is bought for it. One the
+-- player chose stays, and the material is his to find.
+local function share(st)
+	local out, own = {}, {}
+	for _, r in ipairs(st.recipes) do own[r.spell] = r.own end
+	for _, l in ipairs(st.lines) do
+		if l.off then for spell in pairs(l.of or {}) do if not own[spell] then out[spell] = true end end end
+	end
+	st.out = out
+	for _, l in ipairs(st.lines) do
+		local cut = 0
+		for spell, n in pairs(l.of or {}) do if out[spell] then cut = cut + n end end
+		if cut ~= num(l.cut) then
+			l.cut = cut > 0 and cut or nil
+			if not l.done then B.Price(l) end
+		end
+	end
+end
+
 -- Another reading of the same list: what was read of its prices, and what
 -- the player left out, stays.
 local function carryOver(new, old)
@@ -246,6 +291,21 @@ local function carryOver(new, old)
 		if was then l.off, l.rows, l.commodity, l.mute, l.tries, l.moved, l.skip = was.off, was.rows, was.commodity, was.mute, was.tries, was.moved, was.skip end
 	end
 	new.round = old.round
+	share(new)
+	-- (One nothing answered for is gone from the list, with the crafts that
+	-- take it: said. So is one nobody sells, and the path that goes another
+	-- way for it.)
+	if new.around and new.around ~= old.around then
+		table.insert(new.notes, 1, string.format(T("Nessuno vende %s a un prezzo giusto: il percorso passa a un'altra ricetta.", "Nobody sells %s at a fair price: the path takes another recipe."), new.around))
+	end
+	for _, l in ipairs(old.lines) do
+		local left = not new.by[l.i]
+		if left and l.mute then
+			table.insert(new.notes, 1, string.format(T("%s: la casa d'aste non ha risposto.", "%s: the auction house did not answer."), l.name))
+		elseif left and l.rows and not l.off and l.n == 0 and want(l) > 0 then
+			B.gone[l.i] = { at = ns.Now(), why = "none", cost = 0 }
+		end
+	end
 	return new
 end
 
@@ -258,16 +318,20 @@ function B.Price(l)
 	for _, r in ipairs(l.rows) do if not r.own and num(r.unit) > 0 and num(r.qty) > 0 then rows[#rows + 1] = r end end
 	table.sort(rows, function(a, b) return a.unit < b.unit end)
 	if not l.commodity then l.auctions = {} end
+	local need = want(l)
 	for _, r in ipairs(rows) do
-		if r.unit > l.max or l.n >= l.need then break end
+		if r.unit > l.max or l.n >= need then break end
 		if l.commodity then
-			local n = math.min(r.qty, l.need - l.n)
+			local n = math.min(r.qty, need - l.n)
 			l.n, l.cost = l.n + n, l.cost + n * r.unit
-		else
-			-- (A row of `each`: so many auctions of one copy.)
+		elseif r.auctionID and num(r.buyout) > 0 then
+			-- (A row of `each`: so many auctions of one copy. The client
+			-- names the first alone: for the next the item is searched
+			-- again.)
 			local n = r.each and 1 or r.qty
-			if r.auctionID and num(r.buyout) > 0 and l.n + n <= l.need then
-				l.auctions[#l.auctions + 1] = { id = r.auctionID, n = n, cost = r.buyout }
+			for k = 1, r.each and r.qty or 1 do
+				if l.n + n > need then break end
+				l.auctions[#l.auctions + 1] = { id = k == 1 and r.auctionID or nil, n = n, cost = r.buyout }
 				l.n, l.cost = l.n + n, l.cost + r.buyout
 			end
 		end
@@ -327,12 +391,46 @@ local function hold(st)
 end
 local function holding(st) return st.hold ~= nil and ns.Clock() < st.hold end
 
--- An item the list looked for and could not have (nobody sells it, too dear,
--- left out by the player), for a while.
+-- An item the list looked for and could not have, for a while: { at, why,
+-- cost }: nobody sells it at a fair price ("none"), left out by the player
+-- ("left"), or over the gold there is to spend ("gold": until there is that
+-- much). (One the auction house gave no answer for is worth another try.)
 B.gone = {}
 function B.Tried(item)
-	local at = B.gone[item]
-	return at ~= nil and ns.Now() - at < B.VAIN
+	local g = B.gone[item]
+	if not g or ns.Now() - g.at >= B.VAIN then return false end
+	return g.why ~= "gold" or ns.Sets.Budget() < g.cost
+end
+local function reason(why)
+	return why == "left" and T("l'hai lasciato fuori dalla spesa", "you left it out of your shopping")
+		or why == "gold" and T("il tuo oro, tolta la riserva, non lo paga", "your gold, less the reserve, does not pay it")
+		or why == "mute" and T("la casa d'aste non ha risposto", "the auction house did not answer")
+		or T("poco fa nessuno lo vendeva a un prezzo giusto", "a moment ago nobody sold it at a fair price")
+end
+function B.Why(item)
+	return B.Tried(item) and reason(B.gone[item].why) or nil
+end
+
+-- A line of the plan's (Sets.lua) without the crafts that wait for an item
+-- looked for in vain: the line itself when none does, a copy with the rest,
+-- nil with nothing left of it.
+function B.Worth(l)
+	if B.Tried(l.i) then return nil end
+	if not (next(B.gone) and l.uses and l.uses[1]) then return l end
+	local uses, n = {}, 0
+	for _, u in ipairs(l.uses) do
+		local vain = false
+		for _, g in ipairs(ns.Sets.Leaves(u.batch)) do vain = vain or num(g.buy) > 0 and B.Tried(g.i) end
+		if not vain then uses[#uses + 1], n = u, n + num(u.n) end
+	end
+	if #uses == #l.uses then return l end
+	local need = math.min(num(l.need), n)
+	if need <= 0 then return nil end
+	local copy = {}
+	for k, v in pairs(l) do copy[k] = v end
+	copy.uses, copy.need = uses, need
+	copy.cost = l.cost and num(l.need) > 0 and num(l.cost) * need / num(l.need) or nil
+	return copy
 end
 
 -- --------------------------------------------------------------- the prices
@@ -361,7 +459,11 @@ end
 local function priced(st)
 	if not st.started and st.round < B.ROUNDS then
 		st.round = st.round + 1
-		local new = carryOver(B.Build(st.only, true), st)
+		local mute = {}
+		for _, l in ipairs(st.lines) do if l.mute then mute[l.i] = true end end
+		for i in pairs(st.mute or {}) do mute[i] = true end
+		local new = carryOver(B.Build(st.only, true, mute), st)
+		new.mute = mute
 		B.st = new
 		for _, l in ipairs(new.lines) do B.Price(l) end
 		for _, l in ipairs(new.lines) do if not l.rows and not l.off then return B.Search() end end
@@ -390,9 +492,7 @@ function B.Search()
 	B.Draw()
 	if held() or not ready() then return end
 	st.asked = { l = l, at = ns.Clock() }
-	local key = C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(l.i) or { itemID = l.i }
-	local order = Enum and Enum.AuctionHouseSortOrder
-	C_AuctionHouse.SendSearchQuery(key, order and { { sortOrder = order.Price, reverseSort = false }, } or {}, true)
+	ns.Items.AskAuctions(l.i)
 end
 
 function B.OnResults(itemID, rows, commodity, whole)
@@ -423,7 +523,7 @@ function B.Tick()
 			B.Confirm()
 		elseif not p.awaiting and now - num(p.sent or p.at) >= B.WAIT then
 			-- No answer: what was asked may still go through, so it is never
-			-- asked again by itself.
+			-- asked again by itself (the ledger counts it as held meanwhile).
 			if p.confirmed or p.auctionID then
 				p.l.skip = true
 				if st then st.note = string.format(T("%s: il server non ha risposto. Guarda la posta prima di ricomprarlo.", "%s: the server did not answer. Check your mail before buying it again."), p.l.name) end
@@ -481,17 +581,29 @@ local function byHand()
 	return s ~= nil and s.confirmByHand ~= nil and s.confirmByHand == ns.ClientBuild()
 end
 
--- The first press: the prices the player read are those he agreed to, and
--- what he buys for is followed from here on (not what he left a material
--- of out).
+-- The first press: the prices the player read are those he agreed to.
 local function begin(st)
 	st.started = true
 	for _, l in ipairs(st.lines) do if toBuy(l) then l.quote = { n = l.n, cost = l.cost } end end
-	local out, take = {}, {}
-	for _, l in ipairs(st.lines) do if l.off then for spell in pairs(l.of or {}) do out[spell] = true end end end
-	for _, r in ipairs(st.recipes) do if not out[r.spell] then take[#take + 1] = r end end
-	return take
 end
+
+-- What he buys for is followed from here on: the recipes one of the lines to
+-- buy is for (one put back later too).
+local function follow(st)
+	local take = {}
+	for _, r in ipairs(st.recipes) do
+		if not st.took[r.spell] and not st.out[r.spell] then
+			local any = false
+			for _, l in ipairs(st.lines) do any = any or l.of and l.of[r.spell] and not l.off end
+			if any then st.took[r.spell], take[#take + 1] = true, r end
+		end
+	end
+	if take[1] and ns.Follow and ns.Follow.Take then ns.Safe(ns.Follow.Take, take) end
+end
+
+-- Nothing bought because the auction house answered nothing for some of it:
+-- the button asks it again.
+local function retry(st) return st.phase == "done" and num(st.bought) == 0 and st.mute ~= nil and next(st.mute) ~= nil end
 
 -- Bought: the step that follows, done from the list's own button.
 local function onward(st)
@@ -515,6 +627,7 @@ function B.Press()
 		return "busy"
 	end
 	if st.phase == "check" then return "busy" end
+	if retry(st) then return B.Open(st.only) and "again" or "closed" end
 	if st.phase == "done" then return onward(st) end
 	local l = nextLine(st)
 	if not l then
@@ -522,14 +635,19 @@ function B.Press()
 		return "closed"
 	end
 	if ns.Vendor and ns.Vendor.pending then return "busy" end
+	-- (The same goods just paid for in another window: its answer first.)
+	for c in pairs(ns.Queue.InFlight()) do
+		if c.i == l.i and not st.flight[c] and ns.Now() - c.at < B.WAIT then return "busy" end
+	end
 	local spendable, reserve = ns.Sets.Budget()
 	local one = l.auctions and l.auctions[1]
 	local cost = one and one.cost or l.cost
 	if cost > spendable then
+		st.stop = "gold"
 		B.Finish(string.format(T("Mi fermo qui: %s restano da parte.", "Stopping here: %s stay set aside."), ns.Coins(math.min(reserve, GetMoney()))))
 		return "reserve"
 	end
-	local take = not st.started and begin(st) or nil
+	if not st.started then begin(st) end
 	st.phase, st.note = "buying", nil
 	-- (Gone up since, and bought all the same: that is the price now.)
 	if l.up then l.up, l.quote = nil, { n = l.n, cost = l.cost } end
@@ -542,7 +660,7 @@ function B.Press()
 	else
 		C_AuctionHouse.StartCommoditiesPurchase(p.i, p.n)
 	end
-	if take and take[1] and ns.Follow and ns.Follow.Take then ns.Safe(ns.Follow.Take, take) end
+	follow(st)
 	B.Draw()
 	return "buy"
 end
@@ -574,10 +692,13 @@ function B.Confirm(press)
 	p.go, p.awaiting = nil, nil
 	if p.total > ns.Sets.Budget() then
 		B.Cancel()
+		if B.st then B.st.stop = "gold" end
 		return B.Finish(T("Mi fermo qui: il resto è la tua riserva.", "Stopping here: the rest is your reserve."))
 	end
 	p.confirmed, p.sent, p.press = true, ns.Clock(), press or nil
 	C_AuctionHouse.ConfirmCommoditiesPurchase(p.i, p.n)
+	-- (Refused while it was asked: the ledger is told once it has it.)
+	if B.pending == p and not p.confirmed then ns.Queue.Refused(p.i) end
 	B.Draw()
 end
 
@@ -587,31 +708,111 @@ end
 function B.OnBlocked(fn)
 	local p = B.pending
 	if not (p and p.confirmed and not p.press and not p.auctionID) then return false end
-	if not tostring(fn):find("Confirm") and not tostring(fn):find("UNKNOWN") then return false end
+	-- (One the game does not name is this one only as it is asked.)
+	if not tostring(fn):find("Confirm") and not (tostring(fn):find("UNKNOWN") and ns.Clock() - p.sent < 0.5) then return false end
 	ns.db.settings.confirmByHand = ns.ClientBuild()
+	ns.Queue.Refused(p.i)
 	p.confirmed, p.sent, p.awaiting, p.expires = nil, nil, true, ns.Clock() + B.QUOTE
 	B.Draw()
 	return true
 end
 
-function B.OnBought(ok, auctionID)
-	local p, st = B.pending, B.st
-	if not p or ok and auctionID ~= p.auctionID then return end
-	B.pending = nil
-	local l = p.l
-	if not ok then
-		if st then st.note = string.format(T("%s: qualcuno è stato più veloce.", "%s: someone was faster."), l.name) end
-		return B.Again(l)
+-- What was bought, in lines and gold.
+local function tally(st)
+	st.bought, st.paid = 0, 0
+	for _, l in ipairs(st.lines) do if num(l.got) > 0 then st.bought, st.paid = st.bought + 1, st.paid + num(l.paid) end end
+end
+
+-- The purchase under way did not go through (`code`: the game's error, when
+-- it gave one): somebody else's, or the reason in the game's own words.
+local GONE = { "HigherBid", "ItemNotFound", "ItemNotAvailable", }
+local function failed(p, code)
+	local E = Enum and Enum.AuctionHouseError
+	local faster = code == nil or ns.Secret(code) or type(E) ~= "table"
+	for _, name in ipairs(GONE) do faster = faster or E[name] == code end
+	local why = not faster and ns.Auctions.ErrorText(code)
+	if B.st then
+		B.st.note = faster and string.format(T("%s: qualcuno è stato più veloce.", "%s: someone was faster."), p.l.name)
+			or why and string.format(T("%s: non comprato (%s)", "%s: not bought (%s)"), p.l.name, why)
+			or string.format(T("%s: il gioco non l'ha comprato.", "%s: the game did not buy it."), p.l.name)
 	end
-	l.got, l.paid = num(l.got) + p.n, num(l.paid) + (p.total or p.cost)
+	return B.Again(p.l)
+end
+
+-- `n` units of a line bought, for `paid`: by its own button (`own`), by
+-- another window, or answered late.
+local function credit(st, l, n, paid, auctionID, own)
+	l.got, l.paid = num(l.got) + n, num(l.paid) + paid
+	l.skip = nil
+	local b
+	for k, a in ipairs(l.auctions or {}) do if a.id and a.id == auctionID then b = table.remove(l.auctions, k) break end end
+	if b and l.quote then l.quote = { n = l.quote.n - b.n, cost = l.quote.cost - b.cost } end
 	if l.auctions then
-		table.remove(l.auctions, 1)
-		l.n, l.cost = l.n - p.n, l.cost - p.cost
-		if l.quote then l.quote = { n = l.quote.n - p.n, cost = l.quote.cost - p.cost } end
+		l.n, l.cost = l.n - (b and b.n or 0), l.cost - (b and b.cost or 0)
+		l.done = want(l) == 0 or not l.auctions[1] or nil
+		-- (The next copy of the same row: its auction is not known yet.)
+		if not l.done and not l.auctions[1].id and st.phase ~= "done" then l.rows, st.phase = nil, "check" end
+	else
+		l.done = own or want(l) == 0 or nil
 	end
-	if not (l.auctions and l.auctions[1]) then l.done = true end
-	if not st then return end
+	if not (own or l.done) and l.rows then B.Price(l) end
+	for spell in pairs(l.of or {}) do if ns.Follow.Begun then ns.Follow.Begun(spell) end end
+	if st.phase == "done" then
+		tally(st)
+		st.note = nil
+		return B.Draw()
+	end
+	if B.pending then return B.Draw() end
+	if st.phase == "check" then return B.Search() end
 	if nextLine(st) then B.Draw() else B.Finish() end
+end
+
+-- The server's answer to a purchase (`c`, the ledger's: { i, n, s,
+-- auctionID }), whoever made it.
+function B.OnAnswer(ok, c, code)
+	local p, st = B.pending, B.st
+	local ours = p ~= nil and p.i == c.i and p.auctionID == c.auctionID and (p.auctionID ~= nil or p.confirmed == true)
+	if ours then
+		B.pending = nil
+	elseif ok and p and p.i == c.i and not p.auctionID and not p.confirmed then
+		-- (Bought from another window: the price asked here is for too many.)
+		B.Cancel()
+	end
+	if not st then return end
+	local l = st.by[c.i]
+	if st.flight[c] then
+		-- Counted as held when the list was made: nothing came of it.
+		st.flight[c] = nil
+		if not ok and not st.started then
+			st.phase, st.round = "check", math.min(st.round, B.ROUNDS - 1)
+			B.Search()
+		end
+	elseif not l then
+		return
+	elseif ok then
+		credit(st, l, c.n, num(c.s), c.auctionID, ours)
+	elseif ours then
+		failed(p, code)
+	elseif l.skip and not p and st.phase ~= "done" then
+		-- (Given up waiting for, and it did not go through.)
+		l.skip, st.note = nil, nil
+		B.Again(l)
+	end
+end
+
+-- The price asked is not to be had, or the game shows an error: not agreed to
+-- yet, nothing is bought.
+function B.OnBought(ok, auctionID, code)
+	local p = B.pending
+	if not p or ok and auctionID ~= p.auctionID then return end
+	if not ok then
+		if p.confirmed or p.auctionID and ns.Queue.watch.bids[p.auctionID] then return end
+		B.pending = nil
+		return failed(p, code)
+	end
+	-- (An auction the ledger knows nothing of.)
+	B.pending = nil
+	if B.st and B.st.by[p.i] == p.l then credit(B.st, p.l, p.n, p.cost, p.auctionID, true) end
 end
 
 -- Another window asked the price of something else: the server holds one at
@@ -650,12 +851,25 @@ end
 function B.Finish(why)
 	local st = B.st
 	if not st then return end
-	local n, paid = 0, 0
+	local short
 	for _, l in ipairs(st.lines) do
-		if num(l.got) > 0 then n, paid = n + 1, paid + l.paid end
-		B.gone[l.i] = num(l.got) < l.need and ns.Now() or nil
+		local left = l.off and l.need > num(l.got) or num(l.cut) >= l.need and num(l.got) == 0
+		local lack = left and "left" or want(l) > 0 and (st.stop == "gold" and num(l.n) > 0 and "gold" or l.mute and "mute" or "none") or nil
+		B.gone[l.i] = lack and lack ~= "mute" and { at = ns.Now(), why = lack, cost = num(l.cost) } or nil
+		if lack and lack ~= "left" and not short then short = string.format("%s: %s.", l.name, reason(lack)) end
 	end
-	st.phase, st.bought, st.paid, st.note = "done", n, paid, why or st.note
+	tally(st)
+	-- (What the guide says goes by what was not to be had: B.Tried.)
+	ns.HeldMoved()
+	-- (Never an empty hand without its reason.)
+	st.phase, st.note = "done", why or st.note or short or nil
+	-- A craft of the plan taken from here and left out before anything was
+	-- bought for it is not followed.
+	for spell in pairs(st.out) do
+		local any = false
+		for _, l in ipairs(st.lines) do any = any or num(l.got) > 0 and l.of and l.of[spell] end
+		if st.took[spell] and not any then ns.Follow.Drop(spell) end
+	end
 	sleep()
 	-- (A press too many does not take the step after.)
 	if st.started then hold(st) end
@@ -663,6 +877,9 @@ function B.Finish(why)
 	local function after()
 		if B.st ~= st then return end
 		st.after = B.After(st)
+		local t = st.after and st.after.task
+		-- (What is followed asks more from here already: its list, at once.)
+		if t and t.follow and t.key == "buy" and not t.house and num(st.bought) > 0 and B.Open() then return end
 		B.Draw()
 	end
 	if ns.Home and ns.Home.Soon then ns.Home.Soon("basket", after, true) else ns.Safe(after) end
@@ -686,12 +903,14 @@ local function rowTip(self)
 	if #l.uses > 0 then GameTooltip:AddLine(string.format(T("Per: %s", "For: %s"), table.concat(l.uses, ", ")), 1, 1, 1, true) end
 	local convert = ns.Sets.ConvertText(l.e)
 	if convert then GameTooltip:AddLine(convert, 1, 1, 1, true) end
+	local other = not l.done and ns.Alts and ns.Alts.BuyHint(l)
+	if other then GameTooltip:AddLine(other, 1, 0.76, 0.3, true) end
 	GameTooltip:AddLine(string.format(T("A non più di %s l'uno.", "At no more than %s each."), ns.Coins(l.max)), 0.75, 0.75, 0.75, true)
 	local up, was = B.Rise(l)
 	if up > 0 then GameTooltip:AddLine(string.format(T("Prima costava %s l'uno.", "It was %s each."), ns.Coins(math.floor(was + 0.5))), 1, 0.4, 0.35, true) end
 	if l.mute then
 		GameTooltip:AddLine(T("La casa d'aste non ha risposto.", "The auction house did not answer."), 1, 0.76, 0.3, true)
-	elseif l.rows and not l.done and l.n < l.need then
+	elseif l.rows and not l.done and l.n < want(l) then
 		local low
 		for _, r in ipairs(l.rows) do if not r.own and (not low or r.unit < low) then low = r.unit end end
 		GameTooltip:AddLine(l.n > 0 and string.format(T("A quel prezzo ce ne sono %d.", "There are %d at that price."), l.n)
@@ -709,10 +928,30 @@ local function toggle(l)
 		if not B.pending.awaiting then return B.Draw() end
 		B.Cancel()
 	end
-	l.off = not l.off or nil
-	if not l.off then l.skip, l.moved = nil, nil end
-	-- (Put back with its price never read.)
-	if not l.off and not l.rows and st.phase ~= "check" then st.phase = "check" end
+	-- (One that went with its recipe brings back what the recipe went for.)
+	local back = l.off and { l } or nil
+	if not back and num(l.cut) > 0 and want(l) == 0 then
+		back = {}
+		for _, x in ipairs(st.lines) do
+			for spell in pairs(x.off and x.of or {}) do if l.of[spell] and st.out[spell] then back[#back + 1] = x break end end
+		end
+	end
+	if back then
+		for _, x in ipairs(back) do x.off, x.skip, x.moved = nil, nil, nil end
+	else
+		l.off = true
+	end
+	share(st)
+	for _, x in ipairs(back and st.lines or {}) do
+		-- (Bought without the share of what is back: the rest.)
+		if x.done and x.of and want(x) > 0 then
+			for _, y in ipairs(back) do
+				for spell in pairs(y.of or {}) do if x.of[spell] then x.done, x.rows, x.quote = nil, nil, nil end end
+			end
+		end
+		-- (Put back with its price never read.)
+		if not (x.rows or x.off or x.done) then st.phase = "check" end
+	end
 	if st.phase == "check" then return B.Search() end
 	if st.started and not B.pending and not nextLine(st) then return B.Finish() end
 	B.Draw()
@@ -802,17 +1041,20 @@ function B.Label()
 	elseif st.phase == "check" then
 		local done, all = 0, 0
 		for _, l in ipairs(st.lines) do
-			if not l.off then all, done = all + 1, done + ((l.rows or l.done) and 1 or 0) end
+			if not l.off and (want(l) > 0 or l.done) then all, done = all + 1, done + ((l.rows or l.done) and 1 or 0) end
 		end
 		return string.format(T("Controllo i prezzi… %d di %d", "Checking the prices… %d of %d"), done, all), false
 	end
+	if retry(st) then return T("Riprova", "Try again"), free end
 	local after = st.phase == "done" and st.after and st.after.button
 	if after and after.kind ~= "none" then return after.label, free end
 	local l = st.phase ~= "done" and nextLine(st)
 	if not l then return T("Chiudi", "Close"), free end
 	if not st.started and B.Left(st) > 1 then return T("Inizia acquisti", "Start buying"), true end
-	if l.up then return string.format(T("Ora costa %s: lo compro?", "Now %s: buy it?"), ns.Coins(l.cost)), free end
-	return string.format(T("Compra %s ×%d", "Buy %s ×%d"), l.name, l.n), free
+	-- (Goods sold an auction at a time: what this press buys.)
+	local one = l.auctions and l.auctions[1] or l
+	if l.up then return string.format(T("Ora costa %s: lo compro?", "Now %s: buy it?"), ns.Coins(one.cost)), free end
+	return string.format(T("Compra %s ×%d", "Buy %s ×%d"), l.name, one.n), free
 end
 
 -- A price that went up, in words: what it was, what it is now.
@@ -847,8 +1089,15 @@ function B.Draw()
 		hold(st)
 	end
 	local what = {}
-	for k, w in ipairs(st.what) do if k <= 3 then what[k] = w end end
-	if #st.what > 3 then what[4] = string.format(T("altre %d ricette", "%d more recipes"), #st.what - 3) end
+	for k, w in ipairs(st.what) do
+		-- (Not one left out with one of its materials.)
+		if not (st.whose[k] and st.out[st.whose[k]]) then what[#what + 1] = w end
+	end
+	if #what > 4 then
+		local more = #what - 3
+		for k = #what, 4, -1 do what[k] = nil end
+		what[4] = string.format(T("altre %d ricette", "%d more recipes"), more)
+	end
 	f.what:SetText(table.concat(what, " · "))
 	local shown = math.min(#st.lines, B.ROWS)
 	if #st.lines == B.ROWS + 1 then shown = B.ROWS + 1 end
@@ -858,12 +1107,15 @@ function B.Draw()
 		local r = f.list[k] or newRow(f, k)
 		f.list[k] = r
 		r.line = l
-		r.check:SetChecked(not l.off and not l.skip)
+		-- (`idle`: it goes with a recipe left out.)
+		local idle = not (l.off or l.done) and want(l) == 0
+		r.check:SetChecked(not (l.off or l.skip or idle))
 		if l.done then r.check:Hide() else r.check:Show() end
 		r.icon:SetTexture(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(l.i) or nil)
-		local n = l.done and num(l.got) or l.n
-		local short = l.rows and n < l.need
-		local qty = (short and n > 0) and string.format(T("%d di %d", "%d of %d"), n, l.need) or ("×" .. l.need)
+		local need = idle and l.need or l.need - num(l.cut)
+		local n = num(l.got) + (l.done and 0 or num(l.n))
+		local short = l.rows and n < need and not idle
+		local qty = (short and n > 0) and string.format(T("%d di %d", "%d of %d"), n, need) or ("×" .. math.max(need, n))
 		local warn = (short and not (l.off or l.skip)) and WARN or ""
 		r.name:SetText(warn .. (ns.Items and ns.Items.Name(l.i, l.name) or l.name) .. " " .. qty)
 		-- (Dearer than the player counts on: in red, and by how much.)
@@ -871,9 +1123,9 @@ function B.Draw()
 		local cost = B.pending and B.pending.l == l and B.pending.total or l.cost
 		r.cost:SetWidth(up > 0 and 122 or 78)
 		r.name:SetWidth(W - 2 * PAD - (up > 0 and 164 or 120))
-		r.cost:SetText(l.done and (ns.Coined(ns.Coins(l.paid)) .. " " .. ns.TICK) or not l.rows and "…"
+		r.cost:SetText(l.done and (ns.Coined(ns.Coins(num(l.paid))) .. " " .. ns.TICK) or idle and "" or not l.rows and "…"
 			or l.n > 0 and ((up > 0 and string.format("+%d%%  ", math.max(1, math.floor(up * 100 + 0.5))) or "") .. ns.Coined(ns.Coins(cost))) or T("non ora", "not now"))
-		local ink = (l.off or l.skip) and "soft" or l.done and "gain" or l == active and "accent" or "ink"
+		local ink = (l.off or l.skip or idle) and "soft" or l.done and "gain" or l == active and "accent" or "ink"
 		ns.Theme.Ink(r.name, ink)
 		ns.Theme.Ink(r.cost, up > 0 and "loss" or ink)
 		r:Show()
@@ -899,7 +1151,17 @@ function B.Draw()
 	for _, m in ipairs(st.merchant) do goods[#goods + 1] = string.format("%d %s", m.n, m.name) end
 	under(f.merchant, goods[1] and string.format(T("Poi dal mercante: %s.", "Then from a merchant: %s."), table.concat(goods, ", ")) or nil)
 	local rise = riseText(st)
-	local note = rise or st.note or st.loss or st.notes[1]
+	-- (Before it is bought twice: what another character holds already.)
+	local other
+	if not st.started and ns.Alts then
+		local all = {}
+		for _, l in ipairs(st.lines) do if not (l.off or l.skip) and want(l) > 0 then all[#all + 1] = l end end
+		other = ns.Alts.StepText(all)
+	end
+	local note = rise or st.note or st.loss or other or st.notes[1]
+	-- (Two lines for it and one for the step, used or not: the button does
+	-- not move under the player's hand.)
+	local room = y + 30 + 20
 	under(f.note, note and ((not rise and st.note and WARN or "") .. note))
 	ns.Theme.Ink(f.note, (rise or st.loss and not st.note) and "loss" or "soft")
 	-- The total, and what is left of the player's gold once it is paid.
@@ -916,12 +1178,12 @@ function B.Draw()
 	end
 	-- From the first press how many are bought; then what to do now.
 	local step
-	if st.phase == "done" and st.after then
+	if st.phase == "done" and st.after and not retry(st) then
 		step = string.format(T("Adesso: %s", "Now: %s"), st.after.title)
 	elseif st.started then
 		local got, all = 0, 0
 		for _, l in ipairs(st.lines) do
-			if not l.off then all, got = all + 1, got + (l.done and 1 or 0) end
+			if not l.off and (want(l) > 0 or l.done) then all, got = all + 1, got + (l.done and 1 or 0) end
 		end
 		step = string.format(all == 1 and T("%d di %d materiale acquistato", "%d of %d material bought") or T("%d di %d materiali acquistati", "%d of %d materials bought"), got, all)
 	end
@@ -934,7 +1196,7 @@ function B.Draw()
 	local text, on = B.Label()
 	f.button:SetText(text)
 	if on then f.button:Enable() else f.button:Disable() end
-	f:SetHeight(y + 76 + above)
+	f:SetHeight(math.max(room, y + above) + 76)
 end
 
 -- --------------------------------------------------------- open and closed
@@ -946,7 +1208,11 @@ function B.Open(only)
 	-- (A purchase under way is not left behind.)
 	if B.pending then return B.Shown() end
 	local st = B.Build(only)
-	if #st.lines == 0 then return false end
+	if #st.lines == 0 then
+		-- (Asked again from its own button: nothing of it any more.)
+		if B.st and B.st.phase == "done" then B.Close() end
+		return false
+	end
 	counted(st)
 	local f = build()
 	B.st, B.visit.seen = st, true
@@ -958,8 +1224,11 @@ function B.Open(only)
 	return true
 end
 
+-- (The whole interface hidden and shown again, Alt+Z, hides it too: it is
+-- still there when the game is back.)
 function B.Hidden()
-	if not B.st then return end
+	local f = B.frame
+	if not B.st or f and f:IsShown() then return end
 	B.Cancel()
 	B.st = nil
 	sleep()
@@ -988,6 +1257,13 @@ function B.Reopen()
 	if B.Open() then return true end
 	ns.Flash(T("Niente da comprare adesso.", "Nothing to buy right now."))
 	return false
+end
+
+-- Looks for what was not to be had once more, at the player's word.
+function B.LookAgain()
+	B.gone = {}
+	ns.HeldMoved()
+	return B.Reopen()
 end
 
 -- Opens by itself once a visit, as soon as there is something to buy
@@ -1030,7 +1306,18 @@ end
 if hooksecurefunc and C_AuctionHouse and type(C_AuctionHouse.StartCommoditiesPurchase) == "function" then
 	ns.HookGame(C_AuctionHouse, "StartCommoditiesPurchase", function(...) ns.Safe(B.OnStarted, ...) end)
 end
-ns.On("AUCTION_HOUSE_SHOW", function() B.visit = { open = true } end)
+ns.On("AUCTION_HOUSE_SHOW", function()
+	local v = { open = true }
+	B.visit = v
+	-- (It opens by itself, asked by the strip: drawn again once the game's
+	-- window is on screen.)
+	if C_Timer and C_Timer.After then
+		C_Timer.After(0.3, function()
+			local A = ns.NativeAuction
+			if B.visit == v and A and A.RefreshChips and ns.Items.AuctionOpen() then ns.Safe(A.RefreshChips) end
+		end)
+	end
+end)
 ns.On("AUCTION_HOUSE_CLOSED", function()
 	B.visit = {}
 	-- (A purchase confirmed as the window closes is still recorded: AuctionQueue.lua.)
@@ -1043,13 +1330,15 @@ ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
 	if B.st and type(itemKey) == "table" then ns.Safe(B.OnResults, itemKey.itemID, ns.Queue.ItemRows(itemKey), false, ns.Queue.Says("HasFullItemSearchResults", itemKey)) end
 end)
 ns.On("COMMODITY_PRICE_UPDATED", function(_, _, total) ns.Safe(B.OnQuote, total) end)
-for event, ok in pairs({ COMMODITY_PURCHASE_SUCCEEDED = true, COMMODITY_PURCHASE_FAILED = false, COMMODITY_PRICE_UNAVAILABLE = false }) do
+ns.Queue.OnAnswer(function(ok, c, code) B.OnAnswer(ok, c, code) end)
+for _, event in ipairs({ "COMMODITY_PURCHASE_FAILED", "COMMODITY_PRICE_UNAVAILABLE", }) do
 	ns.On(event, function()
-		if B.pending and not B.pending.auctionID then ns.Safe(B.OnBought, ok) end
+		-- (A purchase agreed to has its answer from the ledger.)
+		if B.pending and not B.pending.auctionID and not (event == "COMMODITY_PURCHASE_FAILED" and ns.Queue.heard) then ns.Safe(B.OnBought, false) end
 	end)
 end
 ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID) if B.pending and B.pending.auctionID then ns.Safe(B.OnBought, true, auctionID) end end)
 ns.On("AUCTION_HOUSE_SHOW_ERROR", function(_, code)
-	if B.pending and ns.Auctions.ErrorFits(code, "buy") then ns.Safe(B.OnBought, false) end
+	if B.pending and ns.Auctions.ErrorFits(code, "buy") then ns.Safe(B.OnBought, false, nil, code) end
 end)
 ns.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function() if B.st or B.pending then ns.Safe(B.Tick) end end)

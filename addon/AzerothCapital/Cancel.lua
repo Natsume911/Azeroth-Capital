@@ -310,9 +310,7 @@ function C.OnError(code)
 	if not sent or not ns.Auctions.ErrorFits(code, "cancel") then return end
 	C.sent = nil
 	C.refused[sent.id] = (C.refused[sent.id] or 0) + 1
-	local U = AuctionHouseUtil
-	local ok, why = pcall(function() return U.GetErrorText(code) end)
-	why = ok and type(why) == "string" and why ~= "" and not ns.Secret(why) and why or nil
+	local why = ns.Auctions.ErrorText(code)
 	C.note = why and string.format(T("%s: non annullata (%s)", "%s: not cancelled (%s)"), sent.name, why)
 		or string.format(T("%s: il gioco non l'ha annullata", "%s: the game did not cancel it"), sent.name)
 	C.Show()

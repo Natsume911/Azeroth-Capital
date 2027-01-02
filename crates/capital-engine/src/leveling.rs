@@ -1020,8 +1020,8 @@ fn build(settings: &Settings, book: &PriceBook, market: &MarketKey, recipes: &[S
             "The crafts are expected, not sure: between yellow and grey the chance of a point falls in a straight line. That is the original game's rule, never published by Blizzard and not measured on Forever.",
         ));
         notes.push(t(
-            "Il percorso conta 50c per il tempo di ogni creazione e 10s per ogni cambio di ricetta: così non salta da una ricetta all'altra per risparmiare pochi rami. Un prodotto conta al prezzo d'asta solo se se ne vendono almeno due al giorno, e per quanti la tua asta ne assorbe in una settimana; gli altri vanno al mercante.",
-            "The path counts 50c for the time of each craft and 10s for each change of recipe, so it does not hop between recipes to save a few coppers. A product counts at the auction price only when at least two sell a day, and for as many as your house takes in a week; the others go to a merchant.",
+            "Il percorso conta 50c per il tempo di ogni creazione e 10s per ogni cambio di ricetta: così non salta da una ricetta all'altra per risparmiare pochi rami. Un prodotto conta al prezzo d'asta solo se se ne vendono almeno due al giorno, e per quanti la tua asta ne assorbe in una settimana; gli altri vanno al mercante. Nella scelta delle ricette quel prezzo conta per tre quarti: i materiali si pagano subito, la vendita arriva dopo.",
+            "The path counts 50c for the time of each craft and 10s for each change of recipe, so it does not hop between recipes to save a few coppers. A product counts at the auction price only when at least two sell a day, and for as many as your house takes in a week; the others go to a merchant. When the recipes are chosen that price counts for three quarters: the materials are paid now, the sale comes later.",
         ));
     }
     if left_out > 0 {

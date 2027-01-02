@@ -389,13 +389,16 @@ end
 -- Of `count` units of an item in the bags, those the path to 300, the
 -- next raid nights (Raid.lua R.Keep), the quests in the log (Quests.lua
 -- G.Keep) and the recipes that make more gold of them (Home.lua
--- H.CraftKeep) leave to sell: what they would buy
--- again is not sold. All of them when none uses it.
+-- H.CraftKeep) and the recipes followed (Follow.lua F.Keeps) leave to sell:
+-- what they would buy again is not sold. All of them when none uses it.
 function N.Spare(itemID, count)
 	local e = N.NeededNow()[itemID]
 	if e and e.kind == "learn" then return 0 end
 	local craft = ns.Home and ns.Home.CraftKeep and ns.Home.CraftKeep(itemID)
-	local keep = (e and tonumber(e.keep) or 0) + (ns.Raid and ns.Raid.Keep and ns.Raid.Keep(itemID) or 0) + (craft and craft.n or 0)
+	-- (What the recipes followed still take, once: with the plan's crafts, or
+	-- among those that make more gold of it, they may be the same.)
+	local follows = math.max(0, (ns.Follow and ns.Follow.Keeps and ns.Follow.Keeps(itemID) or 0) - (craft and craft.n or 0))
+	local keep = math.max(e and tonumber(e.keep) or 0, follows) + (ns.Raid and ns.Raid.Keep and ns.Raid.Keep(itemID) or 0) + (craft and craft.n or 0)
 		+ (ns.QuestGoods and (ns.QuestGoods.Keep(itemID)) or 0)
 	if keep <= 0 then return count end
 	-- (A craft's materials are counted on those of the bags alone: more of

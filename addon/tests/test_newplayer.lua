@@ -533,8 +533,8 @@ do
 	-- With the app's plan: under its lines.
 	lines = T.SellLines(3, { { "1", "", 1 }, { "2", "", 2 }, { "3", "", 3 }, { "4", "", 4 } })
 	check(#lines == 3 and lines[3][1] == "9 grey items", "with the app's list, under it: " .. tostring(lines[#lines] and lines[#lines][1]))
-	-- At a merchant with them in the bags: that is the step, said with how
-	-- the game sells them; the click is the player's. Put off, it goes.
+	-- At a merchant with them in the bags: that is the step, and its button
+	-- sells them. Put off, it goes.
 	do
 		local S = ns.Session
 		local welcome = ns.Welcome.Prices
@@ -543,10 +543,20 @@ do
 		ns.Touch()
 		local hero = H.Hero()
 		check(hero.title == "Sell 9 grey items to a merchant" and hero.button.kind == "none" and has(hero.detail, "80c in all: right-click each one in your bags"), "at a merchant: the grey items first: " .. tostring(hero.title) .. " · " .. tostring(hero.detail))
-		MerchantSellAllJunkButton = { IsShown = function() return true end }
+		-- (Where the game lets an addon sell: one press for all of them.)
+		local used, was = {}, C_Container.UseContainerItem
+		C_Container.UseContainerItem = function(bag, slot) used[#used + 1] = bag .. ":" .. slot end
+		if mock.installMerchantFrame then mock.installMerchantFrame() end
+		mock.openMerchant()
 		ns.Touch()
-		check(has(H.Hero().detail, "the merchant's own button sells them together"), "the game's button for all of them, where there is one: " .. tostring(H.Hero().detail))
-		MerchantSellAllJunkButton = nil
+		hero = H.Hero()
+		check(hero.button.kind == "guide" and hero.button.label == "Sell" and has(hero.detail, "80c in all") and not has(hero.detail, "right-click"), "its button: " .. tostring(hero.button.kind) .. " " .. tostring(hero.button.label) .. " · " .. tostring(hero.detail))
+		H.Press(hero)
+		check(table.concat(used, " ") == "0:3 0:2 0:1", "the three of them with one press, the cloth left alone: " .. table.concat(used, " "))
+		mock.closeMerchant()
+		C_Container.UseContainerItem, S.at = was, "merchant"
+		ns.Touch()
+		hero = H.Hero()
 		check(ns.NotNow.Put(hero) and H.Hero().title ~= hero.title, "\"Not now\": on to the next: " .. tostring(H.Hero().title))
 		ns.NotNow.Clear()
 		S.at = nil

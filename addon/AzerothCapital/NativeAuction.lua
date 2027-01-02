@@ -1227,6 +1227,10 @@ function A.WritePrice(frame, s, itemID, withDuration, plan)
 	end
 end
 
+-- What a step of the guide asks to post ({ i, n }), while A.PutToSell puts it
+-- in the window.
+local stepAsks
+
 -- An item went in the game's sell window (by the bags' right-click, a drag
 -- or the key): the guard's price, length and quantity are written, and
 -- an item of the sell list gets «Non proporlo più» under the guard's line.
@@ -1246,12 +1250,14 @@ function A.OnSellItem(frame, location)
 	A.HookGuardLine(frame)
 	local link = C_Item.GetItemLink and C_Item.GetItemLink(location)
 	local qty = tonumber(call(frame, "GetQuantity")) or 1
-	-- (The length is advised for the units that will be posted.)
-	local plan = A.PlanQuantity(itemID)
+	-- (The length is advised for the units that will be posted: those the
+	-- guide's step said, else the sell list's.)
+	local listed = A.PlanQuantity(itemID)
+	local plan = stepAsks and stepAsks.i == itemID and stepAsks.n or listed
 	qty = inOnePost(frame, plan) or qty
 	local s = G.SellPrice(itemID, qty, link)
 	if s then A.WritePrice(frame, s, itemID, true, plan or false) else A.WriteLength(frame) end
-	if plan then A.ShowKeep(frame, itemID) end
+	if listed then A.ShowKeep(frame, itemID) end
 end
 
 -- «Non proporlo più» / «Don't offer it again», under the guard's line
@@ -2119,8 +2125,9 @@ end
 -- the next thing to sell (the welcome's first opportunity: Welcome.lua).
 -- Its price is written by the sell window's own hook; posting stays the
 -- game's button. True when the sell window holds it; else false and why,
--- said in one line (A.SellRefusal, or the window left empty).
-function A.PutToSell(itemID)
+-- said in one line (A.SellRefusal, or the window left empty). `n`: how many
+-- units the step says, where it is not the sell list's number.
+function A.PutToSell(itemID, n)
 	if not (itemID and ns.Items and ns.Items.AuctionOpen() and ns.WriteBoxes()) then return false end
 	local ah, Q = AuctionHouseFrame, ns.Queue
 	if not (Q and Q.FindInBags and type(ah.SetPostItem) == "function" and ItemLocation) then return false end
@@ -2130,7 +2137,10 @@ function A.PutToSell(itemID)
 	local location = ItemLocation:CreateFromBagAndSlot(slot.bag, slot.slot)
 	local why = A.SellRefusal(location, itemID)
 	if not why then
+		n = math.floor(tonumber(n) or 0)
+		stepAsks = n >= 1 and { i = itemID, n = n } or nil
 		pcall(ah.SetPostItem, ah, location)
+		stepAsks = nil
 		if sellItem() == itemID then return true end
 		why = string.format(T("Il gioco non ha messo «%s» nella finestra di vendita: mettilo tu, col clic destro nella borsa.", "The game did not put “%s” in the sell window: put it there yourself, with a right-click in your bags."), A.ItemName(itemID))
 	end

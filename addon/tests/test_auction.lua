@@ -97,7 +97,14 @@ end
 -- game's own button does that.
 mock.searches = {}
 mock.fire("AUCTION_HOUSE_SHOW")
-check(#mock.searches == 0 and Q.mode == nil, "opening the auction house searches nothing of yours by itself")
+do
+	local mine = false
+	for _, i in ipairs(mock.searches) do mine = mine or i == 118 end
+	check(not mine and Q.mode == nil, "opening the auction house searches nothing of yours by itself")
+end
+-- (The shopping list, which reads its own goods' prices: closed.)
+ns.Basket.Close()
+ns.Basket.Hidden()
 check(A.CheckOwned() and Q.mode == "cancel" and Q.scanAll and mock.searches[#mock.searches] == 118 and #mock.calls == 0, "the Auctions tab: your auctions searched at once, nothing else done")
 check(#Q.entries == 1 and Q.entries[1].mine == 4500 and Q.entries[1].auctionID == 1, "active own auction listed, sold one skipped")
 

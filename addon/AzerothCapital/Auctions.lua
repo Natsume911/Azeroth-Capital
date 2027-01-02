@@ -262,6 +262,13 @@ function A.ErrorFits(code, what)
 	return true
 end
 
+-- What the game says of an error's code, in its own words; nil when it does not.
+function A.ErrorText(code)
+	local U = AuctionHouseUtil
+	local ok, why = pcall(function() return U.GetErrorText(code) end)
+	return ok and type(why) == "string" and why ~= "" and not ns.Secret(why) and why or nil
+end
+
 -- The oldest post still waiting; one the server has not answered in
 -- PENDING_WAIT seconds is dropped (a dialog waiting for the player's
 -- confirmation, or the game posting several, keeps it).

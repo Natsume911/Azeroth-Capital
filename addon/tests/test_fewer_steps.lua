@@ -187,12 +187,15 @@ do
 	local function letter(item, money) return { sender = "Auction House", subject = "x" .. tostring(item or money), money = money or 0, cod = 0, items = item and { { itemID = item, count = 5 } } or {} } end
 	mock.mail = { letter(7909), letter(2450), letter(PEACEBLOOM), letter(nil, 1234) }
 	mock.taken = {}
-	check(E.CollectStep() == true and mock.taken[1][1] ~= "money" and #mock.mail == 3, "what the step waits for, before the rest: " .. tostring(mock.taken[1][2]))
+	check(E.CollectStep() == true and mock.taken[1][1] == "money" and #mock.mail == 3, "the gold first: it takes no room: " .. tostring(mock.taken[1][2]))
+	check(E.CollectStep() == true and mock.taken[2][1] ~= "money" and #mock.mail == 2, "what the step waits for, before the rest: " .. tostring(mock.taken[2][2]))
 	local left = {}
 	for _, m in ipairs(mock.mail) do left[#left + 1] = m.items[1] and m.items[1].itemID or "gold" end
-	check(table.concat(left, ",") == "7909,2450,gold", "the herb first: " .. table.concat(left, ","))
+	check(table.concat(left, ",") == "7909,2450", "the herb first: " .. table.concat(left, ","))
 	C_Container.GetContainerNumFreeSlots = function() return 0 end
-	check(E.CollectStep() == true and mock.taken[2][1] == "money", "the bags full: the gold still comes")
+	table.insert(mock.mail, 1, letter(PEACEBLOOM))
+	mock.mail[#mock.mail + 1] = letter(nil, 99)
+	check(E.CollectStep() == true and mock.taken[3][1] == "money", "the bags full: the gold still comes, behind a herb the step waits for too")
 	local ok, why = E.CollectStep()
 	check(not ok and has(why, "Borse piene"), "then it says so")
 	C_Container.GetContainerNumFreeSlots = slots

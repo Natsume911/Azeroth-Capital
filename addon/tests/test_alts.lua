@@ -103,6 +103,17 @@ do
 	mock.fire("AUCTION_HOUSE_SHOW")
 	GameTooltip = mock.newTooltip()
 	GameTooltip.SetOwner = function() end
+	-- The list that opens by itself (Basket.lua): under it before the first
+	-- press, and on the line.
+	local B = ns.Basket
+	check(B.Shown() and has(B.frame.note:GetText(), "Firebloom: Bram ne ha 30 in banca"), "the shopping list: " .. tostring(B.frame and B.frame.note:GetText()))
+	for _, r in ipairs(B.frame.list) do if r.line and r.line.i == W.FIREBLOOM then rawget(r, "OnEnter")(r) end end
+	check(has(table.concat(GameTooltip.lines, "\n"), "Bram ne ha 30 in banca: spediscili qui invece di comprarli"), "its line's hover: " .. table.concat(GameTooltip.lines, "\n"))
+	-- Closed: the strip over the search.
+	B.Close()
+	B.Hidden()
+	A.RefreshChips()
+	GameTooltip.lines = {}
 	local chip
 	for _, c in ipairs(A.bar and A.bar.chips or {}) do if c.entry and c.entry.i == W.FIREBLOOM then chip = c end end
 	if chip then rawget(chip, "OnEnter")(chip) end

@@ -187,15 +187,16 @@ function P.RefreshBank()
 		f.close:SetScript("OnClick", function() ns.Safe(closed) end)
 	end
 	local lines, byHand = { string.format(T("Si vende per circa %s", "Sells for about %s"), ns.Coins(sum)) }, 0
-	for _, e in ipairs(rows) do
+	local shown = #rows == 5 and 5 or 4 -- (one is named, not counted)
+	for k, e in ipairs(rows) do
 		if e.hand then byHand = byHand + 1 end
-		if #lines < 5 then lines[#lines + 1] = string.format("%d× %s · %s", e.n, e.name, ns.Coins(e.gold)) end
+		if k <= shown then lines[#lines + 1] = string.format("%d× %s · %s", e.n, e.name, ns.Coins(e.gold)) end
 	end
-	if #rows > 4 then lines[#lines + 1] = string.format(T("+%d altri", "+%d more"), #rows - 4) end
+	if #rows > shown then lines[#lines + 1] = string.format(T("+%d altri", "+%d more"), #rows - shown) end
 	E.SetLines(f, lines)
 	f.status:SetText(byHand > 0 and T("Pozioni e simili: clic destro su ognuna.", "Potions and the like: right-click each one.") or "")
 	f.button:SetText(T("Prendi per vendere", "Take it to sell"))
-	if byHand < #rows then f.button:Enable() else f.button:Disable() end
+	if byHand < #rows then f.button:Show() else f.button:Hide() end
 	E.ShowPanel(f, "bank", true)
 	return rows
 end

@@ -106,7 +106,8 @@ do
 		[992014] = { day = 1, chance = 0.5, basis = "about", hours = 0 },
 		[992015] = { day = 8, chance = 0.9, basis = "about", hours = 0 },
 	}
-	mock.player.money = 5 * GOLD
+	-- (5g to spend, a quarter of the purse kept aside.)
+	mock.player.money = 66667
 	ns.Touch()
 	local rows = {}
 	local function look()
@@ -128,9 +129,9 @@ do
 	end
 	check(over == 0, "no row but the marked one asks more gold than there is: " .. over)
 	check(later == 1 and rows[992104] and rows[992104].later and list[#list] == rows[992104], "one dearer craft at most, the last, marked")
-	check(rows[992104] and has(rows[992104].what, "Craft 1 Demo Crown, when you have 160g"), "it says the gold it asks: " .. tostring(rows[992104] and rows[992104].what))
+	check(rows[992104] and has(rows[992104].what, "Craft 1 Demo Crown, when you have 214g"), "it says the gold it asks: " .. tostring(rows[992104] and rows[992104].what))
 	check(rows[992104] and H.Action(rows[992104]) == nil, "and offers no button yet")
-	check(H.Best() and not H.Best().later and H.Best().cost <= mock.player.money, "the first action is one the gold pays: " .. tostring(H.Best() and H.Best().what))
+	check(H.Best() and not H.Best().later and H.Best().cost <= mock.player.money * 0.75, "the first action is one the gold pays: " .. tostring(H.Best() and H.Best().what))
 	-- Half a day's sales, cut to what the gold pays: 12 belts sell a day, 6
 	-- would be half of them, 5g pays two.
 	check(rows[992102] and rows[992102].n == 2 and rows[992102].cost == 4 * GOLD, "the batch the gold pays: " .. tostring(rows[992102] and rows[992102].n))

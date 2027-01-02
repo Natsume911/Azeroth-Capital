@@ -103,10 +103,38 @@ local function searchName(ah, name)
 	return pcall(bar.StartSearch, bar) and true or false
 end
 
+-- Gear is on sale under its item level's own key: a search of the bare item
+-- finds none of it.
+function I.Gear(itemID)
+	local get = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+	if type(get) ~= "function" or not itemID then return false end
+	local class = select(6, get(itemID))
+	return class == 2 or class == 4
+end
+-- The key its auctions go by, for gear only once the client knows its level.
+function I.KeyOf(itemID)
+	local C = C_AuctionHouse
+	if not (itemID and C and C.MakeItemKey) then return nil end
+	if not I.Gear(itemID) then return C.MakeItemKey(itemID) end
+	local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+	local level = type(get) == "function" and tonumber((select(4, get(itemID)))) or nil
+	return level and C.MakeItemKey(itemID, level) or nil
+end
+-- Asks the auction house for what is on sale of an item, the cheapest first.
+-- Gear the way the game's own sell window does, every level of it; the answer
+-- comes under the bare item's key in either case.
+function I.AskAuctions(itemID)
+	local C = C_AuctionHouse
+	local key = C.MakeItemKey and C.MakeItemKey(itemID) or { itemID = itemID }
+	local order = Enum and Enum.AuctionHouseSortOrder
+	local send = I.Gear(itemID) and type(C.SendSellSearchQuery) == "function" and C.SendSellSearchQuery or C.SendSearchQuery
+	send(key, { { sortOrder = order and order.Price or 0, reverseSort = false }, }, true)
+end
+
 function I.ToAuction(itemID, fallback)
 	if not I.AuctionOpen() or not ns.WriteBoxes() then return nil end
 	local ah = AuctionHouseFrame
-	local key = itemID and C_AuctionHouse and C_AuctionHouse.MakeItemKey and C_AuctionHouse.MakeItemKey(itemID)
+	local key = I.KeyOf(itemID)
 	if key and type(C_AuctionHouse.GetItemKeyInfo) == "function" and type(ah.SelectBrowseResult) == "function" then
 		local ok, info = pcall(C_AuctionHouse.GetItemKeyInfo, key)
 		if ok and info then

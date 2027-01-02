@@ -258,12 +258,7 @@ function P.Due()
 end
 
 -- Gear is on sale under its item level's own key.
-local function isGear(id)
-	local get = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
-	if type(get) ~= "function" then return false end
-	local _, _, _, _, _, class = get(id)
-	return class == 2 or class == 4
-end
+local function isGear(id) return ns.Items.Gear(id) end
 local function keyOf(C, id)
 	local level
 	if isGear(id) then

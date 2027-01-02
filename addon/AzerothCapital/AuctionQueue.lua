@@ -221,8 +221,12 @@ local recorded = 0
 function Q.LogKey()
 	local log = Q.Log().log
 	local last = log[#log]
-	return type(last) == "table" and string.format("%d.%s.%s.%s", recorded, tostring(last.at), tostring(last.i), tostring(last.n)) or "0"
+	return type(last) == "table" and string.format("%d.%s.%s.%s", recorded, tostring(last.at), tostring(last.i), tostring(last.n)) or tostring(recorded)
 end
+
+-- Units bought since the auction house last showed an item's auctions: they
+-- are no longer there, though what was shown has them still.
+local taken = {}
 
 -- `vendor`: bought from a merchant (straight into the bags, not by mail).
 -- A purchase at the auction house keeps the house it was made at and, for
@@ -241,6 +245,7 @@ function Q.Record(itemID, quantity, copper, vendor)
 		if ns.Play then ns.Play.Count("buys") end
 	end
 	p.log[#p.log + 1] = entry
+	if not vendor then taken[itemID] = (taken[itemID] or 0) + (tonumber(quantity) or 0) end
 	if #p.log > LOG_MAX then p.log = prune(p.log) end
 	recorded = recorded + 1
 	-- What is held and still to buy changed: what was kept under the stamp
@@ -252,16 +257,40 @@ local function positive(v)
 	return type(v) == "number" and v == v and v > 0 and v < 1e15
 end
 
--- Units of each item this character bought at auction since `at`.
+-- Units of each item this character bought at auction since `at`, those paid
+-- for and not answered by the server yet among them (Q.Unanswered).
 function Q.BoughtSince(at)
 	local guid = UnitGUID and UnitGUID("player")
-	local out = {}
+	local out = Q.Unanswered()
 	for _, e in ipairs(Q.Log().log) do
 		if (tonumber(e.at) or 0) >= at and not e.v and (not e.c or not guid or e.c == guid) then
 			out[e.i] = (out[e.i] or 0) + (tonumber(e.n) or 0)
 		end
 	end
 	return out
+end
+
+-- Units of an item that what was seen of the auction house at `at` has too
+-- many: bought since (by another character of the player's too), or paid for
+-- and not answered yet.
+function Q.Took(item, at)
+	local sum, log, since = 0, Q.Log().log, tonumber(at) or 0
+	for k = #log, 1, -1 do
+		local e = log[k]
+		if (tonumber(e.at) or 0) <= since then break end
+		if e.i == item and not e.v then sum = sum + (tonumber(e.n) or 0) end
+	end
+	return math.max(taken[item] or 0, sum) + (Q.Unanswered()[item] or 0)
+end
+
+-- What this character paid for the goods in the record since `at`, a
+-- merchant's too.
+function Q.SpentSince(at)
+	local guid, sum = UnitGUID and UnitGUID("player"), 0
+	for _, e in ipairs(Q.Log().log) do
+		if (tonumber(e.at) or 0) >= at and (not e.c or not guid or e.c == guid) then sum = sum + (tonumber(e.s) or 0) end
+	end
+	return sum
 end
 
 -- Goods the app says to buy at the house `here` and sell at another: a
@@ -1187,8 +1216,66 @@ end
 -- game's purchase functions are watched after they run (hooksecurefunc
 -- taints nothing); a purchase counts once the server confirms it.
 
-local watch = { auctions = {}, bids = {} }
+-- `commodity`: the price asked of the server last, not agreed to yet; `sent`:
+-- the purchases agreed to, oldest first, until the server answers; `bids`:
+-- the auctions bought out, by auction, until it does.
+local watch = { auctions = {}, bids = {}, sent = {} }
 Q.watch = watch
+
+-- Told of each answer to a purchase agreed to: `fn(ok, c)`, `c` = { i, n, s
+-- (what it cost), auctionID } (Basket.lua). A late one too. `code`: the game's
+-- error, when that is what it was refused with.
+local told = {}
+function Q.OnAnswer(fn) told[#told + 1] = fn end
+local function tell(ok, c, code)
+	for _, fn in ipairs(told) do ns.Safe(fn, ok, c, code) end
+end
+
+-- What is paid for and unanswered moved: what is held is counted again.
+local function moved()
+	recorded = recorded + 1
+	ns.HeldMoved()
+end
+
+-- The purchases agreed to and not answered, no older than Q.LATE: units by
+-- item. They are as good as bought: asked for again meanwhile, the same
+-- goods would be paid twice.
+function Q.Unanswered()
+	local out, now = {}, ns.Now()
+	for _, c in ipairs(watch.sent) do if now - c.at <= Q.LATE then out[c.i] = (out[c.i] or 0) + c.n end end
+	for _, b in pairs(watch.bids) do if not b.refused and now - b.at <= Q.LATE then out[b.i] = (out[b.i] or 0) + b.n end end
+	return out
+end
+-- The gold they take once answered: still in the purse, no longer to spend.
+function Q.Owed()
+	local sum, now = 0, ns.Now()
+	for _, c in ipairs(watch.sent) do if now - c.at <= Q.LATE then sum = sum + c.s end end
+	for _, b in pairs(watch.bids) do if not b.refused and now - b.at <= Q.LATE then sum = sum + b.s end end
+	return sum
+end
+
+-- Those of this moment, each as a key.
+function Q.InFlight()
+	local out, now = {}, ns.Now()
+	for _, c in ipairs(watch.sent) do if now - c.at <= Q.LATE then out[c] = true end end
+	for _, b in pairs(watch.bids) do if not b.refused and now - b.at <= Q.LATE then out[b] = true end end
+	return out
+end
+
+-- Those the server never answered are let go: nothing came of them.
+function Q.Expire()
+	local now, any = ns.Now(), false
+	for k = #watch.sent, 1, -1 do
+		if now - watch.sent[k].at > Q.LATE then table.remove(watch.sent, k) any = true end
+	end
+	for id, b in pairs(watch.bids) do
+		if now - b.at > Q.LATE then watch.bids[id] = nil any = true end
+	end
+	if any then moved() end
+end
+local function expires()
+	if C_Timer and C_Timer.After then C_Timer.After(Q.LATE + 1, function() ns.Safe(Q.Expire) end) end
+end
 
 -- Auction id -> item, from any item search result the client receives.
 function Q.RememberAuctions(itemKey)
@@ -1214,36 +1301,61 @@ local function hookAH(name, fn)
 	return false
 end
 
+Q.LATE = 300 -- seconds a purchase agreed to may wait for the server's answer
+
 Q.tracking = hookAH("StartCommoditiesPurchase", function(itemID, quantity)
 	watch.commodity = { i = itemID, n = quantity }
 end)
 hookAH("ConfirmCommoditiesPurchase", function(itemID, quantity)
 	local c = watch.commodity
 	if c and c.i == itemID then
-		c.n, c.confirmed = quantity or c.n, true
+		watch.commodity = nil
+		c.n, c.at, c.s = quantity or c.n, ns.Now(), c.s or 0
+		watch.sent[#watch.sent + 1] = c
+		moved()
+		expires()
 	end
 end)
 hookAH("PlaceBid", function(auctionID, amount)
 	local a = watch.auctions[auctionID]
 	-- A bid below the buyout is not a purchase yet.
 	if a and type(amount) == "number" and (not a.buyout or a.buyout == 0 or amount >= a.buyout) then
-		watch.bids[auctionID] = { i = a.i, n = a.n, s = amount }
+		watch.bids[auctionID] = { i = a.i, n = a.n, s = amount, at = ns.Now(), auctionID = auctionID }
+		moved()
+		expires()
 	end
 end)
 
-Q.LATE = 300 -- seconds a purchase confirmed as the window closed is still known
+-- The client refused the agreement just sent for an item (ns.Blocked): the
+-- price is still only asked.
+function Q.Refused(itemID)
+	local c = watch.sent[#watch.sent]
+	if not c or c.i ~= itemID then return end
+	watch.sent[#watch.sent] = nil
+	c.at = nil
+	watch.commodity = watch.commodity or c
+	moved()
+end
 
--- Returns true when the purchase went into the ledger.
+-- The server's answer to a purchase of goods that stack: it names none, and
+-- comes in the order they were agreed to. Returns true when the purchase
+-- went into the ledger. `Q.heard`: the purchase the last answer was about.
 function Q.TrackCommodity(ok)
-	local c = watch.commodity
-	watch.commodity = nil
-	-- (Confirmed, then the window closed: the answer comes in a moment.)
-	if c and c.closed and ns.Now() - c.closed > Q.LATE then c = nil end
-	if ok and c and c.confirmed and c.i and c.n then
-		Q.Record(c.i, c.n, c.total or 0)
-		return true
+	local c = table.remove(watch.sent, 1)
+	while c and ns.Now() - c.at > Q.LATE do c = table.remove(watch.sent, 1) end
+	Q.heard = c
+	if not c then
+		-- (None agreed to: the price asked is no longer held.)
+		watch.commodity = nil
+		return false
 	end
-	return false
+	if ok and c.i and c.n then
+		Q.Record(c.i, c.n, c.s)
+	else
+		moved()
+	end
+	tell(ok, c)
+	return ok
 end
 
 -- Records a bid the server says went through; returns it (nil when it was
@@ -1254,7 +1366,22 @@ function Q.TrackAuction(auctionID)
 	watch.bids[auctionID] = nil
 	watch.auctions[auctionID] = nil
 	Q.Record(b.i, b.n, b.s)
+	tell(true, b)
 	return b
+end
+
+-- An error the game shows about a purchase: a bid's has no answer of its own
+-- (goods that stack have: COMMODITY_PURCHASE_FAILED). The oldest it may be;
+-- should it go through after all, it is still known.
+function Q.BidRefused(code)
+	local old
+	for _, b in pairs(watch.bids) do
+		if not b.refused and (not old or b.at < old.at or b.at == old.at and b.auctionID < old.auctionID) then old = b end
+	end
+	if not old then return end
+	old.refused = true
+	moved()
+	tell(false, old, code)
 end
 
 -- --------------------------------------------------------------- state
@@ -1290,18 +1417,23 @@ end
 
 -- ----------------------------------------------------------------- events
 
-ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID) Q.OnCommodityResults(itemID) end)
+ns.On("COMMODITY_SEARCH_RESULTS_UPDATED", function(_, itemID)
+	taken[itemID or 0] = nil
+	Q.OnCommodityResults(itemID)
+end)
 ns.On("ITEM_SEARCH_RESULTS_UPDATED", function(_, itemKey)
+	if type(itemKey) == "table" then taken[itemKey.itemID or 0] = nil end
 	Q.RememberAuctions(itemKey)
 	Q.OnItemResults(itemKey)
 end)
 ns.On("ITEM_SEARCH_RESULTS_ADDED", function(_, itemKey) Q.RememberAuctions(itemKey) end)
 ns.On("COMMODITY_PRICE_UPDATED", function(_, _, total)
-	if watch.commodity and type(total) == "number" then watch.commodity.total = total end
+	if watch.commodity and type(total) == "number" then watch.commodity.s = total end
 end)
 ns.On("COMMODITY_PURCHASE_SUCCEEDED", function() Q.TrackCommodity(true) end)
 ns.On("COMMODITY_PURCHASE_FAILED", function() Q.TrackCommodity(false) end)
 ns.On("AUCTION_HOUSE_PURCHASE_COMPLETED", function(_, auctionID) Q.TrackAuction(auctionID) end)
+ns.On("AUCTION_HOUSE_SHOW_ERROR", function(_, code) if ns.Auctions.ErrorFits(code, "buy") then Q.BidRefused(code) end end)
 ns.On("AUCTION_HOUSE_THROTTLED_SYSTEM_READY", function() ns.Safe(Q.Resume) end)
 ns.On("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", function() ns.Safe(Q.OnDropped) end)
 ns.On("COMMODITY_PRICE_UNAVAILABLE", function() watch.commodity = nil end)
@@ -1312,9 +1444,7 @@ ns.On("AUCTION_HOUSE_CLOSED", function()
 	-- too: nothing of it is still searching at the next visit.
 	stopCheck()
 	Q.judged, Q.checkedVisit = {}, nil
-	-- Search results go with the window; bids sent and a commodity's
-	-- purchase confirmed stay until answered.
-	local c = watch.commodity
-	if c and c.confirmed then c.closed = ns.Now() else c = nil end
-	watch.auctions, watch.commodity = {}, c
+	-- Search results go with the window; the purchases agreed to stay until
+	-- answered.
+	watch.auctions, watch.commodity = {}, nil
 end)
