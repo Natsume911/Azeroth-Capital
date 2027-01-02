@@ -149,7 +149,7 @@ function ns.ShowRoute(zone)
 	end
 	ns.ClearRoute()
 	active = { route = route, index = 1 }
-	if TomTom and TomTom.AddWaypoint and route.map then
+	if ns.Coexist.TomTom() and route.map then
 		for i, p in ipairs(route.points) do
 			local ok, uid = pcall(TomTom.AddWaypoint, TomTom, route.map, p[1] / 100, p[2] / 100, {
 				title = string.format("%d. %s", i, ns.Plain(p[3])),

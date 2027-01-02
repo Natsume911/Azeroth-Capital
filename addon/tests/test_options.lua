@@ -82,8 +82,9 @@ for key, want in pairs(expect) do
 	check(O.State(key) == want, key .. " reads the saved setting: " .. tostring(O.State(key)))
 end
 check(O.SureText() == "99 times in 100" and O.Scale() == 1.2, "the path's shopping and the terminal's size too")
--- Opening the page, both its pages, and refreshing it write nothing.
+-- Opening the page, each of its three, and refreshing it write nothing.
 check(O.Open() == "window" and AzerothCapitalOptions:IsShown(), "the page opens as a window of its own")
+O.ShowPage("game")
 O.ShowPage("advanced")
 O.ShowPage("main")
 O.Refresh()
@@ -97,21 +98,28 @@ do
 	local onPage = {}
 	for _, k in ipairs(O.MAIN) do onPage[k] = "main" end
 	for _, k in ipairs(O.ADVANCED) do onPage[k] = "advanced" end
+	for _, list in ipairs({ O.WINDOWS, O.OTHERS }) do for _, k in ipairs(list) do onPage[k] = "game" end end
+	for _, k in ipairs(O.WIDE) do onPage[k] = "wide" end
 	local missing = {}
 	for _, k in ipairs(olds) do if not onPage[k] then missing[#missing + 1] = k end end
 	check(#missing == 0, "every switch of before is still on the page: " .. joined(missing))
 	check(onPage.panels == nil and O.rows.panels == nil, "but not the retired panels' switch")
-	check(#O.MAIN == 11 and O.MAIN[1] == "tooltip" and O.MAIN[11] == "lang", "eleven rows on the first page, the language last")
-	local mainOnly = { tooltip = true, autoscan = true, guard = true, errands = true, sounds = true, enchOpen = true, mapPoints = true, hud = true, classic = true, newsLine = true, lang = true }
-	for _, k in ipairs(O.MAIN) do check(mainOnly[k], k .. " is one of the eleven") end
+	check(#O.MAIN == 10 and O.MAIN[1] == "tooltip" and O.MAIN[10] == "lang", "ten rows on the first page, the language last")
+	local mainOnly = { tooltip = true, autoscan = true, guard = true, errands = true, sounds = true, enchOpen = true, mapPoints = true, classic = true, newsLine = true, lang = true }
+	for _, k in ipairs(O.MAIN) do check(mainOnly[k], k .. " is one of the ten") end
 	for _, it in ipairs(O.ITEMS) do check(onPage[it.key] ~= nil, it.key .. " has a row") end
+	-- The second page: a switch for each of the game's windows the addon
+	-- works in, the bar, the list, the other addons.
+	check(#O.WINDOWS == #ns.Windows.SWITCHES, "a switch for each window: " .. joined(O.WINDOWS))
+	for i, station in ipairs(ns.Windows.SWITCHES) do check(O.WINDOWS[i] == "window:" .. station, "in their order: " .. station) end
+	check(joined(O.WIDE) == "hud / basket" and joined(O.OTHERS) == "auctionatorBuy / auctionatorLists / ownNodes / tomtom", "then the bar, the list, the others")
 	-- The renamed guard, and the main switches' names in both languages.
 	ns.SetLanguage("it")
 	check(O.Said("guard") == "Prezzo giusto quando vendi: spento" and O.Said("tooltip") == "Cosa fare nei tooltip: spento", "the guard's new name: " .. O.Said("guard"))
 	ns.SetLanguage("en")
 	check(O.Said("guard") == "Price check when you sell: off" and O.Said("errands") == "Errands by themselves (mail and bank): on", "in English: " .. O.Said("guard"))
-	-- One short line each: at most 70 characters on the first page, 44 in
-	-- Advanced's columns, names of Advanced at most 38; both languages.
+	-- One short line each: at most 70 characters across the page, 44 in two
+	-- columns, where a name has at most 38; both languages.
 	local long = {}
 	local function measure(key, it, most, mostLabel)
 		for lang = 1, 2 do
@@ -121,7 +129,8 @@ do
 		end
 	end
 	for _, it in ipairs(O.ITEMS) do
-		measure(it.key, it, onPage[it.key] == "main" and 70 or 44, onPage[it.key] == "advanced" and 38 or 40)
+		local across = onPage[it.key] == "main" or onPage[it.key] == "wide"
+		measure(it.key, it, across and 70 or 44, across and 40 or 38)
 	end
 	check(#long == 0, "every line fits its row: " .. joined(long))
 	-- The session card's switch says what the card says (Recap.lua R.Text):
@@ -153,14 +162,14 @@ end
 local function fits(why)
 	local L = O.Layout()
 	check(L.height <= 600, why .. ": the page fits the game's options canvas: " .. L.height)
-	for _, page in ipairs({ "main", "advanced" }) do
+	for _, page in ipairs({ "main", "game", "advanced" }) do
 		local rows = L[page]
 		for i = 2, #rows do
 			local a, b = rows[i - 1], rows[i]
 			if b.col == nil or b.col == 0 then
 				check(b.y <= a.y - a.h, why .. ": " .. b.key .. " starts under " .. a.key)
 			else
-				check(b.y == a.y, why .. ": " .. b.key .. " beside " .. a.key)
+				check(b.y == a.y and a.col == 0, why .. ": " .. b.key .. " beside " .. a.key)
 			end
 		end
 		local last = rows[#rows]
@@ -169,19 +178,32 @@ local function fits(why)
 	return L
 end
 do
+	local others = AzerothCapitalOptions.others
 	for _, lang in ipairs({ "it", "en" }) do
 		ns.SetLanguage(lang)
 		mock.addons.Auctionator = nil
 		O.Refresh()
-		local L = fits(lang .. " without Auctionator")
-		check(#L.advanced == 19 and not O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": Auctionator's row only with Auctionator")
+		local L = fits(lang .. " alone")
+		check(#L.advanced == 19 and #L.game == 8 and not O.rows.auctionatorBuy.anchor:IsShown() and not others:IsShown(), lang .. ": no other addon, no row and no heading for them")
 		-- Without the game's measure, a line is guessed from its length:
-		-- every row of the first page is one name and one line.
+		-- every row is one name and one line.
 		for _, r in ipairs(L.main) do check(r.h == L.main[1].h, lang .. ": " .. r.key .. " is one line high") end
+		for _, r in ipairs(L.game) do check(r.h == L.game[r.col and 1 or #L.game].h, lang .. ": " .. r.key .. " is one line high") end
 		mock.addons.Auctionator = true
 		O.Refresh()
 		L = fits(lang .. " with Auctionator")
-		check(#L.advanced == 20 and O.rows.auctionatorBuy.anchor:IsShown(), lang .. ": with Auctionator, its row")
+		local function row(key) for _, r in ipairs(L.game) do if r.key == key then return r end end end
+		-- (Its list in place of ours: nothing of ours to open by itself.)
+		check(s.auctionatorBuy == true and #L.game == 9 and row("auctionatorBuy") and row("auctionatorLists") and not row("basket") and others:IsShown(), lang .. ": with Auctionator, its rows under their heading: " .. #L.game)
+		s.auctionatorBuy = nil
+		O.Refresh()
+		L = O.Layout()
+		check(#L.game == 10 and row("basket"), lang .. ": our list, its switch: " .. #L.game)
+		mock.addons.TomTom, mock.addons.GatherMate2 = true, true
+		O.Refresh()
+		L = fits(lang .. " with all of them")
+		check(#L.game == 12 and row("tomtom") and row("ownNodes").col == 0, lang .. ": a row for each that is there")
+		mock.addons.TomTom, mock.addons.GatherMate2, s.auctionatorBuy = nil, nil, true
 	end
 	-- A line that wraps in the game (measured three lines high) pushes the
 	-- next row down instead of running into it.
@@ -198,18 +220,32 @@ do
 	O.Refresh()
 end
 
--- Two pages: Advanced behind a button under both.
+-- Three pages, a tab each.
 do
 	local f = AzerothCapitalOptions
-	check(O.page == "main" and f.main:IsShown() and not f.advanced:IsShown() and f.more:GetText() == "Advanced ›", "the first page shows, Advanced behind its button")
-	f.more:Click()
-	check(O.page == "advanced" and f.advanced:IsShown() and not f.main:IsShown() and f.more:GetText() == "‹ Main" and has(f.section:GetText(), "Advanced"), "a click: Advanced")
+	local function open()
+		local out = {}
+		for _, page in ipairs({ "main", "game", "advanced" }) do
+			if f[page]:IsShown() then out[#out + 1] = page end
+			if f.tabs[page].on:IsShown() then out[#out + 1] = "(" .. page .. ")" end
+		end
+		return joined(out)
+	end
+	O.ShowPage("main")
+	check(O.page == "main" and open() == "main / (main)", "the first page shows, its tab lit: " .. open())
+	check(f.tabs.main.label:GetText() == "Main" and f.tabs.game.label:GetText() == "In the game's windows" and f.tabs.advanced.label:GetText() == "Advanced", "the three tabs: " .. tostring(f.tabs.game.label:GetText()))
+	check(has(f.sub:GetText(), "always yours"), "what every choice leaves to the player: " .. tostring(f.sub:GetText()))
+	f.tabs.game:Click()
+	check(O.page == "game" and open() == "game / (game)" and has(f.sub:GetText(), "Each window has its switch"), "a click: the game's windows: " .. open())
+	f.tabs.advanced:Click()
+	check(O.page == "advanced" and open() == "advanced / (advanced)" and has(f.sub:GetText(), "always yours"), "a click: Advanced: " .. open())
 	check(f.sure:GetText() == "Path shopping: 99 times in 100" and f.scale:GetText() == "Window at 120%" and f.windows:GetText() ~= nil and f.selftest:GetText() ~= nil,
 		"Advanced keeps the path's shopping, the window's size, the windows and the self-test: " .. tostring(f.sure:GetText()))
-	check(f.feedback:GetText() == "Feedback and Discord" and f.terminal:GetText() == "Open Azeroth Capital", "feedback and the window under both pages")
+	check(f.feedback:GetText() == "Feedback and Discord" and f.terminal:GetText() == "Open Azeroth Capital", "feedback and the window under every page")
 	check(f.commands:GetText() == "Commands", "and the commands")
-	f.more:Click()
-	check(O.page == "main" and f.main:IsShown(), "and back")
+	f.tabs.main:Click()
+	check(O.page == "main" and open() == "main / (main)", "and back")
+	check(O.ShowPage("nowhere") == "main", "a page that is not there: the first")
 	-- The hover: the name, everything it does, its command.
 	local tip = mock.newTooltip()
 	tip.Hide = function(self) self.shown = false end
@@ -302,6 +338,67 @@ do
 	check(O.Toggle("newsLine") == true and s.newsLine == nil, "on: nil again")
 end
 
+-- -------------------------------------------- in the game's windows
+do
+	local W, U = ns.Windows, ns.Hud
+	-- A switch for each window, the same one the windows read.
+	for _, station in ipairs(W.SWITCHES) do
+		local key = "window:" .. station
+		check(O.State(key) and W.On(station), key .. ": on as it comes")
+		check(O.Toggle(key) == false and not W.On(station) and s.off[station] == true, key .. ": off, for whoever draws there")
+		for _, other in ipairs(W.SWITCHES) do check(other == station or W.On(other), key .. " leaves " .. other .. " alone") end
+		check(O.Toggle(key) == true and W.On(station) and s.off == nil, key .. ": and back, nothing kept")
+	end
+	O.Set("window:craft", false)
+	check(not W.On("trainer"), "the trainer goes with the professions")
+	O.Set("window:craft", true)
+	local told = 0
+	W.OnSwitch(function(station, on) if station == "bank" and not on then told = told + 1 end end)
+	O.Set("window:bank", false)
+	O.Set("window:bank", false)
+	check(told == 1, "who draws there is told once: " .. told)
+	O.Set("window:bank", true)
+	ns.SetLanguage("it")
+	check(O.Said("window:auction") == "Casa d'aste: acceso" and O.Said("window:craft") == "Professioni e istruttore: acceso", "in the page's words: " .. O.Said("window:auction"))
+
+	-- The next-step bar: three ways, its button moves to the next.
+	local b = O.rows.hud.button
+	O.Refresh()
+	check(U.Mode() == "needed" and s.stepBar == nil and b:GetText() == "Quando serve", "the bar: when needed, as it comes: " .. tostring(b:GetText()))
+	b:Click()
+	check(U.Mode() == "always" and s.stepBar == true and b:GetText() == "Sempre" and O.State("hud"), "a click: always")
+	b:Click()
+	check(U.Mode() == "followed" and s.stepBar == false and b:GetText() == "Solo quello che segui" and not O.State("hud"), "a click: only what is followed")
+	check(O.Said("hud") == "Barra del prossimo passo: Solo quello che segui", "the command answers the same: " .. O.Said("hud"))
+	b:Click()
+	check(U.Mode() == "needed" and s.stepBar == nil and b:GetText() == "Quando serve", "and round again")
+	check(rawget(O.rows.hud, "box") == nil and O.boxes.hud == nil, "a choice has no box")
+
+	-- The list: closed with its ×, the switch goes off, and turns it back on.
+	check(O.State("basket") and O.Toggle("basket") == false and s.basket == false and not ns.Basket.On(), "the list that opens by itself: off as its × leaves it")
+	check(O.Toggle("basket") == true and s.basket == nil, "and on again")
+
+	-- Auctionator's lists, the map's nodes, TomTom.
+	mock.addons.Auctionator = true
+	local pushes, push = 0, ns.Auctionator.Push
+	ns.Auctionator.Push = function() pushes = pushes + 1 end
+	check(O.State("auctionatorLists") and O.Toggle("auctionatorLists") == false and s.auctionatorLists == false and pushes == 1, "the lists in Auctionator: off, they go at once")
+	check(O.Toggle("auctionatorLists") == true and s.auctionatorLists == nil and pushes == 2, "on, they are written")
+	ns.Auctionator.Push, mock.addons.Auctionator = push, nil
+	check(ns.Coexist.OwnNodes(), "our gathering points on the map")
+	mock.addons.GatherMate2 = true
+	check(not O.State("ownNodes") and not ns.Coexist.OwnNodes(), "not beside GatherMate2")
+	check(O.Toggle("ownNodes") == true and s.ownNodes == true and ns.Coexist.OwnNodes(), "unless asked for")
+	O.Toggle("ownNodes")
+	mock.addons.GatherMate2 = nil
+	TomTom = { AddWaypoint = function() return {} end }
+	check(O.State("tomtom") and ns.Coexist.TomTom(), "TomTom shows the way")
+	check(O.Toggle("tomtom") == false and not ns.Coexist.TomTom() and O.Toggle("tomtom") == true and s.tomtom == nil, "or the map's own pin")
+	TomTom = nil
+	check(not ns.Coexist.TomTom(), "without it, the pin")
+	O.Refresh()
+end
+
 -- ---------------------------------------------------------- the language
 do
 	s.lang = "en"
@@ -312,7 +409,7 @@ do
 	check(O.CycleLanguage() == "auto" and s.lang == nil and ns.Language() == "it", "a click: automatic, the game's Italian")
 	check(r.lang.button:GetText() == "Automatica (italiano)" and r.tooltip.label:GetText() == "Cosa fare nei tooltip" and r.guard.line:GetText() == "Scrive il prezzo giusto quando metti all'asta e dice perché.",
 		"the page speaks it at once: " .. tostring(r.tooltip.label:GetText()))
-	check(AzerothCapitalOptions.more:GetText() == "Avanzate ›" and has(AzerothCapitalOptions.section:GetText(), "Principali"), "its buttons and headings too")
+	check(AzerothCapitalOptions.tabs.advanced.label:GetText() == "Avanzate" and has(AzerothCapitalOptions.sub:GetText(), "sempre tu"), "its tabs and headings too")
 	check(O.CycleLanguage() == "it" and s.lang == "it" and r.lang.button:GetText() == "Italiano", "then Italiano")
 	check(O.CycleLanguage() == "en" and s.lang == "en" and ns.Language() == "en" and r.lang.button:GetText() == "English" and r.sounds.label:GetText() == "Sounds", "then English")
 	check(O.CycleLanguage() == "auto" and s.lang == nil, "and round again")

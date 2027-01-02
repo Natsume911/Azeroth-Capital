@@ -721,8 +721,11 @@ end
 --   2. at most one short line of context: why, or what to mind first (a
 --      market reset or a new price level comes before the verdict's own:
 --      «Si vende in giornata · non sotto 50c»).
---   3. «Maiusc: dettagli» in grey; on its right, in amber, how old the
---      prices are once they are over two hours old.
+--   3. «Maiusc: dettagli» in grey, until the player knows it (HINT_USES);
+--      on its right, in amber, how old the prices are once they are over
+--      two hours old.
+--
+-- A grey item that only a merchant takes says nothing: every player knows.
 --
 -- Everything else only while Shift is held, after the same head: the
 -- context lines the head had no room for, the whole sentence of the plan
@@ -733,6 +736,19 @@ end
 -- disenchant's results, a recipe's figures, a coming event, where to find
 -- it, a merchant paying more, and where the prices come from, last.
 local INFO = { 0.82, 0.82, 0.82 }
+
+-- The hint about Shift goes once the player has held it on this many
+-- tooltips, each at least a minute after the one before (`db.hints.shift`).
+local HINT_USES, HINT_APART = 3, 60
+local function hintUses() return tonumber(type(ns.db.hints) == "table" and ns.db.hints.shift) or 0 end
+local hintAt
+local function noteShift()
+	local n, now = hintUses(), ns.Clock()
+	if n >= HINT_USES or (hintAt and now - hintAt < HINT_APART) then return end
+	hintAt = now
+	if type(ns.db.hints) ~= "table" then ns.db.hints = {} end
+	ns.db.hints.shift = n + 1
+end
 
 -- «prezzi di 6 h fa»: how old prices over STALE are, for the hint's right.
 local function staleText(age)
@@ -796,6 +812,9 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 	-- Who asks for it: the quests, the character's own first (Quests.lua).
 	local quest = plain and ns.QuestGoods and ns.QuestGoods.Line(itemID) or nil
 	if not favor and not quest and not min and not gain and not teaches and not event and not verdict and not paid and not worth and not de and not essence and not world and not raid and not crate and not resale then return end
+	-- A grey item whose one use is a merchant's price: as every player knows.
+	if not shift and verdict and verdict.kind == "vendor" and not (favor or quest or teaches or event or paid or worth or de or essence or raid or crate or resale)
+		and ns.Guard and ns.Guard.Poor(itemID) then return end
 	local d = appData() or {}
 	local source = ns.PriceSource(itemID)
 	local N = ns.Native
@@ -933,11 +952,13 @@ local function build(tooltip, itemID, link, data, state, shift, where)
 		local more = min ~= nil or gain ~= nil or teaches or event ~= nil or worth ~= nil or de ~= nil or world ~= nil or #contexts > 1
 			or (head and head.detail ~= nil) or (verdict ~= nil and from ~= "verdict")
 			or (verdict ~= nil and (verdict.kind == "buy" or verdict.kind == "keep" or verdict.kind == "wait"))
-		local hint = ns.T("Maiusc: dettagli", "Shift: details")
-		if stale then
-			tooltip:AddDoubleLine("|cff666666" .. hint .. "|r", staleText(age), 1, 1, 1, 1, 0.76, 0.3)
-		elseif more or not head then
-			tooltip:AddLine("|cff666666" .. hint .. "|r")
+		local hint = hintUses() < HINT_USES and "|cff666666" .. ns.T("Maiusc: dettagli", "Shift: details") .. "|r" or nil
+		if stale and hint then
+			tooltip:AddDoubleLine(hint, staleText(age), 1, 1, 1, 1, 0.76, 0.3)
+		elseif stale then
+			tooltip:AddLine(N.Capital(staleText(age)), 1, 0.76, 0.3)
+		elseif hint and (more or not head) then
+			tooltip:AddLine(hint)
 		end
 		return
 	end
@@ -1083,6 +1104,7 @@ local function addLines(tooltip, itemID, link, data)
 	if not (ns.db and ns.db.settings.tooltip) or not itemID or comparison(tooltip) then return end
 	local state = ns.ItemState and ns.ItemState(data) or nil
 	local shift = IsShiftKeyDown and IsShiftKeyDown() and true or false
+	if shift then noteShift() end
 	-- An item of a merchant's page (the tooltip's owner is its button): its
 	-- index there, for the offer to resell it at auction.
 	local owner

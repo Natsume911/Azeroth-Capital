@@ -277,6 +277,52 @@ do
 	check(N.HEX.green == "|cff66db80" and N.HEX.amber == "|cffffc24d" and N.HEX.red == "|cffff5c54" and N.HEX.grey == "|cff9e9e9e" and N.HEX.gold == "|cffd9b866", "the same colours as escape codes")
 end
 
+-- ------------------------------------------ a grey item: only under Shift
+do
+	local TUSK, CLAW = 990301, 990302
+	mock.itemInfo[TUSK] = { "Demo Broken Tusk", 0, 20, 0, 5, 120, 15, 0, 0 }
+	mock.itemInfo[CLAW] = { "Demo Sharp Claw", 1, 20, 0, 5, 120, 15, 0, 0 }
+	mock.cachedItems[TUSK], mock.cachedItems[CLAW] = true, true
+	AzerothCapitalAppData = { version = 3, generated = mock.now - 600, market = ns.Scan.Market(), prices = { [TUSK] = { 30, 30, 10 }, [CLAW] = { 30, 30, 10 } }, crafts = {}, shopping = {}, posts = {}, deals = {} }
+	ns.Touch()
+	check(tooltip(CLAW).lines[1] == "Vendilo al mercante | 1s 20c", "a white item a merchant pays more for: said: " .. joined(tooltip(CLAW).lines))
+	check(#tooltip(TUSK).lines == 0, "a grey one: every player knows, no line at all: " .. joined(tooltip(TUSK).lines))
+	check(tooltip(TUSK, { shift = true }).lines[1] == "Vendilo al mercante | 1s 20c", "under Shift, all of it: " .. joined(tooltip(TUSK, { shift = true }).lines))
+	AzerothCapitalAppData = nil
+	ns.Touch()
+end
+
+-- ------------------------------------- the hint goes once Shift is known
+do
+	AzerothCapitalAppData = { version = 3, generated = mock.now - 600, market = ns.Scan.Market(), prices = { [2449] = { 300, 320, 50 } }, crafts = {}, shopping = {}, posts = {}, deals = {} }
+	ns.Touch()
+	local clock, now = ns.Clock, ns.Clock() + 1000
+	ns.Clock = function() return now end
+	local kept = AzerothCapitalDB.hints
+	AzerothCapitalDB.hints = nil
+	local function last() local t = tooltip(2449) return t.lines[#t.lines] end
+	check(last() == HINT, "the hint, for who does not know Shift yet")
+	for k = 1, 3 do
+		now = now + 61
+		tooltip(2449, { shift = true })
+		-- (The same moment: the game draws it again and again.)
+		for _ = 1, 20 do now = now + 0.2 tooltip(2449, { shift = true }) end
+		check(AzerothCapitalDB.hints.shift == k, "held " .. k .. " times, counted once each: " .. tostring(AzerothCapitalDB.hints.shift))
+		now = now + 61
+		if k < 3 then check(last() == HINT, "still there after " .. k) end
+	end
+	check(last() == "Se ne vendono circa 5 al giorno", "after three times it goes: " .. tostring(last()))
+	AzerothCapitalAppData.generated = mock.now - 5 * 3600
+	ns.Touch()
+	local t = tooltip(2449)
+	check(t.lines[#t.lines] == "Prezzi di 5 h fa" and same(t.colors[#t.lines].left, C.amber), "old prices still say so, alone: " .. joined(t.lines))
+	now = now + 61
+	tooltip(2449, { shift = true })
+	check(AzerothCapitalDB.hints.shift == 3, "and nothing more is counted")
+	ns.Clock, AzerothCapitalDB.hints, AzerothCapitalAppData = clock, kept, nil
+	ns.Touch()
+end
+
 -- ------------------------------------------------------- in English
 do
 	ns.SetLanguage("en")

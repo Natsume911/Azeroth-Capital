@@ -646,6 +646,36 @@ do
 	V.AlertNew({ market = V.Here(), groups = { { i = 765, k = "", n = 5, c = 100, p = 2000, roi = 20000, key = "765|small" } } })
 	item = N.Items(1)[1]
 	check(item.kind == "vendor" and not item.urgent and #mock.onScreen == 1, "a small one: the feed and the badge only")
+	-- While something is followed the screen is that one's: the feed only.
+	local get = ns.Follow.Get
+	ns.Follow.Get = function() return { path = "alchemy" } end
+	mock.now = mock.now + 60
+	V.AlertNew({ market = V.Here(), groups = { { i = 2449, k = "", n = 5, c = 100, p = 20000, roi = 20000, key = "2449|big" } } })
+	item = N.Items(1)[1]
+	check(item.action == "vendor:2449" and not item.urgent and #mock.onScreen == 1, "a big one while a path is followed: not on screen")
+	ns.Follow.Get = get
+	-- Never for more gold than the purse holds: as much as it buys, or
+	-- nothing until it can (and then it is told).
+	local gold = mock.player.money
+	mock.player.money = 3000
+	local function offer(key, kind)
+		mock.now = mock.now + 60
+		local before = N.Items(1)[1]
+		V.AlertNew({ market = V.Here(), groups = { { i = 3371, k = "", kind = kind, n = 110, c = 11000, p = 22000, roi = 20000, key = key,
+			lots = { { u = 100, n = 10, c = 1000, p = 2000 }, { u = 100, n = 100, c = 10000, p = 20000 } } } } })
+		local now = N.Items(1)[1]
+		return now ~= before and now.text or nil
+	end
+	local said = offer("3371|part", "commodity")
+	check(has(said, "×30") and has(said, "investi 30s") and has(said, "guadagni 60s"), "30s in the purse: 30 of 110 units, what they earn: " .. tostring(said))
+	said = offer("3371|whole", "item")
+	check(has(said, "×10") and has(said, "investi 10s") and has(said, "guadagni 20s"), "sold whole: only the listing it can pay: " .. tostring(said))
+	mock.player.money = 90
+	check(offer("3371|poor", "commodity") == nil and V.DB().seen["3371|poor"] == nil, "not one unit: no alert, and not noted as told")
+	mock.player.money = 50000
+	said = offer("3371|poor", "commodity")
+	check(has(said, "×110") and has(said, "investi 1g 10s"), "with the gold for it: told, all of it: " .. tostring(said))
+	mock.player.money = gold
 end
 
 -- ------------------------------------- near ties: the player's own results

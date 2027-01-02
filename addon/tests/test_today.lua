@@ -365,7 +365,9 @@ do
 	T.frame:Hide()
 	-- /ac hud: off.
 	ns.Command("hud")
-	check(not U.On() and db.settings.stepBar == nil and not f:IsShown(), "/ac hud: off")
+	check(not U.On() and db.settings.stepBar == false and not f:IsShown(), "/ac hud: only what is followed, nothing here")
+	ns.Command("hud")
+	db.settings.stepBar = nil
 	ns.Places.Go, S.Next, H.Opportunities = go, next, opps
 	ns.Touch()
 

@@ -365,6 +365,9 @@ AzerothCapitalDB = {
 	["guide"] = {
 		["at"] = 1765000000,
 	},
+	["hints"] = {
+		["shift"] = 1,
+	},
 	["itemStats"] = {
 		["15210"] = {
 			["at"] = 1765000060,

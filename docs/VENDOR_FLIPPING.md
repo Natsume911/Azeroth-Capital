@@ -103,9 +103,12 @@ section).
      The auction purchase is already there from its mail, so nothing is
      counted twice. Reading the same save again changes nothing.
 8. **Alerts.**
-   - **Visual (on by default):** a line in chat and a notice at the top of
-     the screen. A click on the notice opens the item's row, and at the
-     auction house checks it.
+   - **Visual (on by default):** an item of the news feed, whose click opens
+     the item's row; with a gold of profit or more also one line in the
+     middle of the screen, unless something is being followed.
+   - **Within your gold:** it tells as many units as the purse buys, the
+     cheapest first, and nothing of what it cannot pay. What is left out is
+     not counted as told: a later scan tells it when there is the gold.
    - **Sound (off by default).**
    - **Thresholds:** profit (any, 10s, 50s, 1g, 5g; 10s by default) and
      return (any, 10 %, 25 %, 50 %, 100 %; 10 % by default).

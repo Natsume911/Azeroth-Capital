@@ -84,6 +84,26 @@ end
 
 function U.Toggle() return U.SetOn(not U.On()) end
 
+-- How it shows, the options' choice of three: "always"; "needed", only
+-- where the step can be done at once (as it comes); "followed", only what
+-- the player follows.
+function U.Mode()
+	local v = ns.db and ns.db.settings and ns.db.settings.stepBar
+	if v == true then return "always" end
+	return v == false and "followed" or "needed"
+end
+
+function U.SetMode(mode)
+	if not ns.db then return nil end
+	local v = nil
+	if mode == "always" then v = true elseif mode == "followed" then v = false end
+	ns.db.settings.stepBar = v
+	U.away = nil
+	U.Both()
+	if ns.Options and ns.Options.Refresh then ns.Safe(ns.Options.Refresh) end
+	return U.Mode()
+end
+
 -- The bar's lines for the one action: its title (in the bar's fewer words
 -- where it has some: the hover and Today keep the whole sentence); then,
 -- for one with a figure (an opportunity, the app's plan's step), what it

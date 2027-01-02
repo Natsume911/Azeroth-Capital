@@ -9,7 +9,10 @@
 -- runs as set; every hook the addon puts on the game's functions runs
 -- after the original, which another addon's hook keeps (hooksecurefunc
 -- and the tooltip's post calls add, never replace); the addon sets no
--- script on a frame it did not make.
+-- script on a frame it did not make; the gathered nodes are not drawn
+-- twice on the map beside GatherMate2, and TomTom's arrow may be left out;
+-- a profession opened with the game's own window nowhere on screen is
+-- said once, and never with that window's switch off.
 
 package.path = "./?.lua;" .. package.path
 local mock = dofile("wow_mock.lua")
@@ -101,6 +104,81 @@ do
 	check(type(post) == "function", "the game's function was there")
 	check(#mock.tooltipHooks >= 2, "the item tooltip: post calls, added beside any other")
 	check(foreign.replaced == nil, "no script set on a frame the addon did not make: " .. tostring(foreign.replaced))
+end
+
+-- ------------------------------- the nodes on the map, the way to a place
+do
+	local s = AzerothCapitalDB.settings
+	AzerothCapitalDB.points = { { map = 1429, x = 40, y = 60, name = "Peacebloom", kind = "herb" } }
+	check(not C.Loaded("GatherMate2") and C.OwnNodes() and #ns.MapPins.For(1429).points == 1, "alone: the nodes noted are on the map")
+	mock.addons.GatherMate2 = true
+	C.Check()
+	check(C.Loaded("GatherMate2") and has(C.Status(), "GatherMate2 (") and #ns.MapPins.For(1429).points == 0, "beside an addon made for them: not twice")
+	s.ownNodes = true
+	check(#ns.MapPins.For(1429).points == 1, "unless the player wants both")
+	s.ownNodes, mock.addons.GatherMate2, AzerothCapitalDB.points = nil, nil, nil
+	check(not C.Loaded("nobody"), "an addon it does not know of: no")
+	-- A route's points: TomTom's, or the map's own pin.
+	local sent, pins = 0, 0
+	TomTom = { AddWaypoint = function() sent = sent + 1 return {} end, RemoveWaypoint = function() end }
+	local map, point, track, data = C_Map, UiMapPoint, C_SuperTrack, AzerothCapitalAppData
+	C_Map = setmetatable({ SetUserWaypoint = function() pins = pins + 1 end, ClearUserWaypoint = function() end }, { __index = map })
+	UiMapPoint = { CreateFromCoordinates = function() return {} end }
+	AzerothCapitalAppData = { version = 3, generated = mock.now - 600, prices = { [2447] = { 95, 100, 25 } }, crafts = {}, shopping = {}, posts = {}, deals = {}, routes = { { zone = "Elwynn Forest", map = 1429, points = { { 40, 60, "Peacebloom" }, { 42, 61, "Peacebloom" } } } } }
+	ns.ShowRoute(nil)
+	check(sent == 2 and pins == 0, "with TomTom, every point: " .. sent)
+	s.tomtom = false
+	ns.ShowRoute(nil)
+	check(sent == 2 and pins == 1, "the player's choice: the map's own pin")
+	s.tomtom, TomTom, C_Map, UiMapPoint, C_SuperTrack, AzerothCapitalAppData = nil, nil, map, point, track, data
+end
+
+-- ------------------------ another addon in place of the profession window
+do
+	local later = {}
+	local after = C_Timer.After
+	C_Timer.After = function(_, fn) later[#later + 1] = fn end
+	local function opens()
+		later, mock.printed = {}, {}
+		mock.fire("TRADE_SKILL_SHOW")
+		for _, fn in ipairs(later) do fn() end
+		local said = 0
+		for _, line in ipairs(mock.printed) do if has(line, "finestra delle professioni del gioco non si vede") then said = said + 1 end end
+		mock.fire("TRADE_SKILL_CLOSE")
+		return said
+	end
+	local game = ProfessionsFrame
+	-- The game's window where it belongs (16, 116; 782 by 520).
+	local o = { shown = true, alpha = 1, rect = { 16, 116, 782, 520 } }
+	ProfessionsFrame = { IsShown = function() return o.shown end, IsVisible = function() return o.shown end, GetEffectiveAlpha = function() return o.alpha end,
+		GetEffectiveScale = function() return 1 end, GetRect = function() return o.rect[1], o.rect[2], o.rect[3], o.rect[4] end }
+	AzerothCapitalDB.coexist = nil
+	check(ns.Windows.Seen(ProfessionsFrame) and opens() == 0, "the game's window on screen: nothing to say")
+	for _, hidden in ipairs({ { "not shown", function() o.shown = false end, function() o.shown = true end },
+		{ "see-through", function() o.alpha = 0 end, function() o.alpha = 1 end },
+		{ "off the screen", function() o.rect[1] = -5000 end, function() o.rect[1] = 16 end },
+		{ "under it", function() o.rect[2] = -900 end, function() o.rect[2] = 116 end } }) do
+		AzerothCapitalDB.coexist = nil
+		hidden[2]()
+		check(not ns.Windows.Seen(ProfessionsFrame) and opens() == 1, hidden[1] .. ": said, where the recipes' profit is")
+		check(AzerothCapitalDB.coexist.craft == true and opens() == 0, hidden[1] .. ": and only once")
+		hidden[3]()
+	end
+	C.Check()
+	check(AzerothCapitalDB.coexist.craft == true and has(C.Status(), "profession window was not on screen"), "kept at the next look around, and in the self-test: " .. C.Status())
+	o.shown = false
+	check(opens() == 0, "once for good")
+	AzerothCapitalDB.coexist = nil
+	ns.Windows.SetOn("craft", false)
+	check(opens() == 0 and not (AzerothCapitalDB.coexist or {}).craft, "with nothing of ours in that window: nothing to say")
+	ns.Windows.SetOn("craft", true)
+	-- Closed again before the look: nothing was missing.
+	later, mock.printed = {}, {}
+	mock.fire("TRADE_SKILL_SHOW")
+	mock.fire("TRADE_SKILL_CLOSE")
+	for _, fn in ipairs(later) do fn() end
+	check(#mock.printed == 0, "closed at once: nothing said: " .. tostring(mock.printed[1]))
+	ProfessionsFrame, C_Timer.After = game, after
 end
 
 io.write(string.format("coexist tests: %d passed, %d failed\n", passed, failures))

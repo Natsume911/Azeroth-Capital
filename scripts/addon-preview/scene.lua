@@ -643,7 +643,9 @@ if wanted["check"] then
 	for _, line in ipairs(ns.Checkup.Report()) do io.stdout:write(line, "\n") end
 	open("check", _G.AzerothCapitalSelftestWindow, 30)
 end
-if wants("options") or wants("advanced") then
+if wants("options") or wants("gameoptions") or wants("advanced") then
+	-- (The other addons' rows: drawn as in the game of a player who has them.)
+	if wants("gameoptions") then mock.addons.Auctionator, mock.addons.TomTom = true, true end
 	ns.Options.Layout()
 	local f = ns.Options.frame
 	f:ClearAllPoints()
@@ -654,6 +656,9 @@ if wants("options") or wants("advanced") then
 	f:Show()
 	ns.Options.ShowPage("main")
 	if wants("options") then shot("options", f, 10) end
+	ns.Options.ShowPage("game")
+	if wants("gameoptions") then shot("gameoptions", f, 10) end
+	if wants("gameoptions") then mock.addons.Auctionator, mock.addons.TomTom = nil, nil end
 	ns.Options.ShowPage("advanced")
 	if wants("advanced") then shot("advanced", f, 10) end
 	f:Hide()

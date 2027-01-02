@@ -367,8 +367,9 @@ do
 	check(has(tip(), "Tienili per creare Elixir"), "then the answer")
 	C_Item.GetItemCount, ns.Home.CraftKeep = count, keep
 	-- What no recipe asks for is never kept: its word at once, the first
-	-- time it is looked at too, in a fight too.
-	local GREY = 901001
+	-- time it is looked at too, in a fight too. (A grey item's is said only
+	-- with Shift held: every player knows where it goes.)
+	local GREY, SHIFT = 901001, IsShiftKeyDown
 	mock.itemInfo[GREY] = { "Broken Fang", 0, 1, 0, 5, 15, 0, 25, 0 }
 	mock.cachedItems[GREY] = true
 	C_Item.GetItemCount = function(i, ...) if i == GREY then return 5 end return count(i, ...) end
@@ -376,12 +377,14 @@ do
 	ns.Home.CraftKeep(GREY)
 	rest()
 	ns.HeldMoved()
-	check(has(tip(), "Vendine 5 al mercante"), "a grey item just looted: " .. tip())
+	check(tip() == "nil", "a grey item just looted: nothing to say: " .. tip())
+	IsShiftKeyDown = function() return true end
+	check(has(tip(), "Vendine 5 al mercante"), "with Shift held, at once: " .. tip())
 	fighting = true
 	ns.HeldMoved()
 	check(has(tip(), "Vendine 5 al mercante"), "and in a fight: " .. tip())
 	fighting = false
-	C_Item.GetItemCount = count
+	IsShiftKeyDown, C_Item.GetItemCount = SHIFT, count
 	frames(120)
 	rest()
 end

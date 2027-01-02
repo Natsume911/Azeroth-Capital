@@ -1096,8 +1096,33 @@ end
 
 local lastAlert, waitingAlerts = 0, {}
 
-local function alertWorthy(g)
-	return g.p >= V.AlertProfit() and g.roi >= V.AlertRoi()
+-- What of an opportunity the purse buys now, the cheapest first: units,
+-- cost, profit. (`g.lots`: its listings; without them, all or nothing.)
+function V.Within(g, budget)
+	budget = budget or V.Budget()
+	if g.c <= budget then return g.n, g.c, g.p end
+	local n, c, p = 0, 0, 0
+	for _, lot in ipairs(g.lots or {}) do
+		if c + lot.c <= budget then
+			n, c, p = n + lot.n, c + lot.c, p + lot.p
+		elseif g.kind == "commodity" then
+			-- (Part of a listing: only of what is sold by the unit.)
+			local take = math.min(lot.n, math.floor((budget - c) / lot.u))
+			if take > 0 then n, c, p = n + take, c + take * lot.u, p + math.floor(lot.p * take / lot.n) end
+			break
+		end
+	end
+	return n, c, p
+end
+
+-- What an alert tells of it, nil when it is worth none: as much as the
+-- purse buys now. Nobody is called to the auction house for gold they do
+-- not have.
+local function alertOf(g)
+	local n, c, p = V.Within(g)
+	local roi = n == g.n and g.roi or V.Roi(p, c)
+	if n <= 0 or p < V.AlertProfit() or roi < V.AlertRoi() then return nil end
+	return { i = g.i, n = n, c = c, p = p }
 end
 
 function V.AlertNew(st)
@@ -1109,9 +1134,10 @@ function V.AlertNew(st)
 	end
 	local fresh = {}
 	for _, g in ipairs(st.groups) do
-		if alertWorthy(g) and g.key and not v.seen[g.key] then
+		local a = g.key and not v.seen[g.key] and alertOf(g)
+		if a then
 			v.seen[g.key] = now
-			fresh[#fresh + 1] = g
+			fresh[#fresh + 1] = a
 		end
 	end
 	if #fresh == 0 then return end
@@ -1122,7 +1148,8 @@ end
 -- The alerts waiting: one item of the news feed for the best of them, at
 -- most every V.ALERT_GAP seconds, never in combat (News.lua: the minimap
 -- button's badge counts it). A flip of V.URGENT or more also shows one
--- line in the middle of the screen. The sound as the option says.
+-- line in the middle of the screen, unless the player follows something:
+-- the screen is that one's then. The sound as the option says.
 V.URGENT = 10000 -- copper: a gold of profit
 function V.FlushAlerts()
 	if #waitingAlerts == 0 or ns.InCombat() then return end
@@ -1145,7 +1172,8 @@ function V.FlushAlerts()
 	local text = string.format(ns.T("Sotto il prezzo del mercante: %s ×%d, investi %s, guadagni %s", "Under merchant price: %s ×%d, invest %s, earn %s"),
 		name, best.n, ns.Coins(best.c), ns.Coins(best.p))
 	if more > 0 then text = text .. string.format(ns.T(" (e altre %d)", " (and %d more)"), more) end
-	ns.Notify("vendor", text, { action = "vendor:" .. tostring(best.i), urgent = best.p >= V.URGENT or nil, sound = V.SoundOn() })
+	local following = ns.Follow and ns.Follow.Get() ~= nil
+	ns.Notify("vendor", text, { action = "vendor:" .. tostring(best.i), urgent = best.p >= V.URGENT and not following or nil, sound = V.SoundOn() })
 	V.lastAlert = { text = text, i = best.i, at = now }
 end
 ns.On("PLAYER_REGEN_ENABLED", function() ns.Safe(V.FlushAlerts) end)

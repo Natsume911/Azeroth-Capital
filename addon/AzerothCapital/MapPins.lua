@@ -2,7 +2,8 @@
 --
 -- When the world map shows a zone, the app's farming route for it is drawn
 -- there (numbered nodes and the loop between them, in gold); a zone with no
--- route shows the gathering nodes recorded in it. Hover a node for its
+-- route shows the gathering nodes recorded in it (not beside an addon made
+-- to show them: Coexist.lua). Hover a node for its
 -- name. The places you used there (trainers, merchants, the auction house,
 -- the bank, mailboxes) are shown too, and the rank trainers the path
 -- names. A click on any of them is a TomTom waypoint (or the game's pin).
@@ -56,7 +57,8 @@ function M.For(mapID)
 		end
 	end
 	local out = {}
-	for _, p in ipairs(ns.db and type(ns.db.points) == "table" and ns.db.points or {}) do
+	local own = not ns.Coexist or ns.Coexist.OwnNodes()
+	for _, p in ipairs(own and ns.db and type(ns.db.points) == "table" and ns.db.points or {}) do
 		if type(p) == "table" and tonumber(p.map) == mapID then
 			out[#out + 1] = { x = tonumber(p.x) or 0, y = tonumber(p.y) or 0, name = ns.Plain(tostring(p.name or "")), kind = p.kind }
 			if #out >= MAX_PINS then break end

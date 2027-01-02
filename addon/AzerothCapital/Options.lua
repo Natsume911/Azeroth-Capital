@@ -1,11 +1,12 @@
--- Azeroth Capital — the options page. Its first page holds the eleven
--- choices a player makes once (one line each, the rest on hover); every
--- switch the addon has, one by one, waits under Advanced, so the first page
--- stays short enough to read. It opens from the game's own options (Esc →
--- Options → AddOns → Azeroth Capital), from the terminal's Options button
--- and with /ac options. A switch here and its command, where it has one,
--- are the same thing: the command flips this switch and answers in the
--- page's own words.
+-- Azeroth Capital — the options page, in three tabs. The first holds the
+-- choices a player makes once (one line each, the rest on hover); the
+-- second a switch for each of the game's windows the addon works in, the
+-- next-step bar and the other addons it works beside; every other switch,
+-- one by one, waits under Advanced, so the first page stays short enough
+-- to read. It opens from the game's own options (Esc → Options → AddOns →
+-- Azeroth Capital), from the terminal's Options button and with /ac
+-- options. A switch here and its command, where it has one, are the same
+-- thing: the command flips this switch and answers in the page's own words.
 
 local _, ns = ...
 local O = { boxes = {}, rows = {}, page = "main" }
@@ -75,15 +76,6 @@ O.ITEMS = {
 		line = { "Nodi di raccolta, percorsi e luoghi sulla mappa del mondo.", "Gathering nodes, routes and places on the world map." },
 		help = { "Segna le erbe e le vene che raccogli e mostra sulla mappa del gioco nodi, percorsi di raccolta e luoghi. In Avanzate: i punti e la registrazione dei nodi, uno per uno.",
 			"Notes the herbs and veins you gather and shows nodes, gathering routes and places on the game's map. Under Advanced: the points and the node recording, one by one." } },
-	-- The next-step bar (Hud.lua): off until the player turns it on.
-	{ key = "hud", cmd = "hud", label = { "Prossimo passo sullo schermo", "Next step on screen" },
-		line = { "Una piccola barra: la mossa migliore adesso e l'oro della sessione.", "A small bar: the best move now and the session's gold." },
-		help = { "Una piccola barra che puoi spostare: la cosa migliore da fare adesso, con il suo pulsante, e l'oro fatto in questa sessione. Si nasconde in combattimento e nelle istanze. Il tasto che chiude le finestre dell'addon chiude anche lei.",
-			"A small bar you can move: the best thing to do now, with its button, and the gold this session made. It hides in combat and in instances. The key that closes the addon's windows closes it too." },
-		state = function() return settings().stepBar == true end,
-		set = function(on)
-			if ns.Hud then ns.Hud.SetOn(on) else ns.db.settings.stepBar = on or nil end
-		end },
 	-- The look of the addon's windows (Theme.lua): Obsidian, or Classic.
 	{ key = "classic", cmd = "theme", label = { "Stile classico", "Classic style" },
 		line = { "Le cornici del gioco al posto del nero e oro di Obsidian.", "The game's own frames instead of Obsidian's black and gold." },
@@ -100,14 +92,68 @@ O.ITEMS = {
 		state = function() return settings().newsLine ~= false end,
 		set = function(on) ns.db.settings.newsLine = unlessOff(on) end },
 
-	-- ------------------------------------------------------- Advanced
-	-- Only worth a row when Auctionator is there to use.
+	-- ------------------------------------------- in the game's windows
+	-- The next-step bar (Hud.lua): three ways, its button moves to the next.
+	{ key = "hud", cmd = "hud", label = { "Barra del prossimo passo", "Next-step bar" },
+		line = { "Quando serve: nella finestra dove il passo si fa subito.", "When needed: in the window where the step can be done at once." },
+		help = { "Il prossimo passo con il suo pulsante, in una piccola barra che puoi spostare. Un clic qui passa da «Quando serve» (compare nella finestra del gioco dove quel passo si fa subito) a «Sempre» a «Solo quello che segui». Quello che segui si vede in tutti e tre i casi; in combattimento e nelle istanze la barra si nasconde.",
+			"The next step with its button, in a small bar you can move. A click here goes from \"When needed\" (it shows in the game window where that step can be done at once) to \"Always\" to \"Only what you follow\". What you follow shows in all three; in combat and in instances the bar hides." },
+		state = function() return ns.Hud ~= nil and ns.Hud.On() end,
+		set = function(on) if ns.Hud then ns.Hud.SetOn(on) end end,
+		text = function()
+			local mode = ns.Hud and ns.Hud.Mode() or "needed"
+			if mode == "always" then return ns.T("Sempre", "Always") end
+			if mode == "followed" then return ns.T("Solo quello che segui", "Only what you follow") end
+			return ns.T("Quando serve", "When needed")
+		end,
+		cycle = function()
+			local U = ns.Hud
+			if U then U.SetMode(({ needed = "always", always = "followed", followed = "needed" })[U.Mode()]) end
+		end },
+	-- The list at the auction house (Basket.lua): its × turns this off.
+	{ key = "basket", label = { "La tua spesa si apre da sola", "Your shopping opens by itself" },
+		line = { "Alla casa d'aste, quando c'è qualcosa da comprare.", "At the auction house, when there is something to buy." },
+		help = { "La lista di quello che ti serve si apre accanto alla casa d'aste quando c'è qualcosa da comprare. Chiusa con la × prima di comprare, non si apre più da sola e questo interruttore si spegne: la riapri dal suo pulsante sopra la ricerca, o da qui.",
+			"The list of what you need opens beside the auction house when there is something to buy. Closed with its × before buying, it no longer opens by itself and this switch goes off: its button over the search opens it again, or this one." },
+		hidden = function() return ns.Auctionator ~= nil and ns.Auctionator.BuyPlan() end,
+		state = function() return settings().basket ~= false end,
+		set = function(on) ns.db.settings.basket = unlessOff(on) end },
+
+	-- The other addons (Coexist.lua): a row only for one that is there.
 	{ key = "auctionatorBuy", label = { "Compra con la lista di Auctionator", "Buy with Auctionator's list" },
 		line = { "Il piano si compra dalla sua lista.", "The plan is bought from its list." },
 		help = { "Il prossimo passo dice di comprare il piano con la lista di Auctionator «Azeroth Capital · Spesa»; la lista sopra la ricerca del gioco resta intera.", "The next step says to buy the plan with Auctionator's list “Azeroth Capital · Shopping”; the list over the game's search stays whole." },
 		hidden = function() return not (ns.Auctionator and ns.Auctionator.Present()) end,
 		state = function() return settings().auctionatorBuy == true end,
 		set = function(on) ns.db.settings.auctionatorBuy = on or nil end },
+	{ key = "auctionatorLists", label = { "Liste della spesa in Auctionator", "Shopping lists in Auctionator" },
+		line = { "Scritte quando chiudi la casa d'aste.", "Written when you close the auction house." },
+		help = { "Mette fra le liste di Auctionator quello che c'è da comprare, con quantità e prezzo massimo: «Azeroth Capital · Spesa» e «Azeroth Capital · Occasioni», aggiornate ogni volta che chiudi la casa d'aste. Spento, le toglie.",
+			"Puts what there is to buy among Auctionator's lists, with quantity and most to pay: “Azeroth Capital · Shopping” and “Azeroth Capital · Bargains”, updated each time you close the auction house. Off, they go." },
+		hidden = function() return not (ns.Auctionator and ns.Auctionator.Present()) end,
+		state = function() return settings().auctionatorLists ~= false end,
+		set = function(on)
+			ns.db.settings.auctionatorLists = unlessOff(on)
+			if ns.Auctionator then ns.Auctionator.Push() end
+		end },
+	{ key = "ownNodes", label = { "Anche i nostri nodi sulla mappa", "Our nodes on the map too" },
+		line = { "Spento, li mostra solo GatherMate2.", "Off, only GatherMate2 shows them." },
+		help = { "GatherMate2 mostra già sulla mappa le erbe e le vene che raccogli: accanto a lui i nostri punti di raccolta non si vedono, per non averli due volte. Percorsi e luoghi restano.",
+			"GatherMate2 already shows on the map the herbs and veins you gather: beside it our gathering points are left out, not to have them twice. Routes and places stay." },
+		hidden = function() return not (ns.Coexist and ns.Coexist.Loaded("GatherMate2")) end,
+		state = function() return settings().ownNodes == true end,
+		set = function(on)
+			ns.db.settings.ownNodes = on or nil
+			if ns.MapPins then ns.MapPins.Refresh() end
+		end },
+	{ key = "tomtom", label = { "Strade con TomTom", "Ways through TomTom" },
+		line = { "Spento, usa il segnalino della mappa.", "Off, it uses the map's own pin." },
+		help = { "Dove c'è un posto da raggiungere, la freccia di TomTom ti porta lì. Spento, l'addon mette il segnalino della mappa del gioco.", "Where there is a place to reach, TomTom's arrow takes you there. Off, the addon sets the pin of the game's own map." },
+		hidden = function() return not (ns.Coexist and ns.Coexist.Loaded("TomTom")) end,
+		state = function() return settings().tomtom ~= false end,
+		set = function(on) ns.db.settings.tomtom = unlessOff(on) end },
+
+	-- ------------------------------------------------------- Advanced
 	{ key = "minimap", cmd = "minimap", label = { "Pulsante sulla minimappa", "Minimap button" },
 		line = { "Clic: prossimo passo; destro: la finestra.", "Click: next step; right click: the window." },
 		help = { "Il tooltip dice il piano di oggi. Clic: il prossimo passo. Clic destro: apre o chiude la finestra di Azeroth Capital.", "Its tooltip says today's plan. Click: the next step. Right click: opens or closes the Azeroth Capital window." },
@@ -248,14 +294,53 @@ O.ITEMS = {
 		set = function(on) if ns.Updates and ns.Updates.On() ~= on then ns.Updates.Toggle() end end },
 }
 
--- The first page in its order ("lang" is the language's row), then
--- Advanced, two columns read row by row.
-O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "hud", "classic", "newsLine", "lang" }
-O.ADVANCED = { "auctionatorBuy", "minimap", "postKey", "autoMail", "autoBank", "pins", "nodes", "sound", "saleLine",
+-- A switch for each of the game's windows (Windows.lua W.On): off, nothing
+-- of ours is drawn or written there.
+local WINDOWS = {
+	{ "auction", label = { "Casa d'aste", "Auction house" },
+		line = { "La spesa, il prezzo e chi vende sotto di te.", "Your shopping, the price, who undercuts you." },
+		help = { "Spento, alla casa d'aste l'addon non mostra e non scrive più niente: la lista della spesa, il prezzo e la quantità quando vendi, chi vende sotto di te. La scansione dei prezzi ha il suo interruttore, in Principali.",
+			"Off, the addon shows and writes nothing at the auction house: the shopping list, the price and the quantity when you sell, who undercuts you. The price scan has its own switch, under Main." } },
+	{ "craft", label = { "Professioni e istruttore", "Professions and trainer" },
+		line = { "Quanto rende ogni ricetta e cosa comprare.", "What each recipe earns and what to buy." },
+		help = { "Spento, nella finestra delle professioni e dall'istruttore l'addon non mostra e non scrive più niente: quanto rende ogni ricetta, «Compra i materiali», il percorso fino a 300.",
+			"Off, the addon shows and writes nothing in the professions' window and at the trainer: what each recipe earns, \"Buy the materials\", the path to 300." } },
+	{ "merchant", label = { "Mercante", "Merchant" },
+		line = { "Cosa comprare, cosa vendere, con un clic.", "What to buy and what to sell, in one click." },
+		help = { "Spento, dal mercante l'addon non mostra più niente: né il pannello che compra e vende con un clic, né quanto vale all'asta la sua merce.",
+			"Off, the addon shows nothing at a merchant: not the panel that buys and sells in one click, nor what the merchant's goods are worth at auction." } },
+	{ "mail", label = { "Posta", "Mail" },
+		line = { "Cosa ritirare; lettere ai tuoi personaggi.", "What to collect; letters to your characters." },
+		help = { "Spento, alla cassetta l'addon non mostra più niente: né quello che c'è da ritirare, né le lettere pronte per i tuoi personaggi. Il ritiro da solo ha il suo interruttore, in Avanzate.",
+			"Off, the addon shows nothing at the mailbox: not what there is to collect, nor the letters ready for your characters. Collecting by itself has its own switch, under Advanced." } },
+	{ "bank", label = { "Banca", "Bank" },
+		line = { "Cosa prendere per quello che stai facendo.", "What to take for what you are doing." },
+		help = { "Spento, in banca l'addon non mostra più niente. Prendere i materiali da solo ha il suo interruttore, in Avanzate.",
+			"Off, the addon shows nothing at the bank. Taking the materials by itself has its own switch, under Advanced." } },
+	{ "bags", label = { "Borse", "Bags" },
+		line = { "L'angolo verde su quello che va all'asta.", "The green corner on what sells at auction." },
+		help = { "Con la casa d'aste aperta, un angolo verde sugli oggetti che conviene mettere in vendita. Spento, nelle borse l'addon non segna niente.",
+			"While the auction house is open, a green corner on the items worth posting. Off, the addon marks nothing in the bags." } },
+}
+for _, w in ipairs(WINDOWS) do
+	local station = w[1]
+	O.ITEMS[#O.ITEMS + 1] = { key = "window:" .. station, label = w.label, line = w.line, help = w.help,
+		state = function() return ns.Windows == nil or ns.Windows.On(station) end,
+		set = function(on) if ns.Windows and ns.Windows.On(station) ~= on then ns.Windows.SetOn(station, on) end end }
+end
+
+-- The pages, in their tabs' order. The first in its order ("lang" is the
+-- language's row); the game's windows two by two, then the rows across the
+-- page, then the other addons; Advanced, two columns read row by row.
+O.MAIN = { "tooltip", "autoscan", "guard", "errands", "sounds", "enchOpen", "mapPoints", "classic", "newsLine", "lang" }
+O.WINDOWS = { "window:auction", "window:craft", "window:merchant", "window:mail", "window:bank", "window:bags" }
+O.WIDE = { "hud", "basket", }
+O.OTHERS = { "auctionatorBuy", "auctionatorLists", "ownNodes", "tomtom" }
+O.ADVANCED = { "minimap", "postKey", "autoMail", "autoBank", "pins", "nodes", "sound", "saleLine",
 	"vendorAlerts", "vendorSound", "enchAlert", "enchSound", "farmLine", "recap", "rivals", "crafters", "network", "versionCheck", "writeBoxes" }
 
--- The language is a choice of three, not a switch.
-local LANG = { key = "lang", label = { "Lingua", "Language" },
+-- The language is a choice, not a switch: its button moves to the next.
+local LANG = { key = "lang", cmd = "lang", label = { "Lingua", "Language" },
 	line = { "Automatica: quella dell'app se c'è, se no quella del gioco.", "Automatic: the app's if there is one, else the game's." },
 	help = { "Un clic passa da Automatica a Italiano a English. Automatica: la lingua dell'app se c'è, se no quella del gioco. I pannelli già aperti cambiano al prossimo caricamento.",
 		"A click moves from Automatic to Italiano to English. Automatic: the app's language if there is one, else the game's. Panels already open change at the next load." } }
@@ -266,6 +351,8 @@ for _, it in ipairs(O.ITEMS) do
 	for _, m in ipairs(it.members or {}) do byKey[m].group = it.key end
 end
 local function item(key) return byKey[key] end
+-- A row's own record, the language's too.
+local function record(key) return key == "lang" and LANG or byKey[key] end
 
 -- ------------------------------------------------------------ main switches
 -- A main switch stands for several: on while any of them is. Turned off it
@@ -340,12 +427,12 @@ function O.Set(key, on)
 	return O.State(key)
 end
 
--- Flips a switch (a click on the page, or its command). Returns the new
--- state; the page follows.
+-- Flips a switch, or moves a choice to the next one (a click on the page,
+-- or its command). Returns the new state; the page follows.
 function O.Toggle(key)
 	local it = item(key)
 	if not it then return false end
-	O.Set(key, not O.State(key))
+	if it.cycle then it.cycle() else O.Set(key, not O.State(key)) end
 	O.Refresh()
 	return O.State(key)
 end
@@ -356,12 +443,12 @@ function O.Said(key)
 	if key == "lang" then return tr(LANG.label) .. ": " .. O.LanguageText() end
 	local it = item(key)
 	if not it then return "" end
-	return tr(it.label) .. ": " .. (O.State(key) and ns.T("acceso", "on") or ns.T("spento", "off"))
+	return tr(it.label) .. ": " .. (it.text and it.text() or O.State(key) and ns.T("acceso", "on") or ns.T("spento", "off"))
 end
 
 -- What a row's hover says: its name, then all it does and its command.
 function O.Tip(key)
-	local it = key == "lang" and LANG or item(key)
+	local it = record(key)
 	if not it then return nil end
 	local body = tr(it.help)
 	local cmd = key == "lang" and ("lang " .. O.LanguageUsage()) or it.cmd
@@ -468,12 +555,20 @@ end
 -- the next row down instead of running into it.
 
 O.WIDTH, O.MAX_HEIGHT = 620, 600
-local TOP = -86 -- under the title, its line and the section's name
-local GAP, CLOSE = 8, 4 -- between two rows; Advanced's, many and short, closer
-local COLUMN = 300 -- Advanced's second column
--- The text beside each box: one column on the first page, two in Advanced
--- (the language's row leaves room for its button).
-local WIDE, NARROW, LANG_WIDE = 550, 262, 380
+local TOP = -86 -- under the title, its line and the tabs
+local GAP, CLOSE = 8, 4 -- between two rows; two by two, many and short, closer
+local COLUMN = 300 -- the second column
+-- The text beside each box: across the page, or in two columns; the row of
+-- a choice leaves room for its button.
+local WIDE, NARROW, CHOICE = 550, 262, 380
+local BACKDROP = BackdropTemplateMixin and "BackdropTemplate" or nil
+
+-- The tabs: the page each opens, its name, where it stands.
+local TABS = {
+	{ page = "main", label = { "Principali", "Main" }, x = 16, w = 120 },
+	{ page = "game", label = { "Nelle finestre del gioco", "In the game's windows" }, x = 142, w = 200 },
+	{ page = "advanced", label = { "Avanzate", "Advanced" }, x = 348, w = 120 },
+}
 -- Without the game's measure (the tests), a line's height is guessed from
 -- its length: about this many pixels a character, these many a line.
 local LABEL_CHAR, LINE_CHAR, LABEL_H, LINE_H = 6.5, 5.5, 14, 12
@@ -502,45 +597,74 @@ local function visible(r, on)
 	end
 end
 
--- Places every row of both pages and the buttons; the footer sits under
--- the longer page, at the same place on both. Returns where each went.
-local function layout(f)
-	local out = { main = {}, advanced = {} }
-	local y = TOP
-	for _, key in ipairs(O.MAIN) do
-		local r = O.rows[key]
-		place(r.anchor, f.main, 14, y)
-		local h = rowHeight(r)
-		out.main[#out.main + 1] = { key = key, y = y, h = h }
-		y = y - h
-	end
-	out.mainBottom = y
-	local shown = {}
-	for _, key in ipairs(O.ADVANCED) do
-		local it, r = item(key), O.rows[key]
+-- The rows of a list worth showing now, the others hidden.
+local function shownOf(keys)
+	local out = {}
+	for _, key in ipairs(keys) do
+		local it, r = record(key), O.rows[key]
 		local on = not (it.hidden and it.hidden())
 		visible(r, on)
-		if on then shown[#shown + 1] = key end
+		if on then out[#out + 1] = key end
 	end
-	y = TOP
+	return out
+end
+
+-- Rows one under the other, from `y` down; each noted in `out`. Returns
+-- where the next thing starts.
+local function across(keys, parent, y, out)
+	for _, key in ipairs(shownOf(keys)) do
+		local r = O.rows[key]
+		place(r.anchor, parent, 14, y)
+		local h = rowHeight(r)
+		out[#out + 1] = { key = key, y = y, h = h }
+		y = y - h
+	end
+	return y
+end
+
+-- The same two by two, read row by row.
+local function pairwise(keys, parent, y, out)
+	local shown = shownOf(keys)
 	for i = 1, #shown, 2 do
 		local h, cells = 0, {}
 		for c = 0, 1 do
 			local key = shown[i + c]
 			if key then
 				local r = O.rows[key]
-				place(r.anchor, f.advanced, 14 + c * COLUMN, y)
+				place(r.anchor, parent, 14 + c * COLUMN, y)
 				h = math.max(h, rowHeight(r) - GAP + CLOSE)
 				cells[#cells + 1] = { key = key, y = y, col = c }
 			end
 		end
 		for _, cell in ipairs(cells) do
 			cell.h = h
-			out.advanced[#out.advanced + 1] = cell
+			out[#out + 1] = cell
 		end
 		y = y - h
 	end
-	y = y - 4
+	return y
+end
+
+-- Places every row of the three pages and the buttons; the footer sits
+-- under the longest page, at the same place on all. Returns where each
+-- went.
+local function layout(f)
+	local out = { main = {}, game = {}, advanced = {} }
+	out.mainBottom = across(O.MAIN, f.main, TOP, out.main)
+	local y = pairwise(O.WINDOWS, f.game, TOP, out.game) - GAP
+	y = across(O.WIDE, f.game, y, out.game)
+	-- The other addons, under their name; none there, no name.
+	local before = #out.game
+	local under = pairwise(O.OTHERS, f.game, y - GAP - 20, out.game)
+	if #out.game > before then
+		place(f.others, f.game, 16, y - GAP)
+		f.others:Show()
+		y = under
+	else
+		f.others:Hide()
+	end
+	out.gameBottom = y
+	y = pairwise(O.ADVANCED, f.advanced, TOP, out.advanced) - 4
 	out.rowsBottom = y + 4
 	place(f.sure, f.advanced, 16, y)
 	place(f.smaller, f.advanced, 312, y)
@@ -557,11 +681,10 @@ local function layout(f)
 	place(f.check, f.advanced, 312, y)
 	y = y - 26
 	out.advancedBottom = y
-	local footer = math.min(out.mainBottom, out.advancedBottom) - GAP - 6
-	place(f.more, f, 16, footer)
-	place(f.terminal, f, 160, footer)
-	place(f.commands, f, 324, footer)
-	place(f.feedback, f, 438, footer)
+	local footer = math.min(out.mainBottom, out.gameBottom, out.advancedBottom) - GAP - 6
+	place(f.terminal, f, 16, footer)
+	place(f.commands, f, 184, footer)
+	place(f.feedback, f, 302, footer)
 	-- The card behind the rows of the page shown.
 	f.card:Place(8, TOP + 10, O.WIDTH - 16, TOP + 10 - (footer + GAP))
 	out.footer = footer
@@ -581,18 +704,15 @@ function O.Layout()
 	return layout(f)
 end
 
--- Shows the first page or Advanced; the page stays as chosen while the
--- game runs.
+-- Shows one of the pages ("main", "game", "advanced"); it stays as chosen
+-- while the game runs.
 function O.ShowPage(page)
-	O.page = page == "advanced" and "advanced" or "main"
+	O.page = (page == "advanced" or page == "game") and page or "main"
 	local f = O.frame
 	if f and O.filled then
-		if O.page == "advanced" then
-			f.main:Hide()
-			f.advanced:Show()
-		else
-			f.advanced:Hide()
-			f.main:Show()
+		for _, t in ipairs(TABS) do
+			if t.page == O.page then f[t.page]:Show() else f[t.page]:Hide() end
+			ns.Theme.Choose(f.tabs[t.page], t.page == O.page)
 		end
 		O.Refresh()
 	end
@@ -651,26 +771,32 @@ function fill(f)
 	local title = Th.Text(f, "name")
 	title:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
 	title:SetText("Azeroth Capital")
-	local sub = text(f, "muted", function() return ns.T("Compri, vendi e annulli sempre tu: qui scegli cosa fa l'addon da solo.", "Buying, posting and cancelling are always yours: here you choose what the addon does by itself.") end)
-	sub:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -40)
-	sub:SetWidth(588)
-	f.section = text(f, "label", function()
-		if O.page == "advanced" then return ns.T("Avanzate: ogni interruttore, uno per uno", "Advanced: every switch, one by one") end
-		return ns.T("Principali (passa il mouse su una riga per sapere tutto)", "Main (hover a row to know everything)")
+	f.sub = text(f, "muted", function()
+		if O.page == "game" then return ns.T("Ogni finestra ha il suo interruttore: spento, lì l'addon non mostra e non scrive niente.", "Each window has its switch: off, the addon shows and writes nothing there.") end
+		return ns.T("Compri, vendi e annulli sempre tu: qui scegli cosa fa l'addon da solo.", "Buying, posting and cancelling are always yours: here you choose what the addon does by itself.")
 	end)
-	f.section:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -62)
+	f.sub:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -36)
+	f.sub:SetWidth(588)
 
-	-- The two pages share the frame; only one shows.
-	f.main = CreateFrame("Frame", nil, f)
-	f.main:SetAllPoints(f)
-	f.advanced = CreateFrame("Frame", nil, f)
-	f.advanced:SetAllPoints(f)
+	-- The pages share the frame; only one shows, its tab lit.
+	f.tabs = {}
+	for _, t in ipairs(TABS) do
+		f[t.page] = CreateFrame("Frame", nil, f)
+		f[t.page]:SetAllPoints(f)
+		local b = Th.Chip(CreateFrame("Button", nil, f, BACKDROP))
+		b:SetSize(t.w, 20)
+		b:SetPoint("TOPLEFT", f, "TOPLEFT", t.x, -54)
+		b:SetScript("OnClick", function() ns.Safe(O.ShowPage, t.page) end)
+		f.texts[#f.texts + 1] = { b.label, function() return tr(t.label) end }
+		f.tabs[t.page] = b
+	end
+	f.others = text(f.game, "label", function() return ns.T("Gli altri addon che usi", "The other addons you use") end)
 
-	-- A row: its box (or, for the language, an empty square of the same
-	-- size), its name, its line under it; the hover says the rest.
+	-- A row: its box (or, for a choice, an empty square of the same size),
+	-- its name, its line under it; the hover says the rest.
 	local function row(parent, it, width)
 		local anchor
-		if it == LANG then
+		if it == LANG or it.cycle then
 			anchor = CreateFrame("Frame", nil, parent)
 		else
 			anchor = Th.Check(CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate"))
@@ -692,18 +818,23 @@ function fill(f)
 		O.rows[it.key] = r
 		return r
 	end
-	for _, key in ipairs(O.MAIN) do
-		if key == "lang" then
-			local r = row(f.main, LANG, LANG_WIDE)
-			-- The choice itself: a click moves to the next language.
-			r.button = button(f.main, 170, O.LanguageText, O.CycleLanguage)
-			r.button:SetPoint("TOPLEFT", r.anchor, "TOPLEFT", 416, 0)
-			r.button:SetScript("OnEnter", function(self) showTip(self, "lang") end)
-			r.button:SetScript("OnLeave", hideTip)
-		else
-			row(f.main, item(key), WIDE)
-		end
+	-- A choice: its button says the one in use, a click moves to the next.
+	local function choice(parent, it, get, run)
+		local r = row(parent, it, CHOICE)
+		r.button = button(parent, 170, get, run)
+		r.button:SetPoint("TOPLEFT", r.anchor, "TOPLEFT", 416, 0)
+		r.button:SetScript("OnEnter", function(self) showTip(self, it.key) end)
+		r.button:SetScript("OnLeave", hideTip)
 	end
+	for _, key in ipairs(O.MAIN) do
+		if key == "lang" then choice(f.main, LANG, O.LanguageText, O.CycleLanguage) else row(f.main, item(key), WIDE) end
+	end
+	for _, key in ipairs(O.WINDOWS) do row(f.game, item(key), NARROW) end
+	for _, key in ipairs(O.WIDE) do
+		local it = item(key)
+		if it.cycle then choice(f.game, it, it.text, function() O.Toggle(key) end) else row(f.game, it, WIDE) end
+	end
+	for _, key in ipairs(O.OTHERS) do row(f.game, item(key), NARROW) end
 	for _, key in ipairs(O.ADVANCED) do row(f.advanced, item(key), NARROW) end
 
 	-- Advanced's buttons: the path's shopping list (a click moves to the
@@ -728,10 +859,7 @@ function fill(f)
 	f.perf = button(f.advanced, 214, function() return ns.T("Prestazioni dell'addon", "Addon performance") end, function()
 		if ns.Typed then ns.Typed("perf") elseif ns.Perf then ns.Perf.Show() end
 	end)
-	-- Under both pages: the way to the other one, the terminal, every
-	-- command as a button, feedback.
-	f.more = button(f, 140, function() return O.page == "advanced" and ns.T("‹ Principali", "‹ Main") or ns.T("Avanzate ›", "Advanced ›") end,
-		function() O.ShowPage(O.page == "advanced" and "main" or "advanced") end)
+	-- Under every page: the terminal, every command as a button, feedback.
 	-- (Over the game's options, which stay open under it.)
 	local function terminal(show)
 		local Te = ns.Terminal

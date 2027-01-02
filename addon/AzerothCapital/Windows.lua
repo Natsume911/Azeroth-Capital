@@ -99,6 +99,19 @@ local function rect(f)
 	return { x * s, y * s, (x + w) * s, (y + h) * s }
 end
 
+-- Whether a window of the game can be seen: shown, not see-through, and on
+-- the screen (an addon that takes its place hides it in one of these ways).
+function W.Seen(f)
+	if type(f) ~= "table" or type(f.IsShown) ~= "function" or not f:IsShown() then return false end
+	if type(f.IsVisible) == "function" and f:IsVisible() == false then return false end
+	local alpha = type(f.GetEffectiveAlpha) == "function" and (f:GetEffectiveAlpha())
+	if type(alpha) == "number" and not ns.Secret(alpha) and alpha < 0.05 then return false end
+	local r = rect(f)
+	local sw, sh = tonumber((UIParent:GetWidth())) or 0, tonumber((UIParent:GetHeight())) or 0
+	if not r or sw <= 0 then return true end
+	return r[3] > 0 and r[1] < sw and r[4] > 0 and r[2] < sh
+end
+
 -- How much of `a` lies under `b` (0 to 1).
 local function under(a, b)
 	local w, h = math.min(a[3], b[3]) - math.max(a[1], b[1]), math.min(a[4], b[4]) - math.max(a[2], b[2])

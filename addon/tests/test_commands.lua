@@ -712,10 +712,13 @@ do
 	-- /ac hud: the next-step bar, the options' switch.
 	SlashCmdList.AZEROTHCAPITAL("hud")
 	l = chat()
-	check(s.stepBar == true and _G.AzerothCapitalStepBar and _G.AzerothCapitalStepBar:IsShown() and has(l[1], "Prossimo passo sullo schermo: acceso"), "/ac hud: the bar on: " .. tostring(l[1]))
+	check(s.stepBar == true and _G.AzerothCapitalStepBar and _G.AzerothCapitalStepBar:IsShown() and has(l[1], "Barra del prossimo passo: Sempre"), "/ac hud: always: " .. tostring(l[1]))
 	SlashCmdList.AZEROTHCAPITAL("hud")
 	l = chat()
-	check(s.stepBar == nil and not _G.AzerothCapitalStepBar:IsShown() and has(l[1], "spento"), "again: off: " .. tostring(l[1]))
+	check(s.stepBar == false and not _G.AzerothCapitalStepBar:IsShown() and has(l[1], "Solo quello che segui"), "again: only what is followed: " .. tostring(l[1]))
+	SlashCmdList.AZEROTHCAPITAL("hud")
+	l = chat()
+	check(s.stepBar == nil and has(l[1], "Quando serve"), "and again: when needed: " .. tostring(l[1]))
 	-- /ac theme: the style, both ways and by its name.
 	SlashCmdList.AZEROTHCAPITAL("theme")
 	l = chat()
