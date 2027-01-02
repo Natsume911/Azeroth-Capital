@@ -214,6 +214,43 @@ do
 	F.Stop()
 end
 
+-- --------------------------------- no mailbox met yet, none on the map
+do
+	mock.now, clock = mock.now + 7200, clock + 7200
+	AzerothCapitalDB.purchases.log = {}
+	AzerothCapitalDB.crafted = {}
+	AzerothCapitalDB.places["mailbox:1"] = nil
+	bags, mailbox = {}, {}
+	mock.player.money = 50000
+	data()
+	ah:Show()
+	mock.fire("AUCTION_HOUSE_SHOW")
+	check(B.Shown() or B.Open(), "the list opens")
+	for _ = 1, 20 do
+		local a = B.st and B.st.asked
+		if not a then break end
+		mock.fire("COMMODITY_SEARCH_RESULTS_UPDATED", a.l.i)
+	end
+	for _ = 1, 9 do
+		if B.st.phase == "done" then break end
+		B.frame.button:Click()
+		local p = B.pending
+		if not p then break end
+		mock.fire("COMMODITY_PRICE_UPDATED", 0, p.cost)
+		mock.player.money = mock.player.money - p.cost
+		mock.fire("COMMODITY_PURCHASE_SUCCEEDED")
+	end
+	check(has(B.frame.step:GetText(), "posta"), "the mail is said: " .. tostring(B.frame.step:GetText()))
+	check(B.frame.button:GetText() == "Portami dal mercante", "and the button goes where it can: " .. tostring(B.frame.button:GetText()))
+	went, clock = nil, clock + B.HOLD + 0.1
+	B.Draw()
+	B.frame.button:Click()
+	check(went and went.k == "merchant", "to the merchant of the vials")
+	ah:Hide()
+	mock.fire("AUCTION_HOUSE_CLOSED")
+	F.Stop()
+end
+
 check(#(AzerothCapitalDB.errors or {}) == 0, "no error: " .. tostring(AzerothCapitalDB.errors and AzerothCapitalDB.errors[1] and AzerothCapitalDB.errors[1].m))
 check(#mock.violations == 0, "every purchase a press: " .. tostring(mock.violations[1]))
 io.write(string.format("and now what: %d passed, %d failed\n", passed, failures))
